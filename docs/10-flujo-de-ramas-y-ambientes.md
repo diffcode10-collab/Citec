@@ -23,12 +23,26 @@ feature/xxx ──PR──► dev ──(entrega R1/R2/R3 o ajuste)──► tes
 
 ## Reglas
 
-- **No se hace commit directo** en `test` ni en `main`, solo por PR. Se recomienda proteger las ramas en GitHub.
+- **No se hace commit directo** en `test` ni en `main`, solo por PR. El repositorio es privado en una cuenta gratuita, donde GitHub no permite proteger ramas, así que la regla se cumple **por convención** más un hook local (ver abajo).
 - `main` siempre refleja lo que está en producción. `test`, lo que CITEC está validando.
 - Migraciones de base de datos (Prisma): se aplican en el orden dev → test → main, nunca a mano en producción.
 - Datos: `citec_test` puede llevar datos de prueba. `citec_prod` solo datos reales; nunca se copian datos de producción a dev.
 - Secretos (`.env`) por ambiente, nunca en el repositorio. Se guardan en GitHub Actions (environments `test` y `production`).
 - Versionado: `vMAJOR.MINOR.PATCH`. R1 = `v0.1.0`, R2 = `v0.2.0`, R3 = `v0.3.0`, puesta en producción de la Fase 1 = `v1.0.0`.
+
+## Hook que bloquea el push directo a `main` y `test`
+
+El repositorio trae el hook `.githooks/pre-push`, que rechaza en tu máquina cualquier `git push` hacia `main` o `test`. Los merges de PR se hacen en GitHub, así que el flujo normal no se ve afectado.
+
+**Cada integrante lo activa una vez por clon:**
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+- **Probarlo:** `git push --dry-run origin dev:test` debe mostrar «Push directo a 'test' bloqueado».
+- **Emergencia acordada con el equipo** (por ejemplo, un hotfix sin GitHub disponible): `ALLOW_PROTECTED_PUSH=1 git push ...` en Git Bash. Debe quedar avisado en el grupo.
+- Es una protección local: evita errores, no reemplaza la disciplina de usar PR.
 
 ## Relación con el contrato
 

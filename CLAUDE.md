@@ -9,7 +9,7 @@ Sistema web para CITEC SERVICES PERU S.A.C. (servicios de mantenimiento de GLP p
 
 ## Ramas
 
-`dev` (desarrollo) → `test` (validación del cliente) → `main` (producción). Se trabaja en ramas `feature/...` que salen de `dev`. Nunca hacer commit directo en `test` ni en `main`. Detalle en `docs/10-flujo-de-ramas-y-ambientes.md`.
+`dev` (desarrollo) → `test` (validación del cliente) → `main` (producción). Se trabaja en ramas `feature/...` que salen de `dev`. Nunca hacer commit directo en `test` ni en `main`: no hay protección en GitHub (cuenta gratuita), solo la convención y el hook `.githooks/pre-push` (activar con `git config core.hooksPath .githooks`). No usar `ALLOW_PROTECTED_PUSH` sin pedido explícito del usuario. Detalle en `docs/10-flujo-de-ramas-y-ambientes.md`.
 
 ## Skills de frontend
 

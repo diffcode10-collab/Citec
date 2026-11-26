@@ -28,6 +28,12 @@ Lo desarrolla **DIFFCODE S.A.C.** bajo el contrato DC-CONT-2026-CITEC-01 (Fase 1
 | `test` | Lo que CITEC está validando (ambiente de pruebas) |
 | `main` | Producción. Solo entra lo validado por CITEC |
 
+Al clonar, activa el hook que bloquea el push directo a `main` y `test`:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
 ## Política del repositorio
 
 Los documentos fuente del cliente (contratos, Excel, Word, PDF, audios y video) son **confidenciales** y **no se versionan** (ver `.gitignore` y la cláusula 13 del contrato). En el repositorio solo van:
