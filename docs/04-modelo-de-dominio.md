@@ -1,0 +1,84 @@
+# Modelo de dominio y glosario
+
+Es el modelo conceptual que se usará como base de la arquitectura. La propuesta (sección 4) pide que el modelo cubra **las cuatro fases** desde la semana 1, aunque solo se construyan los módulos de la Fase 1.
+
+## Entidades principales
+
+```
+Base (Norte CTN · Lima CTL · Sur CTS)
+ ├─ Cuadrilla (C1, C2, C3, C-2B, C-L…) ── Líder + Técnicos/Ayudantes
+ │     └─ Unidad / Vehículo (placa)
+ └─ Instalación (N° instalación Solgas, razón social, tipo DC/SI/CA, ubigeo, GPS, zona de movilización, contactos)
+       └─ Tanque (serie, capacidad gal, tipo: a nivel / elevado / soterrado, año)
+
+ActividadPrincipal (Preventivo, Correctivo, Cambio de válvulas, Rotación, Inspección, Recertificación/Emisiones acústicas, Inyecto asistido…)
+ └─ Escenario (2–4 por actividad; variante de alcance)
+       └─ EscenarioPartida (obligatoria?, cantidad sugerida por tanque/capacidad)
+
+Partida (código Anexo 2, descripción, unidad, rango de capacidad, contractual sí/no)
+ ├─ TarifaVigencia (USD/PEN, desde–hasta, adenda)
+ ├─ PartidaMaterial (material, cantidad por unidad, facturable a Solgas sí/no)
+ ├─ PartidaRecurso (MO directa: técnico/ayudante H-H; MO indirecta: ing. seguridad; equipos/camión)
+ └─ tiempo estándar
+
+Material (familia: válvulas, tanques, mangueras, manómetros, accesorios…) ── PrecioVigencia
+TipoCambio (fecha, compra/venta, fuente oficial)
+
+Servicio  ⟵ unidad de control  (OT + N° instalación, único)
+ ├─ código de acta, fecha asignación, fecha límite, inicio/fin (programado y real)
+ ├─ actividad, escenario, condición horaria (normal / nocturno / domingo-feriado)
+ ├─ ingeniero Solgas, requiere homologación sí/no
+ ├─ HistorialFechas (reprogramación / cancelación / reasignación + motivo + responsable)
+ ├─ Valorizacion
+ │     └─ VersionValorizacion (v1 PRELIMINAR, v2…, estado, montos, usuario, fecha)
+ │           └─ LineaValorizacion (partida | material | otro, cant., tarifa congelada, subtotal, origen: prevalorizada/automática/adicional)
+ ├─ Adicional (partida, cant., motivo, sustento adjunto, estado autorización: pendiente/autorizado/rechazado)
+ ├─ Otro (tipo, costo est./real, margen, precio, cobrable, aprobación Solgas, cotizaciones ≥2, requisitos especiales)
+ ├─ Montos (preliminar, final, presentado, aprobado) + Diferencia (Δ1, Δ2, Δ3, motivo, comentario)
+ ├─ Documento/Adjunto (16 tipos de sustento)
+ └─ ControlSolgas (AFI, tipo de trabajo, Solped, OC, HES)          ← Fase 4
+
+Programación (Fase 2, ahora priorizada)
+ ├─ ProgramacionSemanal (FO-OP-07) / ProgramacionDiaria (FO-OP-08)
+ ├─ Asignación servicio ↔ cuadrilla ↔ día (+ hora, prioridad, duración)
+ ├─ NotaDiaria (texto WhatsApp por base y fecha)
+ └─ Semáforo / Alerta / Escalamiento
+
+Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración) ── Base(s)
+Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
+Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla, recargos 20 %/50 %, factor de rentabilidad)
+```
+
+## Volumen de referencia
+
+| Dato | Valor | Fuente |
+|---|---|---|
+| Partidas del Anexo 2 | 95–96 | Contrato 351 / Informe |
+| Listado de partidas de mantenimiento | ~60 con tarifa + listado de «Proyectos» | Partidas_Listado Mantenimiento revisado.xlsx |
+| Tarifario del planificador | 213 ítems (cotización CTC-CT1-2026-466) | Por validar adenda |
+| Tarifario de materiales | 577 ítems | Planificador |
+| Servicios en bolsa | 511 (Norte 275, Sur 140, Lima 96) | Planificador |
+| Actas valorizadas de ejemplo | 77 actas / 69 instalaciones / 1,085 líneas | ACTIVIDADES CITEC.xlsx |
+
+Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de válvulas 229, Rotación 141, Correctivo 120, Recertificación 34, Inspección 30, Inyecto asistido 5. Tipos de recurso: actividad secundaria, mano de obra directa, camión / unidad.
+
+## Glosario
+
+| Término | Definición |
+|---|---|
+| Solgas | Cliente de CITEC; asigna servicios bajo el Contrato N.° 351 (vigencia 01/08/2025–31/07/2028). |
+| ManttOne | Plataforma de Solgas donde se registran servicios. Sin integración en Fase 1. |
+| OT | Orden de trabajo del servicio. |
+| Actividad principal | Tipo de trabajo asignado por Solgas. |
+| Actividad secundaria / partida | Ítem del tarifario (Anexo 2 o no contractual) que compone el servicio. |
+| Escenario | Variante de alcance de una actividad (2–4 por actividad). |
+| Prevalorización PRELIMINAR | Monto estimado antes de ejecutar (versión 1). |
+| Valorización FINAL | Monto validado por Coordinación. |
+| Adicional | Trabajo no previsto en la prevalorización; requiere sustento y autorización. |
+| Otros | Servicios fuera del contrato (grúa, andamio, obra civil, permisos…). |
+| HES | Hoja de entrada de servicio emitida por Solgas. |
+| AFI / Solped | Códigos de gasto y solicitud de pedido de Solgas (control de pago). |
+| FO-OP-07 / FO-OP-08 | Formatos de programación semanal y diaria. |
+| Homologación | Documentación de acceso que exige la instalación/cliente antes de ingresar. |
+| DC / SI / CA | Tipo de instalación: Doméstico Comercial / Servicio Industrial / Canalizado. |
+| Usuario líder | Coordinadora de Operaciones de Mantenimiento e Inspecciones (Cinthia). |

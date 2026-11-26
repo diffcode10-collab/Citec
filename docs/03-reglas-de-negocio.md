@@ -1,0 +1,112 @@
+# Reglas de negocio
+
+Fuentes: Informe Rev. 4 (secciones 3, 7, 10, 11 y 13), Contrato N.° 351 Solgas–CITEC, Excel «PROYECTO OPERACIONES CITEC» (comentarios y notas de la hoja PROYECTO) y contrato DC-CONT-2026-CITEC-01.
+
+## 1. Las cinco reglas obligatorias
+
+| N.° | Regla | Validación en el sistema | Tipo |
+|---|---|---|---|
+| R1 | Ningún servicio inicia sin prevalorización | No se programa ni se registra inicio sin versión PRELIMINAR. Sin excepciones. | Bloqueo |
+| R2 | Todo adicional tiene sustento y autorización | Adjunto obligatorio. Si requiere autorización del cliente, queda PENDIENTE hasta adjuntarla. | Bloqueo |
+| R3 | Valorización actualizada en máximo 12 h | Reloj desde la culminación. A las 12 h: alerta por correo a analista y Coordinación, marca «fuera de plazo», indicador por analista. | Alerta + indicador |
+| R4 | Coordinación valida antes de facturar | Solo el rol Coordinación (usuario líder) pasa a FINAL. Sin FINAL no hay monto presentado. | Bloqueo |
+| R5 | Toda diferencia se identifica y justifica | Δ1 = final − preliminar, Δ2 = presentado − final, Δ3 = aprobado − presentado. Si Δ ≠ 0, se exigen un motivo del catálogo y un comentario. | Bloqueo |
+
+## 2. Maestros
+
+- **Tarifa con vigencia:** una tarifa nunca se sobrescribe. Un cambio crea una nueva vigencia (desde–hasta, con la adenda de referencia). Lo ya valorizado conserva su tarifa.
+- **Misma tarifa en las tres bases**, salvo la movilización, que depende de la distancia.
+- **Tarifas contractuales vs. no contractuales:** las partidas del Anexo 2 usan la tarifa del contrato y no se editan en el servicio. Lo no contractual («Otros» y suministros comprados) usa costo de compra × factor de rentabilidad, con tipo de cambio.
+- **Inactivos:** un escenario o partida inactiva no aparece en servicios nuevos, pero se conserva en el historial.
+- **Capacidad del tanque ≠ escenario:** la capacidad es un dato de la instalación. Elige la partida correcta (por ejemplo, pintado de 500 o de 1,000 gal) y multiplica por el número de tanques.
+- **Moneda:** el contrato está en USD sin IGV. Se guarda en USD (o en soles si la partida se pactó en soles) y se muestra en ambas monedas con el tipo de cambio diario e histórico. El IGV es 18 %.
+
+## 3. Asignación (servicio)
+
+- Unidad de control: **servicio = OT + N.° de instalación**. Duplicados bloqueados.
+- La fecha límite es obligatoria.
+- Selección en cascada: actividad → solo sus escenarios → solo las partidas del escenario (con las obligatorias marcadas). No se agregan partidas de otro escenario salvo como **adicional**.
+- La reprogramación, la cancelación y la reasignación siempre llevan un motivo e historial. La fecha anterior nunca se borra.
+
+### Codificación de acta (comentario del Excel)
+
+`N.° instalación` (o **serie del tanque** en Rotación, Cambio de válvulas y Recertificación) + `código de servicio` + `activo` + `base` + `OT`
+
+| Elemento | Valores |
+|---|---|
+| Código de servicio | MPV (preventivo), MCP / MCE (correctivo), INS (inspección), CVL (cambio de válvulas), RCT / RCI (recertificación), ROT (rotación), IAS (inyecto asistido), OTS |
+| Activo | INT (instalación), TNQ (tanque), MRE |
+| Base | CTL (Lima), CTN (Norte), CTS (Sur) |
+
+Ejemplos de forma (valores ficticios): `6XXXXXXX` + `MCP` + `INT` + `CTS` + `5XXXXXXX`, y `MXXXXXXX` + `CVL` + `TNQ` + `CTL` + `2026XXXX`. Si el alcance no tiene regla (OTS, IAS), el código se escribe a mano.
+
+> Por confirmar: la diferencia entre MCP y MCE, entre RCT y RCI, y qué significa MRE.
+
+### Escenario como recargo horario (Excel)
+
+En la ficha del Excel, el «escenario» también se usa como condición horaria, con recargo automático sobre la mano de obra:
+
+- «nocturno» / «noche»: +20 %
+- «domingo» / «feriado»: +50 %
+- otro texto: sin recargo
+
+> Hay que conciliar esto con el Informe Rev. 4, donde el «escenario» es una variante de alcance (E1, E2, E3). Propuesta: modelar dos conceptos, **escenario de alcance** y **condición horaria** (recargo).
+
+## 4. Prevalorización y valorización
+
+- Ingreso estimado = A (partidas del contrato) + B (materiales facturables) + C (Otros cobrables).
+- Costo estimado = mano de obra + equipos + todos los materiales + C + D (Otros no cobrables).
+- Margen = ingreso − costo.
+- La versión 1 (PRELIMINAR) es de solo lectura. Cada cambio posterior crea una versión nueva.
+- **Estados:** BORRADOR → PRELIMINAR → EN EJECUCIÓN → EN ACTUALIZACIÓN → POR VALIDAR → FINAL (o OBSERVADA, con comentario obligatorio) → PRESENTADA / APROBADA / FACTURADA (las de Administración son de la Fase 4).
+- **Tolerancia** estimado vs. final configurable (10 % por defecto). Si se supera, el servicio se marca para revisión. El uso exacto del «10 %» (margen, contingencia o tolerancia) **está por confirmar con la Jefatura**.
+
+### Estructura de la ficha de control operativo (Excel)
+
+- **A. Suministros:** compra de suministros (costo de compra × factor).
+- **B. Servicio:**
+  - B.1 mano de obra (técnico, ayudante, ingeniero de seguridad, recargo horario)
+  - B.2 facilidades (transporte fuera de Lima)
+  - B.3 actividades secundarias (partidas del contrato)
+  - B.4 grúa y maniobras (costo propuesto por el supervisor, costo de compra y precio)
+  - B.5 otros adicionales
+- **Totales:** total en USD sin IGV, IGV y total con IGV.
+- **Documentos de sustento** (16 tipos marcables): O/S de Solgas, presupuesto, informe técnico, memoria fotográfica, acta de entrega operativa, acta de hermeticidad, guía de remisión, pantalla Osinergmin, etc.
+- **Control Solgas:** N.° AFI / gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES).
+
+## 5. Otros (no contractual)
+
+- Ningún «otro» se registra sin costo.
+- Si es cobrable, suma al ingreso y requiere la aprobación de Solgas. Sin aprobación no se programa, o pasa a no cobrable con el visto del usuario líder.
+- Si no es cobrable, solo suma al costo, pero queda mapeado.
+- La grúa requiere plan de izaje, operador y rigger certificados, certificado de operatividad, SOAT y póliza vigentes.
+- Mínimo dos cotizaciones por «otro».
+
+## 6. Programación (prioridad nueva; ver [05-cronograma-repriorizado.md](05-cronograma-repriorizado.md))
+
+- **Bolsa de servicios:** una fila por servicio (instalación + actividad). Hoy hay 511: Norte 275, Sur 140 y Lima 96.
+- **Capacidad:** 2 servicios por día por cuadrilla, 6 días por semana (parámetro).
+- **Horario contractual:** lunes a sábado de 7:00 a 18:00. Fuera de ese horario se marca como «coordinado con Solgas».
+- **Cuadrilla:** pertenece a una base y tiene un líder. Un servicio con fecha y sin cuadrilla queda «por asignar».
+- **Semáforo:** vencido / programación vencida / vence en ≤ 7 días / vence en ≤ 30 días / sin fecha límite.
+- **Reprogramación:** motivo de catálogo (categoría, responsable, acción sugerida, plazo). El contador sube en +1. Con 2 reprogramaciones se escala al supervisor de Solgas; con 3, a gerencia.
+- **Gantt por base:** Norte, Lima y Sur. Al hacer clic en la fecha de asignación se abre el Gantt de los servicios programados, en ejecución, vencidos o retrasados y reprogramados. Debe indicar si la instalación o el proyecto requiere **documentación de homologación**.
+- **Nota diaria para WhatsApp:** por cada acta y fecha registrada por el analista de cada base, se genera el texto de «PROGRAMACIÓN DIARIA». La estructura sale del correo de ejemplo: resumen por cuadrilla y, por servicio, hora, prioridad / duración, N.° de instalación, dirección, ubigeo, enlace de Maps, contacto, tanque (serie y capacidad), indicaciones, requerimiento de compra o alquiler, y alcance.
+- **Técnicos habilitados:** no se programa a un técnico con SCTR, examen médico (más de 6 meses) o inducción Solgas vencidos.
+
+## 7. Plazos contractuales con Solgas (Contrato 351)
+
+| Plazo | Control |
+|---|---|
+| Acta de Entrega Operativa en máximo 5 días hábiles desde la culminación | Alerta al día 5 hábil. La garantía de 12 meses empieza con el acta. |
+| Informe y acta en máximo 7 días | Alerta |
+| Incidente: informe escrito en máximo 12 h | Reloj y escalamiento a SSOMA |
+| Gantt para obras de más de 1 semana | Vista Gantt actualizada |
+| Reporte diario de avance (Cuadro de Certificación) | Reporte diario por base |
+| Penalidades: 5 % por incumplir el cronograma, 5 % por día sin ejecutar lo programado por falta de recursos, entre otras | Motivo de reprogramación obligatorio con responsable, para sustentar ante Solgas |
+
+## 8. Trazabilidad
+
+- Ningún registro se elimina: se **anula con motivo**.
+- Bitácora de cada versión, adicional, autorización y cambio de estado, con usuario y fecha.
+- Toda sugerencia (reglas o IA) registra qué se propuso y qué aceptó o corrigió la persona.

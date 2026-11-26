@@ -1,0 +1,35 @@
+# Documentos fuente del cliente (confidenciales): NO se versionan.
+# Solo se suben .md con contexto / reglas de negocio y el código del proyecto.
+*.pdf
+*.PDF
+*.docx
+*.doc
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.pptx
+*.mp4
+*.mov
+*.ogg
+*.mp3
+*.m4a
+*.wav
+*.zip
+
+informacioncitec/
+PROYECTO OPERACIONES CITEC/
+video de la primera reunion/
+
+# Transcripciones / extracciones intermedias
+_extract/
+
+# Entorno
+.env
+.env.*
+!.env.example
+node_modules/
+.venv/
+__pycache__/
+.DS_Store
+Thumbs.db

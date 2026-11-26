@@ -1,0 +1,37 @@
+# Flujo de ramas y ambientes
+
+Tres ramas permanentes, cada una con su ambiente:
+
+| Rama | Ambiente | Quién la usa | Dónde corre |
+|---|---|---|---|
+| `dev` | **Desarrollo** | Equipo DIFFCODE | Máquinas locales (Docker Compose). Opcional: un ambiente dev en el VPS si hace falta mostrar algo interno |
+| `test` | **Pruebas / validación del cliente** | CITEC (Fernando, Cinthia, analistas) | VPS Hostinger: `test.<subdominio>` con base `citec_test` |
+| `main` | **Producción** | Usuarios reales de CITEC | VPS Hostinger: `<subdominio>` con base `citec_prod` |
+
+## Ciclo de una entrega
+
+```
+feature/xxx ──PR──► dev ──(entrega R1/R2/R3 o ajuste)──► test ──(CITEC valida)──► main
+   desarrollo        integración            el cliente prueba               producción
+```
+
+1. **Desarrollo:** cada tarea del backlog sale de `dev` en una rama `feature/<id>-<descripcion>` (o `fix/...`) y vuelve a `dev` por pull request, con revisión y pruebas en verde.
+2. **Entrega a pruebas:** cuando una versión (R1, R2, R3) o un paquete de ajustes está listo, se abre un PR `dev → test`. Al hacer merge, GitHub Actions despliega en el ambiente de pruebas y se avisa a CITEC.
+3. **Validación:** CITEC prueba con servicios reales (contrato, cláusula 10: 5 días hábiles para observar). Las observaciones vuelven como tareas a `dev`.
+4. **Paso a producción:** con la conformidad de CITEC (acta o correo), se abre un PR `test → main`. Al hacer merge se despliega a producción y se crea un tag `vX.Y.Z`.
+5. **Correcciones urgentes en producción:** rama `hotfix/...` desde `main`. Se hace merge a `main` y luego se baja a `test` y `dev` para no perderla.
+
+## Reglas
+
+- **No se hace commit directo** en `test` ni en `main`, solo por PR. Se recomienda proteger las ramas en GitHub.
+- `main` siempre refleja lo que está en producción. `test`, lo que CITEC está validando.
+- Migraciones de base de datos (Prisma): se aplican en el orden dev → test → main, nunca a mano en producción.
+- Datos: `citec_test` puede llevar datos de prueba. `citec_prod` solo datos reales; nunca se copian datos de producción a dev.
+- Secretos (`.env`) por ambiente, nunca en el repositorio. Se guardan en GitHub Actions (environments `test` y `production`).
+- Versionado: `vMAJOR.MINOR.PATCH`. R1 = `v0.1.0`, R2 = `v0.2.0`, R3 = `v0.3.0`, puesta en producción de la Fase 1 = `v1.0.0`.
+
+## Relación con el contrato
+
+- **Hito 2** (sistema completo en ambiente de pruebas) = el merge de R3 a `test`.
+- **Hito 3** (producción y conformidad) = el merge a `main` con la etiqueta `v1.0.0` y el acta firmada.
+- El piloto de R1 que pidió Gerencia se hace en `test` o, si CITEC lo pide, en `main` con datos reales.
