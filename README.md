@@ -19,6 +19,7 @@ Lo desarrolla **DIFFCODE S.A.C.** bajo el contrato DC-CONT-2026-CITEC-01 (Fase 1
 | [docs/09-consultas-para-citec.md](docs/09-consultas-para-citec.md) | **Para enviar al cliente:** información pendiente y preguntas cerradas, con la referencia de cada dato |
 | [docs/10-flujo-de-ramas-y-ambientes.md](docs/10-flujo-de-ramas-y-ambientes.md) | Ramas `dev` → `test` → `main` y sus ambientes |
 | [docs/11-skills-de-frontend.md](docs/11-skills-de-frontend.md) | Skills de frontend elegidas y su reparto por pantalla |
+| [docs/12-paleta-de-colores.md](docs/12-paleta-de-colores.md) | Paleta de la marca, tokens de interfaz y colores de estado validados |
 
 ## Ramas
 
