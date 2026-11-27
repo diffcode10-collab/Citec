@@ -25,7 +25,7 @@ Lo desarrolla **DIFFCODE S.A.C.** bajo el contrato DC-CONT-2026-CITEC-01 (Fase 1
 
 | Rama | Uso |
 |---|---|
-| `dev` | Desarrollo. Las ramas `feature/...` salen de aquí y vuelven aquí |
+| `dev` | Desarrollo. Las ramas `feat/<CODIGO>-...` salen de aquí y vuelven aquí |
 | `test` | Lo que CITEC está validando (ambiente de pruebas) |
 | `main` | Producción. Solo entra lo validado por CITEC |
 

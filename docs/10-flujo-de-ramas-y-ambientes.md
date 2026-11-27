@@ -11,11 +11,11 @@ Tres ramas permanentes, cada una con su ambiente:
 ## Ciclo de una entrega
 
 ```
-feature/xxx ──PR──► dev ──(entrega R1/R2/R3 o ajuste)──► test ──(CITEC valida)──► main
+feat/REQ-xxx ──PR──► dev ──(entrega R1/R2/R3 o ajuste)──► test ──(CITEC valida)──► main
    desarrollo        integración            el cliente prueba               producción
 ```
 
-1. **Desarrollo:** cada tarea del backlog sale de `dev` en una rama `feature/<id>-<descripcion>` (o `fix/...`) y vuelve a `dev` por pull request, con revisión y pruebas en verde.
+1. **Desarrollo:** cada tarea del backlog sale de `dev` en una rama `feat/<CODIGO>-<descripcion>` (o `fix/<CODIGO>-...`), con el código de la tarea del backlog (ver `CLAUDE.md`, «Portal DIFFCODE») y vuelve a `dev` por pull request, con revisión y pruebas en verde.
 2. **Entrega a pruebas:** cuando una versión (R1, R2, R3) o un paquete de ajustes está listo, se abre un PR `dev → test`. Al hacer merge, GitHub Actions despliega en el ambiente de pruebas y se avisa a CITEC.
 3. **Validación:** CITEC prueba con servicios reales (contrato, cláusula 10: 5 días hábiles para observar). Las observaciones vuelven como tareas a `dev`.
 4. **Paso a producción:** con la conformidad de CITEC (acta o correo), se abre un PR `test → main`. Al hacer merge se despliega a producción y se crea un tag `vX.Y.Z`.
