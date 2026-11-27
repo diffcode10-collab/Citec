@@ -1,0 +1,21 @@
+import react from '@vitejs/plugin-react';
+import { loadEnv } from 'vite';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig(({ mode }) => {
+  // El .env vive en la raíz del monorepo.
+  const env = loadEnv(mode, '../..', '');
+  const puertoWeb = Number(env.WEB_PORT ?? 5310);
+  const puertoApi = Number(env.API_PORT ?? 3310);
+
+  return {
+    plugins: [react()],
+    server: {
+      port: puertoWeb,
+      strictPort: true,
+      proxy: { '/api': `http://localhost:${puertoApi}` },
+    },
+    preview: { port: puertoWeb, strictPort: true },
+    test: { environment: 'jsdom', include: ['src/**/*.test.{ts,tsx}'] },
+  };
+});

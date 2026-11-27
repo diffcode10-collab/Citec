@@ -43,3 +43,22 @@ Los documentos fuente del cliente (contratos, Excel, Word, PDF, audios y video) 
 - archivos `.md` con contexto, reglas de negocio y decisiones.
 
 Nunca se copian al repositorio datos personales, tarifas completas ni datos de clientes de Solgas. Los `.md` describen las reglas y la estructura, no los datos.
+
+## Desarrollo local
+
+Todo queda dentro del proyecto: no se instala nada global y los puertos son propios para no chocar con otros proyectos de la máquina.
+
+Requisitos: Node 24 (ver `.nvmrc`), pnpm 11 y Docker Desktop.
+
+1. `cp .env.example .env` y cambia la contraseña de PostgreSQL.
+2. `pnpm install`
+3. `pnpm db:up` levanta PostgreSQL 16 en Docker (proyecto `citec-dev`, puerto 5544).
+4. `pnpm dev` levanta la API (http://localhost:3310/api/health) y la web (http://localhost:5310).
+
+| Comando | Qué hace |
+|---|---|
+| `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm build` | Verificaciones; las mismas que corre la integración continua en cada PR |
+| `pnpm format` | Aplica Prettier |
+| `pnpm db:down` | Detiene PostgreSQL (los datos quedan en el volumen `citec_dev_pgdata`) |
+
+Estructura: `apps/api` (NestJS), `apps/web` (React + Vite), `packages/shared` (tipos y reglas compartidas) e `infra/` (Docker).
