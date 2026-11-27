@@ -1,0 +1,333 @@
+import { CheckIcon, CircleAlertIcon, CopyIcon, Share2Icon } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { PageHeader } from '@/components/page-header';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
+import { mensajeDeError } from '@/lib/api';
+import { useAgenda, useBases, type ServicioAgenda } from '@/lib/datos';
+import { hoyISO } from '@/lib/formato';
+import { cn } from '@/lib/utils';
+
+// ───────────── Armado del texto de la nota ─────────────
+
+const fmtFechaLarga = new Intl.DateTimeFormat('es-PE', {
+  weekday: 'long',
+  day: '2-digit',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** `Date` a medianoche UTC, estable para dar formato sin saltos de zona horaria. */
+function fechaUTC(iso: string): Date {
+  return new Date(`${iso}T00:00:00Z`);
+}
+
+/** «1 servicio» / «3 servicios», con su palabra en singular o plural. */
+function contar(n: number, singular: string, plural: string): string {
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
+function capitalizar(texto: string): string {
+  return texto ? texto.charAt(0).toUpperCase() + texto.slice(1) : texto;
+}
+
+/** Una cuadrilla con los servicios que tiene programados ese día. */
+interface GrupoCuadrilla {
+  id: number;
+  codigo: string;
+  nombre: string | null;
+  servicios: ServicioAgenda[];
+}
+
+/** Dentro de una cuadrilla: primero por hora (los sin hora al final), luego por instalación. */
+function ordenarServicios(a: ServicioAgenda, b: ServicioAgenda): number {
+  const horaA = a.horaProgramada ?? '99:99';
+  const horaB = b.horaProgramada ?? '99:99';
+  if (horaA !== horaB) return horaA.localeCompare(horaB);
+  return a.instalacion.numero.localeCompare(b.instalacion.numero);
+}
+
+/** Agrupa los servicios por cuadrilla y los ordena para que la nota salga estable. */
+function agruparPorCuadrilla(servicios: ServicioAgenda[]): GrupoCuadrilla[] {
+  const porCuadrilla = new Map<number, GrupoCuadrilla>();
+  for (const servicio of servicios) {
+    let grupo = porCuadrilla.get(servicio.cuadrillaId);
+    if (!grupo) {
+      grupo = {
+        id: servicio.cuadrillaId,
+        codigo: servicio.cuadrilla.codigo,
+        nombre: servicio.cuadrilla.nombre,
+        servicios: [],
+      };
+      porCuadrilla.set(servicio.cuadrillaId, grupo);
+    }
+    grupo.servicios.push(servicio);
+  }
+  const grupos = [...porCuadrilla.values()].sort((a, b) => a.codigo.localeCompare(b.codigo));
+  for (const grupo of grupos) grupo.servicios.sort(ordenarServicios);
+  return grupos;
+}
+
+/**
+ * Texto plano de la programación del día, listo para pegar en WhatsApp: encabezado con base
+ * y fecha, un resumen por cuadrilla (con cuántos servicios) y el detalle de cada servicio.
+ * Si no hay nada programado, el propio texto lo dice.
+ */
+export function construirNota(
+  servicios: ServicioAgenda[],
+  baseNombre: string,
+  fecha: string,
+): string {
+  const encabezado = [
+    `📋 Programación diaria — ${baseNombre || 'Base'}`,
+    `📅 ${capitalizar(fmtFechaLarga.format(fechaUTC(fecha)))}`,
+  ];
+
+  if (servicios.length === 0) {
+    return [...encabezado, '', 'Sin servicios programados para esta fecha.'].join('\n');
+  }
+
+  const grupos = agruparPorCuadrilla(servicios);
+  const lineas = [
+    ...encabezado,
+    '',
+    `Resumen: ${contar(servicios.length, 'servicio', 'servicios')} en ${contar(
+      grupos.length,
+      'cuadrilla',
+      'cuadrillas',
+    )}.`,
+  ];
+
+  for (const grupo of grupos) {
+    const nombreCuadrilla = grupo.nombre ? `${grupo.codigo} · ${grupo.nombre}` : grupo.codigo;
+    lineas.push('');
+    lineas.push(`👥 ${nombreCuadrilla} — ${contar(grupo.servicios.length, 'servicio', 'servicios')}`);
+    for (const servicio of grupo.servicios) {
+      const hora = servicio.horaProgramada ?? 'Sin hora';
+      lineas.push(`• ${hora} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`);
+      lineas.push(`   ${servicio.actividad.nombre} · OT ${servicio.ot} · Acta ${servicio.codigoActa}`);
+      const marcas: string[] = [];
+      if (servicio.coordinadoConCliente) marcas.push('🤝 Coordinado con cliente');
+      if (servicio.requiereHomologacion) marcas.push('🛡️ Requiere homologación');
+      if (marcas.length > 0) lineas.push(`   ${marcas.join(' · ')}`);
+    }
+  }
+
+  return lineas.join('\n');
+}
+
+// ───────────── Página ─────────────
+
+type EstadoCopia = 'inactivo' | 'ok' | 'error';
+
+export function PaginaNotaDiaria() {
+  const bases = useBases();
+  const basesLista = useMemo(() => bases.data ?? [], [bases.data]);
+
+  const [baseId, setBaseId] = useState<number | null>(null);
+  const [fecha, setFecha] = useState<string>(() => hoyISO());
+
+  const notaId = useId();
+
+  // La primera base permitida queda seleccionada por defecto (el backend ya filtra por permisos).
+  useEffect(() => {
+    const primera = basesLista[0];
+    if (baseId === null && primera) setBaseId(primera.id);
+  }, [baseId, basesLista]);
+
+  const agenda = useAgenda({ desde: fecha, hasta: fecha, baseId });
+  const servicios = useMemo(() => agenda.data ?? [], [agenda.data]);
+
+  const baseNombre = basesLista.find((base) => base.id === baseId)?.nombre ?? '';
+  const nota = useMemo(
+    () => construirNota(servicios, baseNombre, fecha),
+    [servicios, baseNombre, fecha],
+  );
+
+  // ── Copiar al portapapeles con confirmación accesible (región role="status") ──
+  const [estadoCopia, setEstadoCopia] = useState<EstadoCopia>('inactivo');
+  const [mensajeCopia, setMensajeCopia] = useState('');
+  const ultimoMensaje = useRef('');
+  const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (temporizador.current) clearTimeout(temporizador.current);
+    };
+  }, []);
+
+  function anunciar(texto: string) {
+    // VoiceOver ignora un mensaje idéntico al anterior: un espacio fino lo diferencia sin leerse.
+    let mensaje = texto;
+    if (mensaje === ultimoMensaje.current) mensaje += '\u00A0';
+    ultimoMensaje.current = mensaje;
+    setMensajeCopia(mensaje);
+  }
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(nota);
+      setEstadoCopia('ok');
+      anunciar('Copiado');
+    } catch {
+      // El portapapeles puede estar denegado o sin contexto seguro: también lo avisamos.
+      setEstadoCopia('error');
+      anunciar('No se pudo copiar');
+    }
+    if (temporizador.current) clearTimeout(temporizador.current);
+    temporizador.current = setTimeout(() => {
+      setEstadoCopia('inactivo');
+      setMensajeCopia('');
+      ultimoMensaje.current = '';
+    }, 2500);
+  }
+
+  // ── Compartir: Web Share API si existe; si no, enlace a WhatsApp ──
+  const compartirNativo =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const waHref = useMemo(() => `https://wa.me/?text=${encodeURIComponent(nota)}`, [nota]);
+
+  async function compartir() {
+    try {
+      await navigator.share({ title: `Programación — ${baseNombre}`, text: nota });
+    } catch {
+      // El usuario canceló el diálogo nativo o no se pudo compartir: sin acción.
+    }
+  }
+
+  const sinBases = !bases.isLoading && basesLista.length === 0;
+  const cargando = bases.isLoading || agenda.isLoading;
+  const error = bases.isError ? bases.error : agenda.isError ? agenda.error : null;
+  const vacio = !cargando && !error && baseId !== null && servicios.length === 0;
+
+  return (
+    <>
+      <PageHeader
+        titulo="Nota diaria"
+        descripcion="Genera el texto de la programación del día, por base, para copiarlo o compartirlo por WhatsApp."
+      />
+
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor="nota-base">Base</Label>
+          <Select
+            value={baseId === null ? '' : String(baseId)}
+            onValueChange={(valor) => setBaseId(Number(valor))}
+            disabled={basesLista.length === 0}
+          >
+            <SelectTrigger id="nota-base" size="sm" className="w-44" aria-label="Base">
+              <SelectValue placeholder="Elige la base" />
+            </SelectTrigger>
+            <SelectContent>
+              {basesLista.map((base) => (
+                <SelectItem key={base.id} value={String(base.id)}>
+                  {base.nombre}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="grid gap-1.5">
+          <Label htmlFor="nota-fecha">Fecha</Label>
+          <Input
+            id="nota-fecha"
+            type="date"
+            value={fecha}
+            onChange={(evento) => setFecha(evento.target.value || hoyISO())}
+            className="w-44"
+          />
+        </div>
+
+        <Button variant="outline" size="sm" onClick={() => setFecha(hoyISO())}>
+          Hoy
+        </Button>
+      </div>
+
+      {error ? (
+        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          {mensajeDeError(error)}
+        </div>
+      ) : cargando ? (
+        <Skeleton className="h-72 w-full" />
+      ) : sinBases ? (
+        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
+          Tu usuario no tiene bases asignadas para ver la programación.
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {vacio ? (
+            <div
+              role="status"
+              className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
+            >
+              No hay servicios programados el {capitalizar(fmtFechaLarga.format(fechaUTC(fecha)))}
+              {baseNombre ? ` en ${baseNombre}` : ''}. Igual puedes copiar la nota: avisa que el día
+              está libre.
+            </div>
+          ) : null}
+
+          <div className="grid gap-1.5">
+            <Label htmlFor={notaId}>Nota para WhatsApp</Label>
+            <Textarea
+              id={notaId}
+              readOnly
+              spellCheck={false}
+              value={nota}
+              rows={12}
+              className="max-h-[65vh] overflow-auto font-mono text-sm leading-relaxed"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Acciones de la nota">
+            <Button type="button" onClick={() => void copiar()}>
+              {estadoCopia === 'ok' ? (
+                <CheckIcon aria-hidden="true" />
+              ) : (
+                <CopyIcon aria-hidden="true" />
+              )}
+              Copiar
+            </Button>
+
+            {compartirNativo ? (
+              <Button type="button" variant="outline" onClick={() => void compartir()}>
+                <Share2Icon aria-hidden="true" />
+                Compartir
+              </Button>
+            ) : (
+              <Button asChild variant="outline">
+                <a href={waHref} target="_blank" rel="noopener noreferrer">
+                  <Share2Icon aria-hidden="true" />
+                  Compartir por WhatsApp
+                </a>
+              </Button>
+            )}
+
+            {/* La región viva es la confirmación visible y la que anuncian los lectores de pantalla. */}
+            <span
+              role="status"
+              aria-live="polite"
+              className={cn(
+                'inline-flex items-center gap-1 text-sm font-medium transition-opacity',
+                estadoCopia === 'inactivo' ? 'opacity-0' : 'opacity-100',
+                estadoCopia === 'error' ? 'text-error' : 'text-primary',
+              )}
+            >
+              {estadoCopia === 'ok' ? (
+                <CheckIcon aria-hidden="true" className="size-4" />
+              ) : estadoCopia === 'error' ? (
+                <CircleAlertIcon aria-hidden="true" className="size-4" />
+              ) : null}
+              {mensajeCopia}
+            </span>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

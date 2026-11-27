@@ -1,0 +1,114 @@
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  redirect,
+  type RouterHistory,
+} from '@tanstack/react-router';
+import type { ReactNode } from 'react';
+import { AppShell } from '@/layouts/app-shell';
+import { obtenerSesion } from '@/lib/sesion';
+import { PaginaLogin } from '@/pages/login';
+import { PaginaBitacora } from '@/pages/admin/bitacora';
+import { PaginaUsuarios } from '@/pages/admin/usuarios';
+import { PaginaActividades } from '@/pages/maestros/actividades';
+import { PaginaCatalogos } from '@/pages/maestros/catalogos';
+import { PaginaCuadrillas } from '@/pages/maestros/cuadrillas';
+import { PaginaInstalaciones } from '@/pages/maestros/instalaciones';
+import { PaginaMateriales } from '@/pages/maestros/materiales';
+import { PaginaParametros } from '@/pages/maestros/parametros';
+import { PaginaTipoCambio } from '@/pages/maestros/tipo-de-cambio';
+import { PaginaInicio } from '@/pages/inicio';
+import { NoEncontrada } from '@/pages/no-encontrada';
+import { PaginaProgramacion } from '@/pages/programacion/gantt';
+import { PaginaNotaDiaria } from '@/pages/programacion/nota';
+import { PaginaBolsa } from '@/pages/servicios/bolsa';
+import { PaginaPrevalorizacion } from '@/pages/servicios/prevalorizacion';
+
+const rutaRaiz = createRootRoute({ component: Outlet, notFoundComponent: NoEncontrada });
+
+const rutaLogin = createRoute({
+  getParentRoute: () => rutaRaiz,
+  path: '/login',
+  validateSearch: (busqueda: Record<string, unknown>): { redirect?: string } =>
+    typeof busqueda.redirect === 'string' ? { redirect: busqueda.redirect } : {},
+  beforeLoad: () => {
+    if (obtenerSesion().usuario) throw redirect({ to: '/' });
+  },
+  component: function RutaLogin() {
+    const { redirect: destino } = rutaLogin.useSearch();
+    return <PaginaLogin destino={destino} />;
+  },
+});
+
+/** Todo lo que cuelga de aquí exige sesión: sin ella se va a `/login` y luego se vuelve. */
+const rutaApp = createRoute({
+  getParentRoute: () => rutaRaiz,
+  id: 'app',
+  beforeLoad: ({ location }) => {
+    if (!obtenerSesion().usuario) {
+      throw redirect({
+        to: '/login',
+        search: location.href === '/' ? {} : { redirect: location.href },
+      });
+    }
+  },
+  component: AppShell,
+});
+
+/** Ruta con una pantalla real. */
+function pantalla<TRuta extends string>(path: TRuta, Componente: () => ReactNode) {
+  return createRoute({ getParentRoute: () => rutaApp, path, component: Componente });
+}
+
+/**
+ * Ficha de prevalorización de un servicio concreto. El id viaja en la ruta
+ * (`/servicios/123/prevalorizacion`); se llega desde la bolsa, no desde el menú.
+ */
+const rutaPrevalorizacion = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/servicios/$servicioId/prevalorizacion',
+  component: function RutaPrevalorizacion() {
+    const { servicioId } = rutaPrevalorizacion.useParams();
+    return <PaginaPrevalorizacion servicioId={Number(servicioId)} />;
+  },
+});
+
+const arbolDeRutas = rutaRaiz.addChildren([
+  rutaLogin,
+  rutaApp.addChildren([
+    pantalla('/', PaginaInicio),
+    pantalla('/servicios', PaginaBolsa),
+    // Parte del flujo de servicios: no tiene entrada propia en el menú.
+    rutaPrevalorizacion,
+    pantalla('/programacion', PaginaProgramacion),
+    pantalla('/programacion/nota', PaginaNotaDiaria),
+    pantalla('/maestros/instalaciones', PaginaInstalaciones),
+    pantalla('/maestros/cuadrillas', PaginaCuadrillas),
+    pantalla('/maestros/actividades', PaginaActividades),
+    pantalla('/maestros/materiales', PaginaMateriales),
+    pantalla('/maestros/catalogos', PaginaCatalogos),
+    pantalla('/maestros/parametros', PaginaParametros),
+    pantalla('/maestros/tipo-de-cambio', PaginaTipoCambio),
+    pantalla('/admin/usuarios', PaginaUsuarios),
+    pantalla('/admin/bitacora', PaginaBitacora),
+  ]),
+]);
+
+export function crearRouter(opciones: { history?: RouterHistory } = {}) {
+  return createRouter({
+    routeTree: arbolDeRutas,
+    history: opciones.history,
+    defaultPreload: 'intent',
+    scrollRestoration: true,
+  });
+}
+
+export type RouterApp = ReturnType<typeof crearRouter>;
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: RouterApp;
+  }
+}
