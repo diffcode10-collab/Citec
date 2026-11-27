@@ -9,7 +9,18 @@ Sistema web para CITEC SERVICES PERU S.A.C. (servicios de mantenimiento de GLP p
 
 ## Ramas
 
-`dev` (desarrollo) → `test` (validación del cliente) → `main` (producción). Se trabaja en ramas `feature/...` que salen de `dev`. Nunca hacer commit directo en `test` ni en `main`. Detalle en `docs/10-flujo-de-ramas-y-ambientes.md`.
+`dev` (desarrollo) → `test` (validación del cliente) → `main` (producción). Se trabaja en ramas `feat/<CODIGO>-...` (o `fix/<CODIGO>-...`) que salen de `dev`. Nunca hacer commit directo en `test` ni en `main`: no hay protección en GitHub (cuenta gratuita), solo la convención y el hook `.githooks/pre-push` (activar con `git config core.hooksPath .githooks`). No usar `ALLOW_PROTECTED_PUSH` sin pedido explícito del usuario. Detalle en `docs/10-flujo-de-ramas-y-ambientes.md`.
+
+## Portal DIFFCODE (backlog y avance)
+
+El repo está vinculado a portal.diffcode.com.pe. Antes de tocar el backlog, usa la skill `backlog-diffcode`.
+
+- **Backlog:** vive en `.diffcode/backlog.json`. El portal lo lee en cada push a la rama principal y crea o actualiza las tareas (check «diffcode/backlog» en el commit). Un campo desconocido o un error rechaza todo el archivo: valida el JSON antes del commit.
+- **Códigos:** `REQ-nnn` es la identidad del requerimiento; nunca se cambia ni se reutiliza. Uno nuevo toma el siguiente número libre. El prefijo `T-` es del portal: no usarlo.
+- `estado`, fechas y responsable solo valen al crear la tarea; después los maneja el tablero. Quitar un requerimiento no lo borra en el portal. Sin contraseñas, tokens ni datos personales.
+- **Una tarea por rama:** `feat/<CODIGO>-<descripcion-corta>` o `fix/<CODIGO>-...`. Commits con el código (`REQ-004: valida la contraseña`). El título del PR empieza con el código (`REQ-004: inicio de sesión`). Sin código, el portal no mueve nada.
+- Antes de empezar una tarea, confirma que su código existe en el backlog; si no, pregunta.
+- **Nunca validar:** «Validado» lo marca Gerencia en el portal. No intentes avanzar ni validar tareas editando el backlog.
 
 ## Skills de frontend
 

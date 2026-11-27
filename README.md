@@ -19,14 +19,21 @@ Lo desarrolla **DIFFCODE S.A.C.** bajo el contrato DC-CONT-2026-CITEC-01 (Fase 1
 | [docs/09-consultas-para-citec.md](docs/09-consultas-para-citec.md) | **Para enviar al cliente:** información pendiente y preguntas cerradas, con la referencia de cada dato |
 | [docs/10-flujo-de-ramas-y-ambientes.md](docs/10-flujo-de-ramas-y-ambientes.md) | Ramas `dev` → `test` → `main` y sus ambientes |
 | [docs/11-skills-de-frontend.md](docs/11-skills-de-frontend.md) | Skills de frontend elegidas y su reparto por pantalla |
+| [docs/12-paleta-de-colores.md](docs/12-paleta-de-colores.md) | Paleta de la marca, tokens de interfaz y colores de estado validados |
 
 ## Ramas
 
 | Rama | Uso |
 |---|---|
-| `dev` | Desarrollo. Las ramas `feature/...` salen de aquí y vuelven aquí |
+| `dev` | Desarrollo. Las ramas `feat/<CODIGO>-...` salen de aquí y vuelven aquí |
 | `test` | Lo que CITEC está validando (ambiente de pruebas) |
 | `main` | Producción. Solo entra lo validado por CITEC |
+
+Al clonar, activa el hook que bloquea el push directo a `main` y `test`:
+
+```powershell
+git config core.hooksPath .githooks
+```
 
 ## Política del repositorio
 

@@ -20,6 +20,9 @@
 informacioncitec/
 PROYECTO OPERACIONES CITEC/
 video de la primera reunion/
+video de la segunda reunion/
+*.MP3
+*.MP4
 
 # Transcripciones / extracciones intermedias
 _extract/
