@@ -1,0 +1,133 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Module,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { ZodPipe } from '../comun/zod.pipe.js';
+import { TarifarioModule } from '../tarifario/tarifario.module.js';
+import { ActividadesService } from './actividades.service.js';
+import {
+  CambioEstado,
+  cambioEstado,
+  ConsultaSugerencias,
+  consultaSugerencias,
+  CrearActividad,
+  crearActividad,
+  EditarActividad,
+  editarActividad,
+  EditarVinculo,
+  editarVinculo,
+  FiltroActividades,
+  filtroActividades,
+  VincularPartida,
+  vincularPartida,
+} from './esquemas.js';
+
+@Controller('actividades')
+export class ActividadesController {
+  constructor(private readonly actividades: ActividadesService) {}
+
+  @Get()
+  listar(@Query(new ZodPipe(filtroActividades)) filtro: FiltroActividades) {
+    return this.actividades.listar(filtro);
+  }
+
+  @Get(':id')
+  obtener(@Param('id', ParseIntPipe) id: number) {
+    return this.actividades.obtener(id);
+  }
+
+  @Get(':id/sugerencias')
+  sugerencias(
+    @Param('id', ParseIntPipe) id: number,
+    @Query(new ZodPipe(consultaSugerencias)) consulta: ConsultaSugerencias,
+  ) {
+    return this.actividades.sugerencias(id, consulta.capacidadGal);
+  }
+
+  @Post()
+  @Roles(...ROLES_ADMIN)
+  crear(
+    @Body(new ZodPipe(crearActividad)) datos: CrearActividad,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.crear(datos, autor);
+  }
+
+  @Patch(':id')
+  @Roles(...ROLES_ADMIN)
+  editar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(editarActividad)) datos: EditarActividad,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.editar(id, datos, autor);
+  }
+
+  @Post(':id/inactivar')
+  @Roles(...ROLES_ADMIN)
+  inactivar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(cambioEstado)) datos: CambioEstado,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.cambiarEstado(id, false, datos.motivo, autor);
+  }
+
+  @Post(':id/activar')
+  @Roles(...ROLES_ADMIN)
+  activar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(cambioEstado)) datos: CambioEstado,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.cambiarEstado(id, true, datos.motivo, autor);
+  }
+
+  // ── Ayuda memoria: partidas sugeridas por actividad ──
+
+  @Post(':id/partidas')
+  @Roles(...ROLES_ADMIN)
+  agregarPartida(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(vincularPartida)) datos: VincularPartida,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.agregarPartida(id, datos, autor);
+  }
+
+  @Patch('partidas/:vinculoId')
+  @Roles(...ROLES_ADMIN)
+  editarVinculo(
+    @Param('vinculoId', ParseIntPipe) vinculoId: number,
+    @Body(new ZodPipe(editarVinculo)) datos: EditarVinculo,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.editarVinculo(vinculoId, datos, autor);
+  }
+
+  @Post('partidas/:vinculoId/quitar')
+  @Roles(...ROLES_ADMIN)
+  quitarPartida(
+    @Param('vinculoId', ParseIntPipe) vinculoId: number,
+    @Body(new ZodPipe(cambioEstado)) datos: CambioEstado,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.quitarPartida(vinculoId, datos.motivo, autor);
+  }
+}
+
+@Module({
+  imports: [TarifarioModule],
+  controllers: [ActividadesController],
+  providers: [ActividadesService],
+  exports: [ActividadesService],
+})
+export class ActividadesModule {}

@@ -2,12 +2,43 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import argon2 from 'argon2';
 import cookieParser from 'cookie-parser';
+import ExcelJS from 'exceljs';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
-import { Rol } from '../src/generated/prisma/enums.js';
+import { Rol, TipoCatalogo } from '../src/generated/prisma/enums.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
 export const CLAVE_PRUEBA = 'clave-de-prueba-123';
+
+let secuencia = 0;
+
+/** Código único por ejecución (la BD de pruebas se comparte entre archivos y corridas). */
+export function unico(prefijo: string): string {
+  return `${prefijo}-${Date.now().toString(36)}-${secuencia++}`;
+}
+
+/** Crea un valor de catálogo y devuelve su id. */
+export async function crearItemCatalogo(
+  prisma: PrismaService,
+  tipo: TipoCatalogo,
+  nombre: string,
+  codigo = unico('cat'),
+): Promise<number> {
+  const item = await prisma.catalogoItem.create({ data: { tipo, codigo, nombre } });
+  return item.id;
+}
+
+/** Arma un .xlsx en memoria (cabecera + filas) para probar las importaciones. */
+export async function construirXlsx(
+  columnas: readonly string[],
+  filas: (string | number | null)[][],
+): Promise<Buffer> {
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet('Datos');
+  hoja.addRow([...columnas]);
+  for (const fila of filas) hoja.addRow(fila.map((valor) => valor ?? ''));
+  return Buffer.from((await libro.xlsx.writeBuffer()) as unknown as ArrayBuffer);
+}
 
 /** Levanta la aplicación completa igual que en `main.ts`, con el prefijo `/api`. */
 export async function crearApp(): Promise<{ app: INestApplication; prisma: PrismaService }> {

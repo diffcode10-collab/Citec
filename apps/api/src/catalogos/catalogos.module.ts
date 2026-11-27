@@ -1,0 +1,326 @@
+import {
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  Injectable,
+  Module,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { BitacoraService } from '../bitacora/bitacora.service.js';
+import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { ZodPipe } from '../comun/zod.pipe.js';
+import { TipoCatalogo } from '../generated/prisma/enums.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+/** Nombre legible de cada catálogo, en el orden en que se muestran. */
+export const NOMBRES_CATALOGO: Record<TipoCatalogo, string> = {
+  CODIGO_SERVICIO: 'Códigos de servicio (código de acta)',
+  ACTIVO_ACTA: 'Activos del acta',
+  TIPO_INSTALACION: 'Tipos de instalación',
+  TIPO_TANQUE: 'Tipos de tanque',
+  CARGO_PERSONAL: 'Cargos del personal',
+  FAMILIA_MATERIAL: 'Familias de materiales',
+  TIPO_OTRO: 'Tipos de otros costos',
+  TIPO_DOCUMENTO: 'Tipos de documento de sustento',
+  MOTIVO_REPROGRAMACION: 'Motivos de reprogramación',
+  MOTIVO_CANCELACION: 'Motivos de cancelación',
+  MOTIVO_REASIGNACION: 'Motivos de reasignación',
+  MOTIVO_ANULACION: 'Motivos de anulación',
+  MOTIVO_ADICIONAL: 'Motivos de adicional',
+  MOTIVO_DIFERENCIA: 'Motivos de diferencia',
+  MOTIVO_OBSERVACION: 'Motivos de observación',
+};
+
+const tipoCatalogo = z
+  .string()
+  .transform((v) => v.trim().toUpperCase())
+  .pipe(z.enum(TipoCatalogo, 'El tipo de catálogo no existe'));
+
+const codigo = z
+  .string()
+  .trim()
+  .min(1, 'Indica el código')
+  .max(30, 'El código admite hasta 30 caracteres')
+  .regex(/^[a-z0-9_-]+$/i, 'Solo letras sin tilde, números, guion y guion bajo')
+  .transform((v) => v.toUpperCase());
+
+const crearItem = z.object({
+  codigo,
+  nombre: z.string().trim().min(1, 'Indica el nombre').max(160),
+  descripcion: z.string().trim().max(500).nullish(),
+  orden: z.number().int().min(0).max(9999).optional(),
+});
+
+const editarItem = crearItem.partial();
+
+const consultaItems = z.object({
+  activo: z
+    .enum(['true', 'false'], 'Usa true o false')
+    .transform((v) => v === 'true')
+    .optional(),
+});
+
+const cambioEstado = z.object({ motivo: z.string().trim().min(3, 'Indica el motivo').max(300) });
+
+/** Relaciones que indican que un valor del catálogo ya se usó en algún registro. */
+const usos = {
+  instalacionesTipo: true,
+  tanquesTipo: true,
+  personasCargo: true,
+  materialesFamilia: true,
+  actividadesCodigo: true,
+  actividadesActivo: true,
+  serviciosCodigo: true,
+  serviciosActivo: true,
+  historialMotivo: true,
+  lineasTipoOtro: true,
+  archivosTipo: true,
+  adicionalesMotivo: true,
+  diferenciasMotivo: true,
+} as const;
+
+const seleccion = {
+  id: true,
+  tipo: true,
+  codigo: true,
+  nombre: true,
+  descripcion: true,
+  orden: true,
+  activo: true,
+  creadoEn: true,
+} as const;
+
+@Injectable()
+export class CatalogosService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly bitacora: BitacoraService,
+  ) {}
+
+  async tipos() {
+    const conteos = await this.prisma.catalogoItem.groupBy({
+      by: ['tipo', 'activo'],
+      _count: { _all: true },
+    });
+    return (Object.keys(NOMBRES_CATALOGO) as TipoCatalogo[]).map((tipo) => {
+      const delTipo = conteos.filter((c) => c.tipo === tipo);
+      const contar = (filas: typeof conteos) => filas.reduce((s, c) => s + c._count._all, 0);
+      return {
+        tipo,
+        nombre: NOMBRES_CATALOGO[tipo],
+        cantidad: contar(delTipo),
+        activos: contar(delTipo.filter((c) => c.activo)),
+      };
+    });
+  }
+
+  async items(tipo: TipoCatalogo, activo?: boolean) {
+    const filas = await this.prisma.catalogoItem.findMany({
+      where: { tipo, activo },
+      select: { ...seleccion, _count: { select: usos } },
+      orderBy: [{ orden: 'asc' }, { nombre: 'asc' }],
+    });
+    return filas.map(({ _count, ...item }) => ({
+      ...item,
+      enUso: Object.values(_count).some((n) => n > 0),
+    }));
+  }
+
+  async crear(tipo: TipoCatalogo, datos: z.infer<typeof crearItem>, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const existe = await tx.catalogoItem.findUnique({
+        where: { tipo_codigo: { tipo, codigo: datos.codigo } },
+      });
+      if (existe) {
+        throw new ConflictException(`Ya existe el código ${datos.codigo} en este catálogo`);
+      }
+      // Sin orden explícito, el valor nuevo va al final de la lista.
+      const ultimo = await tx.catalogoItem.aggregate({ where: { tipo }, _max: { orden: true } });
+      const creado = await tx.catalogoItem.create({
+        data: {
+          tipo,
+          codigo: datos.codigo,
+          nombre: datos.nombre,
+          descripcion: datos.descripcion || null,
+          orden: datos.orden ?? (ultimo._max.orden ?? -1) + 1,
+        },
+        select: seleccion,
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'CatalogoItem',
+          entidadId: creado.id,
+          accion: 'CREAR',
+          despues: creado,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return { ...creado, enUso: false };
+    });
+  }
+
+  async editar(id: number, datos: z.infer<typeof editarItem>, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const actual = await tx.catalogoItem.findUnique({
+        where: { id },
+        select: { ...seleccion, _count: { select: usos } },
+      });
+      if (!actual) throw new NotFoundException('No se encontró el valor del catálogo');
+      const { _count, ...antes } = actual;
+      const enUso = Object.values(_count).some((n) => n > 0);
+
+      if (datos.codigo !== undefined && datos.codigo !== antes.codigo) {
+        if (enUso) {
+          throw new ConflictException(
+            'El código no se puede cambiar porque el valor ya está en uso. Inactívalo y crea uno nuevo',
+          );
+        }
+        const repetido = await tx.catalogoItem.findUnique({
+          where: { tipo_codigo: { tipo: antes.tipo, codigo: datos.codigo } },
+        });
+        if (repetido) {
+          throw new ConflictException(`Ya existe el código ${datos.codigo} en este catálogo`);
+        }
+      }
+
+      const despues = await tx.catalogoItem.update({
+        where: { id },
+        data: {
+          codigo: datos.codigo,
+          nombre: datos.nombre,
+          orden: datos.orden,
+          ...(datos.descripcion !== undefined && { descripcion: datos.descripcion || null }),
+        },
+        select: seleccion,
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'CatalogoItem',
+          entidadId: id,
+          accion: 'EDITAR',
+          antes,
+          despues,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return { ...despues, enUso };
+    });
+  }
+
+  async cambiarEstado(id: number, activo: boolean, motivo: string, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const antes = await tx.catalogoItem.findUnique({ where: { id }, select: seleccion });
+      if (!antes) throw new NotFoundException('No se encontró el valor del catálogo');
+      const despues = await tx.catalogoItem.update({
+        where: { id },
+        data: { activo },
+        select: seleccion,
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'CatalogoItem',
+          entidadId: id,
+          accion: activo ? 'ACTIVAR' : 'INACTIVAR',
+          antes: { activo: antes.activo },
+          despues: { activo },
+          motivo,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return despues;
+    });
+  }
+
+  bases() {
+    return this.prisma.base.findMany({
+      where: { activo: true },
+      select: { id: true, codigo: true, nombre: true },
+      orderBy: { id: 'asc' },
+    });
+  }
+}
+
+@Controller('catalogos')
+export class CatalogosController {
+  constructor(private readonly catalogos: CatalogosService) {}
+
+  @Get()
+  tipos() {
+    return this.catalogos.tipos();
+  }
+
+  @Get(':tipo')
+  items(
+    @Param('tipo', new ZodPipe(tipoCatalogo)) tipo: TipoCatalogo,
+    @Query(new ZodPipe(consultaItems)) consulta: z.infer<typeof consultaItems>,
+  ) {
+    return this.catalogos.items(tipo, consulta.activo);
+  }
+
+  @Patch('items/:id')
+  @Roles(...ROLES_ADMIN)
+  editar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(editarItem)) datos: z.infer<typeof editarItem>,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.catalogos.editar(id, datos, autor);
+  }
+
+  @Post('items/:id/inactivar')
+  @Roles(...ROLES_ADMIN)
+  inactivar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(cambioEstado)) datos: z.infer<typeof cambioEstado>,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.catalogos.cambiarEstado(id, false, datos.motivo, autor);
+  }
+
+  @Post('items/:id/activar')
+  @Roles(...ROLES_ADMIN)
+  activar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(cambioEstado)) datos: z.infer<typeof cambioEstado>,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.catalogos.cambiarEstado(id, true, datos.motivo, autor);
+  }
+
+  @Post(':tipo')
+  @Roles(...ROLES_ADMIN)
+  crear(
+    @Param('tipo', new ZodPipe(tipoCatalogo)) tipo: TipoCatalogo,
+    @Body(new ZodPipe(crearItem)) datos: z.infer<typeof crearItem>,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.catalogos.crear(tipo, datos, autor);
+  }
+}
+
+@Controller('bases')
+export class BasesController {
+  constructor(private readonly catalogos: CatalogosService) {}
+
+  @Get()
+  listar() {
+    return this.catalogos.bases();
+  }
+}
+
+@Module({
+  controllers: [CatalogosController, BasesController],
+  providers: [CatalogosService],
+  exports: [CatalogosService],
+})
+export class CatalogosModule {}

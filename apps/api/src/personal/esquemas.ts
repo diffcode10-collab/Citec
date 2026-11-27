@@ -1,0 +1,91 @@
+import { z } from 'zod';
+
+/** Texto opcional: recorta espacios y convierte el vacío en `null`. */
+const textoOpcional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Máximo ${max} caracteres`)
+    .transform((v) => (v === '' ? null : v))
+    .nullish();
+
+/** Fecha sin hora (`AAAA-MM-DD`), o `null` para quitarla. */
+const fechaOpcional = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Usa el formato AAAA-MM-DD')
+  .refine((v) => {
+    const fecha = new Date(`${v}T00:00:00.000Z`);
+    return !Number.isNaN(fecha.getTime()) && fecha.toISOString().slice(0, 10) === v;
+  }, 'La fecha no es válida')
+  .transform((v) => new Date(`${v}T00:00:00.000Z`))
+  .nullish();
+
+const id = z.number().int().positive();
+const idConsulta = z.coerce.number().int().positive().optional();
+const booleanoConsulta = z
+  .enum(['true', 'false'], 'Usa true o false')
+  .transform((v) => v === 'true')
+  .optional();
+
+export const cambioEstado = z.object({
+  motivo: z.string().trim().min(3, 'Indica el motivo').max(300),
+});
+export type CambioEstado = z.infer<typeof cambioEstado>;
+
+// ── Personas ──
+
+export const crearPersona = z.object({
+  nombres: z.string().trim().min(2, 'Indica los nombres').max(120),
+  apellidos: z.string().trim().min(2, 'Indica los apellidos').max(120),
+  documento: textoOpcional(20),
+  telefono: textoOpcional(30),
+  cargoId: id.nullish(),
+  baseId: id,
+  sctrVence: fechaOpcional,
+  examenMedicoVence: fechaOpcional,
+  induccionVence: fechaOpcional,
+});
+export type CrearPersona = z.infer<typeof crearPersona>;
+
+export const editarPersona = crearPersona.partial();
+export type EditarPersona = z.infer<typeof editarPersona>;
+
+export const filtroPersonas = z.object({
+  baseId: idConsulta,
+  activo: booleanoConsulta,
+  q: z.string().trim().max(100).optional(),
+});
+export type FiltroPersonas = z.infer<typeof filtroPersonas>;
+
+// ── Cuadrillas ──
+
+export const crearCuadrilla = z.object({
+  codigo: z
+    .string()
+    .trim()
+    .min(1, 'Indica el código')
+    .max(20)
+    .transform((v) => v.toUpperCase()),
+  nombre: textoOpcional(80),
+  baseId: id,
+  liderId: id.nullish(),
+  placaUnidad: textoOpcional(15),
+  personaIds: z.array(id).default([]),
+});
+export type CrearCuadrilla = z.infer<typeof crearCuadrilla>;
+
+/** La base de una cuadrilla no se cambia: sus integrantes pertenecen a ella. */
+export const editarCuadrilla = z.object({
+  codigo: crearCuadrilla.shape.codigo.optional(),
+  nombre: textoOpcional(80),
+  liderId: id.nullish(),
+  placaUnidad: textoOpcional(15),
+  personaIds: z.array(id).optional(),
+});
+export type EditarCuadrilla = z.infer<typeof editarCuadrilla>;
+
+export const filtroCuadrillas = z.object({
+  baseId: idConsulta,
+  activo: booleanoConsulta,
+});
+export type FiltroCuadrillas = z.infer<typeof filtroCuadrillas>;
