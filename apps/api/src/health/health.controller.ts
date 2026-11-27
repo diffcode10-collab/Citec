@@ -1,6 +1,8 @@
 import { Controller, Get } from '@nestjs/common';
+import { Publico } from '../comun/sesion.js';
 import { BASES } from '@citec/shared';
 
+@Publico()
 @Controller('health')
 export class HealthController {
   @Get()

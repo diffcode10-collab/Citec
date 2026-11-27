@@ -1,0 +1,65 @@
+import {
+  createParamDecorator,
+  ExecutionContext,
+  ForbiddenException,
+  SetMetadata,
+} from '@nestjs/common';
+import { Rol } from '../generated/prisma/enums.js';
+
+/** Usuario autenticado, tal como viaja en el token de acceso. */
+export interface UsuarioSesion {
+  id: number;
+  usuario: string;
+  nombre: string;
+  rol: Rol;
+  /** Bases asignadas (ids y códigos). Los roles globales ven todas igualmente. */
+  baseIds: number[];
+  bases: string[];
+}
+
+export const CLAVE_PUBLICO = 'publico';
+/** Marca una ruta que no exige sesión (login, refresh, health). */
+export const Publico = () => SetMetadata(CLAVE_PUBLICO, true);
+
+export const CLAVE_ROLES = 'roles';
+/** Restringe la ruta a los roles indicados. Sin este decorador basta con tener sesión. */
+export const Roles = (...roles: Rol[]) => SetMetadata(CLAVE_ROLES, roles);
+
+/** Inyecta el usuario autenticado en el controlador. */
+export const UsuarioActual = createParamDecorator(
+  (_data: unknown, contexto: ExecutionContext): UsuarioSesion =>
+    contexto.switchToHttp().getRequest().usuario,
+);
+
+/** Roles que ven y operan las tres bases. */
+export const ROLES_GLOBALES: Rol[] = [Rol.GERENCIA, Rol.COORDINACION, Rol.ADMINISTRACION];
+
+/** Roles que administran maestros, parámetros y usuarios. */
+export const ROLES_ADMIN: Rol[] = [Rol.GERENCIA, Rol.COORDINACION];
+
+/** Roles que registran y editan la operación diaria. */
+export const ROLES_OPERACION: Rol[] = [
+  Rol.GERENCIA,
+  Rol.COORDINACION,
+  Rol.SUPERVISOR,
+  Rol.ANALISTA,
+];
+
+export function esGlobal(usuario: UsuarioSesion): boolean {
+  return ROLES_GLOBALES.includes(usuario.rol);
+}
+
+/**
+ * Filtro de Prisma por base para listados: `where: { ...filtroBase(usuario) }`.
+ * Los roles globales no filtran; el resto solo ve sus bases.
+ */
+export function filtroBase(usuario: UsuarioSesion): { baseId?: { in: number[] } } {
+  return esGlobal(usuario) ? {} : { baseId: { in: usuario.baseIds } };
+}
+
+/** Lanza 403 si el usuario no puede operar sobre la base indicada. */
+export function exigirBase(usuario: UsuarioSesion, baseId: number): void {
+  if (!esGlobal(usuario) && !usuario.baseIds.includes(baseId)) {
+    throw new ForbiddenException('No tienes permiso sobre esta base');
+  }
+}
