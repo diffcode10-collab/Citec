@@ -94,6 +94,53 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .expect(409);
   });
 
+  it('la edición queda en el historial solo con los campos que cambiaron', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const creado = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        ot: '60000091',
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/api/servicios/${creado.body.id}`)
+      .set(coordinacion.auth)
+      .send({ fechaLimite: '2027-01-10', indicaciones: 'Llevar escalera' })
+      .expect(200);
+
+    const detalle = await request(app.getHttpServer())
+      .get(`/api/servicios/${creado.body.id}`)
+      .set(coordinacion.auth)
+      .expect(200);
+    const edicion = detalle.body.historial.find((h: { tipo: string }) => h.tipo === 'EDICION');
+    expect(Object.keys(edicion.despues).sort()).toEqual(['fechaLimite', 'indicaciones']);
+    expect(edicion.antes.fechaLimite).toContain('2026-12-31');
+    expect(detalle.body).toHaveProperty('horaProgramada');
+  });
+
+  it('no registra servicios en una instalación inactiva', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    await prisma.instalacion.update({ where: { id: e.instalacionId }, data: { activo: false } });
+
+    await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        ot: '60000092',
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(400);
+  });
+
   it('respeta el permiso de base al registrar', async () => {
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
     const e = await escenario(bases.CTS);

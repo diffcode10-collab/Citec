@@ -99,6 +99,7 @@ export const ETIQUETA_HOMOLOGACION: Record<EstadoHomologacion, string> = {
 
 export const ETIQUETA_HISTORIAL: Record<string, string> = {
   CREACION: 'Registro',
+  EDICION: 'Edición de datos',
   CAMBIO_ESTADO: 'Cambio de estado',
   PROGRAMACION: 'Programación',
   REPROGRAMACION: 'Reprogramación',

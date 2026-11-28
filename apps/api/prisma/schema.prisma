@@ -67,6 +67,7 @@ enum EstadoHomologacion {
 
 enum TipoHistorial {
   CREACION
+  EDICION
   CAMBIO_ESTADO
   PROGRAMACION
   REPROGRAMACION

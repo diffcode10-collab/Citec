@@ -51,6 +51,14 @@ const seleccionDetalle = {
   indicaciones: true,
   observaciones: true,
   motivoAnulacion: true,
+  horaProgramada: true,
+  duracionHoras: true,
+  prioridad: true,
+  coordinadoConCliente: true,
+  inicioReal: true,
+  culminadoEn: true,
+  valorizadoEn: true,
+  fueraDePlazo: true,
   creadoEn: true,
   actualizadoEn: true,
   tanque: { select: { id: true, serie: true, capacidadGal: true } },
@@ -90,9 +98,20 @@ export class ServiciosService {
     return this.prisma.$transaction(async (tx) => {
       const instalacion = await tx.instalacion.findUnique({
         where: { id: datos.instalacionId },
-        select: { id: true, baseId: true, numero: true, base: { select: { codigo: true } } },
+        select: {
+          id: true,
+          baseId: true,
+          numero: true,
+          activo: true,
+          base: { select: { codigo: true } },
+        },
       });
       if (!instalacion) throw new BadRequestException('La instalación indicada no existe');
+      if (!instalacion.activo) {
+        throw new BadRequestException(
+          'La instalación está inactiva: actívala antes de registrar servicios',
+        );
+      }
       exigirBase(autor, instalacion.baseId);
 
       const actividad = await tx.actividadPrincipal.findUnique({
@@ -241,6 +260,32 @@ export class ServiciosService {
         },
         select: seleccionDetalle,
       });
+      // Solo los campos que cambiaron quedan en el historial de la ficha.
+      const camposEditables = [
+        'fechaLimite',
+        'codigoActa',
+        'ingenieroSolgas',
+        'indicaciones',
+        'observaciones',
+        'condicionHorariaId',
+        'requiereHomologacion',
+        'estadoHomologacion',
+      ] as const;
+      const valor = (v: unknown) => (v instanceof Date ? v.toISOString() : (v ?? null));
+      const cambiados = camposEditables.filter(
+        (campo) => JSON.stringify(valor(antes[campo])) !== JSON.stringify(valor(despues[campo])),
+      );
+      if (cambiados.length > 0) {
+        await tx.historialServicio.create({
+          data: {
+            servicioId: id,
+            tipo: 'EDICION',
+            antes: Object.fromEntries(cambiados.map((c) => [c, valor(antes[c])])),
+            despues: Object.fromEntries(cambiados.map((c) => [c, valor(despues[c])])),
+            usuarioId: autor.id,
+          },
+        });
+      }
       await this.bitacora.registrar(
         {
           entidad: 'Servicio',

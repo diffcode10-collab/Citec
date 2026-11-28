@@ -113,7 +113,9 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
   const cambios: Cambio[] = [];
   const texto = (clave: string, valor: unknown): string | null => {
     if (valor === null || valor === undefined || valor === '') return null;
-    if (clave === 'fechaProgramada') return formatearFecha(String(valor));
+    if (clave === 'fechaProgramada' || clave === 'fechaLimite')
+      return formatearFecha(String(valor));
+    if (typeof valor === 'boolean') return valor ? 'Sí' : 'No';
     if (clave === 'cuadrillaId') return typeof valor === 'number' ? cuadrilla(valor) : null;
     if (clave === 'estado')
       return ETIQUETA_ESTADO[valor as keyof typeof ETIQUETA_ESTADO] ?? String(valor);
@@ -124,6 +126,12 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
     ['cuadrillaId', 'Cuadrilla'],
     ['estado', 'Estado'],
     ['codigoActa', 'Código de acta'],
+    ['fechaLimite', 'Fecha límite'],
+    ['ingenieroSolgas', 'Ingeniero del cliente'],
+    ['indicaciones', 'Indicaciones'],
+    ['observaciones', 'Observaciones'],
+    ['requiereHomologacion', 'Requiere homologación'],
+    ['estadoHomologacion', 'Estado de homologación'],
   ];
   for (const [clave, etiqueta] of campos) {
     if (!(clave in antes) && !(clave in despues)) continue;
