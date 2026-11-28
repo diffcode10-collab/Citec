@@ -178,6 +178,6 @@ describe('Ficha del servicio', () => {
     expect(
       await screen.findByRole('tab', { name: 'Ejecución', selected: true }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Disponible en la siguiente entrega.')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Inicio y culminación' })).toBeInTheDocument();
   });
 });

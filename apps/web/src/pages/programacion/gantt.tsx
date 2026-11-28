@@ -1,4 +1,12 @@
-import { ChevronLeftIcon, ChevronRightIcon, ShieldCheckIcon, UsersIcon } from 'lucide-react';
+import {
+  AlarmClockIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FileDownIcon,
+  LoaderCircleIcon,
+  ShieldCheckIcon,
+  UsersIcon,
+} from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
@@ -15,14 +23,20 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import {
-  useAgenda,
+  evaluarEjecucion,
+  textoRetraso,
+  useAgendaReal,
+  useDescarga,
+  type EjecucionServicio,
+  type ServicioAgendaReal,
+} from '@/lib/control';
+import {
   useBases,
   useCuadrillasDetalle,
   type CuadrillaDetalle,
   type PersonaCuadrilla,
-  type ServicioAgenda,
 } from '@/lib/datos';
-import { hoyISO } from '@/lib/formato';
+import { formatearFechaHora, hoyISO } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 
 // ───────────── Utilidades de fecha (trabajamos con AAAA-MM-DD en UTC) ─────────────
@@ -39,7 +53,7 @@ function inicioSemana(iso: string): string {
   return sumarDias(iso, -((diaSemana + 6) % 7));
 }
 
-/** `Date` a mediodía UTC, estable para dar formato sin saltos de zona horaria. */
+/** `Date` a medianoche UTC, estable para dar formato sin saltos de zona horaria. */
 function fechaUTC(iso: string): Date {
   return new Date(`${iso}T00:00:00Z`);
 }
@@ -74,28 +88,112 @@ function nombreCompleto(persona: PersonaCuadrilla): string {
 }
 
 /** Un servicio vence si su fecha límite ya pasó y todavía no está ejecutado ni cancelado. */
-function esVencido(servicio: ServicioAgenda): boolean {
+function esVencido(servicio: ServicioAgendaReal): boolean {
   if (servicio.estado === 'EJECUTADO' || servicio.estado === 'CANCELADO') return false;
   return servicio.fechaLimite.slice(0, 10) < hoyISO();
 }
 
-// ───────────── Barra del Gantt (un servicio) ─────────────
+// ───────────── Ubicación de cada servicio en la grilla (columnas y carriles) ─────────────
 
-function BarraServicio({ servicio }: { servicio: ServicioAgenda }) {
+/** Tramo real dentro del rango visible (índices de columna) o fuera de él. */
+type TramoReal =
+  | { tipo: 'visible'; desde: number; hasta: number; cortaIzq: boolean; cortaDer: boolean }
+  | { tipo: 'fuera'; lado: 'antes' | 'despues' };
+
+interface ItemGantt {
+  servicio: ServicioAgendaReal;
+  ejecucion: EjecucionServicio;
+  /** Columna del día programado. */
+  columna: number;
+  real: TramoReal | null;
+  /** Columnas que ocupa el ítem completo (programado + real). */
+  inicio: number;
+  fin: number;
+  carril: number;
+}
+
+function tramoReal(ejecucion: EjecucionServicio, dias: string[]): TramoReal | null {
+  if (!ejecucion.inicioDia) return null;
+  const primero = dias[0] ?? '';
+  const ultimo = dias[dias.length - 1] ?? '';
+  const finDia = ejecucion.finDia ?? ejecucion.inicioDia;
+  if (finDia < primero) return { tipo: 'fuera', lado: 'antes' };
+  if (ejecucion.inicioDia > ultimo) return { tipo: 'fuera', lado: 'despues' };
+  const cortaIzq = ejecucion.inicioDia < primero;
+  const cortaDer = finDia > ultimo;
+  return {
+    tipo: 'visible',
+    desde: cortaIzq ? 0 : dias.indexOf(ejecucion.inicioDia),
+    hasta: cortaDer ? dias.length - 1 : dias.indexOf(finDia),
+    cortaIzq,
+    cortaDer,
+  };
+}
+
+/**
+ * Coloca los servicios de una cuadrilla en carriles: cada ítem ocupa de su primera a su
+ * última columna, y dos ítems comparten carril solo si no se pisan. Sin la capa real,
+ * queda un carril por servicio del mismo día (igual que una pila por celda).
+ */
+function ubicarEnCarriles(
+  servicios: ServicioAgendaReal[],
+  dias: string[],
+  mostrarReal: boolean,
+  ahora: number,
+): { items: ItemGantt[]; carriles: number } {
+  const items: ItemGantt[] = [];
+  for (const servicio of servicios) {
+    const columna = dias.indexOf(servicio.fechaProgramada.slice(0, 10));
+    if (columna < 0) continue;
+    const ejecucion = evaluarEjecucion(servicio, ahora);
+    const real = mostrarReal ? tramoReal(ejecucion, dias) : null;
+    const inicio = real?.tipo === 'visible' ? Math.min(columna, real.desde) : columna;
+    const fin = real?.tipo === 'visible' ? Math.max(columna, real.hasta) : columna;
+    items.push({ servicio, ejecucion, columna, real, inicio, fin, carril: 0 });
+  }
+  items.sort(
+    (a, b) =>
+      a.inicio - b.inicio ||
+      (a.servicio.horaProgramada ?? '99:99').localeCompare(b.servicio.horaProgramada ?? '99:99') ||
+      a.fin - b.fin ||
+      a.servicio.id - b.servicio.id,
+  );
+  const finDeCarril: number[] = [];
+  for (const item of items) {
+    let carril = finDeCarril.findIndex((fin) => fin < item.inicio);
+    if (carril < 0) carril = finDeCarril.length;
+    finDeCarril[carril] = item.fin;
+    item.carril = carril;
+  }
+  return { items, carriles: Math.max(finDeCarril.length, 1) };
+}
+
+// ───────────── Barra programada (un servicio) ─────────────
+
+function BarraServicio({
+  servicio,
+  ejecucion,
+}: {
+  servicio: ServicioAgendaReal;
+  ejecucion: EjecucionServicio;
+}) {
   const { icono: Icono, clases, etiqueta } = PRESENTACION_ESTADO[servicio.estado];
   const vencido = esVencido(servicio);
+  const retraso = ejecucion.retrasado ? textoRetraso(ejecucion.horasRetraso) : null;
+  const duracion = servicio.duracionHoras ? ` · ${Number(servicio.duracionHoras)} h` : '';
   return (
     <div
       className={cn(
         'flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs',
         clases,
         vencido && 'ring-2 ring-alerta-vencido ring-offset-1',
+        retraso && 'outline-2 outline-offset-2 outline-advertencia outline-dashed',
       )}
       title={`OT ${servicio.ot} · ${etiqueta}${
         servicio.horaProgramada ? ` · ${servicio.horaProgramada}` : ''
-      }${servicio.requiereHomologacion ? ' · Requiere homologación' : ''}${
+      }${duracion}${servicio.requiereHomologacion ? ' · Requiere homologación' : ''}${
         vencido ? ' · Vencido' : ''
-      }`}
+      }${retraso ? ` · Retraso de ${retraso}` : ''}`}
     >
       <Icono aria-hidden="true" className="size-3 shrink-0" />
       {servicio.horaProgramada ? (
@@ -108,11 +206,77 @@ function BarraServicio({ servicio }: { servicio: ServicioAgenda }) {
           <span className="sr-only">Requiere homologación</span>
         </span>
       ) : null}
+      {retraso ? (
+        <span
+          aria-hidden="true"
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-advertencia-fondo px-1 text-[0.65rem] font-semibold text-advertencia"
+        >
+          <AlarmClockIcon className="size-3" />
+          <span className="cifras">+{retraso}</span>
+        </span>
+      ) : null}
       <span className="sr-only">
         {etiqueta}. OT {servicio.ot}, {servicio.instalacion.razonSocial}.
         {vencido ? ' Vencido.' : ''}
+        {retraso ? ` Retraso de ${retraso}.` : ''}
       </span>
     </div>
+  );
+}
+
+// ───────────── Barra real (ejecución de inicio a culminación, o hasta hoy) ─────────────
+
+function descripcionReal(servicio: ServicioAgendaReal, ejecucion: EjecucionServicio): string {
+  const inicio = formatearFechaHora(servicio.inicioReal ?? servicio.culminadoEn);
+  if (ejecucion.enCurso) return `Ejecución real: en curso desde ${inicio}`;
+  return `Ejecución real: del ${inicio} al ${formatearFechaHora(servicio.culminadoEn)}`;
+}
+
+function BarraReal({
+  item,
+  tramo,
+}: {
+  item: ItemGantt;
+  tramo: Extract<TramoReal, { tipo: 'visible' }>;
+}) {
+  const descripcion = `${descripcionReal(item.servicio, item.ejecucion)}${
+    tramo.cortaIzq ? ' (empezó antes del rango visible)' : ''
+  }${tramo.cortaDer ? ' (continúa después del rango visible)' : ''}`;
+  return (
+    <div
+      role="img"
+      aria-label={descripcion}
+      title={descripcion}
+      className="flex h-3 items-center gap-0.5 text-muted-foreground"
+    >
+      {tramo.cortaIzq ? <ChevronLeftIcon aria-hidden="true" className="size-3 shrink-0" /> : null}
+      <span
+        aria-hidden="true"
+        className={cn(
+          'h-1.5 min-w-1.5 flex-1',
+          item.ejecucion.enCurso
+            ? 'rounded-l-full bg-[repeating-linear-gradient(90deg,var(--foreground)_0_6px,transparent_6px_9px)]'
+            : 'rounded-full bg-foreground',
+        )}
+      />
+      {tramo.cortaDer ? <ChevronRightIcon aria-hidden="true" className="size-3 shrink-0" /> : null}
+    </div>
+  );
+}
+
+/** Ejecución real fuera del rango visible: una nota breve bajo la barra programada. */
+function RealFuera({ item, lado }: { item: ItemGantt; lado: 'antes' | 'despues' }) {
+  const descripcion = descripcionReal(item.servicio, item.ejecucion);
+  return (
+    <p
+      title={descripcion}
+      className="flex items-center gap-0.5 text-[0.65rem] leading-tight text-muted-foreground"
+    >
+      {lado === 'antes' ? <ChevronLeftIcon aria-hidden="true" className="size-3" /> : null}
+      <span>Real {lado === 'antes' ? 'antes del rango' : 'después del rango'}</span>
+      {lado === 'despues' ? <ChevronRightIcon aria-hidden="true" className="size-3" /> : null}
+      <span className="sr-only">. {descripcion}</span>
+    </p>
   );
 }
 
@@ -180,9 +344,98 @@ function CeldaCuadrilla({ fila }: { fila: FilaCuadrilla }) {
   );
 }
 
+// ───────────── Fila de una cuadrilla: grilla de días con carriles ─────────────
+
+function FilaGantt({
+  fila,
+  servicios,
+  dias,
+  hoy,
+  mostrarReal,
+  ahora,
+}: {
+  fila: FilaCuadrilla;
+  servicios: ServicioAgendaReal[];
+  dias: string[];
+  hoy: string;
+  mostrarReal: boolean;
+  ahora: number;
+}) {
+  const { items, carriles } = useMemo(
+    () => ubicarEnCarriles(servicios, dias, mostrarReal, ahora),
+    [servicios, dias, mostrarReal, ahora],
+  );
+  return (
+    <tr>
+      <th
+        scope="row"
+        className="sticky left-0 z-10 border-r border-b border-border bg-background p-1.5 align-top font-normal"
+      >
+        <CeldaCuadrilla fila={fila} />
+      </th>
+      <td colSpan={dias.length} className="border-b border-border p-0 align-top">
+        <div
+          className="grid min-h-12"
+          style={{
+            gridTemplateColumns: `repeat(${dias.length}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${carriles}, auto)`,
+          }}
+        >
+          {/* Fondo: separadores de día y la columna de hoy. */}
+          {dias.map((dia, indice) => (
+            <div
+              key={dia}
+              aria-hidden="true"
+              className={cn(indice > 0 && 'border-l border-border', dia === hoy && 'bg-accent/50')}
+              style={{ gridColumn: indice + 1, gridRow: '1 / -1' }}
+            />
+          ))}
+          {items.length === 0 ? (
+            <span className="sr-only" style={{ gridColumn: '1 / -1', gridRow: 1 }}>
+              Sin servicios
+            </span>
+          ) : (
+            items.map((item) => (
+              <div
+                key={item.servicio.id}
+                className="grid grid-cols-subgrid content-start gap-y-1 py-1"
+                style={{
+                  gridColumn: `${item.inicio + 1} / ${item.fin + 2}`,
+                  gridRow: item.carril + 1,
+                }}
+              >
+                <div
+                  className="min-w-0 px-1.5"
+                  style={{ gridColumn: item.columna - item.inicio + 1 }}
+                >
+                  <BarraServicio servicio={item.servicio} ejecucion={item.ejecucion} />
+                  {item.real?.tipo === 'fuera' ? (
+                    <RealFuera item={item} lado={item.real.lado} />
+                  ) : null}
+                </div>
+                {item.real?.tipo === 'visible' ? (
+                  <div
+                    className="min-w-0 px-1.5"
+                    style={{
+                      gridColumn: `${item.real.desde - item.inicio + 1} / ${item.real.hasta - item.inicio + 2}`,
+                      gridRow: 2,
+                    }}
+                  >
+                    <BarraReal item={item} tramo={item.real} />
+                  </div>
+                ) : null}
+              </div>
+            ))
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 // ───────────── Leyenda ─────────────
 
-function Leyenda() {
+function Leyenda({ mostrarReal }: { mostrarReal: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
       <span className="flex flex-wrap items-center gap-1.5">
@@ -201,6 +454,33 @@ function Leyenda() {
         />
         Vencido
       </span>
+      <span className="inline-flex items-center gap-1">
+        <span
+          aria-hidden="true"
+          className="inline-flex items-center gap-0.5 rounded-sm bg-advertencia-fondo px-1 text-advertencia outline-2 outline-offset-1 outline-advertencia outline-dashed"
+        >
+          <AlarmClockIcon className="size-3" />
+        </span>
+        Retraso (culminó después de lo programado, o pasó la hora sin culminar)
+      </span>
+      {mostrarReal ? (
+        <>
+          <span className="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              className="inline-block h-1.5 w-6 rounded-full bg-foreground"
+            />
+            Ejecución real (inicio a culminación)
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              className="inline-block h-1.5 w-6 rounded-l-full bg-[repeating-linear-gradient(90deg,var(--foreground)_0_6px,transparent_6px_9px)]"
+            />
+            En ejecución (hasta hoy)
+          </span>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -215,8 +495,11 @@ export function PaginaProgramacion() {
   const [baseId, setBaseId] = useState<number | null>(null);
   const [vista, setVista] = useState<Vista>('semana');
   const [ancla, setAncla] = useState<string>(() => hoyISO());
+  const [mostrarReal, setMostrarReal] = useState(true);
 
   const tituloAgendaId = useId();
+  const interruptorId = useId();
+  const { descargar, enCurso, error: errorDescarga } = useDescarga();
 
   // La primera base permitida queda seleccionada por defecto (el backend ya filtra por permisos).
   useEffect(() => {
@@ -234,20 +517,23 @@ export function PaginaProgramacion() {
 
   const desde = dias[0] ?? ancla;
   const hasta = dias[dias.length - 1] ?? ancla;
+  const hoy = hoyISO();
 
-  const agenda = useAgenda({ desde, hasta, baseId });
+  const agenda = useAgendaReal({ desde, hasta, baseId });
   const cuadrillas = useCuadrillasDetalle(baseId);
 
   const servicios = useMemo(() => agenda.data ?? [], [agenda.data]);
   const listaCuadrillas = useMemo(() => cuadrillas.data ?? [], [cuadrillas.data]);
+  // «Ahora» es el momento en que se cargó la agenda: el retraso es el mismo en todas las filas
+  // y se actualiza con cada recarga (sin leer el reloj durante el render).
+  const ahora = agenda.dataUpdatedAt;
 
-  const agendaPorCelda = useMemo(() => {
-    const mapa = new Map<string, ServicioAgenda[]>();
+  const porCuadrilla = useMemo(() => {
+    const mapa = new Map<number, ServicioAgendaReal[]>();
     for (const servicio of servicios) {
-      const clave = `${servicio.cuadrillaId}|${servicio.fechaProgramada.slice(0, 10)}`;
-      const lista = mapa.get(clave);
+      const lista = mapa.get(servicio.cuadrillaId);
       if (lista) lista.push(servicio);
-      else mapa.set(clave, [servicio]);
+      else mapa.set(servicio.cuadrillaId, [servicio]);
     }
     return mapa;
   }, [servicios]);
@@ -282,16 +568,49 @@ export function PaginaProgramacion() {
       ? fmtLarga.format(fechaUTC(ancla))
       : `${fmtRango.format(fechaUTC(desde))} – ${fmtRango.format(fechaUTC(hasta))} ${fechaUTC(hasta).getUTCFullYear()}`;
 
-  const baseNombre = basesLista.find((base) => base.id === baseId)?.nombre ?? '';
+  const baseActual = basesLista.find((base) => base.id === baseId);
+  const baseNombre = baseActual?.nombre ?? '';
   const cargando = agenda.isLoading || cuadrillas.isLoading;
   const error = agenda.isError ? agenda.error : cuadrillas.isError ? cuadrillas.error : null;
+
+  // FO-OP-07: la API arma la semana (lunes a sábado) que contiene el día indicado.
+  const semanaPdf = inicioSemana(ancla);
+  const descargandoSemanal = enCurso === 'semanal';
 
   return (
     <>
       <PageHeader
         titulo="Programación"
-        descripcion="Gantt de seguimiento por base: servicios programados por cuadrilla y día. Pulsa una cuadrilla para ver su personal."
+        descripcion="Gantt de seguimiento por base: lo programado por cuadrilla y día frente a la ejecución real. Pulsa una cuadrilla para ver su personal."
+        acciones={
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={baseId === null || descargandoSemanal}
+            onClick={() =>
+              void descargar(
+                'semanal',
+                '/programacion/formatos/semanal.pdf',
+                { baseId, semana: semanaPdf },
+                `FO-OP-07-programacion-semanal-${baseActual?.codigo ?? 'base'}-${semanaPdf}.pdf`,
+              )
+            }
+          >
+            {descargandoSemanal ? (
+              <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
+            ) : (
+              <FileDownIcon aria-hidden="true" />
+            )}
+            Programación semanal (PDF)
+          </Button>
+        }
       />
+
+      {errorDescarga ? (
+        <div role="alert" className="mb-4 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          No se pudo descargar la programación semanal: {errorDescarga.mensaje}
+        </div>
+      ) : null}
 
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -330,6 +649,25 @@ export function PaginaProgramacion() {
               Semana
             </Button>
           </div>
+
+          <label
+            htmlFor={interruptorId}
+            className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-sm select-none has-focus-visible:ring-2 has-focus-visible:ring-ring"
+          >
+            <input
+              id={interruptorId}
+              type="checkbox"
+              role="switch"
+              checked={mostrarReal}
+              onChange={(evento) => setMostrarReal(evento.target.checked)}
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className="relative h-4 w-7 shrink-0 rounded-full bg-neutral-300 transition-colors peer-checked:bg-primary after:absolute after:top-0.5 after:left-0.5 after:size-3 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-3"
+            />
+            Mostrar real
+          </label>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -378,27 +716,37 @@ export function PaginaProgramacion() {
             tabIndex={0}
             className="overflow-auto rounded-lg border"
           >
-            <table className="w-full border-collapse text-left">
+            <table
+              className="w-full table-fixed border-collapse text-left"
+              style={{ minWidth: `${10 + dias.length * 8.5}rem` }}
+            >
               <caption id={tituloAgendaId} className="sr-only">
                 Agenda de {baseNombre}: cuadrillas por día, del {fmtRango.format(fechaUTC(desde))}{' '}
                 al {fmtRango.format(fechaUTC(hasta))}.
+                {mostrarReal ? ' Bajo cada servicio, la barra de su ejecución real.' : ''}
               </caption>
+              <colgroup>
+                <col style={{ width: '10rem' }} />
+                {dias.map((dia) => (
+                  <col key={dia} />
+                ))}
+              </colgroup>
               <thead>
                 <tr>
                   <th
                     scope="col"
-                    className="sticky top-0 left-0 z-20 min-w-40 border-r border-b border-border bg-muted p-2 text-xs font-semibold text-muted-foreground"
+                    className="sticky top-0 left-0 z-20 border-r border-b border-border bg-muted p-2 text-xs font-semibold text-muted-foreground"
                   >
                     Cuadrilla
                   </th>
                   {dias.map((dia) => {
-                    const esHoy = dia === hoyISO();
+                    const esHoy = dia === hoy;
                     return (
                       <th
                         key={dia}
                         scope="col"
                         className={cn(
-                          'sticky top-0 z-10 min-w-[8.5rem] border-b border-l border-border bg-muted p-2 text-center',
+                          'sticky top-0 z-10 border-b border-l border-border bg-muted p-2 text-center',
                           esHoy && 'bg-accent',
                         )}
                       >
@@ -425,36 +773,21 @@ export function PaginaProgramacion() {
               </thead>
               <tbody>
                 {filas.map((fila) => (
-                  <tr key={fila.id}>
-                    <th
-                      scope="row"
-                      className="sticky left-0 z-10 min-w-40 border-r border-b border-border bg-background p-1.5 align-top font-normal"
-                    >
-                      <CeldaCuadrilla fila={fila} />
-                    </th>
-                    {dias.map((dia) => {
-                      const enCelda = agendaPorCelda.get(`${fila.id}|${dia}`) ?? [];
-                      return (
-                        <td key={dia} className="border-b border-l border-border p-1.5 align-top">
-                          {enCelda.length === 0 ? (
-                            <span className="sr-only">Sin servicios</span>
-                          ) : (
-                            <div className="flex flex-col gap-1">
-                              {enCelda.map((servicio) => (
-                                <BarraServicio key={servicio.id} servicio={servicio} />
-                              ))}
-                            </div>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
+                  <FilaGantt
+                    key={fila.id}
+                    fila={fila}
+                    servicios={porCuadrilla.get(fila.id) ?? []}
+                    dias={dias}
+                    hoy={hoy}
+                    mostrarReal={mostrarReal}
+                    ahora={ahora}
+                  />
                 ))}
               </tbody>
             </table>
           </div>
           <div className="mt-4">
-            <Leyenda />
+            <Leyenda mostrarReal={mostrarReal} />
           </div>
         </>
       )}

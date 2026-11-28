@@ -29,7 +29,7 @@ const esquema = z.object({
   motivo: z
     .string()
     .trim()
-    .min(1, 'Escribe el motivo.')
+    .min(3, 'Escribe el motivo (al menos 3 caracteres).')
     .max(MAXIMO, `El motivo no puede pasar de ${MAXIMO} caracteres.`),
 });
 

@@ -66,6 +66,7 @@ const seleccionDetalle = {
   activoActa: catalogo,
   condicionHoraria: { select: { id: true, codigo: true, nombre: true, recargoPorcentaje: true } },
   cuadrilla: { select: { id: true, codigo: true, nombre: true } },
+  culminadoPor: { select: { id: true, nombre: true } },
 } as const satisfies Prisma.ServicioSelect;
 
 /** Estados en los que el servicio ya no admite cambios de programación. */

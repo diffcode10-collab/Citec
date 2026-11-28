@@ -27,6 +27,9 @@ const seleccionServicio = {
   requiereHomologacion: true,
   estadoHomologacion: true,
   cuadrillaId: true,
+  // REQ-036: ejecución real para el Gantt proyectado vs. real (solo lectura).
+  inicioReal: true,
+  culminadoEn: true,
   instalacion: { select: { id: true, numero: true, razonSocial: true } },
   base: { select: { codigo: true, nombre: true } },
   actividad: { select: { codigo: true, nombre: true } },

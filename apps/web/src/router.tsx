@@ -11,6 +11,7 @@ import { AppShell } from '@/layouts/app-shell';
 import { obtenerSesion } from '@/lib/sesion';
 import { PaginaLogin } from '@/pages/login';
 import { PaginaBitacora } from '@/pages/admin/bitacora';
+import { PaginaNotificaciones } from '@/pages/admin/notificaciones';
 import { PaginaUsuarios } from '@/pages/admin/usuarios';
 import { PaginaActividades } from '@/pages/maestros/actividades';
 import { PaginaCatalogos } from '@/pages/maestros/catalogos';
@@ -23,6 +24,8 @@ import { PaginaInicio } from '@/pages/inicio';
 import { NoEncontrada } from '@/pages/no-encontrada';
 import { PaginaProgramacion } from '@/pages/programacion/gantt';
 import { PaginaNotaDiaria } from '@/pages/programacion/nota';
+import { PaginaRequerimientoMateriales } from '@/pages/programacion/requerimiento';
+import { PaginaReportes } from '@/pages/reportes';
 import { PaginaBolsa } from '@/pages/servicios/bolsa';
 import { PaginaFichaServicio, PESTANAS_FICHA, type PestanaFicha } from '@/pages/servicios/ficha';
 import { PaginaPrevalorizacion } from '@/pages/servicios/prevalorizacion';
@@ -116,6 +119,8 @@ const arbolDeRutas = rutaRaiz.addChildren([
     rutaPrevalorizacion,
     pantalla('/programacion', PaginaProgramacion),
     pantalla('/programacion/nota', PaginaNotaDiaria),
+    pantalla('/programacion/requerimiento', PaginaRequerimientoMateriales),
+    pantalla('/reportes', PaginaReportes),
     pantalla('/maestros/instalaciones', PaginaInstalaciones),
     pantalla('/maestros/cuadrillas', PaginaCuadrillas),
     pantalla('/maestros/actividades', PaginaActividades),
@@ -125,6 +130,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
     pantalla('/maestros/tipo-de-cambio', PaginaTipoCambio),
     pantalla('/admin/usuarios', PaginaUsuarios),
     pantalla('/admin/bitacora', PaginaBitacora),
+    pantalla('/admin/notificaciones', PaginaNotificaciones),
   ]),
 ]);
 

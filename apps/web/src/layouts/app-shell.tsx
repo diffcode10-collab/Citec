@@ -24,7 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAuth } from '@/lib/auth';
 import { NOMBRE_ROL, type Usuario } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
-import { MENU } from '@/navegacion';
+import { menuPara } from '@/navegacion';
 
 const CLAVE_COLAPSADO = 'citec.menu.colapsado';
 
@@ -69,9 +69,11 @@ function Marca({ colapsado }: { colapsado: boolean }) {
 }
 
 function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: () => void }) {
+  const { usuario } = useAuth();
+  const menu = usuario ? menuPara(usuario.rol) : [];
   return (
     <nav aria-label="Principal" className="flex-1 overflow-y-auto px-2 py-3">
-      {MENU.map((grupo, indice) => (
+      {menu.map((grupo, indice) => (
         <div key={grupo.titulo ?? 'principal'} className={cn(indice > 0 && 'mt-4')}>
           {grupo.titulo ? (
             colapsado ? (

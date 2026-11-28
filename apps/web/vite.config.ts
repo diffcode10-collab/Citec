@@ -24,6 +24,8 @@ export default defineConfig(({ mode }) => {
       include: ['src/**/*.test.{ts,tsx}'],
       setupFiles: ['./src/test/setup.ts'],
       css: false,
+      // Los formularios largos con user-event superan los 5 s por defecto en máquinas cargadas.
+      testTimeout: 15_000,
     },
   };
 });

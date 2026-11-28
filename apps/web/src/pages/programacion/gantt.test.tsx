@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
@@ -63,18 +63,47 @@ const AGENDA = [
   },
 ];
 
-function abrir(usuario: typeof USUARIO_DE_PRUEBA | Record<string, unknown> = USUARIO_DE_PRUEBA) {
-  simularApi({
+/** Ejecutado: programado hoy 09:00 por 2 h, ejecutado de 09:00 a 17:30 (Lima): 7 h de retraso. */
+const EJECUTADO_CON_RETRASO = {
+  ...AGENDA[0],
+  id: 11,
+  ot: '87654321',
+  estado: 'EJECUTADO',
+  requiereHomologacion: false,
+  estadoHomologacion: null,
+  instalacion: { id: 4, numero: '000888', razonSocial: 'Otro Cliente S.A.' },
+  inicioReal: `${HOY}T14:00:00.000Z`,
+  culminadoEn: `${HOY}T22:30:00.000Z`,
+};
+
+/** Lunes de la semana de hoy (la que muestra el Gantt por defecto). */
+function lunesDeHoy(): string {
+  const fecha = new Date(`${HOY}T00:00:00Z`);
+  const atras = (fecha.getUTCDay() + 6) % 7;
+  return new Date(fecha.getTime() - atras * 86_400_000).toISOString().slice(0, 10);
+}
+
+function abrir(
+  usuario: typeof USUARIO_DE_PRUEBA | Record<string, unknown> = USUARIO_DE_PRUEBA,
+  agenda: unknown[] = AGENDA,
+) {
+  const fetchSimulado = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /bases': { status: 200, cuerpo: BASES },
     'GET /cuadrillas': { status: 200, cuerpo: CUADRILLAS },
-    'GET /programacion': { status: 200, cuerpo: AGENDA },
+    'GET /programacion': { status: 200, cuerpo: agenda },
+    'GET /programacion/formatos/semanal.pdf': { status: 200, cuerpo: 'pdf' },
   });
   const router = crearRouter({
     history: createMemoryHistory({ initialEntries: ['/programacion'] }),
   });
   render(<App router={router} queryClient={crearQueryClient()} />);
+  return fetchSimulado;
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('Gantt de programación', () => {
   it('muestra las filas de cuadrilla y las barras de los servicios del rango', async () => {
@@ -115,5 +144,55 @@ describe('Gantt de programación', () => {
     // …y no aparecen las otras bases.
     expect(screen.queryByText('Norte')).not.toBeInTheDocument();
     expect(screen.queryByText('Sur')).not.toBeInTheDocument();
+  });
+
+  it('dibuja la barra de ejecución real y marca el retraso frente a lo programado', async () => {
+    abrir(USUARIO_DE_PRUEBA, [AGENDA[0], EJECUTADO_CON_RETRASO]);
+
+    // Barra real (inicio a culminación), con su descripción accesible.
+    expect(
+      await screen.findByRole('img', { name: /Ejecución real: del .* al / }),
+    ).toBeInTheDocument();
+    // La barra programada lleva la marca de retraso (culminó 6 h 30 min después de lo previsto).
+    expect(screen.getByTitle(/OT 87654321.*Retraso de 7 h/)).toBeInTheDocument();
+    expect(screen.getByText('+7 h')).toBeInTheDocument();
+    // La leyenda explica las dos capas.
+    expect(screen.getByText('Ejecución real (inicio a culminación)')).toBeInTheDocument();
+  });
+
+  it('el interruptor «Mostrar real» oculta la barra real (el retraso sigue marcado)', async () => {
+    abrir(USUARIO_DE_PRUEBA, [EJECUTADO_CON_RETRASO]);
+
+    await screen.findByRole('img', { name: /Ejecución real/ });
+    const interruptor = screen.getByRole('switch', { name: 'Mostrar real' });
+    expect(interruptor).toBeChecked();
+
+    await userEvent.click(interruptor);
+
+    expect(interruptor).not.toBeChecked();
+    expect(screen.queryByRole('img', { name: /Ejecución real/ })).not.toBeInTheDocument();
+    expect(screen.getByTitle(/OT 87654321.*Retraso/)).toBeInTheDocument();
+  });
+
+  it('descarga la programación semanal (FO-OP-07) con el token, para la base y la semana visibles', async () => {
+    const crearUrl = vi.fn(() => 'blob:prueba');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: crearUrl });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const fetchSimulado = abrir();
+
+    await screen.findByText('000777');
+    await userEvent.click(screen.getByRole('button', { name: 'Programación semanal (PDF)' }));
+
+    await waitFor(() => expect(clic).toHaveBeenCalledTimes(1));
+    const llamada = fetchSimulado.mock.calls.find(([url]) =>
+      String(url).includes('/programacion/formatos/semanal.pdf'),
+    );
+    expect(llamada).toBeDefined();
+    expect(String(llamada?.[0])).toBe(
+      `/api/programacion/formatos/semanal.pdf?baseId=2&semana=${lunesDeHoy()}`,
+    );
+    expect(new Headers(llamada?.[1]?.headers).get('Authorization')).toBe('Bearer token');
+    expect(crearUrl).toHaveBeenCalledTimes(1);
   });
 });

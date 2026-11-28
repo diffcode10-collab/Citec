@@ -131,6 +131,41 @@ describe('Programación (asignación a cuadrilla y día)', () => {
     expect(agendaLima.body.map((s: { id: number }) => s.id)).not.toContain(servicioSur);
   });
 
+  it('la agenda devuelve la ejecución real (inicio y culminación) para el Gantt proyectado vs. real', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const cuadrillaId = await crearCuadrilla();
+    const ejecutado = await crearServicio({ prevalorizado: true, ot: '70000060' });
+    const sinIniciar = await crearServicio({ prevalorizado: true, ot: '70000061' });
+    for (const id of [ejecutado, sinIniciar]) {
+      await request(app.getHttpServer())
+        .post(`/api/servicios/${id}/programar`)
+        .set(coordinacion.auth)
+        .send({ cuadrillaId, fechaProgramada: '2026-12-07', horaProgramada: '09:00' })
+        .expect(201);
+    }
+    const inicio = new Date('2026-12-07T14:00:00.000Z');
+    const fin = new Date('2026-12-08T16:30:00.000Z');
+    await prisma.servicio.update({
+      where: { id: ejecutado },
+      data: { inicioReal: inicio, culminadoEn: fin },
+    });
+
+    const agenda = await request(app.getHttpServer())
+      .get(`/api/programacion?desde=2026-12-07&hasta=2026-12-07&cuadrillaId=${cuadrillaId}`)
+      .set(coordinacion.auth)
+      .expect(200);
+    const porId = new Map(
+      (agenda.body as { id: number; inicioReal: string | null; culminadoEn: string | null }[]).map(
+        (s) => [s.id, s],
+      ),
+    );
+    expect(porId.get(ejecutado)).toMatchObject({
+      inicioReal: inicio.toISOString(),
+      culminadoEn: fin.toISOString(),
+    });
+    expect(porId.get(sinIniciar)).toMatchObject({ inicioReal: null, culminadoEn: null });
+  });
+
   it('respeta el permiso de base al programar', async () => {
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
     const servicioSur = await crearServicio({

@@ -109,7 +109,9 @@ describe('MotivoDialog', () => {
     render(<MotivoDialog abierto onAbiertoChange={onAbiertoChange} onConfirmar={onConfirmar} />);
 
     await teclado.click(screen.getByRole('button', { name: 'Anular' }));
-    expect(await screen.findByText('Escribe el motivo.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Escribe el motivo (al menos 3 caracteres).'),
+    ).toBeInTheDocument();
     expect(onConfirmar).not.toHaveBeenCalled();
 
     await teclado.type(screen.getByLabelText('Motivo'), '  Registro duplicado  ');

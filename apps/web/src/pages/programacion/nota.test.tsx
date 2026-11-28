@@ -1,6 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
@@ -53,16 +53,22 @@ const AGENDA = [
 ];
 
 function abrir(usuario: typeof USUARIO_DE_PRUEBA | Record<string, unknown> = USUARIO_DE_PRUEBA) {
-  simularApi({
+  const fetchSimulado = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /bases': { status: 200, cuerpo: BASES },
     'GET /programacion': { status: 200, cuerpo: AGENDA },
+    'GET /programacion/formatos/diaria.pdf': { status: 200, cuerpo: 'pdf' },
   });
   const router = crearRouter({
     history: createMemoryHistory({ initialEntries: ['/programacion/nota'] }),
   });
   render(<App router={router} queryClient={crearQueryClient()} />);
+  return fetchSimulado;
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('Nota diaria para WhatsApp', () => {
   it('arma la nota con el resumen por cuadrilla y el detalle de cada servicio', async () => {
@@ -104,5 +110,27 @@ describe('Nota diaria para WhatsApp', () => {
     expect(screen.getByText('Lima')).toBeInTheDocument();
     expect(screen.queryByText('Norte')).not.toBeInTheDocument();
     expect(screen.queryByText('Sur')).not.toBeInTheDocument();
+  });
+
+  it('descarga la programación diaria (FO-OP-08) con el token, para la base y la fecha', async () => {
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn(() => 'blob:prueba'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const fetchSimulado = abrir();
+
+    await screen.findByRole('button', { name: 'Copiar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Programación diaria (PDF)' }));
+
+    await waitFor(() => expect(clic).toHaveBeenCalledTimes(1));
+    const llamada = fetchSimulado.mock.calls.find(([url]) =>
+      String(url).includes('/programacion/formatos/diaria.pdf'),
+    );
+    expect(String(llamada?.[0])).toBe(
+      `/api/programacion/formatos/diaria.pdf?baseId=2&fecha=${HOY}`,
+    );
+    expect(new Headers(llamada?.[1]?.headers).get('Authorization')).toBe('Bearer token');
   });
 });

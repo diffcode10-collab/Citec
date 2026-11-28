@@ -1,4 +1,11 @@
-import { CheckIcon, CircleAlertIcon, CopyIcon, Share2Icon } from 'lucide-react';
+import {
+  CheckIcon,
+  CircleAlertIcon,
+  CopyIcon,
+  FileDownIcon,
+  LoaderCircleIcon,
+  Share2Icon,
+} from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -14,6 +21,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
+import { useDescarga } from '@/lib/control';
 import { useAgenda, useBases, type ServicioAgenda } from '@/lib/datos';
 import { hoyISO } from '@/lib/formato';
 import { cn } from '@/lib/utils';
@@ -155,7 +163,10 @@ export function PaginaNotaDiaria() {
   const agenda = useAgenda({ desde: fecha, hasta: fecha, baseId });
   const servicios = useMemo(() => agenda.data ?? [], [agenda.data]);
 
-  const baseNombre = basesLista.find((base) => base.id === baseId)?.nombre ?? '';
+  const baseActual = basesLista.find((base) => base.id === baseId);
+  const baseNombre = baseActual?.nombre ?? '';
+  const { descargar, enCurso, error: errorDescarga } = useDescarga();
+  const descargandoDiaria = enCurso === 'diaria';
   const nota = useMemo(
     () => construirNota(servicios, baseNombre, fecha),
     [servicios, baseNombre, fecha],
@@ -221,7 +232,35 @@ export function PaginaNotaDiaria() {
       <PageHeader
         titulo="Nota diaria"
         descripcion="Genera el texto de la programación del día, por base, para copiarlo o compartirlo por WhatsApp."
+        acciones={
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={baseId === null || descargandoDiaria}
+            onClick={() =>
+              void descargar(
+                'diaria',
+                '/programacion/formatos/diaria.pdf',
+                { baseId, fecha },
+                `FO-OP-08-programacion-diaria-${baseActual?.codigo ?? 'base'}-${fecha}.pdf`,
+              )
+            }
+          >
+            {descargandoDiaria ? (
+              <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
+            ) : (
+              <FileDownIcon aria-hidden="true" />
+            )}
+            Programación diaria (PDF)
+          </Button>
+        }
       />
+
+      {errorDescarga ? (
+        <div role="alert" className="mb-4 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          No se pudo descargar la programación diaria: {errorDescarga.mensaje}
+        </div>
+      ) : null}
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <div className="grid gap-1.5">
