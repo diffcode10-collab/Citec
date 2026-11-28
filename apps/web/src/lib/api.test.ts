@@ -22,6 +22,17 @@ describe('cliente de la API', () => {
     );
   });
 
+  it('una respuesta 200 sin cuerpo se entrega como null (la API devolvió «no hay dato»)', async () => {
+    establecerSesion('token-vigente', { ...USUARIO_DE_PRUEBA, bases: ['CTL'] });
+    simularApi({
+      'GET /servicios/160/valorizacion': { status: 200 },
+      'POST /auth/logout': { status: 204 },
+    });
+
+    await expect(api.get('/servicios/160/valorizacion')).resolves.toBeNull();
+    await expect(api.post('/auth/logout')).resolves.toBeUndefined();
+  });
+
   it('ante un 401 refresca el token una vez y reintenta', async () => {
     establecerSesion('token-vencido', { ...USUARIO_DE_PRUEBA, bases: ['CTL'] });
     const fetchSimulado = simularApi({

@@ -87,7 +87,9 @@ async function leerError(respuesta: Response): Promise<ApiError> {
 async function leerCuerpo<T>(respuesta: Response): Promise<T> {
   if (respuesta.status === 204) return undefined as T;
   const texto = await respuesta.text();
-  return (texto ? JSON.parse(texto) : undefined) as T;
+  // NestJS responde 200 sin cuerpo cuando el controlador devuelve `null` («no hay dato»).
+  // Se entrega `null` y no `undefined`: React Query no admite `undefined` como dato.
+  return (texto ? JSON.parse(texto) : null) as T;
 }
 
 let refrescoEnCurso: Promise<boolean> | null = null;

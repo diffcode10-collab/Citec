@@ -284,7 +284,9 @@ export function claveValorizacion(servicioId: number) {
 export function useValorizacion(servicioId: number) {
   return useQuery({
     queryKey: claveValorizacion(servicioId),
-    queryFn: () => api.get<ValorizacionActual | null>(`/servicios/${servicioId}/valorizacion`),
+    // Sin versiones la API no devuelve cuerpo: se normaliza a `null` (React Query no admite `undefined`).
+    queryFn: async () =>
+      (await api.get<ValorizacionActual | null>(`/servicios/${servicioId}/valorizacion`)) ?? null,
     enabled: Number.isFinite(servicioId),
   });
 }

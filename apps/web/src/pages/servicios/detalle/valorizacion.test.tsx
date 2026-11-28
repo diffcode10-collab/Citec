@@ -139,6 +139,15 @@ function abrir(rutas: Parameters<typeof simularApi>[0], usuario: unknown = USUAR
 }
 
 describe('Pestaña Valorización', () => {
+  it('sin versiones (la API responde sin cuerpo) muestra el estado vacío y no un error', async () => {
+    abrir({ 'GET /servicios/10/valorizacion': { status: 200 } });
+
+    expect(
+      await screen.findByText('Este servicio aún no tiene prevalorización'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('un analista no ve «Validar» ni «Observar» en una versión por validar', async () => {
     abrir({
       'GET /servicios/10/valorizacion': { status: 200, cuerpo: valorizacion('POR_VALIDAR') },
