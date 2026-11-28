@@ -12,7 +12,7 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 |---|---|
 | `pnpm -w lint` | 4/4 paquetes sin errores |
 | `pnpm -w build` | 3/3 paquetes |
-| `pnpm -w test` | **109 pruebas** · `@citec/shared` 27 · `@citec/web` 33 · `@citec/api` 49 |
+| `pnpm -w test` | **105 pruebas** · `@citec/shared` 23 · `@citec/web` 33 · `@citec/api` 49 |
 
 Las pruebas de la API corren con Supertest contra una base `*_test` real (migrada, sin seed);
 las de la web con Vitest + Testing Library; las de `shared` cubren los cálculos puros.
