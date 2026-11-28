@@ -70,6 +70,9 @@ export interface ActividadRef {
   usaSerieTanque: boolean;
   codigoServicioId: number | null;
   activoActaId: number | null;
+  /** Códigos de catálogo con los que se arma el código de acta. */
+  codigoServicio?: RefCatalogo | null;
+  activoActa?: RefCatalogo | null;
 }
 
 /** Actividades activas, para los selectores (por ejemplo, al registrar un servicio). */

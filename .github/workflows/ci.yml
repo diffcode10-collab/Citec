@@ -26,6 +26,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://citec:citec_ci@localhost:5432/citec_ci?schema=public
       JWT_SECRET: secreto-solo-para-ci
+      # Chromium para los PDF vive dentro de node_modules (igual que en desarrollo).
+      PLAYWRIGHT_BROWSERS_PATH: 0
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -37,5 +39,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
+      - name: Instala Chromium del proyecto (PDF)
+        run: PLAYWRIGHT_BROWSERS_PATH=0 pnpm --filter @citec/api exec playwright install --with-deps chromium-headless-shell
       - run: pnpm test
       - run: pnpm build

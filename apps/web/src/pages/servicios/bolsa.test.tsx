@@ -69,16 +69,16 @@ describe('Bolsa de servicios', () => {
     expect(screen.getByText('En trámite')).toBeInTheDocument();
   });
 
-  it('muestra «Registrar servicio» a un rol de operación', async () => {
+  it('muestra «Nuevo servicio» a un rol de operación', async () => {
     abrir(USUARIO_DE_PRUEBA);
 
-    expect(await screen.findByRole('button', { name: /Registrar servicio/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Nuevo servicio/ })).toBeInTheDocument();
   });
 
-  it('oculta «Registrar servicio» a un rol sin permiso de operación', async () => {
+  it('oculta «Nuevo servicio» a un rol sin permiso de operación', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'ALMACEN' });
 
     await screen.findByText('12345678');
-    expect(screen.queryByRole('button', { name: /Registrar servicio/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Nuevo servicio/ })).not.toBeInTheDocument();
   });
 });

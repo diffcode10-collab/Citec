@@ -1,0 +1,183 @@
+import { useQuery } from '@tanstack/react-query';
+import type { EstadoServicio } from '@citec/shared';
+import { CircleAlertIcon, ShieldCheckIcon } from 'lucide-react';
+import { VencidoBadge } from '@/components/estado-badge';
+import { Badge } from '@/components/ui/badge';
+import { api } from '@/lib/api';
+import type { EstadoHomologacion } from '@/lib/datos';
+import { formatearFecha, hoyISO } from '@/lib/formato';
+
+// ───────────── Tipos (reflejan el contrato de /api/servicios) ─────────────
+
+export type { EstadoHomologacion };
+
+export interface RefCorta {
+  id: number;
+  codigo: string;
+  nombre: string;
+}
+
+export interface ServicioLista {
+  id: number;
+  ot: string;
+  baseId: number;
+  codigoActa: string;
+  estado: EstadoServicio;
+  fechaAsignacion: string;
+  fechaLimite: string;
+  requiereHomologacion: boolean;
+  estadoHomologacion: EstadoHomologacion | null;
+  reprogramaciones: number;
+  cuadrillaId: number | null;
+  fechaProgramada: string | null;
+  anuladoEn: string | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  base: RefCorta;
+  actividad: RefCorta;
+}
+
+export interface HistorialEntrada {
+  id: number;
+  tipo: string;
+  comentario: string | null;
+  antes: unknown;
+  despues: unknown;
+  fecha: string;
+  motivo: RefCorta | null;
+  usuario: { id: number; nombre: string } | null;
+}
+
+export interface ServicioDetalle extends ServicioLista {
+  tanqueId: number | null;
+  codigoServicioId: number | null;
+  activoActaId: number | null;
+  condicionHorariaId: number | null;
+  ingenieroSolgas: string | null;
+  indicaciones: string | null;
+  observaciones: string | null;
+  motivoAnulacion: string | null;
+  creadoEn: string;
+  actualizadoEn: string;
+  /** `HH:mm`. Hoy `GET /servicios/:id` no lo devuelve: se muestra si llega. */
+  horaProgramada?: string | null;
+  tanque: { id: number; serie: string; capacidadGal: string } | null;
+  codigoServicio: RefCorta | null;
+  activoActa: RefCorta | null;
+  condicionHoraria: {
+    id: number;
+    codigo: string;
+    nombre: string;
+    recargoPorcentaje: string;
+  } | null;
+  cuadrilla: { id: number; codigo: string; nombre: string | null } | null;
+  historial: HistorialEntrada[];
+}
+
+/** Referencia mínima del servicio que necesitan los diálogos de acción. */
+export interface ServicioRef {
+  id: number;
+  baseId: number;
+  ot: string;
+}
+
+// ───────────── Etiquetas ─────────────
+
+export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
+  PENDIENTE: 'Pendiente',
+  PROGRAMADO: 'Programado',
+  REPROGRAMADO: 'Reprogramado',
+  EJECUTADO: 'Ejecutado',
+  OBSERVADO: 'Observado',
+  CANCELADO: 'Cancelado',
+};
+
+export const ETIQUETA_HOMOLOGACION: Record<EstadoHomologacion, string> = {
+  PENDIENTE: 'Pendiente',
+  EN_TRAMITE: 'En trámite',
+  APROBADA: 'Aprobada',
+};
+
+export const ETIQUETA_HISTORIAL: Record<string, string> = {
+  CREACION: 'Registro',
+  CAMBIO_ESTADO: 'Cambio de estado',
+  PROGRAMACION: 'Programación',
+  REPROGRAMACION: 'Reprogramación',
+  CANCELACION: 'Cancelación',
+  REASIGNACION: 'Reasignación',
+  CULMINACION: 'Culminación',
+  ANULACION: 'Anulación',
+};
+
+// ───────────── Reglas de presentación ─────────────
+
+/** Estados en los que ya no se puede reprogramar, cancelar ni reasignar (coincide con la API). */
+const ESTADOS_CERRADOS: EstadoServicio[] = ['EJECUTADO', 'CANCELADO'];
+
+export function esActionable(servicio: {
+  estado: EstadoServicio;
+  anuladoEn: string | null;
+}): boolean {
+  return servicio.anuladoEn === null && !ESTADOS_CERRADOS.includes(servicio.estado);
+}
+
+/** Días calendario entre hoy (Lima) y la fecha límite. Negativo si ya venció. */
+export function diasHastaLimite(fechaLimite: string): number {
+  const limite = Date.parse(`${fechaLimite.slice(0, 10)}T00:00:00.000Z`);
+  const hoy = Date.parse(`${hoyISO()}T00:00:00.000Z`);
+  if (Number.isNaN(limite) || Number.isNaN(hoy)) return Number.NaN;
+  return Math.round((limite - hoy) / 86_400_000);
+}
+
+/** Porcentaje decimal que llega como texto («20.00» → «20»), sin pasar por float. */
+export function porcentajeLegible(valor: string): string {
+  return valor.includes('.') ? valor.replace(/\.?0+$/, '') : valor;
+}
+
+/** Servicio con su historial, de `GET /api/servicios/:id`. Comparte caché con la prevalorización. */
+export function useServicio(servicioId: number | null) {
+  return useQuery({
+    queryKey: ['servicio', servicioId],
+    queryFn: () => api.get<ServicioDetalle>(`/servicios/${servicioId}`),
+    enabled: servicioId !== null && Number.isFinite(servicioId),
+  });
+}
+
+/** Espacio que no se parte (evita que «3 d» quede en dos líneas). */
+const ESPACIO_FIJO = String.fromCharCode(160);
+
+// ───────────── Componentes pequeños ─────────────
+
+/** Fecha límite con su alerta: vencido (rojo) o por vencer en ≤ 3 días (advertencia). */
+export function SemaforoLimite({ servicio }: { servicio: ServicioLista }) {
+  const dias = diasHastaLimite(servicio.fechaLimite);
+  const vigente = esActionable(servicio);
+  return (
+    <span className="flex items-center gap-2 whitespace-nowrap">
+      <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
+      {vigente && !Number.isNaN(dias) && dias < 0 ? (
+        <VencidoBadge dias={Math.abs(dias)} />
+      ) : vigente && !Number.isNaN(dias) && dias <= 3 ? (
+        <span
+          className="inline-flex items-center gap-1 text-xs text-advertencia"
+          title={dias === 0 ? 'Vence hoy' : `Vence en ${dias} ${dias === 1 ? 'día' : 'días'}`}
+        >
+          <CircleAlertIcon aria-hidden="true" className="size-3.5" />
+          {dias === 0 ? 'Hoy' : `${dias}${ESPACIO_FIJO}d`}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export function HomologacionCelda({ servicio }: { servicio: ServicioLista }) {
+  if (!servicio.requiereHomologacion) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  const estado = servicio.estadoHomologacion;
+  return (
+    <Badge variant="outline" className="gap-1">
+      <ShieldCheckIcon aria-hidden="true" className="size-3" />
+      {estado ? ETIQUETA_HOMOLOGACION[estado] : 'Requerida'}
+    </Badge>
+  );
+}

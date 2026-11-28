@@ -1,0 +1,96 @@
+import {
+  Controller,
+  Get,
+  Module,
+  Param,
+  ParseIntPipe,
+  Query,
+  StreamableFile,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { TIPO_XLSX } from '../comun/excel.js';
+import { UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { ZodPipe } from '../comun/zod.pipe.js';
+import { fechaDia } from '../tarifario/utiles.js';
+import { DocumentosService } from './documentos.service.js';
+import { nombreArchivo } from './formato.js';
+import { PdfService } from './pdf.service.js';
+
+export const TIPO_PDF = 'application/pdf';
+
+const baseId = z.coerce
+  .number({ error: 'Indica la base' })
+  .int('Indica la base')
+  .positive('Indica la base');
+
+const consultaSemanal = z.object({ baseId, semana: fechaDia });
+const consultaDiaria = z.object({ baseId, fecha: fechaDia });
+
+const descarga = (archivo: Buffer, tipo: string, nombre: string) =>
+  new StreamableFile(archivo, { type: tipo, disposition: `attachment; filename="${nombre}"` });
+
+@Controller()
+export class DocumentosController {
+  constructor(private readonly documentos: DocumentosService) {}
+
+  /** REQ-021: PDF de la prevalorización («Ficha de control operativo»). */
+  @Get('valorizaciones/:versionId/pdf')
+  async pdfPrevalorizacion(
+    @Param('versionId', ParseIntPipe) versionId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const { ficha, archivo } = await this.documentos.pdfPrevalorizacion(versionId, usuario);
+    const nombre = `prevalorizacion-${ficha.numeroCotizacion ?? `OT${ficha.cabecera.ot}-v${ficha.numeroVersion}`}`;
+    return descarga(archivo, TIPO_PDF, nombreArchivo(nombre, 'pdf'));
+  }
+
+  /** REQ-021: Excel de la prevalorización, con la misma estructura y totales que el PDF. */
+  @Get('valorizaciones/:versionId/excel')
+  async excelPrevalorizacion(
+    @Param('versionId', ParseIntPipe) versionId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const { ficha, archivo } = await this.documentos.excelPrevalorizacion(versionId, usuario);
+    const nombre = `prevalorizacion-${ficha.numeroCotizacion ?? `OT${ficha.cabecera.ot}-v${ficha.numeroVersion}`}`;
+    return descarga(archivo, TIPO_XLSX, nombreArchivo(nombre, 'xlsx'));
+  }
+
+  /** REQ-041: FO-OP-07, programación semanal (lunes a sábado) de la base. */
+  @Get('programacion/formatos/semanal.pdf')
+  async semanal(
+    @Query(new ZodPipe(consultaSemanal)) consulta: z.infer<typeof consultaSemanal>,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const { archivo, nombre } = await this.documentos.pdfSemanal(
+      consulta.baseId,
+      consulta.semana,
+      usuario,
+    );
+    return descarga(archivo, TIPO_PDF, nombreArchivo(nombre, 'pdf'));
+  }
+
+  /** REQ-041: FO-OP-08, programación diaria por cuadrilla de la base. */
+  @Get('programacion/formatos/diaria.pdf')
+  async diaria(
+    @Query(new ZodPipe(consultaDiaria)) consulta: z.infer<typeof consultaDiaria>,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const { archivo, nombre } = await this.documentos.pdfDiaria(
+      consulta.baseId,
+      consulta.fecha,
+      usuario,
+    );
+    return descarga(archivo, TIPO_PDF, nombreArchivo(nombre, 'pdf'));
+  }
+}
+
+/**
+ * Documentos imprimibles: PDF y Excel de la prevalorización (REQ-021) y formatos de
+ * programación FO-OP-07/08 (REQ-041). Exporta `PdfService` para otros documentos.
+ */
+@Module({
+  controllers: [DocumentosController],
+  providers: [PdfService, DocumentosService],
+  exports: [PdfService],
+})
+export class DocumentosModule {}

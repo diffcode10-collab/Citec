@@ -4,18 +4,23 @@ import { APP_FILTER } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ActividadesModule } from './actividades/actividades.module.js';
 import { AlertasModule } from './alertas/alertas.module.js';
+import { ArchivosModule } from './archivos/archivos.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BitacoraModule } from './bitacora/bitacora.module.js';
 import { CatalogosModule } from './catalogos/catalogos.module.js';
 import { PrismaErrorFilter } from './comun/prisma-error.filter.js';
 import { HealthController } from './health/health.controller.js';
+import { DocumentosModule } from './documentos/documentos.module.js';
+import { EjecucionModule } from './ejecucion/ejecucion.module.js';
 import { InstalacionesModule } from './instalaciones/instalaciones.module.js';
 import { MaterialesModule } from './materiales/materiales.module.js';
+import { NotificacionesModule } from './notificaciones/notificaciones.module.js';
 import { ParametrosModule } from './parametros/parametros.module.js';
 import { PersonalModule } from './personal/personal.module.js';
 import { ProgramacionModule } from './programacion/programacion.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ServiciosModule } from './servicios/servicios.module.js';
+import { ReportesModule } from './reportes/reportes.module.js';
 import { TableroModule } from './tablero/tablero.module.js';
 import { TarifarioModule } from './tarifario/tarifario.module.js';
 import { ValorizacionModule } from './valorizacion/valorizacion.module.js';
@@ -46,6 +51,11 @@ import { UsuariosModule } from './usuarios/usuarios.module.js';
     AlertasModule,
     TableroModule,
     TipoCambioModule,
+    NotificacionesModule,
+    ArchivosModule,
+    EjecucionModule,
+    DocumentosModule,
+    ReportesModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaErrorFilter }],

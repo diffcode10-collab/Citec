@@ -24,6 +24,7 @@ import { NoEncontrada } from '@/pages/no-encontrada';
 import { PaginaProgramacion } from '@/pages/programacion/gantt';
 import { PaginaNotaDiaria } from '@/pages/programacion/nota';
 import { PaginaBolsa } from '@/pages/servicios/bolsa';
+import { PaginaFichaServicio, PESTANAS_FICHA, type PestanaFicha } from '@/pages/servicios/ficha';
 import { PaginaPrevalorizacion } from '@/pages/servicios/prevalorizacion';
 
 const rutaRaiz = createRootRoute({ component: Outlet, notFoundComponent: NoEncontrada });
@@ -75,12 +76,43 @@ const rutaPrevalorizacion = createRoute({
   },
 });
 
+/**
+ * Ficha de un servicio (`/servicios/123`). La pestaña viaja en la búsqueda
+ * (`?pestana=ejecucion`) para poder enlazarla; sin ella se abre «Resumen».
+ */
+const rutaFichaServicio = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/servicios/$servicioId',
+  validateSearch: (busqueda: Record<string, unknown>): { pestana?: PestanaFicha } =>
+    PESTANAS_FICHA.includes(busqueda.pestana as PestanaFicha) && busqueda.pestana !== 'resumen'
+      ? { pestana: busqueda.pestana as PestanaFicha }
+      : {},
+  component: function RutaFichaServicio() {
+    const { servicioId } = rutaFichaServicio.useParams();
+    const { pestana } = rutaFichaServicio.useSearch();
+    const navigate = rutaFichaServicio.useNavigate();
+    return (
+      <PaginaFichaServicio
+        servicioId={Number(servicioId)}
+        pestana={pestana ?? 'resumen'}
+        onPestana={(nueva) =>
+          void navigate({
+            search: nueva === 'resumen' ? {} : { pestana: nueva },
+            replace: true,
+          })
+        }
+      />
+    );
+  },
+});
+
 const arbolDeRutas = rutaRaiz.addChildren([
   rutaLogin,
   rutaApp.addChildren([
     pantalla('/', PaginaInicio),
     pantalla('/servicios', PaginaBolsa),
-    // Parte del flujo de servicios: no tiene entrada propia en el menú.
+    // Parte del flujo de servicios: no tienen entrada propia en el menú.
+    rutaFichaServicio,
     rutaPrevalorizacion,
     pantalla('/programacion', PaginaProgramacion),
     pantalla('/programacion/nota', PaginaNotaDiaria),

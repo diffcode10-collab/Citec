@@ -14,11 +14,27 @@ const fechaHora = new Intl.DateTimeFormat('es-PE', {
   minute: '2-digit',
 });
 
+const diaCalendario = new Intl.DateTimeFormat('es-PE', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+/**
+ * Columnas `date` de la API: llegan como `AAAA-MM-DD` o como medianoche UTC. Son un día
+ * calendario, así que se muestran sin convertir a la hora de Lima (que restaría un día).
+ */
+const DIA_CALENDARIO = /^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/;
+
 /** Fecha (ISO o `AAAA-MM-DD`) como `DD/MM/AAAA`. Devuelve «—» si no hay dato. */
 export function formatearFecha(valor: string | Date | null | undefined): string {
   if (!valor) return '—';
   const fecha = valor instanceof Date ? valor : new Date(valor);
   if (Number.isNaN(fecha.getTime())) return '—';
+  if (typeof valor === 'string' && DIA_CALENDARIO.test(valor)) {
+    return diaCalendario.format(new Date(`${valor.slice(0, 10)}T00:00:00.000Z`));
+  }
   return fechaCorta.format(fecha);
 }
 
