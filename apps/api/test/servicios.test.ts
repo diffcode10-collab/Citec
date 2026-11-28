@@ -46,6 +46,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       'Cliente',
     );
     const motivoCancelacion = await crearItemCatalogo(prisma, 'MOTIVO_CANCELACION', 'Duplicado');
+    const motivoReasignacion = await crearItemCatalogo(prisma, 'MOTIVO_REASIGNACION', 'Carga');
     const base = await prisma.base.findUniqueOrThrow({ where: { id: baseId } });
     return {
       codServ,
@@ -56,7 +57,24 @@ describe('Servicios (registro, estados y bolsa)', () => {
       baseCodigo: base.codigo,
       motivoReprogramacion,
       motivoCancelacion,
+      motivoReasignacion,
     };
+  }
+
+  /** Prevalorización cerrada ficticia (v1 PRELIMINAR): sin ella no se reprograma (regla R1). */
+  async function crearPreliminar(servicioId: number) {
+    await prisma.versionValorizacion.create({
+      data: {
+        servicioId,
+        numero: 1,
+        estado: 'PRELIMINAR',
+        tipoCambio: 3.8,
+        fechaTipoCambio: new Date('2026-01-01T00:00:00.000Z'),
+        factorRentabilidad: 1.3,
+        cerradoEn: new Date(),
+      },
+    });
+    await prisma.servicio.update({ where: { id: servicioId }, data: { montoPreliminar: 100 } });
   }
 
   it('registra un servicio, arma el código de acta y exige OT de 8 dígitos, fecha límite y unicidad', async () => {
@@ -171,6 +189,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       })
       .expect(201);
     const id = creado.body.id as number;
+    await crearPreliminar(id);
 
     // Motivo de otro tipo (cancelación) no vale para reprogramar.
     await request(app.getHttpServer())
@@ -207,6 +226,84 @@ describe('Servicios (registro, estados y bolsa)', () => {
     );
     expect(reprogramaciones).toHaveLength(2);
     expect(reprogramaciones[0].antes.fechaProgramada).toBe('2026-12-10');
+  });
+
+  it('regla R1: sin PRELIMINAR no se reprograma ni se reasigna (409) y el servicio no cambia', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const creado = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        ot: '60000007',
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(201);
+    const id = creado.body.id as number;
+    const cuadrilla = await prisma.cuadrilla.create({
+      data: { codigo: unico('CU').toUpperCase(), baseId: bases.CTL },
+    });
+    // Un borrador abierto no cuenta como prevalorización.
+    await prisma.versionValorizacion.create({
+      data: {
+        servicioId: id,
+        numero: 1,
+        estado: 'BORRADOR',
+        tipoCambio: 3.8,
+        fechaTipoCambio: new Date('2026-01-01T00:00:00.000Z'),
+        factorRentabilidad: 1.3,
+      },
+    });
+
+    const reprogramacion = await request(app.getHttpServer())
+      .post(`/api/servicios/${id}/reprogramar`)
+      .set(coordinacion.auth)
+      .send({ fechaProgramada: '2026-12-10', motivoId: e.motivoReprogramacion })
+      .expect(409);
+    expect(reprogramacion.body.message).toMatch(/R1/);
+    expect(reprogramacion.body.message).toMatch(/PRELIMINAR/);
+
+    const reasignacion = await request(app.getHttpServer())
+      .post(`/api/servicios/${id}/reasignar`)
+      .set(coordinacion.auth)
+      .send({ cuadrillaId: cuadrilla.id, motivoId: e.motivoReasignacion })
+      .expect(409);
+    expect(reasignacion.body.message).toMatch(/R1/);
+
+    const servicio = await prisma.servicio.findUniqueOrThrow({ where: { id } });
+    expect(servicio.estado).toBe('PENDIENTE');
+    expect(servicio.cuadrillaId).toBeNull();
+    expect(servicio.fechaProgramada).toBeNull();
+    expect(servicio.reprogramaciones).toBe(0);
+  });
+
+  it('con la PRELIMINAR cerrada se reasigna a una cuadrilla de la misma base', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const creado = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        ot: '60000008',
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(201);
+    const id = creado.body.id as number;
+    await crearPreliminar(id);
+    const cuadrilla = await prisma.cuadrilla.create({
+      data: { codigo: unico('CU').toUpperCase(), baseId: bases.CTL },
+    });
+
+    const reasignado = await request(app.getHttpServer())
+      .post(`/api/servicios/${id}/reasignar`)
+      .set(coordinacion.auth)
+      .send({ cuadrillaId: cuadrilla.id, motivoId: e.motivoReasignacion })
+      .expect(201);
+    expect(reasignado.body.cuadrillaId).toBe(cuadrilla.id);
   });
 
   it('cancelar exige motivo y bloquea cambios posteriores', async () => {
@@ -261,6 +358,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
         fechaLimite: '2026-12-31',
       })
       .expect(201);
+    await crearPreliminar(reprogramado.body.id);
     await request(app.getHttpServer())
       .post(`/api/servicios/${reprogramado.body.id}/reprogramar`)
       .set(coordinacion.auth)

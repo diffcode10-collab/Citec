@@ -1,4 +1,4 @@
-import type { CodigoBase } from '@citec/shared';
+import { BASES, type CodigoBase } from '@citec/shared';
 
 export const ROLES = [
   'GERENCIA',
@@ -28,6 +28,11 @@ export interface Usuario {
   nombre: string;
   rol: Rol;
   bases: CodigoBase[];
+  /**
+   * La API lo envía en el login y al renovar la sesión: usuario nuevo, clave restablecida
+   * o administrador inicial. Mientras sea `true`, la app solo deja entrar a `/cuenta`.
+   */
+  debeCambiarClave?: boolean;
 }
 
 export interface Sesion {
@@ -61,6 +66,31 @@ export function establecerSesion(token: string, usuario: Usuario) {
 
 export function establecerToken(token: string) {
   publicar({ ...sesion, token });
+}
+
+/** Nombres de las bases del usuario, para mostrarlos («Norte, Lima»). */
+export function nombresDeBases(usuario: Usuario): string {
+  if (usuario.bases.length === 0) return 'Sin base asignada';
+  return usuario.bases
+    .map((codigo) => BASES.find((base) => base.codigo === codigo)?.nombre ?? codigo)
+    .join(', ');
+}
+
+/** Actualiza datos del usuario en sesión (p. ej., tras cambiar la clave) sin tocar el token. */
+export function actualizarUsuario(cambios: Partial<Usuario>) {
+  if (sesion.usuario) publicar({ ...sesion, usuario: { ...sesion.usuario, ...cambios } });
+}
+
+/** `true` si el usuario en sesión debe cambiar su clave antes de seguir. */
+export function debeCambiarClave(usuario: Usuario | null | undefined): boolean {
+  return usuario?.debeCambiarClave === true;
+}
+
+/** Solo se vuelve a rutas internas de la app: evita redirecciones a otros sitios. */
+export function destinoSeguro(destino: string | undefined): string {
+  if (!destino || !destino.startsWith('/') || destino.startsWith('//')) return '/';
+  if (destino.startsWith('/login')) return '/';
+  return destino;
 }
 
 export function limpiarSesion() {

@@ -242,7 +242,10 @@ export interface Tablero {
   total: number;
   /** Conteo de servicios por estado del día. */
   porEstado: Record<EstadoServicio, number>;
+  /** Servicios de hoy que faltan ejecutar (programados o reprogramados). */
   programadosHoy: number;
+  /** Servicios programados para hoy (hora de Lima), sin cancelados. */
+  serviciosHoy: number;
   alertas: { vencidos: number; porVencer: number };
 }
 

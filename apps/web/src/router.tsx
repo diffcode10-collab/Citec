@@ -8,7 +8,10 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { AppShell } from '@/layouts/app-shell';
-import { obtenerSesion } from '@/lib/sesion';
+import { useAuth } from '@/lib/auth';
+import { debeCambiarClave, obtenerSesion } from '@/lib/sesion';
+import { rolPuedeVer } from '@/navegacion';
+import { AccesoRestringido, PaginaCuenta } from '@/pages/cuenta';
 import { PaginaLogin } from '@/pages/login';
 import { PaginaBitacora } from '@/pages/admin/bitacora';
 import { PaginaNotificaciones } from '@/pages/admin/notificaciones';
@@ -46,14 +49,25 @@ const rutaLogin = createRoute({
   },
 });
 
-/** Todo lo que cuelga de aquí exige sesión: sin ella se va a `/login` y luego se vuelve. */
+/**
+ * Todo lo que cuelga de aquí exige sesión: sin ella se va a `/login` y luego se vuelve.
+ * Si el usuario debe cambiar su clave (nuevo, restablecida o admin inicial), solo puede
+ * estar en `/cuenta`; cualquier otra ruta lo lleva allí y, tras cambiarla, vuelve.
+ */
 const rutaApp = createRoute({
   getParentRoute: () => rutaRaiz,
   id: 'app',
   beforeLoad: ({ location }) => {
-    if (!obtenerSesion().usuario) {
+    const { usuario } = obtenerSesion();
+    if (!usuario) {
       throw redirect({
         to: '/login',
+        search: location.href === '/' ? {} : { redirect: location.href },
+      });
+    }
+    if (debeCambiarClave(usuario) && location.pathname !== '/cuenta') {
+      throw redirect({
+        to: '/cuenta',
         search: location.href === '/' ? {} : { redirect: location.href },
       });
     }
@@ -61,10 +75,33 @@ const rutaApp = createRoute({
   component: AppShell,
 });
 
-/** Ruta con una pantalla real. */
+/**
+ * Ruta con una pantalla real. Si el menú la restringe a ciertos roles (`roles` en
+ * `navegacion.ts`), quien entre por URL sin permiso ve un aviso en vez del 403 de la API.
+ */
 function pantalla<TRuta extends string>(path: TRuta, Componente: () => ReactNode) {
-  return createRoute({ getParentRoute: () => rutaApp, path, component: Componente });
+  return createRoute({
+    getParentRoute: () => rutaApp,
+    path,
+    component: function PantallaConPermiso() {
+      const { usuario } = useAuth();
+      if (usuario && !rolPuedeVer(usuario.rol, path)) return <AccesoRestringido />;
+      return <Componente />;
+    },
+  });
 }
+
+/** «Mi cuenta»: datos del usuario y cambio de contraseña (obligatorio si `debeCambiarClave`). */
+const rutaCuenta = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/cuenta',
+  validateSearch: (busqueda: Record<string, unknown>): { redirect?: string } =>
+    typeof busqueda.redirect === 'string' ? { redirect: busqueda.redirect } : {},
+  component: function RutaCuenta() {
+    const { redirect: destino } = rutaCuenta.useSearch();
+    return <PaginaCuenta destino={destino} />;
+  },
+});
 
 /**
  * Ficha de prevalorización de un servicio concreto. El id viaja en la ruta
@@ -113,6 +150,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
   rutaLogin,
   rutaApp.addChildren([
     pantalla('/', PaginaInicio),
+    rutaCuenta,
     pantalla('/servicios', PaginaBolsa),
     // Parte del flujo de servicios: no tienen entrada propia en el menú.
     rutaFichaServicio,

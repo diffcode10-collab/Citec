@@ -18,6 +18,7 @@ const TABLERO_TODAS = {
   fecha: '2026-11-27',
   bases: BASES,
   total: 42,
+  serviciosHoy: 13,
   porEstado: {
     PENDIENTE: 7,
     PROGRAMADO: 11,
@@ -35,6 +36,7 @@ const TABLERO_ANALISTA = {
   fecha: '2026-11-27',
   bases: [{ id: 2, codigo: 'CTL', nombre: 'Lima' }],
   total: 12,
+  serviciosHoy: 11,
   porEstado: {
     PENDIENTE: 5,
     PROGRAMADO: 7,
@@ -61,19 +63,18 @@ function abrir(
 }
 
 describe('Panel de inicio', () => {
-  it('muestra los indicadores del día (total, programados de hoy y alertas)', async () => {
+  it('muestra los indicadores del día (servicios de hoy, por ejecutar y alertas)', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS);
 
-    expect(await screen.findByRole('heading', { name: 'Inicio' })).toBeInTheDocument();
-    // Total, programados de hoy, vencidos y por vencer (números distintos y únicos).
-    expect(await screen.findByText('42')).toBeInTheDocument();
-    expect(screen.getByText('9')).toBeInTheDocument();
-    expect(screen.getByText('6')).toBeInTheDocument();
-    expect(screen.getByText('8')).toBeInTheDocument();
-    expect(screen.getByText('Servicios del día')).toBeInTheDocument();
-    expect(screen.getByText('Programados de hoy')).toBeInTheDocument();
-    expect(screen.getByText('Vencidos')).toBeInTheDocument();
-    expect(screen.getByText('Por vencer')).toBeInTheDocument();
+    const indicadores = within(await screen.findByRole('region', { name: 'Indicadores del día' }));
+    const valorDe = (titulo: string) =>
+      indicadores.getByText(titulo).closest('[data-slot="card"]')?.textContent;
+    // «Servicios del día» son los de hoy (serviciosHoy), no el total de la bolsa (42).
+    expect(valorDe('Servicios del día')).toContain('13');
+    expect(valorDe('Por ejecutar hoy')).toContain('9');
+    expect(valorDe('Vencidos')).toContain('6');
+    expect(valorDe('Por vencer')).toContain('8');
+    expect(indicadores.queryByText('42')).not.toBeInTheDocument();
   });
 
   it('dibuja el gráfico de servicios por estado con el conteo de cada estado', async () => {
@@ -114,7 +115,8 @@ describe('Panel de inicio', () => {
     abrir(USUARIO_DE_PRUEBA, TABLERO_ANALISTA);
 
     expect(await screen.findByRole('heading', { name: 'Inicio' })).toBeInTheDocument();
-    expect(await screen.findByText('12')).toBeInTheDocument();
+    expect(await screen.findByText('Servicios del día')).toBeInTheDocument();
+    expect(screen.getByText('11')).toBeInTheDocument();
     // Su base se muestra como etiqueta, sin posibilidad de elegir otras.
     expect(screen.getByText('Lima')).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();

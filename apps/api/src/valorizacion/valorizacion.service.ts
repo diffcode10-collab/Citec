@@ -268,7 +268,7 @@ export class ValorizacionService {
   async agregarLinea(versionId: number, datos: AgregarLinea, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
-      const { moneda, costoUnitario, precioUnitario } = await this.resolverPrecio(
+      const { moneda, costoUnitario, precioUnitario, unidad } = await this.resolverPrecio(
         tx,
         version,
         datos,
@@ -288,7 +288,7 @@ export class ValorizacionService {
           perfilId: datos.perfilId ?? null,
           tipoOtroId: datos.tipoOtroId ?? null,
           descripcion: datos.descripcion,
-          unidad: datos.unidad ?? null,
+          unidad,
           cantidad: datos.cantidad,
           moneda,
           costoUnitario,
@@ -1063,7 +1063,6 @@ export class ValorizacionService {
               orden: orden++,
               partidaId: sugerencia.partidaId,
               descripcion: linea.descripcion,
-              unidad: linea.unidad,
               cantidad: linea.cantidad,
               ...precio,
               cobrable: true,
@@ -1179,10 +1178,16 @@ export class ValorizacionService {
     tx: Tx,
     version: { factorRentabilidad: Prisma.Decimal; fechaTipoCambio: Date },
     datos: AgregarLinea,
-  ): Promise<{ moneda: Moneda; costoUnitario: Prisma.Decimal; precioUnitario: Prisma.Decimal }> {
+  ): Promise<{
+    moneda: Moneda;
+    costoUnitario: Prisma.Decimal;
+    precioUnitario: Prisma.Decimal;
+    unidad: string | null;
+  }> {
     let moneda = datos.moneda;
     let costo = datos.costoUnitario;
     let precio = datos.precioUnitario;
+    let unidad = datos.unidad || null;
 
     if (datos.seccion === SeccionLinea.ACTIVIDAD_SECUNDARIA && datos.partidaId) {
       const tarifa = await this.tarifario.tarifaVigente(
@@ -1209,15 +1214,20 @@ export class ValorizacionService {
         costo = p.costo;
         moneda = moneda ?? p.moneda;
       }
-      if (datos.perfilId && costo == null) {
+      if (datos.perfilId) {
+        // El perfil propone costo, moneda y unidad; lo que se indica en la línea manda. El
+        // costo queda congelado en la línea: cambiar el perfil después no altera lo valorizado.
         const perfil = await tx.perfilManoObra.findFirst({
           where: { id: datos.perfilId, activo: true },
-          select: { costo: true, moneda: true },
+          select: { costo: true, moneda: true, unidad: true },
         });
         if (!perfil)
           throw new BadRequestException('El perfil de mano de obra no existe o está inactivo');
-        costo = perfil.costo;
-        moneda = moneda ?? perfil.moneda;
+        if (costo == null) {
+          costo = perfil.costo;
+          moneda = moneda ?? perfil.moneda;
+        }
+        unidad = unidad ?? perfil.unidad;
       }
       if (costo == null) throw new BadRequestException('Indica el costo unitario de la línea');
       moneda = moneda ?? Moneda.USD;
@@ -1232,7 +1242,7 @@ export class ValorizacionService {
     ) {
       throw new BadRequestException('La grúa y los otros adicionales deben registrar su costo');
     }
-    return { moneda, costoUnitario: D(costo), precioUnitario: D(precio) };
+    return { moneda, costoUnitario: D(costo), precioUnitario: D(precio), unidad };
   }
 
   // ───────────── Apoyo ─────────────

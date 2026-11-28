@@ -33,11 +33,52 @@ import {
 import {
   useBases,
   useCuadrillasDetalle,
+  type Base,
   type CuadrillaDetalle,
   type PersonaCuadrilla,
 } from '@/lib/datos';
 import { formatearFechaHora, hoyISO } from '@/lib/formato';
+import type { Rol } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
+
+// ───────────── Bases que el usuario puede ver ─────────────
+
+/** Roles que ven las tres bases (coincide con ROLES_GLOBALES de la API). */
+const ROLES_TODAS_LAS_BASES: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'ADMINISTRACION'];
+
+/**
+ * Bases que el usuario puede elegir en el Gantt y en la nota diaria, y la base con la que
+ * arranca la pantalla: la primera de sus bases (los roles globales ven todas y arrancan en la
+ * primera de la lista). `GET /bases` devuelve todas las bases activas, por eso se filtra aquí.
+ */
+export function useBasesVisibles(): {
+  lista: Base[];
+  inicial: Base | null;
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+} {
+  const { usuario } = useAuth();
+  const bases = useBases();
+  const lista = useMemo(() => {
+    const todas = bases.data ?? [];
+    if (!usuario) return [];
+    if (ROLES_TODAS_LAS_BASES.includes(usuario.rol)) return todas;
+    const propias: readonly string[] = usuario.bases;
+    return todas.filter((base) => propias.includes(base.codigo));
+  }, [bases.data, usuario]);
+  const inicial = useMemo(() => {
+    const propia = usuario?.bases[0];
+    return lista.find((base) => base.codigo === propia) ?? lista[0] ?? null;
+  }, [lista, usuario]);
+  return {
+    lista,
+    inicial,
+    isLoading: bases.isLoading,
+    isError: bases.isError,
+    error: bases.error,
+  };
+}
 
 // ───────────── Utilidades de fecha (trabajamos con AAAA-MM-DD en UTC) ─────────────
 
@@ -180,46 +221,50 @@ function BarraServicio({
   const { icono: Icono, clases, etiqueta } = PRESENTACION_ESTADO[servicio.estado];
   const vencido = esVencido(servicio);
   const retraso = ejecucion.retrasado ? textoRetraso(ejecucion.horasRetraso) : null;
-  const duracion = servicio.duracionHoras ? ` · ${Number(servicio.duracionHoras)} h` : '';
+  const duracion = servicio.duracionHoras ? `${Number(servicio.duracionHoras)} h` : null;
+  // Detalle completo en el `title` (al pasar el mouse) y en el texto para lectores de pantalla.
+  const detalle = [
+    `OT ${servicio.ot}`,
+    etiqueta,
+    servicio.horaProgramada ?? 'Sin hora',
+    duracion,
+    `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
+    servicio.actividad.nombre,
+    servicio.coordinadoConCliente ? 'Coordinado con el cliente' : null,
+    servicio.requiereHomologacion ? 'Requiere homologación' : null,
+    vencido ? 'Vencido' : null,
+    retraso ? `Retraso de ${retraso}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  // Dos líneas para que la hora y la OT se lean completas aun en la vista semanal:
+  // arriba la hora y los distintivos; abajo la OT. El resto va en el detalle.
   return (
     <div
       className={cn(
-        'flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs',
+        'flex flex-col gap-0.5 rounded-sm px-1.5 py-1 text-xs leading-tight',
         clases,
         vencido && 'ring-2 ring-alerta-vencido ring-offset-1',
         retraso && 'outline-2 outline-offset-2 outline-advertencia outline-dashed',
       )}
-      title={`OT ${servicio.ot} · ${etiqueta}${
-        servicio.horaProgramada ? ` · ${servicio.horaProgramada}` : ''
-      }${duracion}${servicio.requiereHomologacion ? ' · Requiere homologación' : ''}${
-        vencido ? ' · Vencido' : ''
-      }${retraso ? ` · Retraso de ${retraso}` : ''}`}
+      title={detalle}
     >
-      <Icono aria-hidden="true" className="size-3 shrink-0" />
-      {servicio.horaProgramada ? (
-        <span className="cifras shrink-0 font-medium">{servicio.horaProgramada}</span>
-      ) : null}
-      <span className="min-w-0 flex-1 truncate">{servicio.instalacion.numero}</span>
-      {servicio.requiereHomologacion ? (
-        <span className="inline-flex shrink-0 items-center" title="Requiere homologación">
-          <ShieldCheckIcon aria-hidden="true" className="size-3" />
-          <span className="sr-only">Requiere homologación</span>
-        </span>
-      ) : null}
-      {retraso ? (
-        <span
-          aria-hidden="true"
-          className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-advertencia-fondo px-1 text-[0.65rem] font-semibold text-advertencia"
-        >
-          <AlarmClockIcon className="size-3" />
-          <span className="cifras">+{retraso}</span>
-        </span>
-      ) : null}
-      <span className="sr-only">
-        {etiqueta}. OT {servicio.ot}, {servicio.instalacion.razonSocial}.
-        {vencido ? ' Vencido.' : ''}
-        {retraso ? ` Retraso de ${retraso}.` : ''}
+      <span aria-hidden="true" className="flex items-center gap-1">
+        <Icono className="size-3 shrink-0" />
+        <span className="cifras shrink-0 font-medium">{servicio.horaProgramada ?? 'Sin hora'}</span>
+        <span className="flex-1" />
+        {servicio.requiereHomologacion ? <ShieldCheckIcon className="size-3 shrink-0" /> : null}
+        {retraso ? (
+          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-advertencia-fondo px-1 text-[0.65rem] font-semibold text-advertencia">
+            <AlarmClockIcon className="size-3" />
+            <span className="cifras">+{retraso}</span>
+          </span>
+        ) : null}
       </span>
+      <span aria-hidden="true" className="cifras block truncate font-medium">
+        {servicio.ot}
+      </span>
+      <span className="sr-only">{detalle}.</span>
     </div>
   );
 }
@@ -489,8 +534,8 @@ function Leyenda({ mostrarReal }: { mostrarReal: boolean }) {
 
 export function PaginaProgramacion() {
   const { usuario } = useAuth();
-  const bases = useBases();
-  const basesLista = bases.data ?? [];
+  const bases = useBasesVisibles();
+  const basesLista = bases.lista;
 
   const [baseId, setBaseId] = useState<number | null>(null);
   const [vista, setVista] = useState<Vista>('semana');
@@ -501,13 +546,10 @@ export function PaginaProgramacion() {
   const interruptorId = useId();
   const { descargar, enCurso, error: errorDescarga } = useDescarga();
 
-  // La primera base permitida queda seleccionada por defecto (el backend ya filtra por permisos).
+  // Arranca en la base del usuario (la primera de las suyas).
   useEffect(() => {
-    const primera = basesLista[0];
-    if (baseId === null && primera) {
-      setBaseId(primera.id);
-    }
-  }, [baseId, basesLista]);
+    if (baseId === null && bases.inicial) setBaseId(bases.inicial.id);
+  }, [baseId, bases.inicial]);
 
   const dias = useMemo(() => {
     if (vista === 'dia') return [ancla];

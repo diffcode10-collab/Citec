@@ -9,6 +9,8 @@ import { aFecha, hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 
 // Estados con el trabajo aún sin concluir: la fecha límite sigue en juego.
 const ESTADOS_ABIERTOS: EstadoServicio[] = ['PENDIENTE', 'PROGRAMADO', 'REPROGRAMADO', 'OBSERVADO'];
+// Programados para una fecha y aún sin ejecutar.
+const ESTADOS_POR_EJECUTAR: EstadoServicio[] = ['PROGRAMADO', 'REPROGRAMADO'];
 
 const filtroTablero = z.object({
   baseId: z.coerce.number().int().positive().optional(),
@@ -23,8 +25,9 @@ export class TableroService {
   ) {}
 
   /**
-   * Indicadores del día para el panel de inicio: servicios por estado, programados de hoy y
-   * alertas de fecha límite. Respeta las bases del usuario (un analista solo ve las suyas) y
+   * Indicadores del día para el panel de inicio: servicios por estado, servicios del día
+   * (`serviciosHoy`: programados para hoy en Lima, sin cancelados), los que de ellos faltan
+   * ejecutar (`programadosHoy`) y alertas de fecha límite. Respeta las bases del usuario (un analista solo ve las suyas) y
    * admite filtrar por una base. Devuelve también las bases disponibles para el filtro.
    */
   async resumen(filtro: FiltroTablero, usuario: UsuarioSesion) {
@@ -52,8 +55,14 @@ export class TableroService {
     for (const grupo of grupos) porEstado[grupo.estado] = grupo._count._all;
     const total = Object.values(porEstado).reduce((suma, n) => suma + n, 0);
 
+    // Agenda del día (fecha de Lima): todo lo programado para hoy salvo lo cancelado,
+    // incluido lo que ya se ejecutó. `programadosHoy` es la parte que aún falta ejecutar.
+    const deHoy = [...ambito.AND, { fechaProgramada: aFecha(hoy) }];
+    const serviciosHoy = await this.prisma.servicio.count({
+      where: { AND: [...deHoy, { estado: { not: 'CANCELADO' as const } }] },
+    });
     const programadosHoy = await this.prisma.servicio.count({
-      where: { AND: [...ambito.AND, { fechaProgramada: aFecha(hoy) }] },
+      where: { AND: [...deHoy, { estado: { in: ESTADOS_POR_EJECUTAR } }] },
     });
 
     const abiertos = await this.prisma.servicio.findMany({
@@ -73,6 +82,7 @@ export class TableroService {
       bases,
       total,
       porEstado,
+      serviciosHoy,
       programadosHoy,
       alertas: { vencidos, porVencer },
     };

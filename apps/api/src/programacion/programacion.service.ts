@@ -167,11 +167,20 @@ export class ProgramacionService {
           anuladoEn: true,
           cuadrillaId: true,
           fechaProgramada: true,
+          inicioReal: true,
         },
       });
       if (!servicio) throw new NotFoundException('No se encontró el servicio');
       exigirBase(autor, servicio.baseId);
       if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+      if (servicio.estado === 'EJECUTADO' || servicio.estado === 'CANCELADO') {
+        throw new ConflictException(
+          'No se puede quitar la programación de un servicio ejecutado o cancelado',
+        );
+      }
+      if (servicio.inicioReal) {
+        throw new ConflictException('El servicio ya inició: no se puede quitar su programación');
+      }
       const despues = await tx.servicio.update({
         where: { id: servicioId },
         data: {

@@ -72,10 +72,17 @@ function TarjetaKpi({ titulo, valor, icono: Icono, acento }: Kpi) {
   );
 }
 
-function Indicadores({ tablero }: { tablero: Tablero }) {
+/**
+ * `GET /tablero` devuelve además `serviciosHoy`: los programados para hoy (fecha de Lima, sin
+ * cancelados), incluidos los ya ejecutados. `programadosHoy` es la parte que falta ejecutar.
+ */
+type TableroDelDia = Tablero & { serviciosHoy?: number };
+
+function Indicadores({ tablero }: { tablero: TableroDelDia }) {
   const kpis: Kpi[] = [
-    { titulo: 'Servicios del día', valor: tablero.total, icono: ClipboardListIcon },
-    { titulo: 'Programados de hoy', valor: tablero.programadosHoy, icono: CalendarCheckIcon },
+    // Nunca el total de la bolsa: solo lo que está en la agenda de hoy.
+    { titulo: 'Servicios del día', valor: tablero.serviciosHoy ?? 0, icono: ClipboardListIcon },
+    { titulo: 'Por ejecutar hoy', valor: tablero.programadosHoy, icono: CalendarCheckIcon },
     {
       titulo: 'Vencidos',
       valor: tablero.alertas.vencidos,

@@ -22,9 +22,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
 import { useDescarga } from '@/lib/control';
-import { useAgenda, useBases, type ServicioAgenda } from '@/lib/datos';
+import { useAgenda, type ServicioAgenda } from '@/lib/datos';
 import { hoyISO } from '@/lib/formato';
 import { cn } from '@/lib/utils';
+import { useBasesVisibles } from './gantt';
 
 // ───────────── Armado del texto de la nota ─────────────
 
@@ -146,19 +147,18 @@ export function construirNota(
 type EstadoCopia = 'inactivo' | 'ok' | 'error';
 
 export function PaginaNotaDiaria() {
-  const bases = useBases();
-  const basesLista = useMemo(() => bases.data ?? [], [bases.data]);
+  const bases = useBasesVisibles();
+  const basesLista = bases.lista;
 
   const [baseId, setBaseId] = useState<number | null>(null);
   const [fecha, setFecha] = useState<string>(() => hoyISO());
 
   const notaId = useId();
 
-  // La primera base permitida queda seleccionada por defecto (el backend ya filtra por permisos).
+  // Arranca en la base del usuario (la primera de las suyas).
   useEffect(() => {
-    const primera = basesLista[0];
-    if (baseId === null && primera) setBaseId(primera.id);
-  }, [baseId, basesLista]);
+    if (baseId === null && bases.inicial) setBaseId(bases.inicial.id);
+  }, [baseId, bases.inicial]);
 
   const agenda = useAgenda({ desde: fecha, hasta: fecha, baseId });
   const servicios = useMemo(() => agenda.data ?? [], [agenda.data]);

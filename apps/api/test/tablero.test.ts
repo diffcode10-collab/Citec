@@ -73,17 +73,24 @@ describe('Tablero de inicio (indicadores del día)', () => {
     await crearServicio({ baseId: base, estado: 'PENDIENTE', fechaLimite: diaRelativo(-2) }); // vencido
     await crearServicio({ baseId: base, estado: 'PENDIENTE', fechaLimite: diaRelativo(3) }); // por vencer
     await crearServicio({ baseId: base, estado: 'EJECUTADO' }); // no cuenta como alerta
+    // Del día: ejecutado hoy (cuenta en el día, ya no por ejecutar) y cancelado (no cuenta).
+    await crearServicio({ baseId: base, estado: 'EJECUTADO', fechaProgramada: diaRelativo(0) });
+    await crearServicio({ baseId: base, estado: 'CANCELADO', fechaProgramada: diaRelativo(0) });
+    // Programado para mañana: no es del día.
+    await crearServicio({ baseId: base, estado: 'PROGRAMADO', fechaProgramada: diaRelativo(1) });
 
     const respuesta = await request(app.getHttpServer())
       .get(`/api/tablero?baseId=${base}`)
       .set(coordinacion.auth)
       .expect(200);
 
-    const { porEstado, programadosHoy, alertas, total } = respuesta.body;
-    expect(porEstado.PROGRAMADO).toBe(1);
+    const { porEstado, serviciosHoy, programadosHoy, alertas, total } = respuesta.body;
+    expect(porEstado.PROGRAMADO).toBe(2);
     expect(porEstado.PENDIENTE).toBe(2);
-    expect(porEstado.EJECUTADO).toBe(1);
-    expect(total).toBe(4);
+    expect(porEstado.EJECUTADO).toBe(2);
+    expect(porEstado.CANCELADO).toBe(1);
+    expect(total).toBe(7);
+    expect(serviciosHoy).toBe(2);
     expect(programadosHoy).toBe(1);
     expect(alertas.vencidos).toBe(1);
     expect(alertas.porVencer).toBe(1);

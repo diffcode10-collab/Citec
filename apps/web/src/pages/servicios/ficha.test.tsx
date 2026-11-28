@@ -64,13 +64,48 @@ const SERVICIO = {
   ],
 };
 
-let parches: Record<string, unknown>[] = [];
+/** Servicio sin programar: sin cuadrilla ni fecha. */
+const SERVICIO_PENDIENTE = {
+  ...SERVICIO,
+  estado: 'PENDIENTE',
+  reprogramaciones: 0,
+  cuadrillaId: null,
+  cuadrilla: null,
+  fechaProgramada: null,
+  horaProgramada: null,
+  historial: [],
+};
 
-function abrir(usuario: unknown = USUARIO_DE_PRUEBA, ruta = '/servicios/10') {
+let parches: Record<string, unknown>[] = [];
+let desprogramaciones: unknown[] = [];
+
+function abrir(
+  usuario: unknown = USUARIO_DE_PRUEBA,
+  ruta = '/servicios/10',
+  servicio: Record<string, unknown> = SERVICIO,
+) {
   parches = [];
+  desprogramaciones = [];
   const simulacion = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
-    'GET /servicios/10': { status: 200, cuerpo: SERVICIO },
+    'GET /servicios/10': { status: 200, cuerpo: servicio },
+    'POST /servicios/10/desprogramar': ({ cuerpo }) => {
+      desprogramaciones.push(cuerpo);
+      return { status: 201, cuerpo: { ...servicio, estado: 'PENDIENTE' } };
+    },
+    'POST /servicios/10/reasignar': {
+      status: 409,
+      cuerpo: {
+        statusCode: 409,
+        message:
+          'Regla R1: el servicio no tiene la prevalorización cerrada (versión PRELIMINAR). ' +
+          'Ciérrala antes de iniciar o culminar el servicio',
+      },
+    },
+    'GET /catalogos/MOTIVO_REASIGNACION': {
+      status: 200,
+      cuerpo: [{ id: 41, tipo: 'MOTIVO_REASIGNACION', codigo: 'CAR', nombre: 'Carga de trabajo' }],
+    },
     'GET /cuadrillas': {
       status: 200,
       cuerpo: [{ id: 5, codigo: 'CTL-01', nombre: null, baseId: 1 }],
@@ -170,6 +205,52 @@ describe('Ficha del servicio', () => {
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reprogramar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
+  });
+
+  it('a un servicio sin cuadrilla le ofrece «Programar» (y no «Quitar programación»)', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', SERVICIO_PENDIENTE);
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Programar' }));
+    expect(screen.queryByRole('button', { name: 'Quitar programación' })).not.toBeInTheDocument();
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Programar servicio' }));
+    expect(dialogo.getByRole('combobox', { name: 'Cuadrilla' })).toBeInTheDocument();
+    expect(dialogo.getByLabelText('Día')).toHaveValue('');
+  });
+
+  it('quita la programación de un servicio programado, con motivo opcional', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+
+    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Quitar programación' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Quitar programación' }));
+    await usuario.type(dialogo.getByLabelText('Motivo'), 'Lluvia');
+    await usuario.click(dialogo.getByRole('button', { name: 'Quitar programación' }));
+
+    expect(await screen.findByText('Se quitó la programación')).toBeInTheDocument();
+    expect(desprogramaciones).toEqual([{ motivo: 'Lluvia' }]);
+  });
+
+  it('si reasignar choca con la regla R1, muestra el mensaje y el enlace a la prevalorización', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Reasignar' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Reasignar cuadrilla' }));
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Cuadrilla' }));
+    await usuario.click(await screen.findByRole('option', { name: 'CTL-01' }));
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Carga de trabajo' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Reasignar' }));
+
+    const alerta = within(await dialogo.findByRole('alert'));
+    expect(alerta.getByText(/Regla R1/)).toBeInTheDocument();
+    expect(alerta.getByRole('link', { name: 'Ir a la prevalorización' })).toHaveAttribute(
+      'href',
+      '/servicios/10/prevalorizacion',
+    );
   });
 
   it('abre la pestaña indicada en la dirección', async () => {

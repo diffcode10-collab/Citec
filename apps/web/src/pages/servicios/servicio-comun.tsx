@@ -30,6 +30,8 @@ export interface ServicioLista {
   reprogramaciones: number;
   cuadrillaId: number | null;
   fechaProgramada: string | null;
+  /** ISO. Inicio real de la ejecución; con él ya no se quita la programación. */
+  inicioReal?: string | null;
   anuladoEn: string | null;
   instalacion: { id: number; numero: string; razonSocial: string };
   base: RefCorta;
@@ -58,8 +60,12 @@ export interface ServicioDetalle extends ServicioLista {
   motivoAnulacion: string | null;
   creadoEn: string;
   actualizadoEn: string;
-  /** `HH:mm`. Hoy `GET /servicios/:id` no lo devuelve: se muestra si llega. */
+  /** `HH:mm`. */
   horaProgramada?: string | null;
+  /** Decimal como texto. */
+  duracionHoras?: string | null;
+  prioridad?: number | null;
+  coordinadoConCliente?: boolean;
   tanque: { id: number; serie: string; capacidadGal: string } | null;
   codigoServicio: RefCorta | null;
   activoActa: RefCorta | null;
@@ -78,6 +84,13 @@ export interface ServicioRef {
   id: number;
   baseId: number;
   ot: string;
+  /** Programación actual, para precargar el diálogo «Programar» (si se conoce). */
+  cuadrillaId?: number | null;
+  fechaProgramada?: string | null;
+  horaProgramada?: string | null;
+  duracionHoras?: string | null;
+  prioridad?: number | null;
+  coordinadoConCliente?: boolean;
 }
 
 // ───────────── Etiquetas ─────────────
@@ -121,6 +134,33 @@ export function esActionable(servicio: {
   return servicio.anuladoEn === null && !ESTADOS_CERRADOS.includes(servicio.estado);
 }
 
+/**
+ * Se puede programar (asignar cuadrilla, día y hora) un servicio abierto que aún no tiene
+ * cuadrilla. Si ya la tiene, el cambio de fecha va por «Reprogramar» (con motivo y contador).
+ */
+export function puedeProgramar(servicio: {
+  estado: EstadoServicio;
+  anuladoEn: string | null;
+  cuadrillaId: number | null;
+}): boolean {
+  return esActionable(servicio) && servicio.cuadrillaId === null;
+}
+
+/** Se puede quitar la programación de un servicio abierto con cuadrilla o fecha y sin iniciar. */
+export function puedeDesprogramar(servicio: {
+  estado: EstadoServicio;
+  anuladoEn: string | null;
+  cuadrillaId: number | null;
+  fechaProgramada: string | null;
+  inicioReal?: string | null;
+}): boolean {
+  return (
+    esActionable(servicio) &&
+    !servicio.inicioReal &&
+    (servicio.cuadrillaId !== null || servicio.fechaProgramada !== null)
+  );
+}
+
 /** Días calendario entre hoy (Lima) y la fecha límite. Negativo si ya venció. */
 export function diasHastaLimite(fechaLimite: string): number {
   const limite = Date.parse(`${fechaLimite.slice(0, 10)}T00:00:00.000Z`);
@@ -153,7 +193,7 @@ export function SemaforoLimite({ servicio }: { servicio: ServicioLista }) {
   const dias = diasHastaLimite(servicio.fechaLimite);
   const vigente = esActionable(servicio);
   return (
-    <span className="flex items-center gap-2 whitespace-nowrap">
+    <span className="flex flex-col items-start gap-1 whitespace-nowrap">
       <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
       {vigente && !Number.isNaN(dias) && dias < 0 ? (
         <VencidoBadge dias={Math.abs(dias)} />

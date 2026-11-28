@@ -1,6 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { CircleAlertIcon, LoaderCircleIcon } from 'lucide-react';
+import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -33,16 +35,28 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
-import { useCatalogoItems, useCuadrillas, type CatalogoItem } from '@/lib/datos';
+import { useCatalogoItems, useCuadrillas, type CatalogoItem, type CuadrillaRef } from '@/lib/datos';
+import { esErrorR1 } from '@/lib/ejecucion';
 import { hoyISO } from '@/lib/formato';
 import type { ServicioRef } from './servicio-comun';
 
 /**
- * Diálogos de las acciones sobre un servicio (reprogramar, cancelar, reasignar y anular).
- * Los usan la bolsa y la ficha. Cada acción lleva motivo y queda en el historial.
+ * Diálogos de las acciones sobre un servicio (programar, quitar la programación, reprogramar,
+ * cancelar, reasignar y anular). Los usan la bolsa y la ficha. Todo queda en el historial.
  */
 
-export type AccionTipo = 'reprogramar' | 'cancelar' | 'reasignar' | 'anular';
+export type AccionTipo =
+  'programar' | 'desprogramar' | 'reprogramar' | 'cancelar' | 'reasignar' | 'anular';
+
+/** Error de la API para mostrar en el diálogo; `r1` si falta la prevalorización (regla R1). */
+interface ErrorAccion {
+  mensaje: string;
+  r1: boolean;
+}
+
+function errorDeAccion(error: unknown): ErrorAccion {
+  return { mensaje: mensajeDeError(error), r1: esErrorR1(error) };
+}
 
 export interface AccionPendiente {
   tipo: AccionTipo;
@@ -89,6 +103,45 @@ function SelectMotivo({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+function SelectCuadrilla({
+  valor,
+  onCambiar,
+  cuadrillas,
+  cargando,
+  disabled,
+}: {
+  valor: string;
+  onCambiar: (valor: string) => void;
+  cuadrillas: CuadrillaRef[];
+  cargando: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <>
+      <Select value={valor} onValueChange={onCambiar} disabled={disabled || cargando}>
+        <FormControl>
+          <SelectTrigger className="w-full">
+            <SelectValue placeholder={cargando ? 'Cargando cuadrillas…' : 'Elige la cuadrilla'} />
+          </SelectTrigger>
+        </FormControl>
+        <SelectContent>
+          {cuadrillas.map((cuadrilla) => (
+            <SelectItem key={cuadrilla.id} value={String(cuadrilla.id)}>
+              {cuadrilla.codigo}
+              {cuadrilla.nombre ? ` · ${cuadrilla.nombre}` : ''}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {!cargando && cuadrillas.length === 0 ? (
+        <FormDescription className="text-error">
+          Esta base no tiene cuadrillas activas.
+        </FormDescription>
+      ) : null}
+    </>
   );
 }
 
@@ -158,8 +211,10 @@ export function DialogoReprogramar({
     resolver: zodResolver(esquemaReprogramar),
     defaultValues: { fechaProgramada: '', motivoId: '', comentario: '' },
   });
+  const [error, setError] = useState<ErrorAccion | null>(null);
 
   async function enviar(valores: ValoresReprogramar) {
+    setError(null);
     try {
       await api.post(`/servicios/${servicio.id}/reprogramar`, {
         fechaProgramada: valores.fechaProgramada,
@@ -169,8 +224,8 @@ export function DialogoReprogramar({
       toast.success('Servicio reprogramado');
       await refrescar(queryClient, servicio.id);
       onCerrar();
-    } catch (error) {
-      form.setError('root', { message: mensajeDeError(error) });
+    } catch (causa) {
+      setError(errorDeAccion(causa));
     }
   }
 
@@ -222,7 +277,7 @@ export function DialogoReprogramar({
               )}
             />
             <CampoComentario disabled={enviando} />
-            <ErrorRaiz mensaje={form.formState.errors.root?.message} />
+            <ErrorRaiz error={error} servicioId={servicio.id} />
             <PieDialogo enviando={enviando} onCerrar={onCerrar} textoConfirmar="Reprogramar" />
           </form>
         </Form>
@@ -252,8 +307,10 @@ export function DialogoCancelar({
     resolver: zodResolver(esquemaCancelar),
     defaultValues: { motivoId: '', comentario: '' },
   });
+  const [error, setError] = useState<ErrorAccion | null>(null);
 
   async function enviar(valores: ValoresCancelar) {
+    setError(null);
     try {
       await api.post(`/servicios/${servicio.id}/cancelar`, {
         motivoId: Number(valores.motivoId),
@@ -262,8 +319,8 @@ export function DialogoCancelar({
       toast.success('Servicio cancelado');
       await refrescar(queryClient, servicio.id);
       onCerrar();
-    } catch (error) {
-      form.setError('root', { message: mensajeDeError(error) });
+    } catch (causa) {
+      setError(errorDeAccion(causa));
     }
   }
 
@@ -302,7 +359,7 @@ export function DialogoCancelar({
               )}
             />
             <CampoComentario disabled={enviando} />
-            <ErrorRaiz mensaje={form.formState.errors.root?.message} />
+            <ErrorRaiz error={error} servicioId={servicio.id} />
             <PieDialogo
               enviando={enviando}
               onCerrar={onCerrar}
@@ -339,8 +396,10 @@ export function DialogoReasignar({
     resolver: zodResolver(esquemaReasignar),
     defaultValues: { cuadrillaId: '', motivoId: '', comentario: '' },
   });
+  const [error, setError] = useState<ErrorAccion | null>(null);
 
   async function enviar(valores: ValoresReasignar) {
+    setError(null);
     try {
       await api.post(`/servicios/${servicio.id}/reasignar`, {
         cuadrillaId: Number(valores.cuadrillaId),
@@ -350,13 +409,12 @@ export function DialogoReasignar({
       toast.success('Servicio reasignado');
       await refrescar(queryClient, servicio.id);
       onCerrar();
-    } catch (error) {
-      form.setError('root', { message: mensajeDeError(error) });
+    } catch (causa) {
+      setError(errorDeAccion(causa));
     }
   }
 
   const enviando = form.formState.isSubmitting;
-  const listaCuadrillas = cuadrillas.data ?? [];
 
   return (
     <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
@@ -379,34 +437,13 @@ export function DialogoReasignar({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Cuadrilla</FormLabel>
-                  <Select
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    disabled={enviando || cuadrillas.isLoading}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue
-                          placeholder={
-                            cuadrillas.isLoading ? 'Cargando cuadrillas…' : 'Elige la cuadrilla'
-                          }
-                        />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {listaCuadrillas.map((cuadrilla) => (
-                        <SelectItem key={cuadrilla.id} value={String(cuadrilla.id)}>
-                          {cuadrilla.codigo}
-                          {cuadrilla.nombre ? ` · ${cuadrilla.nombre}` : ''}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {!cuadrillas.isLoading && listaCuadrillas.length === 0 ? (
-                    <FormDescription className="text-error">
-                      Esta base no tiene cuadrillas activas.
-                    </FormDescription>
-                  ) : null}
+                  <SelectCuadrilla
+                    valor={field.value}
+                    onCambiar={field.onChange}
+                    cuadrillas={cuadrillas.data ?? []}
+                    cargando={cuadrillas.isLoading}
+                    disabled={enviando}
+                  />
                   <FormMessage />
                 </FormItem>
               )}
@@ -429,8 +466,343 @@ export function DialogoReasignar({
               )}
             />
             <CampoComentario disabled={enviando} />
-            <ErrorRaiz mensaje={form.formState.errors.root?.message} />
+            <ErrorRaiz error={error} servicioId={servicio.id} />
             <PieDialogo enviando={enviando} onCerrar={onCerrar} textoConfirmar="Reasignar" />
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ───────────── Programar ─────────────
+
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Horas con hasta 2 decimales; se acepta coma o punto («1,5» o «1.5»). */
+const DURACION = /^\d{1,2}([.,]\d{1,2})?$/;
+
+const esquemaProgramar = z.object({
+  cuadrillaId: z.string().min(1, 'Elige la cuadrilla'),
+  fechaProgramada: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Indica el día'),
+  horaProgramada: z
+    .string()
+    .refine((v) => v === '' || HORA.test(v), 'La hora debe tener el formato HH:mm (24 h)'),
+  duracionHoras: z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === '' || (DURACION.test(v) && /[1-9]/.test(v)),
+      'Indica las horas, por ejemplo 2 o 1.5',
+    ),
+  prioridad: z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === '' || (/^\d{1,3}$/.test(v) && Number(v) >= 1),
+      'La prioridad va de 1 a 999',
+    ),
+  coordinadoConCliente: z.boolean(),
+});
+type ValoresProgramar = z.infer<typeof esquemaProgramar>;
+
+interface RespuestaProgramar {
+  advertencias?: string[];
+}
+
+/** Valores iniciales a partir de la programación que ya tenga el servicio (si se conoce). */
+function valoresIniciales(servicio: ServicioRef): ValoresProgramar {
+  return {
+    cuadrillaId: servicio.cuadrillaId != null ? String(servicio.cuadrillaId) : '',
+    fechaProgramada: servicio.fechaProgramada ? servicio.fechaProgramada.slice(0, 10) : '',
+    horaProgramada: servicio.horaProgramada ?? '',
+    duracionHoras: servicio.duracionHoras
+      ? servicio.duracionHoras.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+      : '',
+    prioridad: servicio.prioridad != null ? String(servicio.prioridad) : '',
+    coordinadoConCliente: servicio.coordinadoConCliente ?? false,
+  };
+}
+
+/**
+ * Asigna cuadrilla, día y hora (`POST /servicios/:id/programar`). La API exige la
+ * prevalorización (regla R1), avisa si la cuadrilla supera su capacidad del día y marca como
+ * coordinada con el cliente la hora fuera del horario contractual.
+ */
+export function DialogoProgramar({
+  servicio,
+  onCerrar,
+}: {
+  servicio: ServicioRef;
+  onCerrar: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const cuadrillas = useCuadrillas(servicio.baseId);
+  const form = useForm<ValoresProgramar>({
+    resolver: zodResolver(esquemaProgramar),
+    defaultValues: valoresIniciales(servicio),
+  });
+  const [error, setError] = useState<ErrorAccion | null>(null);
+  const [avisos, setAvisos] = useState<string[] | null>(null);
+  const idCoordinado = useId();
+  const idAyudaCoordinado = useId();
+
+  async function enviar(valores: ValoresProgramar) {
+    setError(null);
+    try {
+      const respuesta = await api.post<RespuestaProgramar>(`/servicios/${servicio.id}/programar`, {
+        cuadrillaId: Number(valores.cuadrillaId),
+        fechaProgramada: valores.fechaProgramada,
+        horaProgramada: valores.horaProgramada || null,
+        duracionHoras: valores.duracionHoras ? valores.duracionHoras.replace(',', '.') : null,
+        prioridad: valores.prioridad ? Number(valores.prioridad) : null,
+        // Sin marcar, decide la API: si la hora cae fuera de contrato, la marca sola.
+        coordinadoConCliente: valores.coordinadoConCliente ? true : undefined,
+      });
+      toast.success('Servicio programado');
+      await refrescar(queryClient, servicio.id);
+      const advertencias = respuesta?.advertencias ?? [];
+      if (advertencias.length > 0) setAvisos(advertencias);
+      else onCerrar();
+    } catch (causa) {
+      setError(errorDeAccion(causa));
+    }
+  }
+
+  const enviando = form.formState.isSubmitting;
+
+  return (
+    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Programar servicio</DialogTitle>
+          <DialogDescription>
+            OT {servicio.ot}. Asigna una cuadrilla de la base del servicio, el día y la hora.
+          </DialogDescription>
+        </DialogHeader>
+        {avisos ? (
+          <div className="flex flex-col gap-4">
+            <div
+              role="status"
+              className="rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia"
+            >
+              <p className="flex items-center gap-1.5 font-medium">
+                <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+                Se programó con avisos:
+              </p>
+              <ul className="mt-1 list-disc pl-6">
+                {avisos.map((aviso) => (
+                  <li key={aviso}>{aviso}</li>
+                ))}
+              </ul>
+            </div>
+            <DialogFooter>
+              <Button type="button" onClick={onCerrar}>
+                Entendido
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : (
+          <Form {...form}>
+            <form
+              onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+              noValidate
+              className="flex flex-col gap-4"
+            >
+              <FormField
+                control={form.control}
+                name="cuadrillaId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Cuadrilla</FormLabel>
+                    <SelectCuadrilla
+                      valor={field.value}
+                      onCambiar={field.onChange}
+                      cuadrillas={cuadrillas.data ?? []}
+                      cargando={cuadrillas.isLoading}
+                      disabled={enviando}
+                    />
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="fechaProgramada"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Día</FormLabel>
+                      <FormControl>
+                        <Input type="date" min={hoyISO()} required disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="horaProgramada"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Hora</FormLabel>
+                      <FormControl>
+                        <Input type="time" step={60} disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormDescription>Opcional. Formato de 24 h.</FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="duracionHoras"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Duración (horas)</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>Opcional. Por ejemplo, 2 o 1.5.</FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="prioridad"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Prioridad</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="numeric"
+                          autoComplete="off"
+                          maxLength={3}
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>Opcional. De 1 (la más alta) a 999.</FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+              <FormField
+                control={form.control}
+                name="coordinadoConCliente"
+                render={({ field }) => (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2">
+                      <input
+                        id={idCoordinado}
+                        type="checkbox"
+                        checked={field.value}
+                        onChange={(evento) => field.onChange(evento.target.checked)}
+                        onBlur={field.onBlur}
+                        disabled={enviando}
+                        aria-describedby={idAyudaCoordinado}
+                        className="size-4 accent-primary"
+                      />
+                      <label htmlFor={idCoordinado} className="text-sm">
+                        Coordinado con el cliente
+                      </label>
+                    </div>
+                    <p id={idAyudaCoordinado} className="text-xs text-muted-foreground">
+                      Si la hora cae fuera del horario contractual, se marca sola.
+                    </p>
+                  </div>
+                )}
+              />
+              <ErrorRaiz error={error} servicioId={servicio.id} />
+              <PieDialogo enviando={enviando} onCerrar={onCerrar} textoConfirmar="Programar" />
+            </form>
+          </Form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ───────────── Quitar programación ─────────────
+
+const esquemaDesprogramar = z.object({
+  motivo: z.string().trim().max(300, 'Máximo 300 caracteres'),
+});
+type ValoresDesprogramar = z.infer<typeof esquemaDesprogramar>;
+
+/** Quita cuadrilla, día y hora (`POST /servicios/:id/desprogramar`): vuelve a «Pendiente». */
+export function DialogoDesprogramar({
+  servicio,
+  onCerrar,
+}: {
+  servicio: ServicioRef;
+  onCerrar: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const form = useForm<ValoresDesprogramar>({
+    resolver: zodResolver(esquemaDesprogramar),
+    defaultValues: { motivo: '' },
+  });
+  const [error, setError] = useState<ErrorAccion | null>(null);
+
+  async function enviar(valores: ValoresDesprogramar) {
+    setError(null);
+    try {
+      await api.post(`/servicios/${servicio.id}/desprogramar`, {
+        motivo: valores.motivo || undefined,
+      });
+      toast.success('Se quitó la programación');
+      await refrescar(queryClient, servicio.id);
+      onCerrar();
+    } catch (causa) {
+      setError(errorDeAccion(causa));
+    }
+  }
+
+  const enviando = form.formState.isSubmitting;
+
+  return (
+    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Quitar programación</DialogTitle>
+          <DialogDescription>
+            OT {servicio.ot}. Se quitan la cuadrilla, el día y la hora, y el servicio vuelve a
+            «Pendiente». El cambio queda en el historial.
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+            noValidate
+            className="flex flex-col gap-4"
+          >
+            <FormField
+              control={form.control}
+              name="motivo"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Motivo</FormLabel>
+                  <FormControl>
+                    <Textarea rows={3} maxLength={300} disabled={enviando} {...field} />
+                  </FormControl>
+                  <FormDescription>Opcional. Queda en el historial.</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <ErrorRaiz error={error} servicioId={servicio.id} />
+            <PieDialogo
+              enviando={enviando}
+              onCerrar={onCerrar}
+              textoConfirmar="Quitar programación"
+            />
           </form>
         </Form>
       </DialogContent>
@@ -488,6 +860,10 @@ export function DialogosAccion({
   // `key` reinicia el formulario si se abre otra acción u otro servicio.
   const clave = `${tipo}-${servicio.id}`;
   switch (tipo) {
+    case 'programar':
+      return <DialogoProgramar key={clave} servicio={servicio} onCerrar={onCerrar} />;
+    case 'desprogramar':
+      return <DialogoDesprogramar key={clave} servicio={servicio} onCerrar={onCerrar} />;
     case 'reprogramar':
       return <DialogoReprogramar key={clave} servicio={servicio} onCerrar={onCerrar} />;
     case 'cancelar':
@@ -499,11 +875,23 @@ export function DialogosAccion({
   }
 }
 
-function ErrorRaiz({ mensaje }: { mensaje: string | undefined }) {
-  if (!mensaje) return null;
+/** Error de la API. Si falta la prevalorización (regla R1), enlaza a ella. */
+function ErrorRaiz({ error, servicioId }: { error: ErrorAccion | null; servicioId: number }) {
+  if (!error) return null;
   return (
-    <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
-      {mensaje}
-    </p>
+    <div role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+      <p>{error.mensaje}</p>
+      {error.r1 ? (
+        <p className="mt-1">
+          <Link
+            to="/servicios/$servicioId/prevalorizacion"
+            params={{ servicioId: String(servicioId) }}
+            className="font-medium underline underline-offset-2"
+          >
+            Ir a la prevalorización
+          </Link>
+        </p>
+      ) : null}
+    </div>
   );
 }

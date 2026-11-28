@@ -29,6 +29,7 @@ import {
   ValidarVersion,
   validarVersion,
 } from './esquemas.js';
+import { PerfilesManoObraController, PerfilesManoObraService } from './perfiles.js';
 import { ValorizacionService } from './valorizacion.service.js';
 
 @Controller()
@@ -229,8 +230,8 @@ export class ValorizacionController {
     TipoCambioModule,
     ActividadesModule,
   ],
-  controllers: [ValorizacionController],
-  providers: [ValorizacionService],
+  controllers: [ValorizacionController, PerfilesManoObraController],
+  providers: [ValorizacionService, PerfilesManoObraService],
   exports: [ValorizacionService],
 })
 export class ValorizacionModule {}

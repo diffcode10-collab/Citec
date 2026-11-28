@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { api, refrescarSesion, type RespuestaSesion } from './api';
 import {
+  actualizarUsuario,
   establecerSesion,
   limpiarSesion,
   obtenerSesion,
@@ -25,6 +26,11 @@ export interface ContextoAuth {
   estado: EstadoSesion;
   iniciarSesion: (usuario: string, clave: string) => Promise<Usuario>;
   cerrarSesion: () => Promise<void>;
+  /**
+   * Cambia la clave del usuario en sesión. La API conserva esta sesión y cierra las demás;
+   * al terminar, el usuario en sesión queda con `debeCambiarClave = false`.
+   */
+  cambiarClave: (claveActual: string, claveNueva: string) => Promise<void>;
 }
 
 const Contexto = createContext<ContextoAuth | null>(null);
@@ -71,6 +77,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         establecerSesion(datos.accessToken, datos.usuario);
         return datos.usuario;
+      },
+      async cambiarClave(claveActual, claveNueva) {
+        await api.post('/auth/cambiar-clave', { claveActual, claveNueva });
+        actualizarUsuario({ debeCambiarClave: false });
       },
       async cerrarSesion() {
         try {

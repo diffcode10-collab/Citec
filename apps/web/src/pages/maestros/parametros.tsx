@@ -75,6 +75,25 @@ const NOMBRE_TIPO: Record<TipoParametro, string> = {
   LISTA_NUMEROS: 'Lista de números',
 };
 
+/** Nombre visible de cada grupo de parámetros (la API devuelve la clave interna). */
+const NOMBRE_GRUPO: Record<string, string> = {
+  calculo: 'Cálculo',
+  alertas: 'Alertas',
+  programacion: 'Programación',
+  cotizacion: 'Cotización',
+  valorizacion: 'Valorización',
+  notificaciones: 'Notificaciones',
+  general: 'General',
+};
+
+/** Grupo sin nombre conocido: «tipo_de_cambio» → «Tipo de cambio». */
+export function nombreGrupo(grupo: string): string {
+  const conocido = NOMBRE_GRUPO[grupo.toLowerCase()];
+  if (conocido) return conocido;
+  const texto = grupo.replace(/[_-]+/g, ' ').trim().toLocaleLowerCase('es-PE');
+  return texto ? texto.charAt(0).toLocaleUpperCase('es-PE') + texto.slice(1) : grupo;
+}
+
 function valorLegible(parametro: Parametro): string {
   switch (parametro.tipo) {
     case 'BOOLEANO':
@@ -255,7 +274,7 @@ function SeccionParametros({ admin }: { admin: boolean }) {
       {grupos.map((grupo) => (
         <Card key={grupo.grupo}>
           <CardHeader className="border-b pb-4">
-            <CardTitle className="text-base">{grupo.grupo}</CardTitle>
+            <CardTitle className="text-base">{nombreGrupo(grupo.grupo)}</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="divide-y">

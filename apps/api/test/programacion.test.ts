@@ -101,6 +101,39 @@ describe('Programación (asignación a cuadrilla y día)', () => {
     expect(respuesta.body.advertencias.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('quita la programación de un servicio programado, pero no de uno iniciado o ejecutado', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const cuadrillaId = await crearCuadrilla();
+    const programar = async (ot: string) => {
+      const id = await crearServicio({ prevalorizado: true, ot });
+      await request(app.getHttpServer())
+        .post(`/api/servicios/${id}/programar`)
+        .set(coordinacion.auth)
+        .send({ cuadrillaId, fechaProgramada: '2026-12-04', horaProgramada: '09:00' })
+        .expect(201);
+      return id;
+    };
+    const desprogramar = (id: number) =>
+      request(app.getHttpServer())
+        .post(`/api/servicios/${id}/desprogramar`)
+        .set(coordinacion.auth)
+        .send({ motivo: 'Cambio de prioridad' });
+
+    const libre = await programar('70000041');
+    await desprogramar(libre).expect(201);
+    const quitado = await prisma.servicio.findUniqueOrThrow({ where: { id: libre } });
+    expect(quitado.estado).toBe('PENDIENTE');
+    expect(quitado.cuadrillaId).toBeNull();
+
+    const iniciado = await programar('70000042');
+    await prisma.servicio.update({ where: { id: iniciado }, data: { inicioReal: new Date() } });
+    await desprogramar(iniciado).expect(409);
+
+    const ejecutado = await programar('70000043');
+    await prisma.servicio.update({ where: { id: ejecutado }, data: { estado: 'EJECUTADO' } });
+    await desprogramar(ejecutado).expect(409);
+  });
+
   it('la agenda lista los servicios programados del rango y respeta la base', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);

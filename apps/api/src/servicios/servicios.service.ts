@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
+import { MENSAJE_R1, tienePreliminar } from '../ejecucion/ejecucion.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
@@ -35,6 +36,8 @@ const seleccionLista = {
   reprogramaciones: true,
   cuadrillaId: true,
   fechaProgramada: true,
+  // La bolsa no ofrece «Quitar programación» a un servicio ya iniciado.
+  inicioReal: true,
   anuladoEn: true,
   instalacion: { select: { id: true, numero: true, razonSocial: true } },
   base: catalogo,
@@ -55,7 +58,6 @@ const seleccionDetalle = {
   duracionHoras: true,
   prioridad: true,
   coordinadoConCliente: true,
-  inicioReal: true,
   culminadoEn: true,
   valorizadoEn: true,
   fueraDePlazo: true,
@@ -307,6 +309,7 @@ export class ServiciosService {
   async reprogramar(id: number, datos: Reprogramar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraCambio(tx, id, autor, 'reprogramar');
+      await this.exigirPreliminar(tx, id);
       await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REPROGRAMACION');
       const despues = await tx.servicio.update({
         where: { id },
@@ -357,6 +360,7 @@ export class ServiciosService {
   async reasignar(id: number, datos: Reasignar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraCambio(tx, id, autor, 'reasignar');
+      await this.exigirPreliminar(tx, id);
       await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REASIGNACION');
       const cuadrilla = await tx.cuadrilla.findFirst({
         where: { id: datos.cuadrillaId, activo: true },
@@ -512,6 +516,14 @@ export class ServiciosService {
       );
     }
     return servicio;
+  }
+
+  /**
+   * Regla R1: reprogramar o reasignar deja al servicio con fecha o cuadrilla, igual que
+   * programarlo; sin la prevalorización cerrada (versión PRELIMINAR) no se permite.
+   */
+  private async exigirPreliminar(tx: Tx, servicioId: number) {
+    if (!(await tienePreliminar(tx, servicioId))) throw new ConflictException(MENSAJE_R1);
   }
 
   private async exigirMotivo(tx: Tx, motivoId: number, tipo: TipoCatalogo) {

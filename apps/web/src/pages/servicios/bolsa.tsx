@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ESTADOS_SERVICIO } from '@citec/shared';
-import { MoreHorizontalIcon, PlusIcon } from 'lucide-react';
+import { CalendarPlusIcon, MoreHorizontalIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { EstadoBadge } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
@@ -42,6 +42,8 @@ import {
   esActionable,
   ETIQUETA_ESTADO,
   HomologacionCelda,
+  puedeDesprogramar,
+  puedeProgramar,
   SemaforoLimite,
   type ServicioLista,
   type ServicioRef,
@@ -57,64 +59,104 @@ interface PaginaBolsa {
 const TODAS = '__todas__';
 const TODOS = '__todos__';
 const POR_PAGINA = 25;
+const COLUMNAS = 10;
+/** Índices de las columnas que solo se muestran desde 1536 px (acta, base y reprogramaciones). */
+const COLUMNAS_SECUNDARIAS = new Set([1, 4, 7]);
 
 // ───────────── Acciones por fila ─────────────
 
 function AccionesFila({
   servicio,
   operar,
+  programarVisible,
   onAccion,
 }: {
   servicio: ServicioLista;
   operar: boolean;
+  /** En «Listos para programar», «Programar» es la acción principal de la fila. */
+  programarVisible: boolean;
   onAccion: (tipo: AccionTipo, servicio: ServicioRef) => void;
 }) {
   const navigate = useNavigate();
-  const ref: ServicioRef = { id: servicio.id, baseId: servicio.baseId, ot: servicio.ot };
+  const ref: ServicioRef = {
+    id: servicio.id,
+    baseId: servicio.baseId,
+    ot: servicio.ot,
+    cuadrillaId: servicio.cuadrillaId,
+    fechaProgramada: servicio.fechaProgramada,
+  };
   const actionable = esActionable(servicio);
+  const programable = puedeProgramar(servicio);
   const params = { servicioId: String(servicio.id) };
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={`Acciones de la OT ${servicio.ot}`}>
-          <MoreHorizontalIcon aria-hidden="true" />
+    <div className="flex items-center justify-end gap-1">
+      {operar && programarVisible && programable ? (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Programar la OT ${servicio.ot}`}
+          onClick={() => onAccion('programar', ref)}
+        >
+          <CalendarPlusIcon aria-hidden="true" />
+          Programar
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => void navigate({ to: '/servicios/$servicioId', params })}>
-          Ver ficha
-        </DropdownMenuItem>
-        {operar ? (
-          <>
-            <DropdownMenuItem
-              disabled={servicio.anuladoEn !== null}
-              onSelect={() =>
-                void navigate({ to: '/servicios/$servicioId/prevalorizacion', params })
-              }
-            >
-              Prevalorizar
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={!actionable} onSelect={() => onAccion('reprogramar', ref)}>
-              Reprogramar
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!actionable} onSelect={() => onAccion('reasignar', ref)}>
-              Reasignar
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={!actionable} onSelect={() => onAccion('cancelar', ref)}>
-              Cancelar
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={servicio.anuladoEn !== null}
-              onSelect={() => onAccion('anular', ref)}
-            >
-              Anular
-            </DropdownMenuItem>
-          </>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" aria-label={`Acciones de la OT ${servicio.ot}`}>
+            <MoreHorizontalIcon aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onSelect={() => void navigate({ to: '/servicios/$servicioId', params })}
+          >
+            Ver ficha
+          </DropdownMenuItem>
+          {operar ? (
+            <>
+              <DropdownMenuItem
+                disabled={servicio.anuladoEn !== null}
+                onSelect={() =>
+                  void navigate({ to: '/servicios/$servicioId/prevalorizacion', params })
+                }
+              >
+                Prevalorizar
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={!programable} onSelect={() => onAccion('programar', ref)}>
+                Programar
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!puedeDesprogramar(servicio)}
+                onSelect={() => onAccion('desprogramar', ref)}
+              >
+                Quitar programación
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!actionable}
+                onSelect={() => onAccion('reprogramar', ref)}
+              >
+                Reprogramar
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!actionable} onSelect={() => onAccion('reasignar', ref)}>
+                Reasignar
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!actionable} onSelect={() => onAccion('cancelar', ref)}>
+                Cancelar
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={servicio.anuladoEn !== null}
+                onSelect={() => onAccion('anular', ref)}
+              >
+                Anular
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }
 
@@ -347,26 +389,42 @@ export function PaginaBolsa() {
               <caption className="sr-only">Bolsa de servicios</caption>
               <TableHeader className="bg-muted">
                 <TableRow className="hover:bg-transparent">
+                  {/* Bajo 1536 px, el código de acta, la base y las reprogramaciones se muestran
+                      dentro de otra celda (OT, instalación y estado) para que la tabla quepa. */}
                   <TableHead className="h-9 px-3 text-xs font-semibold">OT</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Código de acta</TableHead>
+                  <TableHead className="hidden h-9 px-3 text-xs font-semibold 2xl:table-cell">
+                    Código de acta
+                  </TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Instalación</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Actividad</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Base</TableHead>
+                  <TableHead className="hidden h-9 px-3 text-xs font-semibold 2xl:table-cell">
+                    Base
+                  </TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Fecha límite</TableHead>
-                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                    Reprog.
+                  <TableHead className="hidden h-9 px-3 text-right text-xs font-semibold 2xl:table-cell">
+                    <abbr title="Reprogramaciones" className="no-underline">
+                      Reprog.
+                    </abbr>
                   </TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Homologación</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold" />
+                  <TableHead className="h-9 px-3 text-xs font-semibold">
+                    <span className="sr-only">Acciones</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {consulta.isLoading ? (
                   Array.from({ length: 8 }, (_, fila) => (
                     <TableRow key={fila} className="hover:bg-transparent">
-                      {Array.from({ length: 10 }, (_, celda) => (
-                        <TableCell key={celda} className="px-3">
+                      {Array.from({ length: COLUMNAS }, (_, celda) => (
+                        <TableCell
+                          key={celda}
+                          className={cn(
+                            'px-3',
+                            COLUMNAS_SECUNDARIAS.has(celda) && 'hidden 2xl:table-cell',
+                          )}
+                        >
                           <Skeleton className="h-4 w-full max-w-28" />
                         </TableCell>
                       ))}
@@ -375,7 +433,7 @@ export function PaginaBolsa() {
                 ) : datos.length === 0 ? (
                   <TableRow className="hover:bg-transparent">
                     <TableCell
-                      colSpan={10}
+                      colSpan={COLUMNAS}
                       className="px-3 py-10 text-center text-muted-foreground"
                     >
                       No hay servicios con estos filtros.
@@ -387,39 +445,69 @@ export function PaginaBolsa() {
                       key={servicio.id}
                       className={cn('hover:bg-accent/60', servicio.anuladoEn && 'opacity-60')}
                     >
-                      <TableCell className="cifras px-3 font-medium">
+                      <TableCell className="px-3 align-top">
                         <Link
                           to="/servicios/$servicioId"
                           params={{ servicioId: String(servicio.id) }}
-                          className="text-primary underline-offset-2 hover:underline focus-visible:underline"
+                          className="cifras font-medium text-primary underline-offset-2 hover:underline focus-visible:underline"
                           aria-label={`Ver ficha de la OT ${servicio.ot}`}
                         >
                           {servicio.ot}
                         </Link>
+                        <span className="cifras block max-w-36 text-xs whitespace-normal text-muted-foreground 2xl:hidden">
+                          <span className="sr-only">Código de acta: </span>
+                          {servicio.codigoActa}
+                        </span>
                       </TableCell>
-                      <TableCell className="cifras px-3 text-xs">{servicio.codigoActa}</TableCell>
-                      <TableCell className="px-3">
+                      <TableCell className="cifras hidden px-3 align-top text-xs 2xl:table-cell">
+                        {servicio.codigoActa}
+                      </TableCell>
+                      <TableCell className="min-w-36 px-3 align-top whitespace-normal">
                         <span className="cifras font-medium">{servicio.instalacion.numero}</span>
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="text-xs text-muted-foreground 2xl:hidden">
+                          {' · '}
+                          {servicio.base.nombre}
+                        </span>
+                        <span className="block max-w-52 text-xs text-muted-foreground">
                           {servicio.instalacion.razonSocial}
                         </span>
                       </TableCell>
-                      <TableCell className="px-3">{servicio.actividad.codigo}</TableCell>
-                      <TableCell className="px-3">{servicio.base.nombre}</TableCell>
-                      <TableCell className="px-3">
-                        <EstadoBadge estado={servicio.estado} />
+                      <TableCell
+                        className="max-w-40 min-w-28 px-3 align-top whitespace-normal"
+                        title={servicio.actividad.codigo}
+                      >
+                        {servicio.actividad.nombre}
                       </TableCell>
-                      <TableCell className="px-3">
+                      <TableCell className="hidden px-3 align-top 2xl:table-cell">
+                        {servicio.base.nombre}
+                      </TableCell>
+                      <TableCell className="px-3 align-top">
+                        <EstadoBadge estado={servicio.estado} />
+                        {servicio.reprogramaciones > 0 ? (
+                          <span className="cifras mt-1 block text-xs text-muted-foreground 2xl:hidden">
+                            {servicio.reprogramaciones}{' '}
+                            {servicio.reprogramaciones === 1
+                              ? 'reprogramación'
+                              : 'reprogramaciones'}
+                          </span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="px-3 align-top">
                         <SemaforoLimite servicio={servicio} />
                       </TableCell>
-                      <TableCell className="cifras px-3 text-right">
+                      <TableCell className="cifras hidden px-3 text-right align-top 2xl:table-cell">
                         {servicio.reprogramaciones}
                       </TableCell>
-                      <TableCell className="px-3">
+                      <TableCell className="px-3 align-top">
                         <HomologacionCelda servicio={servicio} />
                       </TableCell>
-                      <TableCell className="px-3 text-right whitespace-nowrap">
-                        <AccionesFila servicio={servicio} operar={operar} onAccion={abrirAccion} />
+                      <TableCell className="px-3 text-right align-top">
+                        <AccionesFila
+                          servicio={servicio}
+                          operar={operar}
+                          programarVisible={listos}
+                          onAccion={abrirAccion}
+                        />
                       </TableCell>
                     </TableRow>
                   ))

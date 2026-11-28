@@ -255,6 +255,82 @@ describe('Ficha de prevalorización', () => {
     expect(items.some((item) => item.sugerenciaId === 3)).toBe(false);
   });
 
+  it('muestra los montos de las líneas con 2 decimales y separador de miles', async () => {
+    const base = versionBase('BORRADOR', null);
+    const version = {
+      ...base,
+      lineas: base.lineas.map((linea) => ({
+        ...linea,
+        cantidad: '2.5000',
+        costoUnitario: '51.9308',
+        costoUsd: '1234.5678',
+      })),
+    };
+    abrir({ 'GET /servicios/10/valorizacion': { status: 200, cuerpo: version } });
+
+    const fila = (await screen.findByText('Válvula de prueba')).closest('tr')!;
+    expect(within(fila).getByText('2.5')).toBeInTheDocument();
+    expect(within(fila).getByText('USD 51.93')).toBeInTheDocument();
+    expect(within(fila).getByText('1,234.57')).toBeInTheDocument();
+    expect(within(fila).queryByText(/51\.9308/)).not.toBeInTheDocument();
+  });
+
+  it('mano de obra: el perfil propone unidad y costo, y se envía su perfilId', async () => {
+    let cuerpo: Record<string, unknown> | undefined;
+    abrir(
+      {
+        'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+        'GET /perfiles-mano-obra': {
+          status: 200,
+          cuerpo: [
+            {
+              id: 7,
+              codigo: 'TEC',
+              nombre: 'Técnico ficticio',
+              tipo: 'DIRECTA',
+              unidad: 'H-H',
+              costo: '25.5000',
+              moneda: 'PEN',
+              activo: true,
+            },
+          ],
+        },
+        'POST /valorizaciones/50/lineas': ({ cuerpo: recibido }) => {
+          cuerpo = recibido as Record<string, unknown>;
+          return { status: 201, cuerpo: versionBase('BORRADOR', null) };
+        },
+      },
+      { ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' },
+    );
+    const usuario = userEvent.setup();
+
+    const seccion = (await screen.findByRole('heading', { name: 'B.1 Mano de obra' })).closest(
+      'section',
+    )!;
+    await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Perfil de mano de obra' }));
+    await usuario.click(await screen.findByRole('option', { name: /Técnico ficticio/ }));
+
+    expect(dialogo.getByLabelText('Unidad')).toHaveValue('H-H');
+    const costo = dialogo.getByLabelText('Costo unitario');
+    expect(costo).toHaveValue('25.5000');
+    // El costo propuesto es editable.
+    await usuario.clear(costo);
+    await usuario.type(costo, '30');
+    await usuario.click(dialogo.getByRole('button', { name: 'Agregar línea' }));
+
+    expect(await screen.findByText('Línea agregada')).toBeInTheDocument();
+    expect(cuerpo).toMatchObject({
+      seccion: 'MANO_OBRA',
+      perfilId: 7,
+      descripcion: 'Técnico ficticio',
+      unidad: 'H-H',
+      moneda: 'PEN',
+      costoUnitario: '30',
+    });
+  });
+
   it('descarga el PDF de la versión con el token en Authorization', async () => {
     let autorizacion: string | null = null;
     abrir({

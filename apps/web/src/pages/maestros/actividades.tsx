@@ -46,10 +46,13 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useCatalogoItems, type RefCatalogo } from '@/lib/datos';
 import { puedeAdministrar } from '@/lib/permisos';
+import { SeccionPartidas } from './partidas/partidas';
+import { SeccionPerfiles } from './partidas/perfiles';
 
 interface TarifaVigente {
   id: number;
@@ -1019,44 +1022,70 @@ export function PaginaActividades() {
     <>
       <PageHeader
         titulo="Actividades y partidas"
-        descripcion="Actividades principales y la ayuda memoria de partidas para la prevalorización."
-        acciones={
-          admin ? (
-            <Button onClick={() => setDialogo({ abierto: true, actividad: null })}>
-              <PlusIcon aria-hidden="true" />
-              Nueva actividad
-            </Button>
-          ) : null
-        }
+        descripcion="Actividades principales con su ayuda memoria, el tarifario de partidas y los perfiles de mano de obra para la prevalorización."
       />
 
-      {consulta.isError ? (
-        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
-          {mensajeDeError(consulta.error)}
-        </div>
-      ) : (
-        <DataTable
-          titulo="Actividades"
-          columnas={columnas}
-          datos={consulta.data ?? []}
-          cargando={consulta.isLoading}
-          textoBusqueda="Buscar por código o nombre"
-          obtenerIdFila={(fila) => String(fila.id)}
-          barra={
-            <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
-              <SelectTrigger size="sm" className="w-36" aria-label="Estado">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="activos">Solo activas</SelectItem>
-                <SelectItem value="todos">Todas</SelectItem>
-                <SelectItem value="inactivos">Solo inactivas</SelectItem>
-              </SelectContent>
-            </Select>
-          }
-          vacio={{ titulo: 'No hay actividades registradas' }}
-        />
-      )}
+      <Tabs defaultValue="actividades">
+        <TabsList
+          aria-label="Secciones de actividades y partidas"
+          className="max-w-full overflow-x-auto"
+        >
+          <TabsTrigger value="actividades">Actividades</TabsTrigger>
+          <TabsTrigger value="partidas">Partidas y tarifas</TabsTrigger>
+          <TabsTrigger value="perfiles">Perfiles de mano de obra</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="actividades" className="mt-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <p className="max-w-[70ch] text-sm text-muted-foreground">
+              Actividades principales y la ayuda memoria de partidas que se sugieren en la
+              prevalorización.
+            </p>
+            {admin ? (
+              <Button onClick={() => setDialogo({ abierto: true, actividad: null })}>
+                <PlusIcon aria-hidden="true" />
+                Nueva actividad
+              </Button>
+            ) : null}
+          </div>
+
+          {consulta.isError ? (
+            <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+              {mensajeDeError(consulta.error)}
+            </div>
+          ) : (
+            <DataTable
+              titulo="Actividades"
+              columnas={columnas}
+              datos={consulta.data ?? []}
+              cargando={consulta.isLoading}
+              textoBusqueda="Buscar por código o nombre"
+              obtenerIdFila={(fila) => String(fila.id)}
+              barra={
+                <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
+                  <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="activos">Solo activas</SelectItem>
+                    <SelectItem value="todos">Todas</SelectItem>
+                    <SelectItem value="inactivos">Solo inactivas</SelectItem>
+                  </SelectContent>
+                </Select>
+              }
+              vacio={{ titulo: 'No hay actividades registradas' }}
+            />
+          )}
+        </TabsContent>
+
+        <TabsContent value="partidas" className="mt-4">
+          <SeccionPartidas admin={admin} />
+        </TabsContent>
+
+        <TabsContent value="perfiles" className="mt-4">
+          <SeccionPerfiles admin={admin} />
+        </TabsContent>
+      </Tabs>
 
       <DialogoActividad
         actividad={dialogo.actividad}

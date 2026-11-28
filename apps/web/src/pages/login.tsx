@@ -17,6 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { ApiError, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { destinoSeguro } from '@/lib/sesion';
 
 const esquema = z.object({
   usuario: z.string().trim().min(1, 'Escribe tu usuario.'),
@@ -24,13 +25,6 @@ const esquema = z.object({
 });
 
 type Valores = z.infer<typeof esquema>;
-
-/** Solo se vuelve a rutas internas: evita redirecciones a otros sitios. */
-function destinoSeguro(destino: string | undefined): string {
-  if (!destino || !destino.startsWith('/') || destino.startsWith('//')) return '/';
-  if (destino.startsWith('/login')) return '/';
-  return destino;
-}
 
 export function PaginaLogin({ destino }: { destino?: string }) {
   const { iniciarSesion } = useAuth();
@@ -48,6 +42,7 @@ export function PaginaLogin({ destino }: { destino?: string }) {
     setError(null);
     try {
       await iniciarSesion(usuario, clave);
+      // Si debe cambiar la clave, la guarda de la ruta lo lleva a /cuenta y luego vuelve aquí.
       router.history.push(destinoSeguro(destino));
     } catch (causa) {
       const credencialesInvalidas = causa instanceof ApiError && causa.statusCode === 401;

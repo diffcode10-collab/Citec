@@ -2,6 +2,7 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { calcularDiferencias } from '@citec/shared';
 import { api } from './api';
 import { descargarArchivo } from './archivos';
+import { formatearMonto, redondearDecimal } from './formato';
 
 /**
  * Contrato de `/api/servicios/:id/valorizacion` y `/api/valorizaciones/:versionId` (REQ-031,
@@ -251,12 +252,17 @@ export function diferenciaEntre(
   return { texto: valor.toFixed(2), esCero: valor.isZero() };
 }
 
-/** Diferencia con signo explícito («+12.50», «−3.00», «0.00»). No convierte a float. */
+/**
+ * Diferencia con signo explícito, 2 decimales y separador de miles («+1,212.50», «−3.00»,
+ * «0.00»). Redondea sobre el texto: no convierte a float.
+ */
 export function conSigno(texto: string | null | undefined): string {
   if (texto === null || texto === undefined || texto === '') return '—';
-  const limpio = texto.trim();
-  if (limpio.startsWith('-')) return `−${limpio.slice(1)}`;
-  return /^0*(\.0*)?$/.test(limpio.replace(/^\+/, '')) ? limpio : `+${limpio.replace(/^\+/, '')}`;
+  const r = redondearDecimal(texto, 2);
+  if (!r) return texto.trim();
+  const valor = formatearMonto(`${r.entero}.${r.fraccion}`);
+  if (esCeroDecimal(`${r.entero}.${r.fraccion}`)) return valor;
+  return r.negativo ? `−${valor}` : `+${valor}`;
 }
 
 /** `true` si el texto Decimal es cero («0», «0.00», «-0.0000»). */

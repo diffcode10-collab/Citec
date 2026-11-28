@@ -67,13 +67,23 @@ export class AuthController {
     return usuario;
   }
 
+  /**
+   * Cambia la clave del usuario en sesión. Conserva la sesión desde la que se cambia
+   * (su cookie de refresco viaja porque la ruta está bajo `/api/auth`) y cierra las demás.
+   */
   @Post('cambiar-clave')
   @HttpCode(204)
   async cambiarClave(
     @UsuarioActual() usuario: UsuarioSesion,
     @Body(new ZodPipe(cambioClave)) datos: z.infer<typeof cambioClave>,
+    @Req() peticion: Request,
   ) {
-    await this.auth.cambiarClave(usuario.id, datos.claveActual, datos.claveNueva);
+    await this.auth.cambiarClave(
+      usuario.id,
+      datos.claveActual,
+      datos.claveNueva,
+      peticion.cookies?.[COOKIE],
+    );
   }
 
   private ponerCookie(respuesta: Response, token: string) {

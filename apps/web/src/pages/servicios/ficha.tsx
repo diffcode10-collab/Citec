@@ -2,6 +2,8 @@ import { Link } from '@tanstack/react-router';
 import {
   BanIcon,
   CalendarClockIcon,
+  CalendarPlusIcon,
+  CalendarXIcon,
   CircleAlertIcon,
   FileSpreadsheetIcon,
   PencilIcon,
@@ -31,9 +33,12 @@ import {
   ETIQUETA_HISTORIAL,
   ETIQUETA_HOMOLOGACION,
   porcentajeLegible,
+  puedeDesprogramar,
+  puedeProgramar,
   useServicio,
   type HistorialEntrada,
   type ServicioDetalle,
+  type ServicioRef,
 } from './servicio-comun';
 
 export type PestanaFicha = 'resumen' | 'ejecucion' | 'valorizacion';
@@ -282,6 +287,21 @@ function Resumen({ servicio }: { servicio: ServicioDetalle }) {
             {servicio.horaProgramada ? (
               <span className="cifras">{servicio.horaProgramada}</span>
             ) : null}
+            {servicio.coordinadoConCliente ? (
+              <span className="block text-xs text-muted-foreground">Coordinado con el cliente</span>
+            ) : null}
+          </Dato>
+          <Dato etiqueta="Duración y prioridad">
+            {servicio.duracionHoras || servicio.prioridad ? (
+              <span className="cifras">
+                {[
+                  servicio.duracionHoras ? `${porcentajeLegible(servicio.duracionHoras)} h` : null,
+                  servicio.prioridad ? `Prioridad ${servicio.prioridad}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            ) : null}
           </Dato>
           <Dato etiqueta="Condición horaria">
             {servicio.condicionHoraria
@@ -356,6 +376,18 @@ function BarraAcciones({
           </Link>
         </Button>
       )}
+      {puedeProgramar(servicio) ? (
+        <Button variant="outline" size="sm" onClick={() => onAccion('programar')}>
+          <CalendarPlusIcon aria-hidden="true" />
+          Programar
+        </Button>
+      ) : null}
+      {puedeDesprogramar(servicio) ? (
+        <Button variant="outline" size="sm" onClick={() => onAccion('desprogramar')}>
+          <CalendarXIcon aria-hidden="true" />
+          Quitar programación
+        </Button>
+      ) : null}
       <Button
         variant="outline"
         size="sm"
@@ -453,7 +485,17 @@ export function PaginaFichaServicio({
     );
   }
 
-  const ref = { id: servicio.id, baseId: servicio.baseId, ot: servicio.ot };
+  const ref: ServicioRef = {
+    id: servicio.id,
+    baseId: servicio.baseId,
+    ot: servicio.ot,
+    cuadrillaId: servicio.cuadrillaId,
+    fechaProgramada: servicio.fechaProgramada,
+    horaProgramada: servicio.horaProgramada ?? null,
+    duracionHoras: servicio.duracionHoras ?? null,
+    prioridad: servicio.prioridad ?? null,
+    coordinadoConCliente: servicio.coordinadoConCliente ?? false,
+  };
 
   return (
     <>

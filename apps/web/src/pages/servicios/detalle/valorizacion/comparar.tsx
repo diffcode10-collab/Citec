@@ -16,6 +16,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { mensajeDeError } from '@/lib/api';
+import { formatearCantidad, formatearDinero, formatearMonto } from '@/lib/formato';
 import {
   conSigno,
   ETIQUETA_CAMPO,
@@ -43,7 +44,10 @@ function valorCampo(linea: LineaComparada, campo: CampoComparado): string {
   const valor = linea[campo];
   if (typeof valor === 'boolean') return valor ? 'Sí' : 'No';
   if (valor === null) return campo === 'realizada' ? 'Sí' : '—';
-  if (campo === 'costoUnitario' || campo === 'precioUnitario') return `${linea.moneda} ${valor}`;
+  if (campo === 'costoUnitario' || campo === 'precioUnitario') {
+    return formatearDinero(valor, linea.moneda);
+  }
+  if (campo === 'cantidad') return formatearCantidad(valor);
   return String(valor);
 }
 
@@ -144,9 +148,11 @@ function FilasSimples({ lineas }: { lineas: LineaComparada[] }) {
         <OrigenBadge origen={linea.origen} />
       </TableCell>
       <TableCell className="cifras px-3 text-right">
-        {linea.cantidad} {linea.unidad ?? ''}
+        {formatearCantidad(linea.cantidad)} {linea.unidad ?? ''}
       </TableCell>
-      <TableCell className="cifras px-3 text-right">USD {linea.ingresoUsd}</TableCell>
+      <TableCell className="cifras px-3 text-right">
+        {formatearDinero(linea.ingresoUsd, 'USD')}
+      </TableCell>
     </TableRow>
   ));
 }
@@ -164,7 +170,7 @@ function Resultado({ comparacion }: { comparacion: Comparacion }) {
               <dt className="text-xs text-muted-foreground">{ETIQUETA_TOTAL[campo]}</dt>
               <dd className="cifras text-sm font-semibold">USD {conSigno(total.diferencia)}</dd>
               <dd className="cifras text-xs text-muted-foreground">
-                {total.desde} → {total.hasta}
+                {formatearMonto(total.desde)} → {formatearMonto(total.hasta)}
               </dd>
             </div>
           );

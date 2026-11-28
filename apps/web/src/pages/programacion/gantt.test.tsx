@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
@@ -83,13 +83,21 @@ function lunesDeHoy(): string {
   return new Date(fecha.getTime() - atras * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** `GET /bases` devuelve todas las bases activas, sin filtrar por el usuario. */
+const TRES_BASES = [
+  { id: 1, codigo: 'CTN', nombre: 'Norte' },
+  { id: 2, codigo: 'CTL', nombre: 'Lima' },
+  { id: 3, codigo: 'CTS', nombre: 'Sur' },
+];
+
 function abrir(
   usuario: typeof USUARIO_DE_PRUEBA | Record<string, unknown> = USUARIO_DE_PRUEBA,
   agenda: unknown[] = AGENDA,
+  bases: unknown[] = BASES,
 ) {
   const fetchSimulado = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
-    'GET /bases': { status: 200, cuerpo: BASES },
+    'GET /bases': { status: 200, cuerpo: bases },
     'GET /cuadrillas': { status: 200, cuerpo: CUADRILLAS },
     'GET /programacion': { status: 200, cuerpo: agenda },
     'GET /programacion/formatos/semanal.pdf': { status: 200, cuerpo: 'pdf' },
@@ -112,9 +120,52 @@ describe('Gantt de programación', () => {
     expect(await screen.findByRole('heading', { name: 'Programación' })).toBeInTheDocument();
     // Fila de la cuadrilla.
     expect(await screen.findByRole('button', { name: /CTL-01/ })).toBeInTheDocument();
-    // Barra del servicio (número de instalación y hora).
-    expect(await screen.findByText('000777')).toBeInTheDocument();
+    // Barra del servicio: hora y OT completas a la vista.
+    expect(await screen.findByText('12345678')).toBeInTheDocument();
     expect(screen.getByText('09:00')).toBeInTheDocument();
+  });
+
+  it('la barra lleva el detalle completo para el mouse y para lectores de pantalla', async () => {
+    abrir();
+
+    const barra = await screen.findByTitle(/^OT 12345678 · /);
+    expect(barra).toHaveAttribute('title', expect.stringContaining('09:00'));
+    expect(barra).toHaveAttribute('title', expect.stringContaining('Inst. 000777'));
+    expect(barra).toHaveAttribute('title', expect.stringContaining('2 h'));
+    expect(within(barra).getByText(/Cliente Ficticio S\.A\./)).toHaveClass('sr-only');
+  });
+
+  it('arranca en la base del analista y solo ofrece las bases que puede ver', async () => {
+    const fetchSimulado = abrir({ ...USUARIO_DE_PRUEBA, bases: ['CTS'] }, [], TRES_BASES);
+
+    const selector = await screen.findByRole('combobox', { name: 'Base' });
+    await waitFor(() => expect(selector).toHaveTextContent('Sur'));
+    await waitFor(() =>
+      expect(
+        fetchSimulado.mock.calls.some(([url]) =>
+          /^\/api\/programacion\?.*baseId=3/.test(String(url)),
+        ),
+      ).toBe(true),
+    );
+    expect(
+      fetchSimulado.mock.calls.some(([url]) =>
+        /^\/api\/programacion\?.*baseId=1/.test(String(url)),
+      ),
+    ).toBe(false);
+
+    await userEvent.click(selector);
+    expect(await screen.findByRole('option', { name: 'Sur' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Norte' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Lima' })).not.toBeInTheDocument();
+  });
+
+  it('Gerencia ve todas las bases y arranca en la primera', async () => {
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA', bases: [] }, [], TRES_BASES);
+
+    const selector = await screen.findByRole('combobox', { name: 'Base' });
+    await waitFor(() => expect(selector).toHaveTextContent('Norte'));
+    await userEvent.click(selector);
+    expect(await screen.findAllByRole('option')).toHaveLength(3);
   });
 
   it('distingue el servicio que requiere homologación', async () => {
@@ -181,7 +232,7 @@ describe('Gantt de programación', () => {
     const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const fetchSimulado = abrir();
 
-    await screen.findByText('000777');
+    await screen.findByText('12345678');
     await userEvent.click(screen.getByRole('button', { name: 'Programación semanal (PDF)' }));
 
     await waitFor(() => expect(clic).toHaveBeenCalledTimes(1));

@@ -47,7 +47,13 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatearFecha, formatearFechaHora } from '@/lib/formato';
+import {
+  formatearCantidad,
+  formatearDinero,
+  formatearFecha,
+  formatearFechaHora,
+  formatearMonto,
+} from '@/lib/formato';
 import { puedeOperar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import {
@@ -127,6 +133,17 @@ interface MaterialOpcion {
   precioVigente: { costo: string; moneda: Moneda } | null;
 }
 
+/** `GET /perfiles-mano-obra`: técnico, ayudante, ingeniero de seguridad… con su costo. */
+interface PerfilOpcion {
+  id: number;
+  codigo: string;
+  nombre: string;
+  tipo: 'DIRECTA' | 'INDIRECTA';
+  unidad: string;
+  costo: string;
+  moneda: Moneda;
+}
+
 // ───────────── Constantes ─────────────
 
 const SIN = '__sin__';
@@ -193,6 +210,7 @@ const esquemaLinea = z.object({
   aplicaRecargo: z.enum(['true', 'false']),
   materialId: z.string(),
   partidaId: z.string(),
+  perfilId: z.string(),
 });
 type ValoresLinea = z.infer<typeof esquemaLinea>;
 
@@ -251,6 +269,7 @@ function DialogoLinea({
   linea,
   partidas,
   materiales,
+  perfiles,
   onCerrar,
 }: {
   versionId: number;
@@ -260,6 +279,7 @@ function DialogoLinea({
   linea: Linea | null;
   partidas: PartidaOpcion[];
   materiales: MaterialOpcion[];
+  perfiles: PerfilOpcion[];
   onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -286,6 +306,7 @@ function DialogoLinea({
           : 'false',
       materialId: SIN,
       partidaId: '',
+      perfilId: SIN,
     },
   });
 
@@ -296,6 +317,19 @@ function DialogoLinea({
       form.setValue('descripcion', `${material.codigo} · ${material.descripcion}`);
       form.setValue('unidad', material.unidad);
       if (material.precioVigente) form.setValue('moneda', material.precioVigente.moneda);
+    }
+  }
+
+  /** El perfil propone descripción, unidad, moneda y costo; todo sigue siendo editable. */
+  function elegirPerfil(valor: string) {
+    form.setValue('perfilId', valor);
+    const perfil = perfiles.find((p) => String(p.id) === valor);
+    if (perfil) {
+      const validar = { shouldValidate: form.formState.isSubmitted };
+      form.setValue('descripcion', perfil.nombre, validar);
+      form.setValue('unidad', perfil.unidad);
+      form.setValue('moneda', perfil.moneda);
+      form.setValue('costoUnitario', perfil.costo, validar);
     }
   }
 
@@ -381,7 +415,7 @@ function DialogoLinea({
                           <SelectItem key={partida.id} value={String(partida.id)}>
                             {partida.codigo} · {partida.descripcion}
                             {partida.tarifaVigente
-                              ? ` — ${partida.tarifaVigente.moneda} ${partida.tarifaVigente.monto}`
+                              ? ` — ${formatearDinero(partida.tarifaVigente.monto, partida.tarifaVigente.moneda)}`
                               : ''}
                           </SelectItem>
                         ))}
@@ -415,7 +449,7 @@ function DialogoLinea({
                           <SelectItem key={material.id} value={String(material.id)}>
                             {material.codigo} · {material.descripcion}
                             {material.precioVigente
-                              ? ` — ${material.precioVigente.moneda} ${material.precioVigente.costo}`
+                              ? ` — ${formatearDinero(material.precioVigente.costo, material.precioVigente.moneda)}`
                               : ''}
                           </SelectItem>
                         ))}
@@ -423,6 +457,39 @@ function DialogoLinea({
                     </Select>
                     <FormDescription>
                       Al elegir un material se toma su precio vigente como costo.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+
+            {!editando && seccion === 'MANO_OBRA' ? (
+              <FormField
+                control={form.control}
+                name="perfilId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Perfil de mano de obra</FormLabel>
+                    <Select value={field.value} onValueChange={elegirPerfil} disabled={enviando}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value={SIN}>Sin perfil (costo manual)</SelectItem>
+                        {perfiles.map((perfil) => (
+                          <SelectItem key={perfil.id} value={String(perfil.id)}>
+                            {perfil.nombre} — {formatearDinero(perfil.costo, perfil.moneda)} /{' '}
+                            {perfil.unidad}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      Propone la unidad y el costo del perfil; puedes ajustarlos. El costo queda
+                      congelado en la línea.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -671,7 +738,10 @@ function cuerpoAgregar(seccion: Seccion, v: ValoresLinea): Record<string, unknow
     moneda: v.moneda,
     costoUnitario: v.costoUnitario || undefined,
   };
-  if (seccion === 'MANO_OBRA') cuerpo.aplicaRecargo = v.aplicaRecargo === 'true';
+  if (seccion === 'MANO_OBRA') {
+    cuerpo.aplicaRecargo = v.aplicaRecargo === 'true';
+    if (v.perfilId !== SIN) cuerpo.perfilId = Number(v.perfilId);
+  }
   if (seccion === 'GRUA') cuerpo.montoPropuesto = v.montoPropuesto || undefined;
   return cuerpo;
 }
@@ -1072,13 +1142,13 @@ function SeccionPanel({
                       {linea.unidad || '—'}
                     </TableCell>
                     <TableCell className={cn('cifras px-3 text-right', tachado)}>
-                      {linea.cantidad}
+                      {formatearCantidad(linea.cantidad)}
                     </TableCell>
-                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
-                      {linea.moneda} {linea.costoUnitario}
+                    <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
+                      {formatearDinero(linea.costoUnitario, linea.moneda)}
                     </TableCell>
-                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
-                      {linea.moneda} {linea.precioUnitario}
+                    <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
+                      {formatearDinero(linea.precioUnitario, linea.moneda)}
                     </TableCell>
                     <TableCell className="px-3">
                       {linea.cobrable ? (
@@ -1087,11 +1157,11 @@ function SeccionPanel({
                         <Badge variant="secondary">No</Badge>
                       )}
                     </TableCell>
-                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
-                      {linea.costoUsd}
+                    <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
+                      {formatearMonto(linea.costoUsd)}
                     </TableCell>
-                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
-                      {linea.ingresoUsd}
+                    <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
+                      {formatearMonto(linea.ingresoUsd)}
                     </TableCell>
                     {editable ? (
                       <TableCell className="px-3 text-right whitespace-nowrap">
@@ -1133,7 +1203,11 @@ function FilaTotal({
   return (
     <div className="flex items-center justify-between gap-4">
       <span className={fuerte ? 'font-medium' : 'text-muted-foreground'}>{etiqueta}</span>
-      <span className={`cifras ${fuerte ? 'text-base font-semibold' : ''}`}>USD {valor}</span>
+      <span
+        className={cn('cifras text-right whitespace-nowrap', fuerte && 'text-base font-semibold')}
+      >
+        {formatearDinero(valor, 'USD')}
+      </span>
     </div>
   );
 }
@@ -1212,6 +1286,13 @@ function EditorVersion({
     staleTime: 60_000,
   });
 
+  const perfiles = useQuery({
+    queryKey: ['perfiles-mano-obra', { activo: true }],
+    queryFn: () => api.get<PerfilOpcion[]>('/perfiles-mano-obra', { query: { activo: true } }),
+    enabled: editable,
+    staleTime: 60_000,
+  });
+
   async function actualizar(nueva: Version) {
     guardarVersionEnCache(queryClient, servicio.id, nueva);
     await refrescarValorizacion(queryClient, servicio.id);
@@ -1253,9 +1334,11 @@ function EditorVersion({
   for (const seccion of ORDEN_SECCIONES) porSeccion.set(seccion, []);
   for (const linea of version.lineas) porSeccion.get(linea.seccion)?.push(linea);
 
+  // `minmax(0,1fr)`: con `1fr` la columna crece hasta el ancho de la tabla más ancha y empuja el
+  // panel de totales fuera de la pantalla; así cada tabla desplaza dentro de su propia región.
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-      <div className="flex flex-col gap-8">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="flex min-w-0 flex-col gap-8">
         {ORDEN_SECCIONES.map((seccion) => (
           <SeccionPanel
             key={seccion}
@@ -1277,7 +1360,7 @@ function EditorVersion({
         ))}
       </div>
 
-      <aside className="flex flex-col gap-4 lg:sticky lg:top-4 lg:self-start">
+      <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:self-start">
         <PanelTotales version={version} />
         {editable && version.estado === 'BORRADOR' ? (
           <Button onClick={() => setCerrar(true)} disabled={version.lineas.length === 0}>
@@ -1301,6 +1384,7 @@ function EditorVersion({
           linea={null}
           partidas={partidas.data ?? []}
           materiales={materiales.data ?? []}
+          perfiles={perfiles.data ?? []}
           onCerrar={() => setAlta(null)}
         />
       ) : null}
@@ -1313,6 +1397,7 @@ function EditorVersion({
           linea={edicion}
           partidas={partidas.data ?? []}
           materiales={materiales.data ?? []}
+          perfiles={perfiles.data ?? []}
           onCerrar={() => setEdicion(null)}
         />
       ) : null}

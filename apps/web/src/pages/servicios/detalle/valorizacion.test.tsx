@@ -299,7 +299,7 @@ describe('Pestaña Valorización', () => {
     expect(cambiadas.getByText('Cantidad:')).toBeInTheDocument();
     expect(cambiadas.getByText('2')).toBeInTheDocument();
     expect(cambiadas.getByText('3')).toBeInTheDocument();
-    expect(cambiadas.getByText('USD +65')).toBeInTheDocument();
+    expect(cambiadas.getByText('USD +65.00')).toBeInTheDocument();
     const agregadas = within(screen.getByRole('region', { name: 'Líneas agregadas' }));
     expect(agregadas.getByText('Andamio')).toBeInTheDocument();
     expect(screen.getByText('No se quitaron líneas.')).toBeInTheDocument();

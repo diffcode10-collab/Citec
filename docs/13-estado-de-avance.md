@@ -9,7 +9,7 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Comando | Resultado |
 |---|---|
 | `pnpm lint` · `pnpm typecheck` · `pnpm build` | 13/13 tareas |
-| `pnpm test` | **185 pruebas** · `@citec/api` 94 · `@citec/web` 68 · `@citec/shared` 23 |
+| `pnpm test` | **237 pruebas** · `@citec/api` 102 · `@citec/web` 112 · `@citec/shared` 23 |
 
 - Las pruebas de la API corren contra una base PostgreSQL real (`*_test`).
 - `apps/api/test/reglas-obligatorias.test.ts` recorre el ciclo completo de un servicio y comprueba las **5 reglas obligatorias** (R1 a R5). Si una falla, el CI falla y no se despliega.
@@ -29,9 +29,23 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Infraestructura | REQ-037, 038 | Imágenes Docker, compose de producción con Caddy (HTTPS) y PostgreSQL, despliegue por GitHub Actions, respaldo y restauración. Ver [14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md) |
 | Calidad | REQ-039, 040 | Prueba de las 5 reglas en el CI; manual de usuario y documentación técnica ([15-documentacion-tecnica.md](15-documentacion-tecnica.md), `docs/manual/`) |
 
+## Correcciones tras la revisión con datos de demostración (28/11)
+
+Al tomar las capturas del manual se recorrió la app con datos ficticios y se corrigió:
+
+- **Regla R1**: reprogramar y reasignar también exigen la prevalorización PRELIMINAR (antes solo programar). «Quitar programación» se bloquea en servicios iniciados, ejecutados o cancelados.
+- **Programar un servicio**: nuevo diálogo (cuadrilla, día, hora, duración, prioridad, coordinado con el cliente) en la bolsa y la ficha.
+- **Mi cuenta** (`/cuenta`): cambio de contraseña; si el sistema exige cambiarla (usuario nuevo, clave restablecida, admin inicial), la web obliga a hacerlo antes de seguir. Cambiar la clave conserva la sesión actual y cierra las demás.
+- **Partidas y tarifas** y **perfiles de mano de obra** (pestañas en «Actividades y partidas»), con vigencias e importación Excel; la mano de obra de la prevalorización elige un perfil y congela su costo.
+- Menú filtrado por rol (Usuarios, Bitácora y Notificaciones solo para Gerencia y Coordinación) y aviso claro si se entra por URL sin permiso.
+- Nota diaria y Gantt arrancan en la base del usuario y solo ofrecen sus bases.
+- Inicio: «Servicios del día» cuenta los de hoy; «Por ejecutar hoy», los que faltan.
+- Montos a 2 decimales, etiquetas legibles en parámetros y bitácora, ajustes de ancho en la bolsa y la prevalorización.
+
 ## Pendiente de validar (no cubierto por las pruebas automáticas)
 
-- **Revisión visual en navegador** de las pantallas nuevas (ficha, ejecución, valorización, Gantt con barra real). Las pruebas corren en jsdom.
+- **Revisión visual en navegador** de lo corregido después de las capturas: prevalorización y bolsa a 1440 px, diálogo de programar, Mi cuenta, partidas y perfiles. Las pruebas corren en jsdom.
+- **Manual de usuario**: congelado por indicación del usuario; su sección de limitaciones describe defectos que ya se corrigieron.
 - **HTTPS real y despliegue**: requiere el VPS de Hostinger a nombre de CITEC, los subdominios y los secretos de GitHub (lista en `docs/14`).
 - **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
 - **Datos reales**: catálogo de actividades y materiales, archivo de ejemplo de la descarga de instalaciones y formato del N.° de cotización (pendientes de CITEC en `docs/09`).
@@ -46,6 +60,10 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 - El aviso de fecha límite se envía una vez por umbral (14, 7, 3 y 1 días) y al vencer (solo vencidos de hasta 7 días, para no enviar correos masivos de servicios antiguos).
 
 ## Deuda técnica conocida
+
+- La obligación de cambiar la contraseña la aplica la web; la API todavía no bloquea otras rutas mientras `debeCambiarClave` sea verdadero.
+- La API de perfiles de mano de obra vive en el módulo de valorización (`src/valorizacion/perfiles.ts`); encajaría mejor en el tarifario.
+- El costo de un perfil de mano de obra no tiene historial de vigencias (lo ya valorizado conserva su costo porque la línea lo congela).
 
 - El trabajo entró a `dev` sin una rama por requerimiento. Los commits llevan su código `REQ-…`; los PR por tarea se ordenan al cerrar, como se acordó.
 - `.github/workflows/deploy-comun.yml` repite los pasos de `ci.yml`: hay que mantenerlos iguales.

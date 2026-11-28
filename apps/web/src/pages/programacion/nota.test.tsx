@@ -1,5 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
@@ -52,10 +53,20 @@ const AGENDA = [
   },
 ];
 
-function abrir(usuario: typeof USUARIO_DE_PRUEBA | Record<string, unknown> = USUARIO_DE_PRUEBA) {
+/** `GET /bases` devuelve todas las bases activas, sin filtrar por el usuario. */
+const TRES_BASES = [
+  { id: 1, codigo: 'CTN', nombre: 'Norte' },
+  { id: 2, codigo: 'CTL', nombre: 'Lima' },
+  { id: 3, codigo: 'CTS', nombre: 'Sur' },
+];
+
+function abrir(
+  usuario: typeof USUARIO_DE_PRUEBA | Record<string, unknown> = USUARIO_DE_PRUEBA,
+  bases: unknown[] = BASES,
+) {
   const fetchSimulado = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
-    'GET /bases': { status: 200, cuerpo: BASES },
+    'GET /bases': { status: 200, cuerpo: bases },
     'GET /programacion': { status: 200, cuerpo: AGENDA },
     'GET /programacion/formatos/diaria.pdf': { status: 200, cuerpo: 'pdf' },
   });
@@ -110,6 +121,39 @@ describe('Nota diaria para WhatsApp', () => {
     expect(screen.getByText('Lima')).toBeInTheDocument();
     expect(screen.queryByText('Norte')).not.toBeInTheDocument();
     expect(screen.queryByText('Sur')).not.toBeInTheDocument();
+  });
+
+  it('arranca en la base del analista (no en «Norte») y solo ofrece las suyas', async () => {
+    const fetchSimulado = abrir({ ...USUARIO_DE_PRUEBA, bases: ['CTL'] }, TRES_BASES);
+
+    const selector = await screen.findByRole('combobox', { name: 'Base' });
+    await waitFor(() => expect(selector).toHaveTextContent('Lima'));
+    await waitFor(() =>
+      expect(
+        fetchSimulado.mock.calls.some(([url]) =>
+          /^\/api\/programacion\?.*baseId=2/.test(String(url)),
+        ),
+      ).toBe(true),
+    );
+    expect(
+      fetchSimulado.mock.calls.some(([url]) =>
+        /^\/api\/programacion\?.*baseId=1/.test(String(url)),
+      ),
+    ).toBe(false);
+
+    await userEvent.click(selector);
+    expect(await screen.findByRole('option', { name: 'Lima' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Norte' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Sur' })).not.toBeInTheDocument();
+  });
+
+  it('Coordinación ve todas las bases y arranca en la primera', async () => {
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'COORDINACION', bases: [] }, TRES_BASES);
+
+    const selector = await screen.findByRole('combobox', { name: 'Base' });
+    await waitFor(() => expect(selector).toHaveTextContent('Norte'));
+    await userEvent.click(selector);
+    expect(await screen.findAllByRole('option')).toHaveLength(3);
   });
 
   it('descarga la programación diaria (FO-OP-08) con el token, para la base y la fecha', async () => {

@@ -30,7 +30,7 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 
 | Módulo | Responsabilidad | Requerimientos |
 |---|---|---|
-| `auth` | Login con argon2, token de acceso (JWT, 15 min) y refresh token en cookie httpOnly (7 días, rotativo, revocable), bloqueo tras 5 intentos (15 min), cambio de clave. Guarda global: toda ruta exige sesión salvo `@Publico()` | REQ-004 |
+| `auth` | Login con argon2, token de acceso (JWT, 15 min) y refresh token en cookie httpOnly (7 días, rotativo, revocable), bloqueo tras 5 intentos (15 min), cambio de clave (conserva la sesión actual y revoca las demás; la web obliga a cambiarla si `debeCambiarClave`). Guarda global: toda ruta exige sesión salvo `@Publico()` | REQ-004 |
 | `usuarios` | Altas, edición, roles, bases, inactivación y restablecimiento de clave | REQ-005 |
 | `bitacora` | Registro transversal (`BitacoraService.registrar`) y consulta de solo lectura | REQ-006 |
 | `catalogos` | Catálogos editables (códigos del acta, tipos, motivos…) y bases | REQ-010 |
@@ -41,9 +41,9 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `actividades` | Actividades principales y ayuda memoria (partidas sugeridas por capacidad) | REQ-009, REQ-035 |
 | `materiales` | Materiales y precios con vigencia | REQ-011 |
 | `tipo-cambio` | Tipo de cambio diario (BCRP y manual) y consulta del vigente | REQ-013 |
-| `servicios` | Registro del servicio (OT + instalación), código de acta, edición con historial, reprogramar, cancelar, reasignar, anular, bolsa | REQ-014, REQ-015, REQ-016 |
-| `valorizacion` | Versiones (BORRADOR → PRELIMINAR → actualización → POR_VALIDAR → FINAL/OBSERVADA), líneas, sugerencias, validación, comparación, montos y diferencias | REQ-017 a REQ-020, REQ-031, REQ-032, REQ-035 |
-| `programacion` | Programar y desprogramar (regla R1, capacidad, horario contractual) y agenda por rango | REQ-022 |
+| `servicios` | Registro del servicio (OT + instalación), código de acta, edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa | REQ-014, REQ-015, REQ-016 |
+| `valorizacion` | Versiones (BORRADOR → PRELIMINAR → actualización → POR_VALIDAR → FINAL/OBSERVADA), líneas, sugerencias, validación, comparación, montos y diferencias; también perfiles de mano de obra (`/perfiles-mano-obra`) | REQ-017 a REQ-020, REQ-031, REQ-032, REQ-035 |
+| `programacion` | Programar y desprogramar (regla R1, capacidad, horario contractual; no se desprograma lo iniciado, ejecutado o cancelado) y agenda por rango | REQ-022 |
 | `alertas` | Semáforo de fecha límite | REQ-023 |
 | `tablero` | Indicadores del panel de inicio | REQ-026 |
 | `ejecucion` | Inicio y culminación (reloj de 12 h), adicionales con sustento y autorización, requerimiento de materiales | REQ-027, REQ-028, REQ-030 |

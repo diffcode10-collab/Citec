@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from './App';
@@ -88,7 +88,7 @@ describe('acceso a la app', () => {
     simularApi({
       'POST /auth/refresh': {
         status: 200,
-        cuerpo: { accessToken: 'token-2', usuario: USUARIO_DE_PRUEBA },
+        cuerpo: { accessToken: 'token-2', usuario: { ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' } },
       },
     });
 
@@ -96,5 +96,82 @@ describe('acceso a la app', () => {
 
     expect(await screen.findByRole('heading', { name: 'Bitácora' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Iniciar sesión' })).not.toBeInTheDocument();
+  });
+});
+
+describe('menú y permisos por rol', () => {
+  function abrirComo(rol: string, ruta: string) {
+    simularApi({
+      'POST /auth/refresh': {
+        status: 200,
+        cuerpo: { accessToken: 'token', usuario: { ...USUARIO_DE_PRUEBA, rol } },
+      },
+    });
+    return abrirApp(ruta);
+  }
+
+  it.each(['PRACTICANTE', 'ALMACEN', 'ANALISTA'])(
+    '%s no ve Usuarios ni Bitácora y, si entra por URL, ve un aviso (no un 403)',
+    async (rol) => {
+      const api = simularApi({
+        'POST /auth/refresh': {
+          status: 200,
+          cuerpo: { accessToken: 'token', usuario: { ...USUARIO_DE_PRUEBA, rol } },
+        },
+      });
+      abrirApp('/admin/bitacora');
+
+      expect(
+        await screen.findByRole('heading', { name: 'No tienes acceso a esta pantalla' }),
+      ).toBeInTheDocument();
+      const menu = screen.getByRole('navigation', { name: 'Principal' });
+      expect(within(menu).queryByRole('link', { name: 'Usuarios' })).not.toBeInTheDocument();
+      expect(within(menu).queryByRole('link', { name: 'Bitácora' })).not.toBeInTheDocument();
+      expect(within(menu).queryByRole('link', { name: 'Notificaciones' })).not.toBeInTheDocument();
+      // Los maestros y parámetros los lee cualquier rol: siguen en el menú.
+      expect(within(menu).getByRole('link', { name: 'Parámetros' })).toBeInTheDocument();
+      expect(api.mock.calls.some(([url]) => String(url).includes('/bitacora'))).toBe(false);
+    },
+  );
+
+  it('Coordinación ve Usuarios, Bitácora y Notificaciones en el menú', async () => {
+    abrirComo('COORDINACION', '/servicios');
+
+    const menu = await screen.findByRole('navigation', { name: 'Principal' });
+    expect(await within(menu).findByRole('link', { name: 'Usuarios' })).toBeInTheDocument();
+    expect(within(menu).getByRole('link', { name: 'Bitácora' })).toBeInTheDocument();
+    expect(within(menu).getByRole('link', { name: 'Notificaciones' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['/programacion/nota', 'Nota diaria'],
+    ['/programacion/requerimiento', 'Requerimiento de materiales'],
+  ])('en %s solo se resalta su entrada, no también «Programación»', async (ruta, titulo) => {
+    abrirComo('COORDINACION', ruta);
+
+    const menu = await screen.findByRole('navigation', { name: 'Principal' });
+    expect(await within(menu).findByRole('link', { name: titulo })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(menu).getByRole('link', { name: 'Programación' })).not.toHaveAttribute(
+      'aria-current',
+    );
+  });
+
+  it('las iniciales del avatar solo toman letras', async () => {
+    simularApi({
+      'POST /auth/refresh': {
+        status: 200,
+        cuerpo: {
+          accessToken: 'token',
+          usuario: { ...USUARIO_DE_PRUEBA, nombre: 'Julia Ñique (demo)' },
+        },
+      },
+    });
+    abrirApp('/servicios');
+
+    const boton = await screen.findByRole('button', { name: /Cuenta de Julia Ñique/ });
+    expect(boton).toHaveTextContent(/^JÑ/);
   });
 });

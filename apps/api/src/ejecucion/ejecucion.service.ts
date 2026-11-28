@@ -23,7 +23,7 @@ const ESTADOS_EJECUTABLES: EstadoServicio[] = [
 
 export const MENSAJE_R1 =
   'Regla R1: el servicio no tiene la prevalorización cerrada (versión PRELIMINAR). ' +
-  'Ciérrala antes de iniciar o culminar el servicio';
+  'Ciérrala antes de programar, iniciar o culminar el servicio';
 
 const seleccionEjecucion = {
   id: true,

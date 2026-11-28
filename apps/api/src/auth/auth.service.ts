@@ -1,4 +1,9 @@
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import argon2 from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
@@ -110,18 +115,35 @@ export class AuthService {
     });
   }
 
-  async cambiarClave(usuarioId: number, claveActual: string, claveNueva: string) {
+  /**
+   * Cambia la clave y cierra las demás sesiones del usuario. Si se indica el refresh token
+   * de la sesión actual, esa se conserva para que quien cambia la clave siga trabajando.
+   */
+  async cambiarClave(
+    usuarioId: number,
+    claveActual: string,
+    claveNueva: string,
+    refreshTokenActual?: string,
+  ) {
     const registro = await this.prisma.usuario.findUniqueOrThrow({ where: { id: usuarioId } });
     if (!(await argon2.verify(registro.claveHash, claveActual))) {
-      throw new UnauthorizedException('La contraseña actual no es correcta');
+      // 400 y no 401: el cliente reintenta con refresh ante un 401 y cerraría la sesión.
+      throw new BadRequestException('La contraseña actual no es correcta');
+    }
+    if (await argon2.verify(registro.claveHash, claveNueva)) {
+      throw new BadRequestException('La contraseña nueva debe ser distinta de la actual');
     }
     await this.prisma.usuario.update({
       where: { id: usuarioId },
       data: { claveHash: await argon2.hash(claveNueva), debeCambiarClave: false },
     });
-    // Cambiar la clave cierra las demás sesiones.
+    // Cambiar la clave cierra las demás sesiones (no la actual).
     await this.prisma.sesion.updateMany({
-      where: { usuarioId, revocadaEn: null },
+      where: {
+        usuarioId,
+        revocadaEn: null,
+        ...(refreshTokenActual ? { NOT: { tokenHash: hashToken(refreshTokenActual) } } : {}),
+      },
       data: { revocadaEn: new Date() },
     });
     await this.bitacora.registrar({

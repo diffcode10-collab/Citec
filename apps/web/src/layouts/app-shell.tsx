@@ -1,6 +1,12 @@
-import { BASES } from '@citec/shared';
 import { Link, Outlet } from '@tanstack/react-router';
-import { ChevronDownIcon, LogOutIcon, MenuIcon, PanelLeftIcon } from 'lucide-react';
+import {
+  ChevronDownIcon,
+  KeyRoundIcon,
+  LogOutIcon,
+  MenuIcon,
+  PanelLeftIcon,
+  UserRoundIcon,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Isotipo } from '@/components/logo';
 import { Button } from '@/components/ui/button';
@@ -22,7 +28,7 @@ import {
 } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAuth } from '@/lib/auth';
-import { NOMBRE_ROL, type Usuario } from '@/lib/sesion';
+import { debeCambiarClave, NOMBRE_ROL, nombresDeBases, type Usuario } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
 import { menuPara } from '@/navegacion';
 
@@ -70,9 +76,17 @@ function Marca({ colapsado }: { colapsado: boolean }) {
 
 function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: () => void }) {
   const { usuario } = useAuth();
-  const menu = usuario ? menuPara(usuario.rol) : [];
+  // Mientras deba cambiar la clave, el router solo deja estar en /cuenta: no se ofrece el menú.
+  const bloqueado = debeCambiarClave(usuario);
+  const menu = usuario && !bloqueado ? menuPara(usuario.rol) : [];
   return (
     <nav aria-label="Principal" className="flex-1 overflow-y-auto px-2 py-3">
+      {bloqueado && !colapsado ? (
+        <p className="flex items-start gap-2 px-3 py-2 text-xs text-primary-200">
+          <KeyRoundIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          Cambia tu contraseña para usar el menú.
+        </p>
+      ) : null}
       {menu.map((grupo, indice) => (
         <div key={grupo.titulo ?? 'principal'} className={cn(indice > 0 && 'mt-4')}>
           {grupo.titulo ? (
@@ -125,18 +139,20 @@ function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: 
   );
 }
 
-function iniciales(nombre: string): string {
-  const partes = nombre.trim().split(/\s+/).filter(Boolean);
-  const primera = partes[0]?.[0] ?? '';
-  const segunda = partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? '') : '';
-  return (primera + segunda).toUpperCase() || '?';
-}
-
-function nombresDeBases(usuario: Usuario): string {
-  if (usuario.bases.length === 0) return 'Sin base asignada';
-  return usuario.bases
-    .map((codigo) => BASES.find((base) => base.codigo === codigo)?.nombre ?? codigo)
-    .join(', ');
+/**
+ * Iniciales del avatar: primera letra del primer y del último nombre. Solo cuentan las
+ * letras (con tildes y ñ) y se ignoran las aclaraciones entre paréntesis: «Juan Pérez (demo)»
+ * da «JP», no «J(».
+ */
+export function iniciales(nombre: string): string {
+  const partes = nombre
+    .replace(/\([^)]*\)?/g, ' ')
+    .split(/\s+/)
+    .map((parte) => parte.match(/\p{L}/u)?.[0] ?? '')
+    .filter(Boolean);
+  const primera = partes[0] ?? '';
+  const segunda = partes.length > 1 ? (partes[partes.length - 1] ?? '') : '';
+  return (primera + segunda).toLocaleUpperCase('es-PE') || '?';
 }
 
 function MenuUsuario({ usuario }: { usuario: Usuario }) {
@@ -185,6 +201,12 @@ function MenuUsuario({ usuario }: { usuario: Usuario }) {
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/cuenta">
+            <UserRoundIcon aria-hidden="true" />
+            Mi cuenta
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem disabled={saliendo} onSelect={() => void salir()}>
           <LogOutIcon aria-hidden="true" />
           Cerrar sesión
