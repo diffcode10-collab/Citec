@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { LoaderCircleIcon, PlusIcon } from 'lucide-react';
+import { LoaderCircleIcon, PlusIcon, SendIcon, SparklesIcon } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -49,56 +49,42 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { puedeOperar } from '@/lib/permisos';
+import { cn } from '@/lib/utils';
+import {
+  accionesValorizacion,
+  claveSugerencias,
+  claveValorizacion,
+  DECIMAL_4,
+  esCeroDecimal,
+  ESTADOS_ACTUALIZACION,
+  ESTADOS_EDITABLES,
+  ETIQUETA_ESTADO_VERSION,
+  guardarVersionEnCache,
+  refrescarValorizacion,
+  useSugerencias,
+  useValorizacion,
+  useVersionValorizacion,
+  type ItemResolucion,
+  type LineaValorizacion,
+  type Moneda,
+  type ResumenVersion,
+  type SeccionLinea,
+  type SugerenciaPartida,
+  type VersionValorizacion,
+} from '@/lib/valorizacion';
+import { DialogoEnviarValidacion } from './detalle/valorizacion/dialogos';
+import {
+  BotonesDescarga,
+  ErrorRaiz,
+  EstadoVersionBadge,
+  OrigenBadge,
+} from './detalle/valorizacion/piezas';
 
-// ───────────── Tipos (reflejan el contrato de /api/valorizaciones) ─────────────
+// ───────────── Tipos (el contrato de la valorización está en `@/lib/valorizacion`) ─────────────
 
-type Seccion = 'SUMINISTRO' | 'MANO_OBRA' | 'FACILIDAD' | 'ACTIVIDAD_SECUNDARIA' | 'GRUA' | 'OTRO';
-type EstadoVersion =
-  'BORRADOR' | 'PRELIMINAR' | 'EN_ACTUALIZACION' | 'POR_VALIDAR' | 'OBSERVADA' | 'FINAL';
-type Moneda = 'USD' | 'PEN';
-
-interface Linea {
-  id: number;
-  seccion: Seccion;
-  origen: string;
-  orden: number;
-  partidaId: number | null;
-  materialId: number | null;
-  perfilId: number | null;
-  tipoOtroId: number | null;
-  descripcion: string;
-  unidad: string | null;
-  cantidad: string;
-  moneda: Moneda;
-  costoUnitario: string;
-  precioUnitario: string;
-  montoPropuesto: string | null;
-  cobrable: boolean;
-  aplicaRecargo: boolean;
-  costoUsd: string;
-  ingresoUsd: string;
-}
-
-interface Version {
-  id: number;
-  servicioId: number;
-  numero: number;
-  estado: EstadoVersion;
-  numeroCotizacion: string | null;
-  tipoCambio: string;
-  fechaTipoCambio: string;
-  factorRentabilidad: string;
-  recargoPorcentaje: string;
-  igvPorcentaje: string;
-  ingresoUsd: string;
-  costoUsd: string;
-  margenUsd: string;
-  igvUsd: string;
-  totalUsd: string;
-  creadoEn: string;
-  cerradoEn: string | null;
-  lineas: Linea[];
-}
+type Seccion = SeccionLinea;
+type Linea = LineaValorizacion;
+type Version = VersionValorizacion;
 
 interface RefCorta {
   id: number;
@@ -141,13 +127,6 @@ interface MaterialOpcion {
   precioVigente: { costo: string; moneda: Moneda } | null;
 }
 
-interface SugerenciaPartida {
-  id: number;
-  partidaId: number;
-  cantidadSugerida: string;
-  partida: PartidaOpcion;
-}
-
 // ───────────── Constantes ─────────────
 
 const SIN = '__sin__';
@@ -188,19 +167,6 @@ const SECCIONES: Record<Seccion, { titulo: string; descripcion: string }> = {
     descripcion: 'Andamios, obra civil u otros adicionales. Siempre con su costo.',
   },
 };
-
-const ETIQUETA_ESTADO_VERSION: Record<EstadoVersion, string> = {
-  BORRADOR: 'Borrador',
-  PRELIMINAR: 'Preliminar',
-  EN_ACTUALIZACION: 'En actualización',
-  POR_VALIDAR: 'Por validar',
-  OBSERVADA: 'Observada',
-  FINAL: 'Final',
-};
-
-function claveVersion(servicioId: number) {
-  return ['valorizacion', servicioId] as const;
-}
 
 // ───────────── Encabezado del servicio ─────────────
 
@@ -367,7 +333,8 @@ function DialogoLinea({
           cuerpoAgregar(seccion, valores),
         );
       }
-      queryClient.setQueryData(claveVersion(servicioId), version);
+      guardarVersionEnCache(queryClient, servicioId, version);
+      void refrescarValorizacion(queryClient, servicioId);
       toast.success(editando ? 'Línea actualizada' : 'Línea agregada');
       onCerrar();
     } catch (error) {
@@ -732,8 +699,8 @@ function DialogoCerrar({
       const version = await api.post<Version>(`/valorizaciones/${versionId}/cerrar`, {
         numeroCotizacion: numero.trim() || undefined,
       });
-      queryClient.setQueryData(claveVersion(servicioId), version);
-      await queryClient.invalidateQueries({ queryKey: ['servicios'] });
+      guardarVersionEnCache(queryClient, servicioId, version);
+      await refrescarValorizacion(queryClient, servicioId);
       toast.success(
         `Prevalorización cerrada · cotización ${version.numeroCotizacion ?? ''}`.trim(),
       );
@@ -783,92 +750,201 @@ function DialogoCerrar({
   );
 }
 
-// ───────────── Sugerencias de actividades secundarias ─────────────
+// ───────────── Sugerencia de partidas (REQ-035) ─────────────
 
-function Sugerencias({
-  versionId,
-  actividadId,
-  capacidadGal,
-  onActualizado,
-  lineas,
-}: {
-  versionId: number;
-  actividadId: number;
-  capacidadGal: string | null;
-  onActualizado: (version: Version) => void;
-  lineas: Linea[];
-}) {
-  const [agregando, setAgregando] = useState<number | null>(null);
+type Decision = 'aceptar' | 'descartar';
 
-  const consulta = useQuery({
-    queryKey: ['actividad', actividadId, 'sugerencias', capacidadGal],
-    queryFn: () =>
-      api.get<SugerenciaPartida[]>(`/actividades/${actividadId}/sugerencias`, {
-        query: { capacidadGal: capacidadGal ?? undefined },
-      }),
-  });
+/**
+ * Propone partidas según la actividad y la capacidad de los tanques. Cada propuesta se acepta
+ * (con la cantidad corregida) o se descarta; «Aplicar» registra la decisión y vuelve líneas
+ * SUGERIDA las aceptadas. Las que quedan sin decidir siguen pendientes.
+ */
+function PanelSugerencias({ servicioId, versionId }: { servicioId: number; versionId: number }) {
+  const queryClient = useQueryClient();
+  const consulta = useSugerencias(servicioId, versionId, true);
+  const [generando, setGenerando] = useState(false);
+  const [aplicando, setAplicando] = useState(false);
+  const [generado, setGenerado] = useState(false);
+  const [decisiones, setDecisiones] = useState<Record<number, Decision>>({});
+  const [cantidades, setCantidades] = useState<Record<number, string>>({});
+  const [error, setError] = useState<string | undefined>();
 
-  const yaAgregadas = new Set(
-    lineas.map((l) => l.partidaId).filter((id): id is number => id !== null),
-  );
-  const sugerencias = consulta.data ?? [];
+  const pendientes = (consulta.data ?? []).filter((s) => s.aceptada === null);
+  const cantidadDe = (s: SugerenciaPartida) => cantidades[s.id] ?? s.cantidadPropuesta;
 
-  async function agregar(sugerencia: SugerenciaPartida) {
-    setAgregando(sugerencia.partidaId);
+  function alternar(id: number, decision: Decision) {
+    setError(undefined);
+    setDecisiones((previas) => {
+      const nuevas = { ...previas };
+      if (nuevas[id] === decision) delete nuevas[id];
+      else nuevas[id] = decision;
+      return nuevas;
+    });
+  }
+
+  async function sugerir() {
+    setGenerando(true);
+    setError(undefined);
     try {
-      const version = await api.post<Version>(`/valorizaciones/${versionId}/lineas`, {
-        seccion: 'ACTIVIDAD_SECUNDARIA',
-        descripcion: `${sugerencia.partida.codigo} · ${sugerencia.partida.descripcion}`,
-        unidad: sugerencia.partida.unidad || undefined,
-        cantidad: sugerencia.cantidadSugerida || '1',
-        partidaId: sugerencia.partidaId,
-      });
-      onActualizado(version);
-      toast.success('Partida agregada');
-    } catch (error) {
-      toast.error(mensajeDeError(error));
+      const lista = await accionesValorizacion.generarSugerencias(versionId);
+      queryClient.setQueryData(claveSugerencias(servicioId, versionId), lista);
+      setGenerado(true);
+    } catch (fallo) {
+      toast.error(mensajeDeError(fallo));
     } finally {
-      setAgregando(null);
+      setGenerando(false);
     }
   }
 
-  if (consulta.isLoading || sugerencias.length === 0) return null;
+  async function aplicar() {
+    const items: ItemResolucion[] = [];
+    for (const sugerencia of pendientes) {
+      const decision = decisiones[sugerencia.id];
+      if (decision === 'aceptar') {
+        const cantidad = cantidadDe(sugerencia).trim();
+        if (!DECIMAL_4.test(cantidad) || esCeroDecimal(cantidad)) {
+          setError(
+            `Indica una cantidad mayor que cero (hasta 4 decimales) para ${sugerencia.partida.codigo}.`,
+          );
+          return;
+        }
+        items.push({ sugerenciaId: sugerencia.id, aceptada: true, cantidad });
+      } else if (decision === 'descartar') {
+        items.push({ sugerenciaId: sugerencia.id, aceptada: false });
+      }
+    }
+    if (items.length === 0) {
+      setError('Acepta o descarta al menos una sugerencia antes de aplicar.');
+      return;
+    }
+    setAplicando(true);
+    setError(undefined);
+    try {
+      const resultado = await accionesValorizacion.resolverSugerencias(versionId, items);
+      queryClient.setQueryData(claveSugerencias(servicioId, versionId), resultado.sugerencias);
+      guardarVersionEnCache(queryClient, servicioId, resultado.version);
+      setDecisiones({});
+      setCantidades({});
+      const aceptadas = items.filter((item) => item.aceptada).length;
+      toast.success(aceptadas === 1 ? '1 partida agregada' : `${aceptadas} partidas agregadas`);
+      await refrescarValorizacion(queryClient, servicioId);
+    } catch (fallo) {
+      setError(mensajeDeError(fallo));
+    } finally {
+      setAplicando(false);
+    }
+  }
 
   return (
-    <div className="rounded-md border border-dashed p-3">
-      <p className="mb-2 text-xs font-medium text-muted-foreground">
-        Sugerencias según la actividad {capacidadGal ? `y el tanque (${capacidadGal} gal)` : ''}
-      </p>
-      <ul className="flex flex-wrap gap-2">
-        {sugerencias.map((sugerencia) => {
-          const puesta = yaAgregadas.has(sugerencia.partidaId);
-          return (
-            <li key={sugerencia.id}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={puesta || agregando !== null}
-                onClick={() => void agregar(sugerencia)}
-              >
-                {agregando === sugerencia.partidaId ? (
-                  <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <PlusIcon aria-hidden="true" />
-                )}
-                <span className="cifras">{sugerencia.partida.codigo}</span>
-                {sugerencia.partida.tarifaVigente ? (
-                  <span className="text-muted-foreground">
-                    {sugerencia.partida.tarifaVigente.moneda}{' '}
-                    {sugerencia.partida.tarifaVigente.monto}
-                  </span>
-                ) : null}
-                {puesta ? <span className="text-muted-foreground">· agregada</span> : null}
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="flex flex-col gap-3 rounded-md border border-dashed p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Sugerencia de partidas</p>
+          <p className="text-xs text-muted-foreground">
+            Según la actividad y la capacidad de los tanques. Revisa la cantidad y acepta o descarta
+            cada partida.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={generando || aplicando || consulta.isLoading}
+          onClick={() => void sugerir()}
+        >
+          {generando ? (
+            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+          ) : (
+            <SparklesIcon aria-hidden="true" />
+          )}
+          Sugerir partidas
+        </Button>
+      </div>
+
+      {consulta.isError ? (
+        <p className="text-xs text-error">
+          No se pudieron cargar las sugerencias: {mensajeDeError(consulta.error)}
+        </p>
+      ) : null}
+
+      {pendientes.length === 0 ? (
+        generado ? (
+          <p className="text-sm text-muted-foreground">
+            No hay partidas por sugerir: las de la ayuda memoria ya están en la versión.
+          </p>
+        ) : null
+      ) : (
+        <>
+          <ul aria-label="Partidas sugeridas" className="flex flex-col divide-y rounded-md border">
+            {pendientes.map((sugerencia) => {
+              const decision = decisiones[sugerencia.id];
+              const codigo = sugerencia.partida.codigo;
+              return (
+                <li
+                  key={sugerencia.id}
+                  className={cn(
+                    'grid gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-center',
+                    decision === 'descartar' && 'text-muted-foreground',
+                  )}
+                >
+                  <p className={cn('min-w-0 text-sm', decision === 'descartar' && 'line-through')}>
+                    <span className="cifras font-medium">{codigo}</span> ·{' '}
+                    {sugerencia.partida.descripcion}
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      aria-label={`Cantidad de ${codigo}`}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      className="h-8"
+                      value={cantidadDe(sugerencia)}
+                      disabled={aplicando || decision === 'descartar'}
+                      onChange={(evento) =>
+                        setCantidades((previas) => ({
+                          ...previas,
+                          [sugerencia.id]: evento.target.value,
+                        }))
+                      }
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      {sugerencia.partida.unidad ?? ''}
+                    </span>
+                  </div>
+                  <div role="group" aria-label={`Decisión sobre ${codigo}`} className="flex gap-1">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={decision === 'aceptar' ? 'default' : 'outline'}
+                      aria-pressed={decision === 'aceptar'}
+                      disabled={aplicando}
+                      onClick={() => alternar(sugerencia.id, 'aceptar')}
+                    >
+                      Aceptar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={decision === 'descartar' ? 'secondary' : 'outline'}
+                      aria-pressed={decision === 'descartar'}
+                      disabled={aplicando}
+                      onClick={() => alternar(sugerencia.id, 'descartar')}
+                    >
+                      Descartar
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <ErrorRaiz mensaje={error} />
+          <div className="flex justify-end">
+            <Button type="button" size="sm" disabled={aplicando} onClick={() => void aplicar()}>
+              {aplicando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
+              Aplicar
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -879,6 +955,10 @@ function SeccionPanel({
   seccion,
   lineas,
   editable,
+  conRealizada,
+  puedeMarcar,
+  marcando,
+  onMarcar,
   onAgregar,
   onEditar,
   onQuitar,
@@ -887,6 +967,12 @@ function SeccionPanel({
   seccion: Seccion;
   lineas: Linea[];
   editable: boolean;
+  /** Muestra la columna «Realizada» (versiones de actualización o con partidas no realizadas). */
+  conRealizada: boolean;
+  /** Se puede marcar realizada / no realizada (versión de actualización abierta). */
+  puedeMarcar: boolean;
+  marcando: number | null;
+  onMarcar: (linea: Linea, realizada: boolean) => void;
   onAgregar: () => void;
   onEditar: (linea: Linea) => void;
   onQuitar: (linea: Linea) => void;
@@ -925,6 +1011,9 @@ function SeccionPanel({
             <caption className="sr-only">{titulo}</caption>
             <TableHeader className="bg-muted">
               <TableRow className="hover:bg-transparent">
+                {conRealizada ? (
+                  <TableHead className="h-9 px-3 text-xs font-semibold">Realizada</TableHead>
+                ) : null}
                 <TableHead className="h-9 px-3 text-xs font-semibold">Descripción</TableHead>
                 <TableHead className="h-9 px-3 text-xs font-semibold">Unidad</TableHead>
                 <TableHead className="h-9 px-3 text-right text-xs font-semibold">
@@ -947,45 +1036,81 @@ function SeccionPanel({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {lineas.map((linea) => (
-                <TableRow key={linea.id} className="hover:bg-accent/60">
-                  <TableCell className="px-3">{linea.descripcion}</TableCell>
-                  <TableCell className="px-3 text-muted-foreground">
-                    {linea.unidad || '—'}
-                  </TableCell>
-                  <TableCell className="cifras px-3 text-right">{linea.cantidad}</TableCell>
-                  <TableCell className="cifras px-3 text-right">
-                    {linea.moneda} {linea.costoUnitario}
-                  </TableCell>
-                  <TableCell className="cifras px-3 text-right">
-                    {linea.moneda} {linea.precioUnitario}
-                  </TableCell>
-                  <TableCell className="px-3">
-                    {linea.cobrable ? (
-                      <Badge variant="outline">Sí</Badge>
-                    ) : (
-                      <Badge variant="secondary">No</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="cifras px-3 text-right">{linea.costoUsd}</TableCell>
-                  <TableCell className="cifras px-3 text-right">{linea.ingresoUsd}</TableCell>
-                  {editable ? (
-                    <TableCell className="px-3 text-right whitespace-nowrap">
-                      <Button variant="ghost" size="sm" onClick={() => onEditar(linea)}>
-                        Editar
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => onQuitar(linea)}
-                      >
-                        Quitar
-                      </Button>
+              {lineas.map((linea) => {
+                const noRealizada = linea.realizada === false;
+                const tachado = noRealizada ? 'text-muted-foreground line-through' : '';
+                return (
+                  <TableRow
+                    key={linea.id}
+                    data-realizada={noRealizada ? 'no' : 'si'}
+                    className="hover:bg-accent/60"
+                  >
+                    {conRealizada ? (
+                      <TableCell className="px-3">
+                        {puedeMarcar ? (
+                          <input
+                            type="checkbox"
+                            className="size-4 accent-primary"
+                            checked={!noRealizada}
+                            disabled={marcando !== null}
+                            aria-label={`Realizada: ${linea.descripcion}`}
+                            onChange={(evento) => onMarcar(linea, evento.target.checked)}
+                          />
+                        ) : noRealizada ? (
+                          <span className="text-xs text-muted-foreground">No</span>
+                        ) : (
+                          <span className="text-xs">Sí</span>
+                        )}
+                      </TableCell>
+                    ) : null}
+                    <TableCell className="px-3">
+                      <span className={tachado}>{linea.descripcion}</span>
+                      {noRealizada ? <span className="sr-only"> (no realizada)</span> : null}
+                      <OrigenBadge origen={linea.origen} />
                     </TableCell>
-                  ) : null}
-                </TableRow>
-              ))}
+                    <TableCell className={cn('px-3 text-muted-foreground', tachado)}>
+                      {linea.unidad || '—'}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
+                      {linea.cantidad}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
+                      {linea.moneda} {linea.costoUnitario}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
+                      {linea.moneda} {linea.precioUnitario}
+                    </TableCell>
+                    <TableCell className="px-3">
+                      {linea.cobrable ? (
+                        <Badge variant="outline">Sí</Badge>
+                      ) : (
+                        <Badge variant="secondary">No</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
+                      {linea.costoUsd}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
+                      {linea.ingresoUsd}
+                    </TableCell>
+                    {editable ? (
+                      <TableCell className="px-3 text-right whitespace-nowrap">
+                        <Button variant="ghost" size="sm" onClick={() => onEditar(linea)}>
+                          Editar
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => onQuitar(linea)}
+                        >
+                          Quitar
+                        </Button>
+                      </TableCell>
+                    ) : null}
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </div>
@@ -1014,11 +1139,15 @@ function FilaTotal({
 }
 
 function PanelTotales({ version }: { version: Version }) {
+  const conNoRealizadas = version.lineas.some((l) => l.realizada === false);
   return (
     <Card className="gap-4 py-4">
       <CardHeader className="px-4">
         <CardTitle className="text-base">Totales (USD)</CardTitle>
-        <CardDescription>Los calcula el servidor. No se recalculan en pantalla.</CardDescription>
+        <CardDescription>
+          Los calcula el servidor. No se recalculan en pantalla
+          {conNoRealizadas ? '; las partidas no realizadas no suman.' : '.'}
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 px-4 text-sm">
         <FilaTotal etiqueta="Ingreso" valor={version.ingresoUsd} />
@@ -1045,7 +1174,7 @@ function PanelTotales({ version }: { version: Version }) {
   );
 }
 
-// ───────────── Editor (BORRADOR) y lectura (PRELIMINAR) ─────────────
+// ───────────── Editor (versiones abiertas) y lectura (cerradas) ─────────────
 
 function EditorVersion({
   servicio,
@@ -1062,6 +1191,12 @@ function EditorVersion({
   const [quitar, setQuitar] = useState<Linea | null>(null);
   const [quitando, setQuitando] = useState(false);
   const [cerrar, setCerrar] = useState(false);
+  const [enviar, setEnviar] = useState(false);
+  const [marcando, setMarcando] = useState<number | null>(null);
+
+  const actualizacion = ESTADOS_ACTUALIZACION.includes(version.estado);
+  const puedeMarcar = editable && actualizacion;
+  const conRealizada = actualizacion || version.lineas.some((l) => l.realizada === false);
 
   const partidas = useQuery({
     queryKey: ['partidas', { activo: true }],
@@ -1077,8 +1212,9 @@ function EditorVersion({
     staleTime: 60_000,
   });
 
-  function actualizar(nueva: Version) {
-    queryClient.setQueryData(claveVersion(servicio.id), nueva);
+  async function actualizar(nueva: Version) {
+    guardarVersionEnCache(queryClient, servicio.id, nueva);
+    await refrescarValorizacion(queryClient, servicio.id);
   }
 
   async function confirmarQuitar() {
@@ -1088,13 +1224,28 @@ function EditorVersion({
       const nueva = await api.post<Version>(
         `/valorizaciones/${version.id}/lineas/${quitar.id}/quitar`,
       );
-      actualizar(nueva);
       toast.success('Línea quitada');
       setQuitar(null);
+      await actualizar(nueva);
     } catch (error) {
       toast.error(mensajeDeError(error));
     } finally {
       setQuitando(false);
+    }
+  }
+
+  async function marcar(linea: Linea, realizada: boolean) {
+    setMarcando(linea.id);
+    try {
+      const nueva = await accionesValorizacion.marcarRealizada(version.id, linea.id, realizada);
+      toast.success(
+        realizada ? 'Partida marcada como realizada' : 'Partida marcada como no realizada',
+      );
+      await actualizar(nueva);
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+    } finally {
+      setMarcando(null);
     }
   }
 
@@ -1111,18 +1262,16 @@ function EditorVersion({
             seccion={seccion}
             lineas={porSeccion.get(seccion) ?? []}
             editable={editable}
+            conRealizada={conRealizada}
+            puedeMarcar={puedeMarcar}
+            marcando={marcando}
+            onMarcar={(linea, realizada) => void marcar(linea, realizada)}
             onAgregar={() => setAlta(seccion)}
             onEditar={(linea) => setEdicion(linea)}
             onQuitar={(linea) => setQuitar(linea)}
           >
             {editable && seccion === 'ACTIVIDAD_SECUNDARIA' ? (
-              <Sugerencias
-                versionId={version.id}
-                actividadId={servicio.actividad.id}
-                capacidadGal={servicio.tanque?.capacidadGal ?? null}
-                onActualizado={actualizar}
-                lineas={porSeccion.get('ACTIVIDAD_SECUNDARIA') ?? []}
-              />
+              <PanelSugerencias servicioId={servicio.id} versionId={version.id} />
             ) : null}
           </SeccionPanel>
         ))}
@@ -1130,11 +1279,18 @@ function EditorVersion({
 
       <aside className="flex flex-col gap-4 lg:sticky lg:top-4 lg:self-start">
         <PanelTotales version={version} />
-        {editable ? (
+        {editable && version.estado === 'BORRADOR' ? (
           <Button onClick={() => setCerrar(true)} disabled={version.lineas.length === 0}>
             Cerrar como preliminar
           </Button>
         ) : null}
+        {editable && actualizacion ? (
+          <Button onClick={() => setEnviar(true)} disabled={version.lineas.length === 0}>
+            <SendIcon aria-hidden="true" />
+            Enviar a validación
+          </Button>
+        ) : null}
+        <BotonesDescarga version={version} ot={servicio.ot} />
       </aside>
 
       {alta ? (
@@ -1169,7 +1325,9 @@ function EditorVersion({
           <DialogHeader>
             <DialogTitle>Quitar línea</DialogTitle>
             <DialogDescription>
-              {quitar ? `Se quitará «${quitar.descripcion}» de la prevalorización.` : ''}
+              {quitar
+                ? `Se quitará «${quitar.descripcion}» de la versión ${version.numero}. Queda en la bitácora.`
+                : ''}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1196,6 +1354,46 @@ function EditorVersion({
           onAbiertoChange={(abierto) => (abierto ? undefined : setCerrar(false))}
         />
       ) : null}
+
+      {enviar ? (
+        <DialogoEnviarValidacion
+          servicioId={servicio.id}
+          version={version}
+          onCerrar={() => setEnviar(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// ───────────── Selector de versión ─────────────
+
+function SelectorVersion({
+  versiones,
+  valor,
+  onCambiar,
+}: {
+  versiones: ResumenVersion[];
+  valor: number;
+  onCambiar: (id: number) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <label htmlFor="prevalorizacion-version" className="text-sm text-muted-foreground">
+        Versión
+      </label>
+      <Select value={String(valor)} onValueChange={(v) => onCambiar(Number(v))}>
+        <SelectTrigger id="prevalorizacion-version" size="sm" className="w-52">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {versiones.map((version) => (
+            <SelectItem key={version.id} value={String(version.id)}>
+              v{version.numero} · {ETIQUETA_ESTADO_VERSION[version.estado]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }
@@ -1207,6 +1405,7 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
   const operar = puedeOperar(usuario?.rol);
   const queryClient = useQueryClient();
   const [iniciando, setIniciando] = useState(false);
+  const [vista, setVista] = useState<number | null>(null);
 
   const servicio = useQuery({
     queryKey: ['servicio', servicioId],
@@ -1214,18 +1413,18 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
     enabled: Number.isFinite(servicioId),
   });
 
-  const version = useQuery({
-    queryKey: claveVersion(servicioId),
-    queryFn: () => api.get<Version | null>(`/servicios/${servicioId}/valorizacion`),
-    enabled: Number.isFinite(servicioId),
-  });
+  const version = useValorizacion(servicioId);
+  const actual = version.data ?? null;
+  const verOtra = vista !== null && actual !== null && vista !== actual.id;
+  const otra = useVersionValorizacion(servicioId, verOtra ? vista : null);
 
   async function iniciar() {
     setIniciando(true);
     try {
       const nueva = await api.post<Version>(`/servicios/${servicioId}/valorizacion`, {});
-      queryClient.setQueryData(claveVersion(servicioId), nueva);
+      queryClient.setQueryData(claveValorizacion(servicioId), nueva);
       toast.success('Prevalorización iniciada');
+      await refrescarValorizacion(queryClient, servicioId);
     } catch (error) {
       toast.error(mensajeDeError(error));
     } finally {
@@ -1234,8 +1433,11 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
   }
 
   const datos = servicio.data;
-  const v = version.data ?? null;
-  const editable = operar && v?.estado === 'BORRADOR';
+  const v: Version | null = verOtra ? (otra.data ?? null) : actual;
+  const editable =
+    operar && !verOtra && actual !== null && ESTADOS_EDITABLES.includes(actual.estado);
+  const actualizacion = v !== null && ESTADOS_ACTUALIZACION.includes(v.estado);
+  const versiones = actual?.versiones ?? [];
 
   return (
     <>
@@ -1243,18 +1445,44 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
         titulo={datos ? `Prevalorización · OT ${datos.ot}` : 'Prevalorización'}
         descripcion={
           <>
-            Ficha de prevalorización del servicio.{' '}
+            Ficha de prevalorización y versiones de actualización del servicio.{' '}
             <Link to="/servicios" className="underline underline-offset-2 hover:text-foreground">
               Volver a la bolsa
             </Link>
+            {actual ? (
+              <>
+                {' · '}
+                <Link
+                  to="/servicios/$servicioId"
+                  params={{ servicioId: String(servicioId) }}
+                  search={{ pestana: 'valorizacion' }}
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  Ver valorización
+                </Link>
+              </>
+            ) : null}
           </>
         }
         acciones={
           v ? (
-            <Badge variant={v.estado === 'BORRADOR' ? 'secondary' : 'outline'}>
-              {ETIQUETA_ESTADO_VERSION[v.estado]}
-              {v.numeroCotizacion ? ` · ${v.numeroCotizacion}` : ''}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              {versiones.length > 1 && actual ? (
+                <SelectorVersion
+                  versiones={versiones}
+                  valor={v.id}
+                  onCambiar={(id) => setVista(id === actual.id ? null : id)}
+                />
+              ) : (
+                <span className="text-sm font-medium">Versión {v.numero}</span>
+              )}
+              <EstadoVersionBadge estado={v.estado} />
+              {v.numeroCotizacion ? (
+                <Badge variant="outline" className="cifras">
+                  {v.numeroCotizacion}
+                </Badge>
+              ) : null}
+            </div>
           ) : null
         }
       />
@@ -1290,11 +1518,15 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
             </CardContent>
           </Card>
 
-          {version.isLoading ? (
+          {version.isLoading || (verOtra && otra.isLoading) ? (
             <div className="h-40 animate-pulse rounded-md bg-muted" />
           ) : version.isError ? (
             <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
               {mensajeDeError(version.error)}
+            </div>
+          ) : verOtra && otra.isError ? (
+            <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+              {mensajeDeError(otra.error)}
             </div>
           ) : v === null ? (
             <Card className="items-center gap-3 py-10 text-center">
@@ -1328,15 +1560,44 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
             </Card>
           ) : (
             <>
-              {!editable && v.estado !== 'BORRADOR' ? (
+              {verOtra ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted px-4 py-3 text-sm">
+                  <p>
+                    Estás viendo la versión {v.numero} («{ETIQUETA_ESTADO_VERSION[v.estado]}»). Es
+                    de solo lectura.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => setVista(null)}>
+                    Volver a la versión actual
+                  </Button>
+                </div>
+              ) : !editable && v.estado !== 'BORRADOR' ? (
                 <div className="rounded-md border bg-muted px-4 py-3 text-sm">
                   Versión {v.numero} en «{ETIQUETA_ESTADO_VERSION[v.estado]}»
                   {v.numeroCotizacion ? ` · cotización ${v.numeroCotizacion}` : ''}
                   {v.cerradoEn ? ` · cerrada el ${formatearFechaHora(v.cerradoEn)}` : ''}. Es de
                   solo lectura.
+                  {v.estado === 'PRELIMINAR' || v.estado === 'FINAL'
+                    ? ' Para cambiarla, abre una versión nueva desde la pestaña Valorización.'
+                    : ''}
                 </div>
               ) : null}
-              <EditorVersion servicio={datos} version={v} editable={editable} />
+              {editable && actualizacion ? (
+                <div role="status" className="rounded-md bg-info-fondo px-4 py-3 text-sm text-info">
+                  Versión {v.numero} de actualización: marca cada partida como realizada o no
+                  realizada. Las no realizadas se ven tachadas y no suman. Las líneas nuevas entran
+                  como ajuste.
+                </div>
+              ) : null}
+              {v.estado === 'OBSERVADA' && v.comentario ? (
+                <div
+                  role="status"
+                  className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error"
+                >
+                  <p className="font-medium">Observación de Coordinación</p>
+                  <p className="break-words whitespace-pre-line">{v.comentario}</p>
+                </div>
+              ) : null}
+              <EditorVersion key={v.id} servicio={datos} version={v} editable={editable} />
             </>
           )}
         </div>

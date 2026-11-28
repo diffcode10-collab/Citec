@@ -70,15 +70,14 @@ describe(
           create: { clave, grupo, nombre, tipo, valor },
         });
       }
+      // La versión congela el tipo de cambio vigente a la fecha de asignación del servicio
+      // (2026-11-01). Se registra en esa fecha exacta: otras pruebas comparten la base y pueden
+      // registrar tipos de cambio posteriores a una fecha más antigua.
+      const fechaAsignacion = new Date('2026-11-01T00:00:00.000Z');
       await prisma.tipoCambio.upsert({
-        where: { fecha: new Date('2026-01-01T00:00:00.000Z') },
-        update: { venta: 3.8 },
-        create: {
-          fecha: new Date('2026-01-01T00:00:00.000Z'),
-          compra: 3.7,
-          venta: 3.8,
-          fuente: 'MANUAL',
-        },
+        where: { fecha: fechaAsignacion },
+        update: { compra: 3.7, venta: 3.8 },
+        create: { fecha: fechaAsignacion, compra: 3.7, venta: 3.8, fuente: 'MANUAL' },
       });
     }, 60_000);
 

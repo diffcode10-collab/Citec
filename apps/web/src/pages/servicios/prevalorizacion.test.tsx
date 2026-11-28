@@ -1,6 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
@@ -65,19 +66,60 @@ function versionBase(estado: string, numeroCotizacion: string | null) {
   };
 }
 
-function abrir(rutas: Record<string, unknown>, usuario: unknown = USUARIO_DE_PRUEBA) {
-  simularApi({
+function abrir(rutas: Parameters<typeof simularApi>[0], usuario: unknown = USUARIO_DE_PRUEBA) {
+  const simulacion = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /servicios/10': { status: 200, cuerpo: SERVICIO },
     'GET /partidas': { status: 200, cuerpo: [] },
     'GET /materiales': { status: 200, cuerpo: [] },
     'GET /actividades/7/sugerencias': { status: 200, cuerpo: [] },
+    'GET /valorizaciones/50/sugerencias': { status: 200, cuerpo: [] },
     ...rutas,
   });
   const router = crearRouter({
     history: createMemoryHistory({ initialEntries: ['/servicios/10/prevalorizacion'] }),
   });
   render(<App router={router} queryClient={crearQueryClient()} />);
+  return simulacion;
+}
+
+/** Versión de actualización (v2) con la línea de la v1 y una línea de adicional. */
+function versionActualizacion(realizada = true) {
+  const base = versionBase('EN_ACTUALIZACION', 'COT-CTL-2026-001');
+  return {
+    ...base,
+    numero: 2,
+    lineas: [
+      {
+        ...base.lineas[0],
+        realizada,
+        costoUsd: realizada ? '100.00' : '0.00',
+        ingresoUsd: realizada ? '130.00' : '0.00',
+      },
+      {
+        ...base.lineas[0],
+        id: 2,
+        seccion: 'OTRO',
+        origen: 'ADICIONAL',
+        descripcion: 'Adicional #4: Andamio ficticio',
+        realizada: true,
+      },
+    ],
+  };
+}
+
+function sugerencia(id: number, codigo: string, cantidadPropuesta: string) {
+  return {
+    id,
+    partidaId: 100 + id,
+    cantidadPropuesta,
+    aceptada: null,
+    cantidadAceptada: null,
+    usuarioId: null,
+    creadoEn: '2026-03-03T12:00:00.000Z',
+    resueltoEn: null,
+    partida: { codigo, descripcion: `Partida ficticia ${codigo}`, unidad: 'UND' },
+  };
 }
 
 describe('Ficha de prevalorización', () => {
@@ -121,5 +163,123 @@ describe('Ficha de prevalorización', () => {
     expect(screen.getByRole('button', { name: /Cerrar como preliminar/ })).toBeInTheDocument();
     // Totales que llegan del servidor.
     expect(screen.getByText('USD 153.40')).toBeInTheDocument();
+  });
+
+  it('en una versión de actualización marca la línea como no realizada', async () => {
+    let cuerpo: unknown;
+    let realizada = true;
+    const simulacion = abrir({
+      'GET /servicios/10/valorizacion': () => ({
+        status: 200,
+        cuerpo: versionActualizacion(realizada),
+      }),
+      'POST /valorizaciones/50/lineas/1/realizada': ({ cuerpo: recibido }) => {
+        cuerpo = recibido;
+        realizada = false;
+        return { status: 200, cuerpo: versionActualizacion(false) };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    // Las líneas de adicional se marcan con su origen.
+    expect(await screen.findByText('Adicional', { selector: '[data-origen]' })).toBeInTheDocument();
+    const casilla = screen.getByRole('checkbox', { name: 'Realizada: Válvula de prueba' });
+    expect(casilla).toBeChecked();
+    await usuario.click(casilla);
+
+    expect(await screen.findByText('Partida marcada como no realizada')).toBeInTheDocument();
+    expect(cuerpo).toEqual({ realizada: false });
+    expect(
+      simulacion.mock.calls.some(([url]) =>
+        String(url).endsWith('/valorizaciones/50/lineas/1/realizada'),
+      ),
+    ).toBe(true);
+    // La no realizada se ve tachada.
+    const fila = screen.getByText('Válvula de prueba').closest('tr');
+    expect(fila).toHaveAttribute('data-realizada', 'no');
+    expect(screen.getByText('Válvula de prueba')).toHaveClass('line-through');
+  });
+
+  it('sugerencias: aplicar envía solo las aceptadas con la cantidad editada', async () => {
+    let cuerpo: { items: Record<string, unknown>[] } | undefined;
+    const sugerencias = [
+      sugerencia(1, 'P-001', '2'),
+      sugerencia(2, 'P-002', '1'),
+      sugerencia(3, 'P-003', '4'),
+    ];
+    abrir({
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionActualizacion() },
+      'POST /valorizaciones/50/sugerencias': { status: 200, cuerpo: sugerencias },
+      'POST /valorizaciones/50/sugerencias/resolver': ({ cuerpo: recibido }) => {
+        cuerpo = recibido as typeof cuerpo;
+        return {
+          status: 200,
+          cuerpo: {
+            version: versionActualizacion(),
+            sugerencias: [
+              { ...sugerencias[0], aceptada: true, cantidadAceptada: '3' },
+              { ...sugerencias[1], aceptada: false },
+              sugerencias[2],
+            ],
+          },
+        };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: /Sugerir partidas/ }));
+    const lista = within(await screen.findByRole('list', { name: 'Partidas sugeridas' }));
+    const cantidad = lista.getByLabelText('Cantidad de P-001');
+    expect(cantidad).toHaveValue('2');
+    await usuario.clear(cantidad);
+    await usuario.type(cantidad, '3');
+    await usuario.click(
+      within(lista.getByRole('group', { name: 'Decisión sobre P-001' })).getByRole('button', {
+        name: 'Aceptar',
+      }),
+    );
+    await usuario.click(
+      within(lista.getByRole('group', { name: 'Decisión sobre P-002' })).getByRole('button', {
+        name: 'Descartar',
+      }),
+    );
+    await usuario.click(screen.getByRole('button', { name: 'Aplicar' }));
+
+    expect(await screen.findByText('1 partida agregada')).toBeInTheDocument();
+    const items = cuerpo?.items ?? [];
+    // Solo P-001 entra como línea, con la cantidad corregida; P-003 (sin decidir) no se envía.
+    expect(items.filter((item) => item.aceptada === true)).toEqual([
+      { sugerenciaId: 1, aceptada: true, cantidad: '3' },
+    ]);
+    expect(items).toContainEqual({ sugerenciaId: 2, aceptada: false });
+    expect(items.some((item) => item.sugerenciaId === 3)).toBe(false);
+  });
+
+  it('descarga el PDF de la versión con el token en Authorization', async () => {
+    let autorizacion: string | null = null;
+    abrir({
+      'GET /servicios/10/valorizacion': {
+        status: 200,
+        cuerpo: versionBase('PRELIMINAR', 'COT-CTL-2026-001'),
+      },
+      'GET /valorizaciones/50/pdf': ({ cabeceras }) => {
+        autorizacion = cabeceras.get('Authorization');
+        return { status: 200, cuerpo: 'pdf' };
+      },
+    });
+    const crear = vi.fn(() => 'blob:ficticio');
+    const revocar = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: crear, revokeObjectURL: revocar }));
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const usuario = userEvent.setup();
+
+    await usuario.click(
+      await screen.findByRole('button', { name: 'Descargar PDF de la versión 1' }),
+    );
+
+    await vi.waitFor(() => expect(clic).toHaveBeenCalled());
+    expect(autorizacion).toBe('Bearer token');
+    expect(crear).toHaveBeenCalled();
+    clic.mockRestore();
   });
 });

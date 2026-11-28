@@ -180,6 +180,7 @@ export class ValorizacionService {
           creadoEn: true,
           cerradoEn: true,
           validadoEn: true,
+          validadoPor: { select: { id: true, nombre: true } },
         },
       }),
       this.montosYDiferencias(this.prisma, servicio.id),
