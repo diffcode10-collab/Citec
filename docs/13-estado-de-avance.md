@@ -1,80 +1,52 @@
 # Estado de avance (Fase 1)
 
-Corte de desarrollo de la rama `feat/REQ-002-base-y-operaciones`. Resume qué requerimientos del
-backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta. El avance del
-tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento.
+Corte del 28/11/2026 en la rama `dev`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento.
 
 ## Verificación automática
 
-Todo el monorepo queda en verde con los mismos comandos que corre la integración continua:
+Todo el monorepo queda en verde con los mismos comandos que corre la integración continua (GitHub Actions, también en verde):
 
 | Comando | Resultado |
 |---|---|
-| `pnpm -w lint` | 4/4 paquetes sin errores |
-| `pnpm -w build` | 3/3 paquetes |
-| `pnpm -w test` | **105 pruebas** · `@citec/shared` 23 · `@citec/web` 33 · `@citec/api` 49 |
+| `pnpm lint` · `pnpm typecheck` · `pnpm build` | 13/13 tareas |
+| `pnpm test` | **185 pruebas** · `@citec/api` 94 · `@citec/web` 68 · `@citec/shared` 23 |
 
-Las pruebas de la API corren con Supertest contra una base `*_test` real (migrada, sin seed);
-las de la web con Vitest + Testing Library; las de `shared` cubren los cálculos puros.
+- Las pruebas de la API corren contra una base PostgreSQL real (`*_test`).
+- `apps/api/test/reglas-obligatorias.test.ts` recorre el ciclo completo de un servicio y comprueba las **5 reglas obligatorias** (R1 a R5). Si una falla, el CI falla y no se despliega.
 
-## Listo (OK)
+## Implementado (41 de 41 requerimientos)
 
-### Base y Acceso — REQ-001 a REQ-006
-- Monorepo pnpm + Turborepo, PostgreSQL en Docker, CI en GitHub Actions, `.env.example` sin secretos.
-- Esquema Prisma del dominio con migraciones; todo monto en `numeric`/`Decimal`; sin borrado físico.
-- Sistema de diseño (tokens de marca, Poppins/Inter propias), layout y navegación responsive.
-- Login propio con argon2, refresh token en cookie httpOnly, bloqueo por intentos y cierre de sesión.
-- Usuarios, roles y permisos por base; la API rechaza acciones sin permiso aunque la UI las oculte.
-- Bitácora transversal y anulación lógica con motivo.
+| Bloque | Requerimientos | Contenido |
+|---|---|---|
+| Base y acceso | REQ-001 a 006 | Monorepo, modelo de datos con migraciones, sistema de diseño, login propio (argon2, refresh en cookie httpOnly, bloqueo), usuarios, roles y permisos por base, bitácora y anulación con motivo |
+| Maestros | REQ-007 a 013 | Cuadrillas y personal, instalaciones y tanques (importación Excel), actividades, partidas y tarifas con vigencia, catálogos, materiales, parámetros, tipo de cambio del BCRP |
+| Servicios | REQ-014 a 016 | Formulario de alta y edición, ficha con historial (incluye ediciones), estados y cambios de fecha con motivo, bolsa de servicios |
+| Prevalorización | REQ-017 a 021 | Motor de cálculo compartido, ficha con el flujo del Excel de Operaciones, grúa y otros, PRELIMINAR con N.° de cotización, PDF y Excel de la ficha |
+| Programación | REQ-022 a 026, 041 | Asignación a cuadrilla y día (exige PRELIMINAR), semáforo de fecha límite, Gantt por base, nota diaria de WhatsApp, panel gerencial, formatos FO-OP-07 y FO-OP-08 en PDF |
+| Ejecución | REQ-027 a 030 | Inicio y culminación con plazo de 12 h, adicionales con sustento y autorización, documentos de sustento, requerimiento de materiales |
+| Valorización final | REQ-031, 032 | Versiones, validación solo por Coordinación, observación, montos presentado y aprobado, diferencias D1 a D3 con motivo, tolerancia, comparación de versiones |
+| Control | REQ-033 a 036 | Alertas por correo (12 h, adicionales pendientes, fechas límite) con registro y reintentos, reportes Excel, sugerencia de partidas con registro de lo aceptado, Gantt proyectado vs. real |
+| Infraestructura | REQ-037, 038 | Imágenes Docker, compose de producción con Caddy (HTTPS) y PostgreSQL, despliegue por GitHub Actions, respaldo y restauración. Ver [14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md) |
+| Calidad | REQ-039, 040 | Prueba de las 5 reglas en el CI; manual de usuario y documentación técnica ([15-documentacion-tecnica.md](15-documentacion-tecnica.md), `docs/manual/`) |
 
-### Maestros — REQ-007 a REQ-013
-Backend (CRUD, vigencias e importación Excel) **y** pantalla para cada uno:
-- Cuadrillas y personal por base · Instalaciones y tanques (import Excel) · Actividades, partidas y
-  tarifas con vigencia (sugerencia por capacidad) · Catálogos del código de acta y motivos ·
-  Materiales por familia con precio vigente · Parámetros configurables · Tipo de cambio diario
-  (sincronización automática con el BCRP + registro manual).
+## Pendiente de validar (no cubierto por las pruebas automáticas)
 
-### Servicios y motor de cálculo — REQ-014 a REQ-017
-- Backend: registro del servicio (OT de 8 dígitos, unicidad, código de acta, homologación),
-  ciclo de estados y cambios de fecha con motivo e historial, y **bolsa de servicios** (frontend)
-  con filtros y la vista de «listos para programar».
-- Motor de cálculo puro y compartido (`@citec/shared`): ingreso, costo y margen en USD y PEN,
-  IGV, recargo horario y factor de rentabilidad, con aritmética decimal exacta y pruebas.
+- **Revisión visual en navegador** de las pantallas nuevas (ficha, ejecución, valorización, Gantt con barra real). Las pruebas corren en jsdom.
+- **HTTPS real y despliegue**: requiere el VPS de Hostinger a nombre de CITEC, los subdominios y los secretos de GitHub (lista en `docs/14`).
+- **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
+- **Datos reales**: catálogo de actividades y materiales, archivo de ejemplo de la descarga de instalaciones y formato del N.° de cotización (pendientes de CITEC en `docs/09`).
 
-### Prevalorización — REQ-017 a REQ-020
-- Versión en BORRADOR con snapshot de tipo de cambio, factor, recargo e IGV; líneas por sección
-  (suministros, mano de obra, facilidades, actividades secundarias, **grúa y otros no
-  contractuales** con cobrable/no cobrable y monto propuesto — REQ-019); recálculo con el motor
-  compartido; cierre como **PRELIMINAR** inmutable con número de cotización configurable.
-- Ficha de prevalorización (frontend) con el flujo acordado y totales del servidor.
+## Decisiones de diseño tomadas durante el desarrollo (a confirmar con CITEC)
 
-### Programación — REQ-022 a REQ-026
-- Asignación a cuadrilla, día y hora (bloquea sin prevalorización PRELIMINAR — regla R1; avisa al
-  superar la capacidad diaria; marca el horario fuera de contrato como coordinado).
-- Semáforo y alertas de fecha límite (umbrales configurables; «vencido» es alerta, no estado).
-- Gantt de seguimiento por base (frontend) · Nota diaria para WhatsApp (frontend) · Panel de
-  inicio gerencial con indicadores y gráfico por estado (frontend + endpoint de tablero).
-
-## Falta
-
-### En el alcance ya iniciado
-- **REQ-021** PDF y Excel de la prevalorización.
-- **REQ-041** Formatos PDF de programación semanal (FO-OP-07) y diaria (FO-OP-08).
-- **UI de registro/edición de servicio** y acciones de estado (reprogramar/cancelar/reasignar)
-  desde la pantalla: el backend está completo (REQ-014/REQ-015), falta el formulario.
-
-### Módulos siguientes del cronograma
-- **Ejecución** — REQ-027 culminación y partidas realizadas (reloj de 12 h), REQ-028 adicionales
-  con sustento y autorización, REQ-029 documentos de sustento, REQ-030 requerimiento de materiales.
-- **Valorización final** — REQ-031 versiones y validación de Coordinación, REQ-032 diferencias y
-  tolerancia (las funciones de cálculo ya existen en `@citec/shared`; falta el flujo y la UI).
-- **Control** — REQ-033 alertas por correo, REQ-034 reportes en Excel, REQ-035 sugerencia de
-  partidas por reglas, REQ-036 Gantt proyectado vs. real.
-- **Infraestructura y cierre** — REQ-037 ambientes de pruebas/producción en el VPS, REQ-038
-  respaldos diarios, REQ-039 pruebas E2E de las 5 reglas, REQ-040 manual y documentación.
+- Un adicional autorizado con una versión de actualización ya abierta entra en la **siguiente** versión.
+- Después de FINAL se puede abrir otra versión mientras no se haya registrado el monto presentado.
+- Autorizar o rechazar un adicional lo puede hacer cualquier rol de operación de la base.
+- La tarifa de un adicional con partida es la vigente **el día del registro**.
+- Las líneas no realizadas quedan con subtotal cero (se conserva la cantidad registrada).
+- El aviso de fecha límite se envía una vez por umbral (14, 7, 3 y 1 días) y al vencer (solo vencidos de hasta 7 días, para no enviar correos masivos de servicios antiguos).
 
 ## Deuda técnica conocida
-- La rama mezcla varios requerimientos (se trabajó de corrido). Los commits quedan ordenados por
-  módulo y con su código `REQ-…`; a futuro, una rama por tarea como indica la convención.
-- `apps/web/src/pages/en-construccion.tsx` quedó sin referencias (placeholder); se conserva por si
-  se necesita y no afecta lint/build/test.
+
+- El trabajo entró a `dev` sin una rama por requerimiento. Los commits llevan su código `REQ-…`; los PR por tarea se ordenan al cerrar, como se acordó.
+- `.github/workflows/deploy-comun.yml` repite los pasos de `ci.yml`: hay que mantenerlos iguales.
+- El paquete JS de la web pesa unos 650 kB (sin división por ruta todavía).
