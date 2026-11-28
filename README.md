@@ -91,7 +91,7 @@ Son solo para el entorno local (este repositorio es privado). En producción se 
 
 | Qué | Dónde / valor |
 |---|---|
-| Usuario inicial de la app | **`admin`**, con la clave de `SEED_ADMIN_CLAVE` del `.env` (en este `.env` local: `Yca8jJkNqnKXYsbc`). Se puede cambiar al entrar. |
+| Usuario inicial de la app | **`admin`**, con la clave de `SEED_ADMIN_CLAVE` de tu `.env` (nunca la escribas en archivos versionados). Se pide cambiarla al entrar. |
 | Lo crea | `pnpm db:seed` (rol Gerencia, acceso a las tres bases) |
 | PostgreSQL | usuario `citec`, base `citec_dev`, puerto `5544`; la contraseña vive en `POSTGRES_PASSWORD`/`DATABASE_URL` del `.env` |
 

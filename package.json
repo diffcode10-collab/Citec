@@ -18,7 +18,9 @@
     "db:logs": "docker compose -f infra/docker-compose.dev.yml --env-file .env logs -f postgres",
     "db:migrate": "pnpm --filter @citec/api db:migrate",
     "db:deploy": "pnpm --filter @citec/api db:deploy",
-    "db:seed": "pnpm --filter @citec/api db:seed"
+    "db:seed": "pnpm --filter @citec/api db:seed",
+    "manual": "bash scripts/manual/entorno.sh todo",
+    "manual:pdf": "bash scripts/manual/entorno.sh pdf"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
