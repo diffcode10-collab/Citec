@@ -14,7 +14,10 @@ export default async function setup() {
 
   const url = new URL(process.env.DATABASE_URL);
   const nombre = url.pathname.slice(1);
-  const nombreTest = nombre.endsWith('_test') ? nombre : `${nombre}_test`;
+  // TEST_DB_SUFIJO permite que varias ejecuciones en paralelo usen bases distintas.
+  const base = nombre.endsWith('_test') ? nombre : `${nombre}_test`;
+  const sufijo = process.env.TEST_DB_SUFIJO?.replace(/[^a-z0-9_]/gi, '').toLowerCase();
+  const nombreTest = sufijo ? `${base}_${sufijo}` : base;
 
   const admin = new URL(url);
   admin.pathname = '/postgres';

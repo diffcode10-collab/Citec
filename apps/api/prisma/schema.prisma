@@ -172,6 +172,8 @@ model Usuario {
   validaciones  VersionValorizacion[] @relation("VersionValidadaPor")
   archivos      Archivo[]
   tiposDeCambio TipoCambio[]
+  culminaciones Servicio[]            @relation("ServicioCulminadoPor")
+  sugerencias   SugerenciaPartida[]
 
   @@map("usuario")
 }
@@ -440,6 +442,7 @@ model Partida {
   tarifas     TarifaPartida[]
   actividades ActividadPartida[]
   lineas      LineaValorizacion[]
+  sugerencias SugerenciaPartida[]
   adicionales Adicional[]
 
   @@map("partida")
@@ -562,10 +565,12 @@ model Servicio {
   reprogramaciones     Int       @default(0)
 
   // Ejecución
-  inicioReal   DateTime?
-  culminadoEn  DateTime? // inicia el reloj de 12 h
-  valorizadoEn DateTime?
-  fueraDePlazo Boolean   @default(false)
+  inicioReal     DateTime?
+  culminadoEn    DateTime? // inicia el reloj de 12 h
+  /// Quien registra la culminación: responde por la valorización en 12 h (indicador por analista).
+  culminadoPorId Int?
+  valorizadoEn   DateTime?
+  fueraDePlazo   Boolean   @default(false)
 
   // Montos de control (USD sin IGV)
   montoPreliminar Decimal? @db.Decimal(14, 4)
@@ -589,6 +594,8 @@ model Servicio {
   activoActa       CatalogoItem?      @relation("ServicioActivoActa", fields: [activoActaId], references: [id])
   condicionHoraria CondicionHoraria?  @relation(fields: [condicionHorariaId], references: [id])
   cuadrilla        Cuadrilla?         @relation(fields: [cuadrillaId], references: [id])
+
+  culminadoPor Usuario? @relation("ServicioCulminadoPor", fields: [culminadoPorId], references: [id])
 
   historial   HistorialServicio[]
   versiones   VersionValorizacion[]
@@ -658,6 +665,7 @@ model VersionValorizacion {
   creadoPor   Usuario?            @relation("VersionCreadaPor", fields: [creadoPorId], references: [id])
   validadoPor Usuario?            @relation("VersionValidadaPor", fields: [validadoPorId], references: [id])
   lineas      LineaValorizacion[]
+  sugerencias SugerenciaPartida[]
 
   @@unique([servicioId, numero])
   @@map("version_valorizacion")
@@ -769,4 +777,53 @@ model Archivo {
 
   @@index([servicioId])
   @@map("archivo")
+}
+
+// ───────────────────────────── Sugerencias y notificaciones ─────────────────────────────
+
+/// Sugerencia de partidas por reglas (REQ-035): qué se propuso y qué aceptó o corrigió la persona.
+model SugerenciaPartida {
+  id                Int       @id @default(autoincrement())
+  versionId         Int
+  partidaId         Int
+  cantidadPropuesta Decimal   @db.Decimal(12, 4)
+  aceptada          Boolean?
+  cantidadAceptada  Decimal?  @db.Decimal(12, 4)
+  usuarioId         Int?
+  creadoEn          DateTime  @default(now())
+  resueltoEn        DateTime?
+
+  version VersionValorizacion @relation(fields: [versionId], references: [id])
+  partida Partida             @relation(fields: [partidaId], references: [id])
+  usuario Usuario?            @relation(fields: [usuarioId], references: [id])
+
+  @@index([versionId])
+  @@map("sugerencia_partida")
+}
+
+enum EstadoNotificacion {
+  PENDIENTE
+  ENVIADA
+  ERROR
+  OMITIDA // sin SMTP configurado o sin destinatarios
+}
+
+/// Registro de correos enviados (REQ-033). La clave única evita repetir el mismo aviso.
+model Notificacion {
+  id            Int                @id @default(autoincrement())
+  clave         String             @unique @db.VarChar(200)
+  tipo          String             @db.VarChar(60) // VALORIZACION_12H, ADICIONAL_PENDIENTE, FECHA_LIMITE…
+  destinatarios String
+  asunto        String             @db.VarChar(300)
+  cuerpo        String
+  entidad       String?            @db.VarChar(60)
+  entidadId     String?            @db.VarChar(60)
+  estado        EstadoNotificacion @default(PENDIENTE)
+  intentos      Int                @default(0)
+  error         String?
+  creadoEn      DateTime           @default(now())
+  enviadoEn     DateTime?
+
+  @@index([estado])
+  @@map("notificacion")
 }

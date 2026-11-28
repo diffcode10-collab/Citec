@@ -42,3 +42,6 @@ dist/
 .turbo/
 coverage/
 *.tsbuildinfo
+
+# Datos locales (adjuntos, respaldos)
+data/
