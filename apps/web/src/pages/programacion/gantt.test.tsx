@@ -92,9 +92,7 @@ describe('Gantt de programación', () => {
     abrir();
 
     // La barra del servicio homologado lleva su distintivo (ícono + texto accesible).
-    expect(
-      await screen.findByTitle(/OT 12345678.*Requiere homologación/),
-    ).toBeInTheDocument();
+    expect(await screen.findByTitle(/OT 12345678.*Requiere homologación/)).toBeInTheDocument();
   });
 
   it('muestra el personal de la cuadrilla al pulsarla', async () => {

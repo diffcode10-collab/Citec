@@ -24,8 +24,7 @@ const DIA_MS = 86_400_000;
 
 /** Día calendario (`AAAA-MM-DD`) en milisegundos UTC, ignorando la hora. */
 function inicioDeDia(valor: Date | string): number {
-  const texto =
-    typeof valor === 'string' ? valor.slice(0, 10) : valor.toISOString().slice(0, 10);
+  const texto = typeof valor === 'string' ? valor.slice(0, 10) : valor.toISOString().slice(0, 10);
   const ms = new Date(`${texto}T00:00:00.000Z`).getTime();
   if (Number.isNaN(ms)) throw new RangeError(`Fecha no válida: ${String(valor)}`);
   return ms;
@@ -40,9 +39,7 @@ export function diasHastaFechaLimite(fechaLimite: Date | string, hoy: Date | str
  * Normaliza una lista de umbrales (quita no positivos y repetidos, ordena de menor a mayor).
  * Útil para parsear el parámetro configurable `DIAS_ALERTA` (p. ej. `"14,7,3,1"`).
  */
-export function normalizarUmbrales(
-  umbrales: Iterable<number> = UMBRALES_ALERTA,
-): number[] {
+export function normalizarUmbrales(umbrales: Iterable<number> = UMBRALES_ALERTA): number[] {
   const limpios = [...new Set([...umbrales].filter((u) => Number.isFinite(u) && u > 0))];
   return limpios.sort((a, b) => a - b);
 }

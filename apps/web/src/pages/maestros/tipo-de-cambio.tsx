@@ -82,11 +82,17 @@ const esquemaRegistro = z
     compra: z
       .string()
       .trim()
-      .refine((v) => /^\d{1,6}(\.\d{1,4})?$/.test(v), 'La compra es un número con hasta 4 decimales'),
+      .refine(
+        (v) => /^\d{1,6}(\.\d{1,4})?$/.test(v),
+        'La compra es un número con hasta 4 decimales',
+      ),
     venta: z
       .string()
       .trim()
-      .refine((v) => /^\d{1,6}(\.\d{1,4})?$/.test(v), 'La venta es un número con hasta 4 decimales'),
+      .refine(
+        (v) => /^\d{1,6}(\.\d{1,4})?$/.test(v),
+        'La venta es un número con hasta 4 decimales',
+      ),
   })
   .refine((v) => Number(v.venta) >= Number(v.compra), {
     path: ['venta'],
@@ -136,7 +142,10 @@ function DialogoRegistro({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}>
+    <Dialog
+      open={abierto}
+      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Registrar o corregir tipo de cambio</DialogTitle>
@@ -171,7 +180,12 @@ function DialogoRegistro({
                   <FormItem>
                     <FormLabel>Compra</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -184,14 +198,21 @@ function DialogoRegistro({
                   <FormItem>
                     <FormLabel>Venta</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
               />
             </div>
-            <FormDescription>Soles por dólar. La venta no puede ser menor que la compra.</FormDescription>
+            <FormDescription>
+              Soles por dólar. La venta no puede ser menor que la compra.
+            </FormDescription>
             <DialogFooter className="mt-1">
               <Button
                 type="button"
@@ -278,7 +299,8 @@ function ConsultaVigente() {
               ) : (
                 <span>
                   No hay registro para esa fecha. Se usa el del{' '}
-                  {formatearFecha(consulta.data.fechaUsada)} ({NOMBRE_FUENTE[consulta.data.fuente]}).
+                  {formatearFecha(consulta.data.fechaUsada)} ({NOMBRE_FUENTE[consulta.data.fuente]}
+                  ).
                 </span>
               )}
             </div>

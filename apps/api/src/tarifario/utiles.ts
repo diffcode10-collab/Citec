@@ -41,16 +41,14 @@ export function aDia(fecha: Date): string {
 }
 
 /** Día calendario `AAAA-MM-DD` que entra como texto y sale como `Date` (medianoche UTC). */
-export const fechaDia = z
-  .string({ error: 'Indica la fecha' })
-  .transform((v, ctx) => {
-    const fecha = aFecha(v.trim());
-    if (!fecha) {
-      ctx.addIssue({ code: 'custom', message: 'La fecha debe tener el formato AAAA-MM-DD' });
-      return z.NEVER;
-    }
-    return fecha;
-  });
+export const fechaDia = z.string({ error: 'Indica la fecha' }).transform((v, ctx) => {
+  const fecha = aFecha(v.trim());
+  if (!fecha) {
+    ctx.addIssue({ code: 'custom', message: 'La fecha debe tener el formato AAAA-MM-DD' });
+    return z.NEVER;
+  }
+  return fecha;
+});
 
 /** Hoy en el Perú (America/Lima), como fecha de calendario a medianoche UTC. */
 export function hoy(): Date {

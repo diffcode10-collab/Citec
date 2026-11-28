@@ -1,10 +1,6 @@
 import { ChevronLeftIcon, ChevronRightIcon, ShieldCheckIcon, UsersIcon } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
-import {
-  EstadoBadge,
-  ORDEN_ESTADOS,
-  PRESENTACION_ESTADO,
-} from '@/components/estado-badge';
+import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -50,7 +46,11 @@ function fechaUTC(iso: string): Date {
 
 const fmtDiaSemana = new Intl.DateTimeFormat('es-PE', { weekday: 'short', timeZone: 'UTC' });
 const fmtDiaNumero = new Intl.DateTimeFormat('es-PE', { day: '2-digit', timeZone: 'UTC' });
-const fmtRango = new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: 'short', timeZone: 'UTC' });
+const fmtRango = new Intl.DateTimeFormat('es-PE', {
+  day: '2-digit',
+  month: 'short',
+  timeZone: 'UTC',
+});
 const fmtLarga = new Intl.DateTimeFormat('es-PE', {
   weekday: 'long',
   day: '2-digit',
@@ -109,7 +109,8 @@ function BarraServicio({ servicio }: { servicio: ServicioAgenda }) {
         </span>
       ) : null}
       <span className="sr-only">
-        {etiqueta}. OT {servicio.ot}, {servicio.instalacion.razonSocial}.{vencido ? ' Vencido.' : ''}
+        {etiqueta}. OT {servicio.ot}, {servicio.instalacion.razonSocial}.
+        {vencido ? ' Vencido.' : ''}
       </span>
     </div>
   );
@@ -379,8 +380,8 @@ export function PaginaProgramacion() {
           >
             <table className="w-full border-collapse text-left">
               <caption id={tituloAgendaId} className="sr-only">
-                Agenda de {baseNombre}: cuadrillas por día, del {fmtRango.format(fechaUTC(desde))} al{' '}
-                {fmtRango.format(fechaUTC(hasta))}.
+                Agenda de {baseNombre}: cuadrillas por día, del {fmtRango.format(fechaUTC(desde))}{' '}
+                al {fmtRango.format(fechaUTC(hasta))}.
               </caption>
               <thead>
                 <tr>
@@ -434,10 +435,7 @@ export function PaginaProgramacion() {
                     {dias.map((dia) => {
                       const enCelda = agendaPorCelda.get(`${fila.id}|${dia}`) ?? [];
                       return (
-                        <td
-                          key={dia}
-                          className="border-b border-l border-border p-1.5 align-top"
-                        >
+                        <td key={dia} className="border-b border-l border-border p-1.5 align-top">
                           {enCelda.length === 0 ? (
                             <span className="sr-only">Sin servicios</span>
                           ) : (

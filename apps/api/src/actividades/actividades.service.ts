@@ -78,7 +78,10 @@ export class ActividadesService {
           ],
         }),
       },
-      select: { ...seleccionActividad, _count: { select: { partidas: { where: { activo: true } } } } },
+      select: {
+        ...seleccionActividad,
+        _count: { select: { partidas: { where: { activo: true } } } },
+      },
       orderBy: [{ orden: 'asc' }, { nombre: 'asc' }],
     });
     return actividades.map(({ _count, ...actividad }) => ({
@@ -140,11 +143,16 @@ export class ActividadesService {
 
   async editar(id: number, datos: EditarActividad, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
-      const antes = await tx.actividadPrincipal.findUnique({ where: { id }, select: seleccionActividad });
+      const antes = await tx.actividadPrincipal.findUnique({
+        where: { id },
+        select: seleccionActividad,
+      });
       if (!antes) throw new NotFoundException('No se encontró la actividad');
       await this.validarCatalogos(tx, datos);
       if (datos.codigo !== undefined && datos.codigo !== antes.codigo) {
-        const repetida = await tx.actividadPrincipal.findUnique({ where: { codigo: datos.codigo } });
+        const repetida = await tx.actividadPrincipal.findUnique({
+          where: { codigo: datos.codigo },
+        });
         if (repetida) {
           throw new ConflictException(`Ya existe una actividad con el código ${datos.codigo}`);
         }
@@ -180,7 +188,10 @@ export class ActividadesService {
 
   async cambiarEstado(id: number, activo: boolean, motivo: string, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
-      const antes = await tx.actividadPrincipal.findUnique({ where: { id }, select: { activo: true } });
+      const antes = await tx.actividadPrincipal.findUnique({
+        where: { id },
+        select: { activo: true },
+      });
       if (!antes) throw new NotFoundException('No se encontró la actividad');
       const despues = await tx.actividadPrincipal.update({
         where: { id },

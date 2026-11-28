@@ -141,7 +141,14 @@ export class PersonasService {
         select: seleccionPersona,
       });
       await this.bitacora.registrar(
-        { entidad: 'Persona', entidadId: id, accion: 'EDITAR', antes, despues, usuarioId: autor.id },
+        {
+          entidad: 'Persona',
+          entidadId: id,
+          accion: 'EDITAR',
+          antes,
+          despues,
+          usuarioId: autor.id,
+        },
         tx,
       );
       return presentarPersona(despues);

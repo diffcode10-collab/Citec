@@ -124,7 +124,8 @@ const PARAM_ACTIVO: Record<Estado, boolean | undefined> = {
 const SIN = '__sin__';
 
 function rangoCapacidad(v: Vinculo): string {
-  if (v.capacidadMinGal && v.capacidadMaxGal) return `${v.capacidadMinGal}–${v.capacidadMaxGal} gal`;
+  if (v.capacidadMinGal && v.capacidadMaxGal)
+    return `${v.capacidadMinGal}–${v.capacidadMaxGal} gal`;
   if (v.capacidadMinGal) return `desde ${v.capacidadMinGal} gal`;
   if (v.capacidadMaxGal) return `hasta ${v.capacidadMaxGal} gal`;
   return 'Cualquier capacidad';
@@ -217,7 +218,10 @@ function DialogoActividad({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}>
+    <Dialog
+      open={abierto}
+      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar actividad' : 'Nueva actividad'}</DialogTitle>
@@ -239,7 +243,12 @@ function DialogoActividad({
                   <FormItem>
                     <FormLabel>Código</FormLabel>
                     <FormControl>
-                      <Input autoComplete="off" autoCapitalize="characters" disabled={enviando} {...field} />
+                      <Input
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -252,7 +261,13 @@ function DialogoActividad({
                   <FormItem>
                     <FormLabel>Orden</FormLabel>
                     <FormControl>
-                      <Input inputMode="numeric" autoComplete="off" placeholder="Al final" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="numeric"
+                        autoComplete="off"
+                        placeholder="Al final"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -338,7 +353,9 @@ function DialogoActividad({
                     </FormControl>
                     <SelectContent>
                       <SelectItem value="false">No</SelectItem>
-                      <SelectItem value="true">Sí (rotación, cambio de válvulas, recertificación)</SelectItem>
+                      <SelectItem value="true">
+                        Sí (rotación, cambio de válvulas, recertificación)
+                      </SelectItem>
                     </SelectContent>
                   </Select>
                   <FormMessage />
@@ -464,7 +481,9 @@ function DialogoVinculo({
     <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{editando ? 'Editar partida sugerida' : 'Agregar partida sugerida'}</DialogTitle>
+          <DialogTitle>
+            {editando ? 'Editar partida sugerida' : 'Agregar partida sugerida'}
+          </DialogTitle>
           <DialogDescription>
             {editando
               ? `${vinculo.partida.codigo} · ${vinculo.partida.descripcion}`
@@ -511,7 +530,13 @@ function DialogoVinculo({
                   <FormItem>
                     <FormLabel>Capacidad mín (gal)</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" placeholder="Sin mínimo" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        placeholder="Sin mínimo"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -524,7 +549,13 @@ function DialogoVinculo({
                   <FormItem>
                     <FormLabel>Capacidad máx (gal)</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" placeholder="Sin máximo" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        placeholder="Sin máximo"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -538,7 +569,13 @@ function DialogoVinculo({
                 <FormItem>
                   <FormLabel>Cantidad sugerida</FormLabel>
                   <FormControl>
-                    <Input inputMode="decimal" autoComplete="off" placeholder="1" disabled={enviando} {...field} />
+                    <Input
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder="1"
+                      disabled={enviando}
+                      {...field}
+                    />
                   </FormControl>
                   <FormDescription>Si lo dejas vacío, se usa 1.</FormDescription>
                   <FormMessage />
@@ -715,13 +752,18 @@ function SheetAyudaMemoria({
 
   const actividad = detalle.data;
   const listaBase = actividad?.partidas ?? [];
-  const lista = capacidadAplicada !== null ? sugerencias.data ?? [] : listaBase;
+  const lista = capacidadAplicada !== null ? (sugerencias.data ?? []) : listaBase;
 
   return (
-    <Sheet open={actividadId !== null} onOpenChange={(abierto) => (abierto ? undefined : onCerrar())}>
+    <Sheet
+      open={actividadId !== null}
+      onOpenChange={(abierto) => (abierto ? undefined : onCerrar())}
+    >
       <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>{actividad ? `${actividad.codigo} · ${actividad.nombre}` : 'Actividad'}</SheetTitle>
+          <SheetTitle>
+            {actividad ? `${actividad.codigo} · ${actividad.nombre}` : 'Actividad'}
+          </SheetTitle>
           <SheetDescription>Ayuda memoria: partidas sugeridas por capacidad.</SheetDescription>
         </SheetHeader>
 
@@ -739,7 +781,9 @@ function SheetAyudaMemoria({
                 {actividad.activoActa ? (
                   <Badge variant="outline">Activo: {actividad.activoActa.codigo}</Badge>
                 ) : null}
-                {actividad.usaSerieTanque ? <Badge variant="secondary">Usa serie de tanque</Badge> : null}
+                {actividad.usaSerieTanque ? (
+                  <Badge variant="secondary">Usa serie de tanque</Badge>
+                ) : null}
               </div>
 
               <div className="rounded-md border p-3">
@@ -866,9 +910,10 @@ export function PaginaActividades() {
     actividad: null,
   });
   const [ayudaMemoria, setAyudaMemoria] = useState<number | null>(null);
-  const [cambioEstado, setCambioEstado] = useState<{ actividad: Actividad; activar: boolean } | null>(
-    null,
-  );
+  const [cambioEstado, setCambioEstado] = useState<{
+    actividad: Actividad;
+    activar: boolean;
+  } | null>(null);
 
   const consulta = useQuery({
     queryKey: ['actividades', { estado }],

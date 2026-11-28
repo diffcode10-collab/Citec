@@ -1,11 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  DownloadIcon,
-  LoaderCircleIcon,
-  PlusIcon,
-  UploadIcon,
-} from 'lucide-react';
+import { DownloadIcon, LoaderCircleIcon, PlusIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -134,7 +129,10 @@ const esquemaInstalacion = z.object({
   distrito: z.string().trim().max(80),
   provincia: z.string().trim().max(80),
   departamento: z.string().trim().max(80),
-  ubigeo: z.string().trim().refine((v) => v === '' || /^\d{6}$/.test(v), 'El ubigeo tiene 6 dígitos'),
+  ubigeo: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || /^\d{6}$/.test(v), 'El ubigeo tiene 6 dígitos'),
   latitud: z
     .string()
     .trim()
@@ -191,11 +189,7 @@ function DialogoInstalacion({
       form.reset({
         numero: instalacion?.numero ?? '',
         razonSocial: instalacion?.razonSocial ?? '',
-        baseId: instalacion
-          ? String(instalacion.baseId)
-          : baseSugerida
-            ? String(baseSugerida)
-            : '',
+        baseId: instalacion ? String(instalacion.baseId) : baseSugerida ? String(baseSugerida) : '',
         tipoId: instalacion?.tipoId ? String(instalacion.tipoId) : SIN_TIPO,
         direccion: instalacion?.direccion ?? '',
         distrito: instalacion?.distrito ?? '',
@@ -246,7 +240,10 @@ function DialogoInstalacion({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}>
+    <Dialog
+      open={abierto}
+      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar instalación' : 'Nueva instalación'}</DialogTitle>
@@ -402,7 +399,12 @@ function DialogoInstalacion({
                   <FormItem>
                     <FormLabel>Ubigeo</FormLabel>
                     <FormControl>
-                      <Input inputMode="numeric" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="numeric"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -415,7 +417,12 @@ function DialogoInstalacion({
                   <FormItem>
                     <FormLabel>Latitud</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -428,7 +435,12 @@ function DialogoInstalacion({
                   <FormItem>
                     <FormLabel>Longitud</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -602,7 +614,12 @@ function DialogoTanque({
                   <FormItem>
                     <FormLabel>Capacidad (gal)</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -615,7 +632,12 @@ function DialogoTanque({
                   <FormItem>
                     <FormLabel>Año</FormLabel>
                     <FormControl>
-                      <Input inputMode="numeric" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="numeric"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -716,7 +738,10 @@ function SheetDetalle({
   const instalacion = consulta.data;
 
   return (
-    <Sheet open={instalacionId !== null} onOpenChange={(abierto) => (abierto ? undefined : onCerrar())}>
+    <Sheet
+      open={instalacionId !== null}
+      onOpenChange={(abierto) => (abierto ? undefined : onCerrar())}
+    >
       <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-xl">
         <SheetHeader>
           <SheetTitle>
@@ -735,7 +760,9 @@ function SheetDetalle({
               <div className="flex flex-wrap items-center gap-2">
                 <ActivoBadge activo={instalacion.activo} />
                 <Badge variant="outline">{instalacion.base.nombre}</Badge>
-                {instalacion.tipo ? <Badge variant="secondary">{instalacion.tipo.nombre}</Badge> : null}
+                {instalacion.tipo ? (
+                  <Badge variant="secondary">{instalacion.tipo.nombre}</Badge>
+                ) : null}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -811,7 +838,9 @@ function SheetDetalle({
                           <Button
                             variant="ghost"
                             size="sm"
-                            className={t.activo ? 'text-destructive hover:text-destructive' : undefined}
+                            className={
+                              t.activo ? 'text-destructive hover:text-destructive' : undefined
+                            }
                             onClick={() => setEstadoTanque({ tanque: t, activar: !t.activo })}
                           >
                             {t.activo ? 'Inactivar' : 'Activar'}
@@ -895,7 +924,10 @@ function DialogoImportar({ onCerrar }: { onCerrar: () => void }) {
   const sinErrores = resultado !== null && resultado.errores.length === 0;
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || mutacion.isPending ? undefined : onCerrar())}>
+    <Dialog
+      open
+      onOpenChange={(abierto) => (abierto || mutacion.isPending ? undefined : onCerrar())}
+    >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Importar instalaciones</DialogTitle>
@@ -906,7 +938,11 @@ function DialogoImportar({ onCerrar }: { onCerrar: () => void }) {
         </DialogHeader>
 
         <div className="flex flex-col gap-4">
-          <Button variant="outline" disabled={descargando} onClick={() => void descargarPlantilla()}>
+          <Button
+            variant="outline"
+            disabled={descargando}
+            onClick={() => void descargarPlantilla()}
+          >
             {descargando ? (
               <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
             ) : (
@@ -1013,10 +1049,12 @@ export function PaginaInstalaciones() {
   const [estado, setEstado] = useState<Estado>('activos');
   const [pagina, setPagina] = useState(1);
 
-  const [dialogo, setDialogo] = useState<{ abierto: boolean; instalacion: InstalacionBase | null }>({
-    abierto: false,
-    instalacion: null,
-  });
+  const [dialogo, setDialogo] = useState<{ abierto: boolean; instalacion: InstalacionBase | null }>(
+    {
+      abierto: false,
+      instalacion: null,
+    },
+  );
   const [detalle, setDetalle] = useState<number | null>(null);
   const [importar, setImportar] = useState(false);
   const [cambioEstado, setCambioEstado] = useState<{
@@ -1171,7 +1209,9 @@ export function PaginaInstalaciones() {
                   <TableHead className="h-9 px-3 text-xs font-semibold">Razón social</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Base</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Tipo</TableHead>
-                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">Tanques</TableHead>
+                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                    Tanques
+                  </TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold" />
                 </TableRow>
@@ -1196,7 +1236,9 @@ export function PaginaInstalaciones() {
                 ) : (
                   datos.map((instalacion) => (
                     <TableRow key={instalacion.id} className="hover:bg-accent/60">
-                      <TableCell className="cifras px-3 font-medium">{instalacion.numero}</TableCell>
+                      <TableCell className="cifras px-3 font-medium">
+                        {instalacion.numero}
+                      </TableCell>
                       <TableCell className="px-3">{instalacion.razonSocial}</TableCell>
                       <TableCell className="px-3">{instalacion.base.nombre}</TableCell>
                       <TableCell className="px-3">{instalacion.tipo?.nombre ?? '—'}</TableCell>
@@ -1207,7 +1249,11 @@ export function PaginaInstalaciones() {
                         <ActivoBadge activo={instalacion.activo} />
                       </TableCell>
                       <TableCell className="px-3 text-right whitespace-nowrap">
-                        <Button variant="ghost" size="sm" onClick={() => setDetalle(instalacion.id)}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setDetalle(instalacion.id)}
+                        >
                           Detalle
                         </Button>
                         {operar ? (
@@ -1215,9 +1261,7 @@ export function PaginaInstalaciones() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() =>
-                                setDialogo({ abierto: true, instalacion })
-                              }
+                              onClick={() => setDialogo({ abierto: true, instalacion })}
                             >
                               Editar
                             </Button>

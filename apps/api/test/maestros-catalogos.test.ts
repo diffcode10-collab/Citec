@@ -77,7 +77,12 @@ describe('Catálogos', () => {
     const id = creado.body.id as number;
     // Un material pone la familia «en uso».
     await prisma.material.create({
-      data: { codigo: unico('m').toUpperCase(), descripcion: 'Material', unidad: 'UND', familiaId: id },
+      data: {
+        codigo: unico('m').toUpperCase(),
+        descripcion: 'Material',
+        unidad: 'UND',
+        familiaId: id,
+      },
     });
 
     await request(app.getHttpServer())

@@ -121,7 +121,10 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
   const codigoBloqueado = editando && item.enUso;
 
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}>
+    <Dialog
+      open={abierto}
+      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar valor' : 'Nuevo valor'}</DialogTitle>
@@ -309,11 +312,7 @@ export function PaginaCatalogos() {
           const item = ctx.row.original;
           return (
             <div className="flex justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setEditar({ abierto: true, item })}
-              >
+              <Button variant="ghost" size="sm" onClick={() => setEditar({ abierto: true, item })}>
                 Editar
               </Button>
               <Button

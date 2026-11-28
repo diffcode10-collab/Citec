@@ -4,7 +4,13 @@ import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
@@ -106,11 +112,17 @@ export function construirNota(
   for (const grupo of grupos) {
     const nombreCuadrilla = grupo.nombre ? `${grupo.codigo} · ${grupo.nombre}` : grupo.codigo;
     lineas.push('');
-    lineas.push(`👥 ${nombreCuadrilla} — ${contar(grupo.servicios.length, 'servicio', 'servicios')}`);
+    lineas.push(
+      `👥 ${nombreCuadrilla} — ${contar(grupo.servicios.length, 'servicio', 'servicios')}`,
+    );
     for (const servicio of grupo.servicios) {
       const hora = servicio.horaProgramada ?? 'Sin hora';
-      lineas.push(`• ${hora} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`);
-      lineas.push(`   ${servicio.actividad.nombre} · OT ${servicio.ot} · Acta ${servicio.codigoActa}`);
+      lineas.push(
+        `• ${hora} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
+      );
+      lineas.push(
+        `   ${servicio.actividad.nombre} · OT ${servicio.ot} · Acta ${servicio.codigoActa}`,
+      );
       const marcas: string[] = [];
       if (servicio.coordinadoConCliente) marcas.push('🤝 Coordinado con cliente');
       if (servicio.requiereHomologacion) marcas.push('🛡️ Requiere homologación');
@@ -188,8 +200,7 @@ export function PaginaNotaDiaria() {
   }
 
   // ── Compartir: Web Share API si existe; si no, enlace a WhatsApp ──
-  const compartirNativo =
-    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const compartirNativo = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const waHref = useMemo(() => `https://wa.me/?text=${encodeURIComponent(nota)}`, [nota]);
 
   async function compartir() {
@@ -284,7 +295,11 @@ export function PaginaNotaDiaria() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Acciones de la nota">
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Acciones de la nota"
+          >
             <Button type="button" onClick={() => void copiar()}>
               {estadoCopia === 'ok' ? (
                 <CheckIcon aria-hidden="true" />

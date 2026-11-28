@@ -203,7 +203,10 @@ function DialogoPersona({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}>
+    <Dialog
+      open={abierto}
+      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar persona' : 'Nueva persona'}</DialogTitle>
@@ -651,7 +654,10 @@ function DialogoCuadrilla({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}>
+    <Dialog
+      open={abierto}
+      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar cuadrilla' : 'Nueva cuadrilla'}</DialogTitle>
@@ -673,7 +679,12 @@ function DialogoCuadrilla({
                   <FormItem>
                     <FormLabel>Código</FormLabel>
                     <FormControl>
-                      <Input autoComplete="off" autoCapitalize="characters" disabled={enviando} {...field} />
+                      <Input
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -848,9 +859,10 @@ function SeccionCuadrillas({ operar, bases }: { operar: boolean; bases: Base[] }
     abierto: false,
     cuadrilla: null,
   });
-  const [cambioEstado, setCambioEstado] = useState<{ cuadrilla: Cuadrilla; activar: boolean } | null>(
-    null,
-  );
+  const [cambioEstado, setCambioEstado] = useState<{
+    cuadrilla: Cuadrilla;
+    activar: boolean;
+  } | null>(null);
 
   const consulta = useQuery({
     queryKey: ['cuadrillas', { base, estado }],
@@ -897,8 +909,7 @@ function SeccionCuadrillas({ operar, bases }: { operar: boolean; bases: Base[] }
       col.display({
         id: 'lider',
         header: 'Líder',
-        cell: (ctx) =>
-          ctx.row.original.lider ? nombreCompleto(ctx.row.original.lider) : '—',
+        cell: (ctx) => (ctx.row.original.lider ? nombreCompleto(ctx.row.original.lider) : '—'),
       }),
       col.display({
         id: 'integrantes',

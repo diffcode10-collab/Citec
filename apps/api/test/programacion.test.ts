@@ -30,7 +30,9 @@ describe('Programación (asignación a cuadrilla y día)', () => {
   });
 
   /** Crea un servicio; `prevalorizado` fija montoPreliminar para pasar la regla R1. */
-  async function crearServicio(opciones: { baseId?: number; prevalorizado?: boolean; ot?: string } = {}) {
+  async function crearServicio(
+    opciones: { baseId?: number; prevalorizado?: boolean; ot?: string } = {},
+  ) {
     const baseId = opciones.baseId ?? bases.CTL;
     const instalacion = await prisma.instalacion.create({
       data: { numero: unico('INS'), razonSocial: 'Cliente', baseId },
@@ -103,7 +105,11 @@ describe('Programación (asignación a cuadrilla y día)', () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
     const cuadrillaSur = await crearCuadrilla(bases.CTS);
-    const servicioSur = await crearServicio({ baseId: bases.CTS, prevalorizado: true, ot: '70000040' });
+    const servicioSur = await crearServicio({
+      baseId: bases.CTS,
+      prevalorizado: true,
+      ot: '70000040',
+    });
     await request(app.getHttpServer())
       .post(`/api/servicios/${servicioSur}/programar`)
       .set(coordinacion.auth)
@@ -127,7 +133,11 @@ describe('Programación (asignación a cuadrilla y día)', () => {
 
   it('respeta el permiso de base al programar', async () => {
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
-    const servicioSur = await crearServicio({ baseId: bases.CTS, prevalorizado: true, ot: '70000050' });
+    const servicioSur = await crearServicio({
+      baseId: bases.CTS,
+      prevalorizado: true,
+      ot: '70000050',
+    });
     const cuadrillaSur = await crearCuadrilla(bases.CTS);
     await request(app.getHttpServer())
       .post(`/api/servicios/${servicioSur}/programar`)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertaFechaLimite, armarCodigoActa, esOtValida, formatearCotizacion } from './servicio';
+import { armarCodigoActa, esOtValida, formatearCotizacion } from './servicio';
 
 const dia = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
@@ -23,53 +23,6 @@ describe('código de acta', () => {
         ot: '50000001',
       }),
     ).toBe('60000001-MCP-INT-CTS-50000001');
-  });
-});
-
-describe('alerta de fecha límite', () => {
-  const hoy = dia('2026-12-10');
-
-  it('marca vencido cuando la fecha ya pasó', () => {
-    expect(alertaFechaLimite(dia('2026-12-09'), hoy)).toEqual({
-      nivel: 'VENCIDO',
-      diasRestantes: -1,
-      umbral: null,
-    });
-  });
-
-  it('avisa a 14, 7, 3 y 1 días', () => {
-    expect(alertaFechaLimite(dia('2026-12-24'), hoy)).toMatchObject({
-      nivel: 'PROXIMO',
-      umbral: 14,
-    });
-    expect(alertaFechaLimite(dia('2026-12-17'), hoy)).toMatchObject({
-      nivel: 'PROXIMO',
-      umbral: 7,
-    });
-    expect(alertaFechaLimite(dia('2026-12-13'), hoy)).toMatchObject({
-      nivel: 'CRITICO',
-      umbral: 3,
-    });
-    expect(alertaFechaLimite(dia('2026-12-11'), hoy)).toMatchObject({
-      nivel: 'CRITICO',
-      umbral: 1,
-    });
-    expect(alertaFechaLimite(dia('2026-12-10'), hoy)).toMatchObject({
-      nivel: 'CRITICO',
-      diasRestantes: 0,
-    });
-  });
-
-  it('está en plazo fuera de los umbrales', () => {
-    expect(alertaFechaLimite(dia('2026-12-25'), hoy)).toMatchObject({
-      nivel: 'EN_PLAZO',
-      diasRestantes: 15,
-      umbral: null,
-    });
-  });
-
-  it('usa los umbrales configurados', () => {
-    expect(alertaFechaLimite(dia('2026-12-30'), hoy, [30, 5])).toMatchObject({ umbral: 30 });
   });
 });
 

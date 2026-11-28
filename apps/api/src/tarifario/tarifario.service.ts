@@ -226,7 +226,14 @@ export class TarifarioService {
       }
       const despues = await tx.partida.update({ where: { id }, data: datos });
       await this.bitacora.registrar(
-        { entidad: 'Partida', entidadId: id, accion: 'EDITAR', antes, despues, usuarioId: autor.id },
+        {
+          entidad: 'Partida',
+          entidadId: id,
+          accion: 'EDITAR',
+          antes,
+          despues,
+          usuarioId: autor.id,
+        },
         tx,
       );
       return this.obtener(id, tx);
@@ -311,11 +318,17 @@ export class TarifarioService {
 
   plantilla(): Promise<Buffer> {
     // Fila de ejemplo con datos ficticios.
-    return crearPlantilla(
-      'Partidas',
-      COLUMNAS_PARTIDAS,
-      ['EJ-001', 'Partida de ejemplo (reemplazar)', 'UND', 0, 500, 'Sí', 10.5, 'USD', '2026-01-01'],
-    );
+    return crearPlantilla('Partidas', COLUMNAS_PARTIDAS, [
+      'EJ-001',
+      'Partida de ejemplo (reemplazar)',
+      'UND',
+      0,
+      500,
+      'Sí',
+      10.5,
+      'USD',
+      '2026-01-01',
+    ]);
   }
 
   /**

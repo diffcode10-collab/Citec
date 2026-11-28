@@ -367,10 +367,15 @@ function DialogoCondicion({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}>
+    <Dialog
+      open={abierto}
+      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{editando ? 'Editar condición horaria' : 'Nueva condición horaria'}</DialogTitle>
+          <DialogTitle>
+            {editando ? 'Editar condición horaria' : 'Nueva condición horaria'}
+          </DialogTitle>
           <DialogDescription>
             El recargo se aplica sobre la mano de obra del servicio.
           </DialogDescription>
@@ -395,9 +400,7 @@ function DialogoCondicion({
                       {...field}
                     />
                   </FormControl>
-                  {editando ? (
-                    <FormDescription>El código no se cambia.</FormDescription>
-                  ) : null}
+                  {editando ? <FormDescription>El código no se cambia.</FormDescription> : null}
                   <FormMessage />
                 </FormItem>
               )}

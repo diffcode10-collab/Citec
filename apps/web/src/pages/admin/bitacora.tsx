@@ -122,10 +122,7 @@ export function PaginaBitacora() {
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor="bitacora-entidad">Entidad</Label>
-          <Select
-            value={entidad}
-            onValueChange={(valor) => reiniciar(() => setEntidad(valor))}
-          >
+          <Select value={entidad} onValueChange={(valor) => reiniciar(() => setEntidad(valor))}>
             <SelectTrigger id="bitacora-entidad" className="w-56">
               <SelectValue />
             </SelectTrigger>
@@ -275,7 +272,10 @@ export function PaginaBitacora() {
         </div>
       )}
 
-      <Dialog open={detalle !== null} onOpenChange={(abierto) => (abierto ? undefined : setDetalle(null))}>
+      <Dialog
+        open={detalle !== null}
+        onOpenChange={(abierto) => (abierto ? undefined : setDetalle(null))}
+      >
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Detalle del movimiento</DialogTitle>

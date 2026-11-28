@@ -14,11 +14,7 @@ export function ActivoBadge({ activo, className }: { activo: boolean; className?
         className,
       )}
     >
-      {activo ? (
-        <CircleCheckIcon aria-hidden="true" />
-      ) : (
-        <CircleSlashIcon aria-hidden="true" />
-      )}
+      {activo ? <CircleCheckIcon aria-hidden="true" /> : <CircleSlashIcon aria-hidden="true" />}
       {activo ? 'Activo' : 'Inactivo'}
     </span>
   );

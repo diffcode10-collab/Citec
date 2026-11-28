@@ -35,7 +35,12 @@ describe('Valorización (prevalorización)', () => {
     await prisma.tipoCambio.upsert({
       where: { fecha: new Date('2026-01-01T00:00:00.000Z') },
       update: {},
-      create: { fecha: new Date('2026-01-01T00:00:00.000Z'), compra: 3.7, venta: 3.8, fuente: 'MANUAL' },
+      create: {
+        fecha: new Date('2026-01-01T00:00:00.000Z'),
+        compra: 3.7,
+        venta: 3.8,
+        fuente: 'MANUAL',
+      },
     });
   });
 
@@ -109,13 +114,23 @@ describe('Valorización (prevalorización)', () => {
     await request(app.getHttpServer())
       .post(`/api/valorizaciones/${versionId}/lineas`)
       .set(coordinacion.auth)
-      .send({ seccion: 'ACTIVIDAD_SECUNDARIA', descripcion: 'Partida', cantidad: 2, partidaId: partida.id })
+      .send({
+        seccion: 'ACTIVIDAD_SECUNDARIA',
+        descripcion: 'Partida',
+        cantidad: 2,
+        partidaId: partida.id,
+      })
       .expect(201);
 
     const final = await request(app.getHttpServer())
       .post(`/api/valorizaciones/${versionId}/lineas`)
       .set(coordinacion.auth)
-      .send({ seccion: 'SUMINISTRO', descripcion: 'Material comprado', cantidad: 1, costoUnitario: 100 })
+      .send({
+        seccion: 'SUMINISTRO',
+        descripcion: 'Material comprado',
+        cantidad: 1,
+        costoUnitario: 100,
+      })
       .expect(201);
 
     const lineas = final.body.lineas as Linea[];

@@ -117,7 +117,8 @@ export class ValorizacionService {
       const tc = await this.tipoCambio.vigente(fecha, tx);
       const factorRentabilidad = await this.parametros.numero('FACTOR_RENTABILIDAD', tx);
       const igvPorcentaje = await this.parametros.numero('IGV', tx);
-      const recargoPorcentaje = servicio.condicionHoraria?.recargoPorcentaje ?? new Prisma.Decimal(0);
+      const recargoPorcentaje =
+        servicio.condicionHoraria?.recargoPorcentaje ?? new Prisma.Decimal(0);
       const ultimo = await tx.versionValorizacion.aggregate({
         where: { servicioId },
         _max: { numero: true },
@@ -154,7 +155,11 @@ export class ValorizacionService {
   async agregarLinea(versionId: number, datos: AgregarLinea, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const version = await this.versionEditable(tx, versionId, autor);
-      const { moneda, costoUnitario, precioUnitario } = await this.resolverPrecio(tx, version, datos);
+      const { moneda, costoUnitario, precioUnitario } = await this.resolverPrecio(
+        tx,
+        version,
+        datos,
+      );
       const orden = await tx.lineaValorizacion.count({ where: { versionId } });
       await tx.lineaValorizacion.create({
         data: {
@@ -215,7 +220,12 @@ export class ValorizacionService {
       });
       await this.recalcular(tx, versionId);
       await this.bitacora.registrar(
-        { entidad: 'VersionValorizacion', entidadId: versionId, accion: 'LINEA_EDITADA', usuarioId: autor.id },
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'LINEA_EDITADA',
+          usuarioId: autor.id,
+        },
         tx,
       );
       return this.leerVersion(tx, versionId);
@@ -234,7 +244,12 @@ export class ValorizacionService {
       await tx.lineaValorizacion.delete({ where: { id: lineaId } });
       await this.recalcular(tx, versionId);
       await this.bitacora.registrar(
-        { entidad: 'VersionValorizacion', entidadId: versionId, accion: 'LINEA_QUITADA', usuarioId: autor.id },
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'LINEA_QUITADA',
+          usuarioId: autor.id,
+        },
         tx,
       );
       return this.leerVersion(tx, versionId);
@@ -351,7 +366,11 @@ export class ValorizacionService {
     let precio = datos.precioUnitario;
 
     if (datos.seccion === SeccionLinea.ACTIVIDAD_SECUNDARIA && datos.partidaId) {
-      const tarifa = await this.tarifario.tarifaVigente(datos.partidaId, version.fechaTipoCambio, tx);
+      const tarifa = await this.tarifario.tarifaVigente(
+        datos.partidaId,
+        version.fechaTipoCambio,
+        tx,
+      );
       if (!tarifa) {
         throw new BadRequestException(
           'La partida no tiene una tarifa vigente en la fecha de cálculo',
@@ -362,7 +381,11 @@ export class ValorizacionService {
       costo = costo ?? new Prisma.Decimal(0);
     } else {
       if (datos.materialId && costo == null) {
-        const p = await this.materiales.precioVigente(datos.materialId, version.fechaTipoCambio, tx);
+        const p = await this.materiales.precioVigente(
+          datos.materialId,
+          version.fechaTipoCambio,
+          tx,
+        );
         if (!p) throw new BadRequestException('El material no tiene un precio vigente');
         costo = p.costo;
         moneda = moneda ?? p.moneda;
@@ -372,13 +395,15 @@ export class ValorizacionService {
           where: { id: datos.perfilId, activo: true },
           select: { costo: true, moneda: true },
         });
-        if (!perfil) throw new BadRequestException('El perfil de mano de obra no existe o está inactivo');
+        if (!perfil)
+          throw new BadRequestException('El perfil de mano de obra no existe o está inactivo');
         costo = perfil.costo;
         moneda = moneda ?? perfil.moneda;
       }
       if (costo == null) throw new BadRequestException('Indica el costo unitario de la línea');
       moneda = moneda ?? Moneda.USD;
-      precio = precio ?? D(precioDesdeCosto(costo.toString(), version.factorRentabilidad.toString()));
+      precio =
+        precio ?? D(precioDesdeCosto(costo.toString(), version.factorRentabilidad.toString()));
     }
 
     // «Ningún otro se guarda sin costo»: grúa y otros exigen costo mayor que cero.
@@ -393,7 +418,11 @@ export class ValorizacionService {
 
   // ───────────── Apoyo ─────────────
 
-  private async servicioConPermiso(db: Tx | PrismaService, servicioId: number, usuario: UsuarioSesion) {
+  private async servicioConPermiso(
+    db: Tx | PrismaService,
+    servicioId: number,
+    usuario: UsuarioSesion,
+  ) {
     const servicio = await db.servicio.findUnique({
       where: { id: servicioId },
       select: {
@@ -425,7 +454,9 @@ export class ValorizacionService {
     if (!version) throw new NotFoundException('No se encontró la valorización');
     exigirBase(usuario, version.servicio.baseId);
     if (version.estado !== 'BORRADOR') {
-      throw new ConflictException('La valorización ya está cerrada; abre una versión nueva para cambiarla');
+      throw new ConflictException(
+        'La valorización ya está cerrada; abre una versión nueva para cambiarla',
+      );
     }
     return {
       id: version.id,

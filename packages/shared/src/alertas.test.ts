@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  diasHastaFechaLimite,
-  normalizarUmbrales,
-  semaforoFechaLimite,
-} from './alertas';
+import { diasHastaFechaLimite, normalizarUmbrales, semaforoFechaLimite } from './alertas';
 
 describe('semáforo de la fecha límite', () => {
   const HOY = '2026-12-10';

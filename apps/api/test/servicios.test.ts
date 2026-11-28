@@ -2,13 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import {
-  asegurarBases,
-  crearApp,
-  crearItemCatalogo,
-  crearUsuarioConToken,
-  unico,
-} from './util.js';
+import { asegurarBases, crearApp, crearItemCatalogo, crearUsuarioConToken, unico } from './util.js';
 
 describe('Servicios (registro, estados y bolsa)', () => {
   let app: INestApplication;
@@ -28,15 +22,29 @@ describe('Servicios (registro, estados y bolsa)', () => {
   async function escenario(baseId = bases.CTL) {
     const codServ = unico('CS').toUpperCase();
     const activo = unico('AC').toUpperCase();
-    const codigoServicioId = await crearItemCatalogo(prisma, 'CODIGO_SERVICIO', 'Preventivo', codServ);
+    const codigoServicioId = await crearItemCatalogo(
+      prisma,
+      'CODIGO_SERVICIO',
+      'Preventivo',
+      codServ,
+    );
     const activoActaId = await crearItemCatalogo(prisma, 'ACTIVO_ACTA', 'Instalación', activo);
     const actividad = await prisma.actividadPrincipal.create({
-      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Actividad', codigoServicioId, activoActaId },
+      data: {
+        codigo: unico('ACT').toUpperCase(),
+        nombre: 'Actividad',
+        codigoServicioId,
+        activoActaId,
+      },
     });
     const instalacion = await prisma.instalacion.create({
       data: { numero: unico('INS'), razonSocial: 'Cliente', baseId },
     });
-    const motivoReprogramacion = await crearItemCatalogo(prisma, 'MOTIVO_REPROGRAMACION', 'Cliente');
+    const motivoReprogramacion = await crearItemCatalogo(
+      prisma,
+      'MOTIVO_REPROGRAMACION',
+      'Cliente',
+    );
     const motivoCancelacion = await crearItemCatalogo(prisma, 'MOTIVO_CANCELACION', 'Duplicado');
     const base = await prisma.base.findUniqueOrThrow({ where: { id: baseId } });
     return {
@@ -62,7 +70,9 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .set(coordinacion.auth)
       .send({ ...base, fechaLimite: '2026-12-31' })
       .expect(201);
-    expect(creado.body.codigoActa).toBe(`${e.numero}-${e.codServ}-${e.activo}-${e.baseCodigo}-${ot}`);
+    expect(creado.body.codigoActa).toBe(
+      `${e.numero}-${e.codServ}-${e.activo}-${e.baseCodigo}-${ot}`,
+    );
     expect(creado.body.estado).toBe('PENDIENTE');
 
     await request(app.getHttpServer())
@@ -91,7 +101,12 @@ describe('Servicios (registro, estados y bolsa)', () => {
     await request(app.getHttpServer())
       .post('/api/servicios')
       .set(analistaLima.auth)
-      .send({ ot: '60000002', instalacionId: e.instalacionId, actividadId: e.actividadId, fechaLimite: '2026-12-31' })
+      .send({
+        ot: '60000002',
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
       .expect(403);
   });
 
@@ -101,7 +116,12 @@ describe('Servicios (registro, estados y bolsa)', () => {
     const creado = await request(app.getHttpServer())
       .post('/api/servicios')
       .set(coordinacion.auth)
-      .send({ ot: '60000003', instalacionId: e.instalacionId, actividadId: e.actividadId, fechaLimite: '2026-12-31' })
+      .send({
+        ot: '60000003',
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
       .expect(201);
     const id = creado.body.id as number;
 
@@ -123,7 +143,11 @@ describe('Servicios (registro, estados y bolsa)', () => {
     const segunda = await request(app.getHttpServer())
       .post(`/api/servicios/${id}/reprogramar`)
       .set(coordinacion.auth)
-      .send({ fechaProgramada: '2026-12-18', motivoId: e.motivoReprogramacion, comentario: 'Segundo cambio' })
+      .send({
+        fechaProgramada: '2026-12-18',
+        motivoId: e.motivoReprogramacion,
+        comentario: 'Segundo cambio',
+      })
       .expect(201);
     expect(segunda.body.reprogramaciones).toBe(2);
 
@@ -144,7 +168,12 @@ describe('Servicios (registro, estados y bolsa)', () => {
     const creado = await request(app.getHttpServer())
       .post('/api/servicios')
       .set(coordinacion.auth)
-      .send({ ot: '60000004', instalacionId: e.instalacionId, actividadId: e.actividadId, fechaLimite: '2026-12-31' })
+      .send({
+        ot: '60000004',
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
       .expect(201);
     const id = creado.body.id as number;
 
@@ -168,12 +197,22 @@ describe('Servicios (registro, estados y bolsa)', () => {
     const listo = await request(app.getHttpServer())
       .post('/api/servicios')
       .set(coordinacion.auth)
-      .send({ ot: '60000005', instalacionId: e.instalacionId, actividadId: e.actividadId, fechaLimite: '2026-12-31' })
+      .send({
+        ot: '60000005',
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
       .expect(201);
     const reprogramado = await request(app.getHttpServer())
       .post('/api/servicios')
       .set(coordinacion.auth)
-      .send({ ot: '60000006', instalacionId: e.instalacionId, actividadId: e.actividadId, fechaLimite: '2026-12-31' })
+      .send({
+        ot: '60000006',
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
       .expect(201);
     await request(app.getHttpServer())
       .post(`/api/servicios/${reprogramado.body.id}/reprogramar`)

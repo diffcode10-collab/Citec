@@ -45,7 +45,12 @@ describe('Personal y cuadrillas', () => {
     const creada = await request(app.getHttpServer())
       .post('/api/cuadrillas')
       .set(coordinacion.auth)
-      .send({ codigo: unico('CU').toUpperCase(), baseId: bases.CTN, liderId: lider.id, personaIds: [lider.id] })
+      .send({
+        codigo: unico('CU').toUpperCase(),
+        baseId: bases.CTN,
+        liderId: lider.id,
+        personaIds: [lider.id],
+      })
       .expect(201);
     const id = creada.body.id as number;
 

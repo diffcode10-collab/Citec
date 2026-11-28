@@ -9,13 +9,7 @@ import { z } from 'zod';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -60,12 +54,7 @@ import { puedeOperar } from '@/lib/permisos';
 
 type Seccion = 'SUMINISTRO' | 'MANO_OBRA' | 'FACILIDAD' | 'ACTIVIDAD_SECUNDARIA' | 'GRUA' | 'OTRO';
 type EstadoVersion =
-  | 'BORRADOR'
-  | 'PRELIMINAR'
-  | 'EN_ACTUALIZACION'
-  | 'POR_VALIDAR'
-  | 'OBSERVADA'
-  | 'FINAL';
+  'BORRADOR' | 'PRELIMINAR' | 'EN_ACTUALIZACION' | 'POR_VALIDAR' | 'OBSERVADA' | 'FINAL';
 type Moneda = 'USD' | 'PEN';
 
 interface Linea {
@@ -244,7 +233,11 @@ type ValoresLinea = z.infer<typeof esquemaLinea>;
 function validarLinea(seccion: Seccion, editando: boolean) {
   return esquemaLinea.superRefine((v, ctx) => {
     if (!DECIMAL.test(v.cantidad) || Number(v.cantidad) <= 0) {
-      ctx.addIssue({ path: ['cantidad'], code: 'custom', message: 'Indica una cantidad mayor que cero' });
+      ctx.addIssue({
+        path: ['cantidad'],
+        code: 'custom',
+        message: 'Indica una cantidad mayor que cero',
+      });
     }
     if (!editando && seccion === 'ACTIVIDAD_SECUNDARIA' && v.partidaId === '') {
       ctx.addIssue({ path: ['partidaId'], code: 'custom', message: 'Elige la partida' });
@@ -256,15 +249,31 @@ function validarLinea(seccion: Seccion, editando: boolean) {
       seccion === 'OTRO' ||
       (seccion === 'SUMINISTRO' && v.materialId === SIN);
     if (!editando && costoManual && v.costoUnitario === '') {
-      ctx.addIssue({ path: ['costoUnitario'], code: 'custom', message: 'Indica el costo unitario' });
+      ctx.addIssue({
+        path: ['costoUnitario'],
+        code: 'custom',
+        message: 'Indica el costo unitario',
+      });
     }
     for (const campo of ['costoUnitario', 'precioUnitario', 'montoPropuesto'] as const) {
       if (v[campo] !== '' && !DECIMAL.test(v[campo])) {
-        ctx.addIssue({ path: [campo], code: 'custom', message: 'Número no válido (hasta 4 decimales)' });
+        ctx.addIssue({
+          path: [campo],
+          code: 'custom',
+          message: 'Número no válido (hasta 4 decimales)',
+        });
       }
     }
-    if ((seccion === 'GRUA' || seccion === 'OTRO') && DECIMAL.test(v.costoUnitario) && Number(v.costoUnitario) <= 0) {
-      ctx.addIssue({ path: ['costoUnitario'], code: 'custom', message: 'El costo debe ser mayor que cero' });
+    if (
+      (seccion === 'GRUA' || seccion === 'OTRO') &&
+      DECIMAL.test(v.costoUnitario) &&
+      Number(v.costoUnitario) <= 0
+    ) {
+      ctx.addIssue({
+        path: ['costoUnitario'],
+        code: 'custom',
+        message: 'El costo debe ser mayor que cero',
+      });
     }
   });
 }
@@ -353,7 +362,10 @@ function DialogoLinea({
           },
         );
       } else {
-        version = await api.post<Version>(`/valorizaciones/${versionId}/lineas`, cuerpoAgregar(seccion, valores));
+        version = await api.post<Version>(
+          `/valorizaciones/${versionId}/lineas`,
+          cuerpoAgregar(seccion, valores),
+        );
       }
       queryClient.setQueryData(claveVersion(servicioId), version);
       toast.success(editando ? 'Línea actualizada' : 'Línea agregada');
@@ -408,7 +420,9 @@ function DialogoLinea({
                         ))}
                       </SelectContent>
                     </Select>
-                    <FormDescription>El precio toma la tarifa vigente del contrato.</FormDescription>
+                    <FormDescription>
+                      El precio toma la tarifa vigente del contrato.
+                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -456,7 +470,13 @@ function DialogoLinea({
                 <FormItem>
                   <FormLabel>Descripción</FormLabel>
                   <FormControl>
-                    <Textarea rows={2} maxLength={400} autoComplete="off" disabled={enviando} {...field} />
+                    <Textarea
+                      rows={2}
+                      maxLength={400}
+                      autoComplete="off"
+                      disabled={enviando}
+                      {...field}
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -471,7 +491,12 @@ function DialogoLinea({
                   <FormItem>
                     <FormLabel>Cantidad</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -484,7 +509,12 @@ function DialogoLinea({
                   <FormItem>
                     <FormLabel>Unidad</FormLabel>
                     <FormControl>
-                      <Input autoComplete="off" placeholder="UND, HH…" disabled={enviando} {...field} />
+                      <Input
+                        autoComplete="off"
+                        placeholder="UND, HH…"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -526,7 +556,12 @@ function DialogoLinea({
                     <FormItem>
                       <FormLabel>Costo unitario</FormLabel>
                       <FormControl>
-                        <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          disabled={enviando}
+                          {...field}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -547,7 +582,9 @@ function DialogoLinea({
                           {...field}
                         />
                       </FormControl>
-                      <FormDescription>Opcional. Si lo dejas vacío, lo calcula el servidor.</FormDescription>
+                      <FormDescription>
+                        Opcional. Si lo dejas vacío, lo calcula el servidor.
+                      </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -563,9 +600,16 @@ function DialogoLinea({
                   <FormItem>
                     <FormLabel>Monto propuesto</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
-                    <FormDescription>Opcional. Monto que propone el supervisor del cliente.</FormDescription>
+                    <FormDescription>
+                      Opcional. Monto que propone el supervisor del cliente.
+                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -601,7 +645,11 @@ function DialogoLinea({
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>¿Aplica recargo horario?</FormLabel>
-                      <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando}
+                      >
                         <FormControl>
                           <SelectTrigger className="w-full">
                             <SelectValue />
@@ -686,7 +734,9 @@ function DialogoCerrar({
       });
       queryClient.setQueryData(claveVersion(servicioId), version);
       await queryClient.invalidateQueries({ queryKey: ['servicios'] });
-      toast.success(`Prevalorización cerrada · cotización ${version.numeroCotizacion ?? ''}`.trim());
+      toast.success(
+        `Prevalorización cerrada · cotización ${version.numeroCotizacion ?? ''}`.trim(),
+      );
       onCerrado();
     } catch (error) {
       toast.error(mensajeDeError(error));
@@ -758,7 +808,9 @@ function Sugerencias({
       }),
   });
 
-  const yaAgregadas = new Set(lineas.map((l) => l.partidaId).filter((id): id is number => id !== null));
+  const yaAgregadas = new Set(
+    lineas.map((l) => l.partidaId).filter((id): id is number => id !== null),
+  );
   const sugerencias = consulta.data ?? [];
 
   async function agregar(sugerencia: SugerenciaPartida) {
@@ -807,7 +859,8 @@ function Sugerencias({
                 <span className="cifras">{sugerencia.partida.codigo}</span>
                 {sugerencia.partida.tarifaVigente ? (
                   <span className="text-muted-foreground">
-                    {sugerencia.partida.tarifaVigente.moneda} {sugerencia.partida.tarifaVigente.monto}
+                    {sugerencia.partida.tarifaVigente.moneda}{' '}
+                    {sugerencia.partida.tarifaVigente.monto}
                   </span>
                 ) : null}
                 {puesta ? <span className="text-muted-foreground">· agregada</span> : null}
@@ -874,12 +927,22 @@ function SeccionPanel({
               <TableRow className="hover:bg-transparent">
                 <TableHead className="h-9 px-3 text-xs font-semibold">Descripción</TableHead>
                 <TableHead className="h-9 px-3 text-xs font-semibold">Unidad</TableHead>
-                <TableHead className="h-9 px-3 text-right text-xs font-semibold">Cantidad</TableHead>
-                <TableHead className="h-9 px-3 text-right text-xs font-semibold">Costo unit.</TableHead>
-                <TableHead className="h-9 px-3 text-right text-xs font-semibold">Precio unit.</TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Cantidad
+                </TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Costo unit.
+                </TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Precio unit.
+                </TableHead>
                 <TableHead className="h-9 px-3 text-xs font-semibold">Cobrable</TableHead>
-                <TableHead className="h-9 px-3 text-right text-xs font-semibold">Costo USD</TableHead>
-                <TableHead className="h-9 px-3 text-right text-xs font-semibold">Ingreso USD</TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Costo USD
+                </TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Ingreso USD
+                </TableHead>
                 {editable ? <TableHead className="h-9 px-3 text-xs font-semibold" /> : null}
               </TableRow>
             </TableHeader>
@@ -887,7 +950,9 @@ function SeccionPanel({
               {lineas.map((linea) => (
                 <TableRow key={linea.id} className="hover:bg-accent/60">
                   <TableCell className="px-3">{linea.descripcion}</TableCell>
-                  <TableCell className="px-3 text-muted-foreground">{linea.unidad || '—'}</TableCell>
+                  <TableCell className="px-3 text-muted-foreground">
+                    {linea.unidad || '—'}
+                  </TableCell>
                   <TableCell className="cifras px-3 text-right">{linea.cantidad}</TableCell>
                   <TableCell className="cifras px-3 text-right">
                     {linea.moneda} {linea.costoUnitario}
@@ -931,7 +996,15 @@ function SeccionPanel({
 
 // ───────────── Panel de totales ─────────────
 
-function FilaTotal({ etiqueta, valor, fuerte }: { etiqueta: string; valor: string; fuerte?: boolean }) {
+function FilaTotal({
+  etiqueta,
+  valor,
+  fuerte,
+}: {
+  etiqueta: string;
+  valor: string;
+  fuerte?: boolean;
+}) {
   return (
     <div className="flex items-center justify-between gap-4">
       <span className={fuerte ? 'font-medium' : 'text-muted-foreground'}>{etiqueta}</span>
@@ -1103,7 +1176,11 @@ function EditorVersion({
             <Button variant="outline" disabled={quitando} onClick={() => setQuitar(null)}>
               Cancelar
             </Button>
-            <Button variant="destructive" disabled={quitando} onClick={() => void confirmarQuitar()}>
+            <Button
+              variant="destructive"
+              disabled={quitando}
+              onClick={() => void confirmarQuitar()}
+            >
               {quitando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
               Quitar
             </Button>
@@ -1198,11 +1275,16 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
                 etiqueta="Instalación"
                 valor={`${datos.instalacion.numero} · ${datos.instalacion.razonSocial}`}
               />
-              <Dato etiqueta="Actividad" valor={`${datos.actividad.codigo} · ${datos.actividad.nombre}`} />
+              <Dato
+                etiqueta="Actividad"
+                valor={`${datos.actividad.codigo} · ${datos.actividad.nombre}`}
+              />
               <Dato etiqueta="Base" valor={datos.base.nombre} />
               <Dato
                 etiqueta="Tanque"
-                valor={datos.tanque ? `${datos.tanque.serie} · ${datos.tanque.capacidadGal} gal` : null}
+                valor={
+                  datos.tanque ? `${datos.tanque.serie} · ${datos.tanque.capacidadGal} gal` : null
+                }
               />
               <Dato etiqueta="Fecha límite" valor={formatearFecha(datos.fechaLimite)} />
             </CardContent>
@@ -1223,7 +1305,10 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
                   grúa y otros adicionales. El servidor toma el tipo de cambio y el factor del día.
                 </p>
                 {operar ? (
-                  <Button onClick={() => void iniciar()} disabled={iniciando || datos.anuladoEn !== null}>
+                  <Button
+                    onClick={() => void iniciar()}
+                    disabled={iniciando || datos.anuladoEn !== null}
+                  >
                     {iniciando ? (
                       <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
                     ) : (
@@ -1247,8 +1332,8 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
                 <div className="rounded-md border bg-muted px-4 py-3 text-sm">
                   Versión {v.numero} en «{ETIQUETA_ESTADO_VERSION[v.estado]}»
                   {v.numeroCotizacion ? ` · cotización ${v.numeroCotizacion}` : ''}
-                  {v.cerradoEn ? ` · cerrada el ${formatearFechaHora(v.cerradoEn)}` : ''}. Es de solo
-                  lectura.
+                  {v.cerradoEn ? ` · cerrada el ${formatearFechaHora(v.cerradoEn)}` : ''}. Es de
+                  solo lectura.
                 </div>
               ) : null}
               <EditorVersion servicio={datos} version={v} editable={editable} />

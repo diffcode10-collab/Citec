@@ -89,7 +89,21 @@ describe('Instalaciones', () => {
   it('simular no escribe; sin simular carga las filas válidas', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const numero = unico('IMP');
-    const fila = [numero, 'Cliente importado', 'CTN', '', 'Av. Ejemplo 1', '', '', '', '', '', '', '', ''];
+    const fila = [
+      numero,
+      'Cliente importado',
+      'CTN',
+      '',
+      'Av. Ejemplo 1',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+    ];
 
     const simulado = await construirXlsx(COLUMNAS_INSTALACIONES, [fila]);
     const sim = await request(app.getHttpServer())

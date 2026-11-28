@@ -77,7 +77,8 @@ export class ProgramacionService {
         where: { id: datos.cuadrillaId, activo: true },
         select: { id: true, baseId: true },
       });
-      if (!cuadrilla) throw new BadRequestException('La cuadrilla indicada no existe o está inactiva');
+      if (!cuadrilla)
+        throw new BadRequestException('La cuadrilla indicada no existe o está inactiva');
       if (cuadrilla.baseId !== servicio.baseId) {
         throw new BadRequestException('La cuadrilla pertenece a otra base');
       }
@@ -86,7 +87,9 @@ export class ProgramacionService {
       const fueraDeHorario = await this.fueraDeHorario(datos.horaProgramada ?? null);
       const coordinadoConCliente = datos.coordinadoConCliente ?? fueraDeHorario;
       if (fueraDeHorario && !datos.coordinadoConCliente) {
-        advertencias.push('La hora está fuera del horario contractual: se marcó como coordinada con el cliente');
+        advertencias.push(
+          'La hora está fuera del horario contractual: se marcó como coordinada con el cliente',
+        );
       }
 
       const capacidad = await this.parametros.numero('CAPACIDAD_CUADRILLA_DIA', tx);
@@ -154,7 +157,14 @@ export class ProgramacionService {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await tx.servicio.findUnique({
         where: { id: servicioId },
-        select: { id: true, baseId: true, estado: true, anuladoEn: true, cuadrillaId: true, fechaProgramada: true },
+        select: {
+          id: true,
+          baseId: true,
+          estado: true,
+          anuladoEn: true,
+          cuadrillaId: true,
+          fechaProgramada: true,
+        },
       });
       if (!servicio) throw new NotFoundException('No se encontró el servicio');
       exigirBase(autor, servicio.baseId);

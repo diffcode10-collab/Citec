@@ -118,9 +118,7 @@ function SelectorBases({
             aria-pressed={activa}
             disabled={deshabilitado}
             onClick={() =>
-              onChange(
-                activa ? valor.filter((id) => id !== base.id) : [...valor, base.id],
-              )
+              onChange(activa ? valor.filter((id) => id !== base.id) : [...valor, base.id])
             }
           >
             {base.nombre}
@@ -194,7 +192,10 @@ function DialogoUsuario({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}>
+    <Dialog
+      open={abierto}
+      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar usuario' : 'Nuevo usuario'}</DialogTitle>
@@ -290,12 +291,7 @@ function DialogoUsuario({
                   <FormItem>
                     <FormLabel>Contraseña temporal</FormLabel>
                     <FormControl>
-                      <Input
-                        type="text"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
+                      <Input type="text" autoComplete="off" disabled={enviando} {...field} />
                     </FormControl>
                     <FormDescription>Al menos 10 caracteres.</FormDescription>
                     <FormMessage />
@@ -435,9 +431,10 @@ export function PaginaUsuarios() {
     usuario: null,
   });
   const [clave, setClave] = useState<UsuarioAdmin | null>(null);
-  const [cambioEstado, setCambioEstado] = useState<{ usuario: UsuarioAdmin; activar: boolean } | null>(
-    null,
-  );
+  const [cambioEstado, setCambioEstado] = useState<{
+    usuario: UsuarioAdmin;
+    activar: boolean;
+  } | null>(null);
 
   const consulta = useQuery({
     queryKey: ['usuarios'],
@@ -565,7 +562,9 @@ export function PaginaUsuarios() {
       <DialogoUsuario
         usuario={dialogo.usuario}
         abierto={dialogo.abierto}
-        onAbiertoChange={(abierto) => setDialogo((actualDialogo) => ({ ...actualDialogo, abierto }))}
+        onAbiertoChange={(abierto) =>
+          setDialogo((actualDialogo) => ({ ...actualDialogo, abierto }))
+        }
       />
 
       <DialogoClave usuario={clave} onCerrar={() => setClave(null)} />

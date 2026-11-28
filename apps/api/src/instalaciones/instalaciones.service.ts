@@ -382,7 +382,8 @@ export class InstalacionesService {
       ).map((i) => i.numero),
     );
     const nuevas = leidas.filter(
-      (l) => l.numero && !yaExisten.has(l.numero) && l.baseCodigo && basePorCodigo.has(l.baseCodigo),
+      (l) =>
+        l.numero && !yaExisten.has(l.numero) && l.baseCodigo && basePorCodigo.has(l.baseCodigo),
     );
     const resultado: ResultadoImportacion = {
       filas: filas.length,

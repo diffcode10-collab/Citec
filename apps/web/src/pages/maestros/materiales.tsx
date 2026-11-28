@@ -79,11 +79,7 @@ const TODAS_FAMILIAS = '__todas__';
 // ───────────── Alta / edición de material ─────────────
 
 const esquemaMaterial = z.object({
-  codigo: z
-    .string()
-    .trim()
-    .min(1, 'Indica el código')
-    .max(40, 'Máximo 40 caracteres'),
+  codigo: z.string().trim().min(1, 'Indica el código').max(40, 'Máximo 40 caracteres'),
   descripcion: z.string().trim().min(3, 'Indica la descripción').max(300, 'Máximo 300 caracteres'),
   unidad: z.string().trim().min(1, 'Indica la unidad').max(20, 'Máximo 20 caracteres'),
   familiaId: z.string(),
@@ -153,7 +149,10 @@ function DialogoMaterial({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}>
+    <Dialog
+      open={abierto}
+      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar material' : 'Nuevo material'}</DialogTitle>
@@ -175,7 +174,12 @@ function DialogoMaterial({
                   <FormItem>
                     <FormLabel>Código</FormLabel>
                     <FormControl>
-                      <Input autoComplete="off" autoCapitalize="characters" disabled={enviando} {...field} />
+                      <Input
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -188,7 +192,12 @@ function DialogoMaterial({
                   <FormItem>
                     <FormLabel>Unidad</FormLabel>
                     <FormControl>
-                      <Input autoComplete="off" placeholder="UND, KG, M…" disabled={enviando} {...field} />
+                      <Input
+                        autoComplete="off"
+                        placeholder="UND, KG, M…"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -362,7 +371,12 @@ function DialogoPrecio({
                   <FormItem>
                     <FormLabel>Costo</FormLabel>
                     <FormControl>
-                      <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

@@ -192,7 +192,13 @@ export class ServiciosService {
         },
       });
       await this.bitacora.registrar(
-        { entidad: 'Servicio', entidadId: creado.id, accion: 'CREAR', despues: creado, usuarioId: autor.id },
+        {
+          entidad: 'Servicio',
+          entidadId: creado.id,
+          accion: 'CREAR',
+          despues: creado,
+          usuarioId: autor.id,
+        },
         tx,
       );
       return creado;
@@ -226,7 +232,8 @@ export class ServiciosService {
             condicionHorariaId: datos.condicionHorariaId ?? null,
           }),
           ...(datos.requiereHomologacion !== undefined && { requiereHomologacion }),
-          ...((datos.estadoHomologacion !== undefined || datos.requiereHomologacion !== undefined) && {
+          ...((datos.estadoHomologacion !== undefined ||
+            datos.requiereHomologacion !== undefined) && {
             estadoHomologacion: requiereHomologacion
               ? (datos.estadoHomologacion ?? antes.estadoHomologacion ?? 'PENDIENTE')
               : null,
@@ -235,7 +242,14 @@ export class ServiciosService {
         select: seleccionDetalle,
       });
       await this.bitacora.registrar(
-        { entidad: 'Servicio', entidadId: id, accion: 'EDITAR', antes, despues, usuarioId: autor.id },
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'EDITAR',
+          antes,
+          despues,
+          usuarioId: autor.id,
+        },
         tx,
       );
       return despues;
@@ -262,7 +276,9 @@ export class ServiciosService {
         tipo: 'REPROGRAMACION',
         motivoId: datos.motivoId,
         comentario: datos.comentario,
-        antes: { fechaProgramada: servicio.fechaProgramada ? aDia(servicio.fechaProgramada) : null },
+        antes: {
+          fechaProgramada: servicio.fechaProgramada ? aDia(servicio.fechaProgramada) : null,
+        },
         despues: { fechaProgramada: aDia(datos.fechaProgramada) },
         autor,
       });
@@ -300,7 +316,8 @@ export class ServiciosService {
         where: { id: datos.cuadrillaId, activo: true },
         select: { id: true, baseId: true },
       });
-      if (!cuadrilla) throw new BadRequestException('La cuadrilla indicada no existe o está inactiva');
+      if (!cuadrilla)
+        throw new BadRequestException('La cuadrilla indicada no existe o está inactiva');
       if (cuadrilla.baseId !== servicio.baseId) {
         throw new BadRequestException('La cuadrilla pertenece a otra base');
       }
@@ -345,7 +362,13 @@ export class ServiciosService {
         autor,
       });
       await this.bitacora.registrar(
-        { entidad: 'Servicio', entidadId: id, accion: 'ANULAR', motivo: datos.motivo, usuarioId: autor.id },
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'ANULAR',
+          motivo: datos.motivo,
+          usuarioId: autor.id,
+        },
         tx,
       );
       return despues;
@@ -418,10 +441,21 @@ export class ServiciosService {
     id: number,
     autor: UsuarioSesion,
     accion: string,
-  ): Promise<{ baseId: number; estado: EstadoServicio; fechaProgramada: Date | null; cuadrillaId: number | null }> {
+  ): Promise<{
+    baseId: number;
+    estado: EstadoServicio;
+    fechaProgramada: Date | null;
+    cuadrillaId: number | null;
+  }> {
     const servicio = await tx.servicio.findUnique({
       where: { id },
-      select: { baseId: true, estado: true, fechaProgramada: true, cuadrillaId: true, anuladoEn: true },
+      select: {
+        baseId: true,
+        estado: true,
+        fechaProgramada: true,
+        cuadrillaId: true,
+        anuladoEn: true,
+      },
     });
     if (!servicio) throw new NotFoundException('No se encontró el servicio');
     exigirBase(autor, servicio.baseId);
@@ -449,7 +483,9 @@ export class ServiciosService {
     if (itemId == null) return null;
     const item = await tx.catalogoItem.findFirst({ where: { id: itemId, tipo, activo: true } });
     if (!item) {
-      throw new BadRequestException(`El valor indicado no existe en el catálogo ${tipo} o está inactivo`);
+      throw new BadRequestException(
+        `El valor indicado no existe en el catálogo ${tipo} o está inactivo`,
+      );
     }
     return item.codigo;
   }

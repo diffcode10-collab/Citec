@@ -230,7 +230,14 @@ export class MaterialesService {
         },
       });
       await this.bitacora.registrar(
-        { entidad: 'Material', entidadId: id, accion: 'EDITAR', antes, despues, usuarioId: autor.id },
+        {
+          entidad: 'Material',
+          entidadId: id,
+          accion: 'EDITAR',
+          antes,
+          despues,
+          usuarioId: autor.id,
+        },
         tx,
       );
       return this.obtener(id, tx);

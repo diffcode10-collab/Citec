@@ -96,7 +96,9 @@ describe('Ficha de prevalorización', () => {
     expect(screen.getAllByText(/COT-CTL-2026-001/).length).toBeGreaterThan(0);
     // En solo lectura no se puede agregar ni cerrar.
     expect(screen.queryByRole('button', { name: /Agregar línea/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Cerrar como preliminar/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Cerrar como preliminar/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('ofrece iniciar la prevalorización cuando no hay versión', async () => {

@@ -13,11 +13,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import {
-  ArchivoSubido,
-  MAX_BYTES_IMPORTACION,
-  TIPO_XLSX,
-} from '../comun/excel.js';
+import { ArchivoSubido, MAX_BYTES_IMPORTACION, TIPO_XLSX } from '../comun/excel.js';
 import {
   Roles,
   ROLES_ADMIN,

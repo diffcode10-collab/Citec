@@ -53,7 +53,13 @@ describe('Parámetros y condiciones horarias', () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const clave = unico('ALERTA').toUpperCase();
     await prisma.parametro.create({
-      data: { clave, grupo: 'alertas', nombre: 'Días de alerta', tipo: 'LISTA_NUMEROS', valor: '7,1' },
+      data: {
+        clave,
+        grupo: 'alertas',
+        nombre: 'Días de alerta',
+        tipo: 'LISTA_NUMEROS',
+        valor: '7,1',
+      },
     });
 
     const ok = await request(app.getHttpServer())

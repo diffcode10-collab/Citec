@@ -137,7 +137,12 @@ interface ServicioDetalle extends ServicioLista {
   tanque: { id: number; serie: string; capacidadGal: string } | null;
   codigoServicio: RefCorta | null;
   activoActa: RefCorta | null;
-  condicionHoraria: { id: number; codigo: string; nombre: string; recargoPorcentaje: string } | null;
+  condicionHoraria: {
+    id: number;
+    codigo: string;
+    nombre: string;
+    recargoPorcentaje: string;
+  } | null;
   cuadrilla: RefCorta | null;
   historial: HistorialEntrada[];
 }
@@ -591,11 +596,7 @@ function DialogoRegistrar({ onCerrar }: { onCerrar: () => void }) {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Condición horaria</FormLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={field.onChange}
-                      disabled={enviando}
-                    >
+                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
                       <FormControl>
                         <SelectTrigger className="w-full">
                           <SelectValue />
@@ -636,11 +637,7 @@ function DialogoRegistrar({ onCerrar }: { onCerrar: () => void }) {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>¿Requiere homologación?</FormLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={field.onChange}
-                      disabled={enviando}
-                    >
+                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
                       <FormControl>
                         <SelectTrigger className="w-full">
                           <SelectValue />
@@ -805,7 +802,9 @@ function DialogoReprogramar({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Reprogramar servicio</DialogTitle>
-          <DialogDescription>OT {servicio.ot}. Suma una reprogramación al servicio.</DialogDescription>
+          <DialogDescription>
+            OT {servicio.ot}. Suma una reprogramación al servicio.
+          </DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form
@@ -1141,7 +1140,10 @@ function SheetDetalle({
   const actionable = servicio ? esActionable(servicio) : false;
 
   return (
-    <Sheet open={servicioId !== null} onOpenChange={(abierto) => (abierto ? undefined : onCerrar())}>
+    <Sheet
+      open={servicioId !== null}
+      onOpenChange={(abierto) => (abierto ? undefined : onCerrar())}
+    >
       <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-xl">
         <SheetHeader>
           <SheetTitle>{servicio ? `OT ${servicio.ot}` : 'Servicio'}</SheetTitle>
@@ -1167,26 +1169,49 @@ function SheetDetalle({
                   etiqueta="Instalación"
                   valor={`${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`}
                 />
-                <Dato etiqueta="Actividad" valor={`${servicio.actividad.codigo} · ${servicio.actividad.nombre}`} />
-                <Dato etiqueta="Tanque" valor={servicio.tanque ? `${servicio.tanque.serie} · ${servicio.tanque.capacidadGal} gal` : null} />
-                <Dato etiqueta="Código de servicio" valor={servicio.codigoServicio?.nombre ?? null} />
+                <Dato
+                  etiqueta="Actividad"
+                  valor={`${servicio.actividad.codigo} · ${servicio.actividad.nombre}`}
+                />
+                <Dato
+                  etiqueta="Tanque"
+                  valor={
+                    servicio.tanque
+                      ? `${servicio.tanque.serie} · ${servicio.tanque.capacidadGal} gal`
+                      : null
+                  }
+                />
+                <Dato
+                  etiqueta="Código de servicio"
+                  valor={servicio.codigoServicio?.nombre ?? null}
+                />
                 <Dato etiqueta="Activo del acta" valor={servicio.activoActa?.nombre ?? null} />
                 <Dato
                   etiqueta="Condición horaria"
                   valor={servicio.condicionHoraria ? servicio.condicionHoraria.nombre : null}
                 />
-                <Dato etiqueta="Fecha de asignación" valor={formatearFecha(servicio.fechaAsignacion)} />
+                <Dato
+                  etiqueta="Fecha de asignación"
+                  valor={formatearFecha(servicio.fechaAsignacion)}
+                />
                 <Dato etiqueta="Fecha límite" valor={formatearFecha(servicio.fechaLimite)} />
                 <Dato
                   etiqueta="Fecha programada"
                   valor={servicio.fechaProgramada ? formatearFecha(servicio.fechaProgramada) : null}
                 />
                 <Dato etiqueta="Reprogramaciones" valor={String(servicio.reprogramaciones)} />
-                <Dato etiqueta="Cuadrilla" valor={servicio.cuadrilla ? `${servicio.cuadrilla.codigo}` : null} />
+                <Dato
+                  etiqueta="Cuadrilla"
+                  valor={servicio.cuadrilla ? `${servicio.cuadrilla.codigo}` : null}
+                />
                 <Dato etiqueta="Ingeniero de Solgas" valor={servicio.ingenieroSolgas} />
               </div>
-              {servicio.indicaciones ? <Dato etiqueta="Indicaciones" valor={servicio.indicaciones} /> : null}
-              {servicio.observaciones ? <Dato etiqueta="Observaciones" valor={servicio.observaciones} /> : null}
+              {servicio.indicaciones ? (
+                <Dato etiqueta="Indicaciones" valor={servicio.indicaciones} />
+              ) : null}
+              {servicio.observaciones ? (
+                <Dato etiqueta="Observaciones" valor={servicio.observaciones} />
+              ) : null}
               {servicio.motivoAnulacion ? (
                 <Dato etiqueta="Motivo de anulación" valor={servicio.motivoAnulacion} />
               ) : null}
@@ -1581,7 +1606,9 @@ export function PaginaBolsa() {
                   <TableHead className="h-9 px-3 text-xs font-semibold">Base</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Fecha límite</TableHead>
-                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">Reprog.</TableHead>
+                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                    Reprog.
+                  </TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Homologación</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold" />
                 </TableRow>
@@ -1599,7 +1626,10 @@ export function PaginaBolsa() {
                   ))
                 ) : datos.length === 0 ? (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={10} className="px-3 py-10 text-center text-muted-foreground">
+                    <TableCell
+                      colSpan={10}
+                      className="px-3 py-10 text-center text-muted-foreground"
+                    >
                       No hay servicios con estos filtros.
                     </TableCell>
                   </TableRow>
@@ -1652,7 +1682,10 @@ export function PaginaBolsa() {
                 ? 'Cargando…'
                 : `${total.toLocaleString('es-PE')} servicio${total === 1 ? '' : 's'}`}
             </p>
-            <nav aria-label="Paginación de la bolsa de servicios" className="flex items-center gap-2">
+            <nav
+              aria-label="Paginación de la bolsa de servicios"
+              className="flex items-center gap-2"
+            >
               <span className="cifras text-sm text-muted-foreground">
                 Página {pagina} de {paginas}
               </span>

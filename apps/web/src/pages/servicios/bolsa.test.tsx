@@ -72,9 +72,7 @@ describe('Bolsa de servicios', () => {
   it('muestra «Registrar servicio» a un rol de operación', async () => {
     abrir(USUARIO_DE_PRUEBA);
 
-    expect(
-      await screen.findByRole('button', { name: /Registrar servicio/ }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Registrar servicio/ })).toBeInTheDocument();
   });
 
   it('oculta «Registrar servicio» a un rol sin permiso de operación', async () => {

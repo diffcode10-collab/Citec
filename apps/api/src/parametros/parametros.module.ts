@@ -225,7 +225,9 @@ export class CondicionesHorariasService {
     return this.prisma.$transaction(async (tx) => {
       const existe = await tx.condicionHoraria.findUnique({ where: { codigo: datos.codigo } });
       if (existe) {
-        throw new ConflictException(`Ya existe una condición horaria con el código ${datos.codigo}`);
+        throw new ConflictException(
+          `Ya existe una condición horaria con el código ${datos.codigo}`,
+        );
       }
       const creada = await tx.condicionHoraria.create({ data: datos });
       await this.bitacora.registrar(
@@ -289,9 +291,7 @@ export class CondicionesHorariasController {
   constructor(private readonly condiciones: CondicionesHorariasService) {}
 
   @Get()
-  listar(
-    @Query(new ZodPipe(consultaCondiciones)) consulta: z.infer<typeof consultaCondiciones>,
-  ) {
+  listar(@Query(new ZodPipe(consultaCondiciones)) consulta: z.infer<typeof consultaCondiciones>) {
     return this.condiciones.listar(consulta.activo);
   }
 
