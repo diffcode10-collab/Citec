@@ -1,0 +1,155 @@
+# Pruebas y producción en el VPS de CITEC (Hostinger, 2 vCPU / 8 GB).
+# Uso en el VPS (desde el directorio de despliegue, con su .env al lado):
+#   docker compose -f docker-compose.prod.yml up -d
+# Variables: ver infra/env.prod.example. Guía: docs/14-despliegue-y-respaldos.md.
+#
+# - Una sola instancia de PostgreSQL con dos bases y dos usuarios (citec_prod, citec_test).
+#   No publica puertos: solo la ven los contenedores de la red interna.
+# - api-prod / api-test: la misma imagen con distinta etiqueta, base y secretos.
+# - web-prod / web-test: el estático de Vite servido por un Caddy interno.
+# - caddy: único contenedor expuesto (80/443), HTTPS automático con Let's Encrypt.
+name: citec
+
+x-api: &api
+  restart: unless-stopped
+  init: true # reaper de procesos (Chromium de los PDF)
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks: [interna]
+  logging: &logging
+    driver: json-file
+    options: { max-size: '10m', max-file: '5' }
+
+x-web: &web
+  restart: unless-stopped
+  networks: [interna]
+  read_only: true
+  tmpfs: [/tmp]
+  logging: *logging
+  deploy:
+    resources:
+      limits: { memory: 64m }
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
+    environment:
+      DOMINIO_PROD: ${DOMINIO_PROD:?Falta DOMINIO_PROD}
+      DOMINIO_TEST: ${DOMINIO_TEST:?Falta DOMINIO_TEST}
+      ACME_EMAIL: ${ACME_EMAIL:?Falta ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [interna]
+    logging: *logging
+    deploy:
+      resources:
+        limits: { memory: 256m }
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      # Leídas solo por el script de init (primer arranque con el volumen vacío).
+      PG_PROD_PASSWORD: ${PG_PROD_PASSWORD:?Falta PG_PROD_PASSWORD}
+      PG_TEST_PASSWORD: ${PG_TEST_PASSWORD:?Falta PG_TEST_PASSWORD}
+      TZ: America/Lima
+      PGTZ: America/Lima
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=1536MB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - max_connections=100
+      - -c
+      - timezone=America/Lima
+    shm_size: 256m
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [interna]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d postgres']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+    deploy:
+      resources:
+        limits: { memory: 2g }
+
+  api-prod:
+    <<: *api
+    image: ${IMAGEN_API:-ghcr.io/diffcode10-collab/citec-api}:${TAG_PROD:-prod}
+    environment:
+      NODE_ENV: production
+      API_PORT: '3310'
+      DATABASE_URL: postgresql://citec_prod:${PG_PROD_PASSWORD}@postgres:5432/citec_prod?schema=public
+      JWT_SECRET: ${PROD_JWT_SECRET:?Falta PROD_JWT_SECRET}
+      SEED_ADMIN_CLAVE: ${PROD_SEED_ADMIN_CLAVE:-}
+      UPLOADS_DIR: /data/uploads
+      SMTP_HOST: ${PROD_SMTP_HOST:-}
+      SMTP_PORT: ${PROD_SMTP_PORT:-587}
+      SMTP_USER: ${PROD_SMTP_USER:-}
+      SMTP_PASS: ${PROD_SMTP_PASS:-}
+      SMTP_FROM: ${PROD_SMTP_FROM:-}
+    volumes:
+      - uploads_prod:/data/uploads
+    deploy:
+      resources:
+        limits: { memory: 1536m }
+
+  api-test:
+    <<: *api
+    image: ${IMAGEN_API:-ghcr.io/diffcode10-collab/citec-api}:${TAG_TEST:-test}
+    environment:
+      NODE_ENV: production
+      API_PORT: '3310'
+      DATABASE_URL: postgresql://citec_test:${PG_TEST_PASSWORD}@postgres:5432/citec_test?schema=public
+      JWT_SECRET: ${TEST_JWT_SECRET:?Falta TEST_JWT_SECRET}
+      SEED_ADMIN_CLAVE: ${TEST_SEED_ADMIN_CLAVE:-}
+      UPLOADS_DIR: /data/uploads
+      SMTP_HOST: ${TEST_SMTP_HOST:-}
+      SMTP_PORT: ${TEST_SMTP_PORT:-587}
+      SMTP_USER: ${TEST_SMTP_USER:-}
+      SMTP_PASS: ${TEST_SMTP_PASS:-}
+      SMTP_FROM: ${TEST_SMTP_FROM:-}
+    volumes:
+      - uploads_test:/data/uploads
+    deploy:
+      resources:
+        limits: { memory: 1g }
+
+  web-prod:
+    <<: *web
+    image: ${IMAGEN_WEB:-ghcr.io/diffcode10-collab/citec-web}:${TAG_PROD:-prod}
+
+  web-test:
+    <<: *web
+    image: ${IMAGEN_WEB:-ghcr.io/diffcode10-collab/citec-web}:${TAG_TEST:-test}
+
+networks:
+  interna:
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+  uploads_prod:
+  uploads_test:
