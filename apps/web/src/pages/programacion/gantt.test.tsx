@@ -132,7 +132,12 @@ describe('Gantt de programación', () => {
     expect(barra).toHaveAttribute('title', expect.stringContaining('09:00'));
     expect(barra).toHaveAttribute('title', expect.stringContaining('Inst. 000777'));
     expect(barra).toHaveAttribute('title', expect.stringContaining('2 h'));
-    expect(within(barra).getByText(/Cliente Ficticio S\.A\./)).toHaveClass('sr-only');
+    // La instalación se ve en la barra (REQ-049) y el detalle completo queda para lectores.
+    expect(within(barra).getByText('Cliente Ficticio S.A.')).not.toHaveClass('sr-only');
+    expect(within(barra).getByText(/Inst\. 000777 · Cliente Ficticio S\.A\./)).toHaveClass(
+      'sr-only',
+    );
+    expect(within(barra).getByText('· 2 h')).toBeInTheDocument();
   });
 
   it('arranca en la base del analista y solo ofrece las bases que puede ver', async () => {
@@ -171,8 +176,9 @@ describe('Gantt de programación', () => {
   it('distingue el servicio que requiere homologación', async () => {
     abrir();
 
-    // La barra del servicio homologado lleva su distintivo (ícono + texto accesible).
-    expect(await screen.findByTitle(/OT 12345678.*Requiere homologación/)).toBeInTheDocument();
+    // La barra del servicio homologado lleva su distintivo con texto visible, no solo un ícono.
+    const barra = await screen.findByTitle(/OT 12345678.*Requiere homologación/);
+    expect(within(barra).getByText('Homolog.')).toBeInTheDocument();
   });
 
   it('muestra el personal de la cuadrilla al pulsarla', async () => {
@@ -205,8 +211,10 @@ describe('Gantt de programación', () => {
       await screen.findByRole('img', { name: /Ejecución real: del .* al / }),
     ).toBeInTheDocument();
     // La barra programada lleva la marca de retraso (culminó 6 h 30 min después de lo previsto).
-    expect(screen.getByTitle(/OT 87654321.*Retraso de 7 h/)).toBeInTheDocument();
-    expect(screen.getByText('+7 h')).toBeInTheDocument();
+    // Se busca dentro de su barra: el otro servicio de la agenda también puede ir con retraso
+    // según la hora en que corra la prueba.
+    const barra = screen.getByTitle(/OT 87654321.*Retraso de 7 h/);
+    expect(within(barra).getByText('+7 h')).toBeInTheDocument();
     // La leyenda explica las dos capas.
     expect(screen.getByText('Ejecución real (inicio a culminación)')).toBeInTheDocument();
   });

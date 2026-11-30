@@ -2,12 +2,13 @@ import {
   AlarmClockIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
   FileDownIcon,
   LoaderCircleIcon,
   ShieldCheckIcon,
   UsersIcon,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -237,8 +238,10 @@ function BarraServicio({
   ]
     .filter(Boolean)
     .join(' · ');
-  // Dos líneas para que la hora y la OT se lean completas aun en la vista semanal:
-  // arriba la hora y los distintivos; abajo la OT. El resto va en el detalle.
+  const distintivos = vencido || retraso || servicio.requiereHomologacion;
+  // Etiqueta en líneas cortas para que se lea completa aun en la vista semanal (REQ-049):
+  // la hora (y la duración), la OT, la instalación y, debajo, los distintivos con texto
+  // (vencido, retraso y homologación), no solo con un ícono. El detalle completo va en el `title`.
   return (
     <div
       className={cn(
@@ -249,23 +252,66 @@ function BarraServicio({
       )}
       title={detalle}
     >
-      <span aria-hidden="true" className="flex items-center gap-1">
-        <Icono className="size-3 shrink-0" />
-        <span className="cifras shrink-0 font-medium">{servicio.horaProgramada ?? 'Sin hora'}</span>
-        <span className="flex-1" />
-        {servicio.requiereHomologacion ? <ShieldCheckIcon className="size-3 shrink-0" /> : null}
-        {retraso ? (
-          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-sm bg-advertencia-fondo px-1 text-[0.65rem] font-semibold text-advertencia">
-            <AlarmClockIcon className="size-3" />
-            <span className="cifras">+{retraso}</span>
-          </span>
-        ) : null}
+      <span aria-hidden="true" className="flex min-w-0 items-center gap-1">
+        <Icono className="size-3.5 shrink-0" />
+        <span className="cifras shrink-0 text-[0.8125rem] font-semibold">
+          {servicio.horaProgramada ?? 'Sin hora'}
+        </span>
+        {duracion ? <span className="cifras truncate">· {duracion}</span> : null}
       </span>
-      <span aria-hidden="true" className="cifras block truncate font-medium">
+      <span aria-hidden="true" className="cifras block truncate font-semibold">
         {servicio.ot}
       </span>
+      <span aria-hidden="true" className="block truncate">
+        {servicio.instalacion.razonSocial}
+      </span>
+      {distintivos ? (
+        <span aria-hidden="true" className="mt-0.5 flex flex-wrap gap-1">
+          {vencido ? (
+            <Distintivo icono={CircleAlertIcon} className="bg-alerta-vencido text-white">
+              Vencido
+            </Distintivo>
+          ) : null}
+          {retraso ? (
+            <Distintivo
+              icono={AlarmClockIcon}
+              className="cifras bg-advertencia-fondo text-advertencia"
+            >
+              +{retraso}
+            </Distintivo>
+          ) : null}
+          {servicio.requiereHomologacion ? (
+            <Distintivo icono={ShieldCheckIcon} className="bg-background text-foreground">
+              Homolog.
+            </Distintivo>
+          ) : null}
+        </span>
+      ) : null}
       <span className="sr-only">{detalle}.</span>
     </div>
+  );
+}
+
+/** Distintivo de la barra del Gantt: ícono y texto corto sobre un fondo que contrasta. */
+function Distintivo({
+  icono: Icono,
+  className,
+  children,
+}: {
+  icono: typeof AlarmClockIcon;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 py-px text-[0.6875rem] font-semibold',
+        className,
+      )}
+    >
+      <Icono className="size-3" />
+      {children}
+    </span>
   );
 }
 
