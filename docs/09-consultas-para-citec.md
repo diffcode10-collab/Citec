@@ -8,7 +8,8 @@
 |---|---|---|
 | Rev. 1 | 26/11/2026 | Preguntas iniciales |
 | Rev. 2 | 26/11/2026 | Respuestas de la segunda reunión **[R2]** y análisis del planificador actual **[XLS-PLAN]** |
-| **Rev. 3** | **27/11/2026** | Respuestas complementarias de DIFFCODE sobre lo acordado con CITEC **[RESP]** y revisión de la web de CITEC **[WEB]** |
+| Rev. 3 | 27/11/2026 | Respuestas complementarias de DIFFCODE sobre lo acordado con CITEC **[RESP]** y revisión de la web de CITEC **[WEB]** |
+| **Rev. 4** | **30/11/2026** | Observaciones de la primera presentación del sistema **[PRES1]** (P14) |
 
 ## Cómo leer este documento
 
@@ -24,7 +25,7 @@
 | | Respondidas | Parciales | Pendientes |
 |---|---|---|---|
 | Información (I-x) | I-1, I-3, I-4, I-5, I-6, I-7, I-8, I-10, I-11 | — | I-2b, I-12 |
-| Preguntas (P-x) | P1, P2, P3, P4, P5, P7, P8, P9, P10, P11, P13 | P6, P12 | — |
+| Preguntas (P-x) | P1, P2, P3, P4, P5, P7, P8, P9, P10, P11, P13 | P6, P12, P14 | — |
 
 ---
 
@@ -45,6 +46,7 @@
 | **[VID]** | Video de la primera reunión con Gerencia (citec.mp4); se indica el minuto | Reunión CITEC – DIFFCODE |
 | **[R2]** | Audio de la segunda reunión (26/11/2026); se indica el minuto | Reunión CITEC – DIFFCODE |
 | **[RESP]** | Grabación con las respuestas complementarias acordadas con CITEC (27/11/2026); se indica el minuto | DIFFCODE (líder del proyecto) |
+| **[PRES1]** | Grabación de la primera presentación del sistema (28/11/2026); se indica el minuto | Reunión CITEC – DIFFCODE |
 | **[WEB]** | Sitio web https://citecservices.com (marca, servicios, tipografías) | CITEC |
 | **[AUD n]** | Notas de voz de Coordinación, «AUDIO n.ogg» | CITEC |
 | **[GANTT-R2]** | Cronograma Rev. 2, repriorizado | DIFFCODE |
@@ -195,6 +197,19 @@ Propuesta de DIFFCODE, aceptada en [RESP 02:23–02:53]: cuando CITEC defina su 
 - **Se conservan los 6 estados** del planificador: **Ejecutado, Programado, Pendiente, Reprogramado, Cancelado y Observado** [RESP 13:17–13:47].
 - **Observado** = servicio **observado por Solgas o por Coordinación** [RESP 13:47–13:54].
 - «Vencido» no es un estado: es una **alerta** (fecha límite pasada), que se marca en rojo en el Gantt.
+
+### P14. Panel de inicio: observaciones de la primera presentación 🟡
+
+En [PRES1 48:23–56:04] Gerencia pidió ajustes al panel de inicio. Se implementaron en `dev` (REQ-042 a 046 y REQ-049) con estas definiciones, **que CITEC debe confirmar**:
+
+| N.° | Definición usada | Origen | Estado |
+|---|---|---|---|
+| 14.1 | El **mes** de un servicio es el de su **fecha de asignación** (el programa del cliente llega mes a mes). Vencidos y Por vencer cuentan todos los abiertos, sin importar el mes | [PRES1 48:23–48:54] | ⬜ ☐ Correcto · Corrección: ____ |
+| 14.2 | Un servicio está **valorizado** cuando tiene registrado el **monto presentado**, es decir, el acta y el informe ya se cargaron en el sistema del cliente (coincide con la «liquidación» de P10) | [PRES1 49:10–51:37] | ⬜ ☐ Correcto · Corrección: ____ |
+| 14.3 | ¿Qué es «**certificado**»? Se mencionó como posible indicador, pero no se definió | [PRES1 50:01] | ⬜ Pendiente: ____ |
+| 14.4 | **Ingreso por base**: prevalorizado = monto preliminar de los servicios ejecutados; valorizado = monto presentado. Montos en USD sin IGV | [PRES1 51:11–52:19] | ⬜ ☐ Correcto · Corrección: ____ |
+| 14.5 | La **diferencia** entre valorizado y prevalorizado se compara con la tolerancia de Parámetros (10 %) | [PRES1 52:12–52:14] | ⬜ ☐ Correcto · Corrección: ____ |
+| 14.6 | **Horas trabajadas** (REQ-047, en espera): ¿se mide la **duración** del servicio (inicio real a culminación) o las **horas-hombre** (personas × horas)? | [PRES1 52:39–53:35] | ⬜ Pendiente: ____ |
 
 ---
 

@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 28/11/2026 en la rama `dev`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento.
+Corte del 30/11/2026 en la rama `dev` (incluye los ajustes de la primera presentación). Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento.
 
 ## Verificación automática
 
@@ -9,12 +9,14 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Comando | Resultado |
 |---|---|
 | `pnpm lint` · `pnpm typecheck` · `pnpm build` | 13/13 tareas |
-| `pnpm test` | **237 pruebas** · `@citec/api` 102 · `@citec/web` 112 · `@citec/shared` 23 |
+| `pnpm test` | **252 pruebas** · `@citec/api` 104 · `@citec/web` 117 · `@citec/shared` 31 |
+
+> Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
 
 - Las pruebas de la API corren contra una base PostgreSQL real (`*_test`).
 - `apps/api/test/reglas-obligatorias.test.ts` recorre el ciclo completo de un servicio y comprueba las **5 reglas obligatorias** (R1 a R5). Si una falla, el CI falla y no se despliega.
 
-## Implementado (41 de 41 requerimientos)
+## Implementado (41 de 41 requerimientos del backlog inicial)
 
 | Bloque | Requerimientos | Contenido |
 |---|---|---|
@@ -28,6 +30,25 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Control | REQ-033 a 036 | Alertas por correo (12 h, adicionales pendientes, fechas límite) con registro y reintentos, reportes Excel, sugerencia de partidas con registro de lo aceptado, Gantt proyectado vs. real |
 | Infraestructura | REQ-037, 038 | Imágenes Docker, compose de producción con Caddy (HTTPS) y PostgreSQL, despliegue por GitHub Actions, respaldo y restauración. Ver [14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md) |
 | Calidad | REQ-039, 040 | Prueba de las 5 reglas en el CI; manual de usuario y documentación técnica ([15-documentacion-tecnica.md](15-documentacion-tecnica.md), `docs/manual/`) |
+
+## Ajustes de la primera presentación (28/11) — REQ-042 a 049
+
+Observaciones de Gerencia en la primera presentación del sistema. Se agregaron al backlog como REQ-042 a REQ-049 (módulo «Ajustes reunión 28/11»), sin modificar los REQ-001 a 041.
+
+| Requerimiento | Estado | Qué se hizo |
+|---|---|---|
+| REQ-042 Filtro por mes | Implementado | Selector de mes en Inicio (por defecto el actual, o «Todos los meses»). El mes es el de la **fecha de asignación**. `GET /tablero?mes=AAAA-MM` |
+| REQ-043 Tarjetas del día | Implementado | Pendientes (del mes), Programados para hoy, Vencidos y Por vencer (estas dos, de todos los abiertos) |
+| REQ-044 Valorizados | Implementado | Valorizado = servicio con **monto presentado** (acta e informe cargados en el sistema del cliente) |
+| REQ-045 Comparativa por base | Implementado | Tabla con una columna por base y el total: servicios, ejecutados, valorizados, prevalorizado, valorizado y diferencia |
+| REQ-046 Prevalorizado vs. valorizado | Implementado | Gráfico de los últimos 6 meses y diferencia % resaltada si supera la tolerancia de Parámetros |
+| REQ-047 Horas trabajadas | **En espera** | Falta que CITEC defina si se mide la duración o las horas-hombre (`docs/09`, P14.6) |
+| REQ-048 Buscar instalación por razón social | **En espera** | Postergado por decisión del equipo |
+| REQ-049 Etiquetas del Gantt | Implementado | La barra muestra hora y duración, OT, razón social y distintivos con texto (Vencido, retraso, Homolog.) |
+
+- El cálculo de la producción vive en `packages/shared/src/tablero.ts` (con pruebas) y lo usa la API.
+- Las definiciones de mes, valorizado e ingreso por base están por confirmar con CITEC (`docs/09`, P14).
+- Los analistas ven los montos de producción (ingreso) de su base. Si CITEC confirma que los montos son solo para Gerencia y Coordinación (`docs/09`, P12.12), hay que ocultarlos para ese rol.
 
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
