@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { mesDe, sumarMeses } from '@citec/shared';
 import { aFecha, hoyEnLima } from '../src/tipo-cambio/tipo-cambio.module.js';
 import { EstadoServicio } from '../src/generated/prisma/enums.js';
 import { asegurarBases, crearApp, crearUsuarioConToken, unico } from './util.js';
@@ -33,6 +34,17 @@ describe('Tablero de inicio (indicadores del día)', () => {
         valor: '14,7,3,1',
       },
     });
+    await prisma.parametro.upsert({
+      where: { clave: 'TOLERANCIA' },
+      update: { valor: '10' },
+      create: {
+        clave: 'TOLERANCIA',
+        grupo: 'calculo',
+        nombre: 'Tolerancia entre preliminar y final (%)',
+        tipo: 'PORCENTAJE',
+        valor: '10',
+      },
+    });
   });
 
   afterAll(async () => {
@@ -44,6 +56,9 @@ describe('Tablero de inicio (indicadores del día)', () => {
     estado?: EstadoServicio;
     fechaLimite?: Date;
     fechaProgramada?: Date | null;
+    fechaAsignacion?: Date;
+    montoPreliminar?: string;
+    montoPresentado?: string;
   }) {
     const instalacion = await prisma.instalacion.create({
       data: { numero: unico('INS'), razonSocial: 'Cliente', baseId: opciones.baseId },
@@ -59,7 +74,9 @@ describe('Tablero de inicio (indicadores del día)', () => {
         actividadId: actividad.id,
         codigoActa: 'ACTA',
         estado: opciones.estado ?? 'PENDIENTE',
-        fechaAsignacion: diaRelativo(-30),
+        fechaAsignacion: opciones.fechaAsignacion ?? diaRelativo(-30),
+        montoPreliminar: opciones.montoPreliminar ?? null,
+        montoPresentado: opciones.montoPresentado ?? null,
         fechaLimite: opciones.fechaLimite ?? diaRelativo(40),
         fechaProgramada: opciones.fechaProgramada ?? null,
       },
@@ -96,6 +113,108 @@ describe('Tablero de inicio (indicadores del día)', () => {
     expect(alertas.porVencer).toBe(1);
   });
 
+  it('filtra por mes de asignación, resume la producción por base y arma la tendencia', async () => {
+    const gerencia = await crearUsuarioConToken(app, prisma, 'GERENCIA');
+    const codigo = `M${Date.now().toString(36)}`.toUpperCase().slice(0, 10);
+    const base = (await prisma.base.create({ data: { codigo, nombre: 'Mes prueba' } })).id;
+    const mes = mesDe(hoyEnLima());
+    const anterior = sumarMeses(mes, -1);
+    const enMes = aFecha(`${mes}-01`);
+    const enAnterior = aFecha(`${anterior}-15`);
+
+    // Del mes: dos ejecutados (uno valorizado), un pendiente y un cancelado que no cuenta.
+    await crearServicio({
+      baseId: base,
+      estado: 'EJECUTADO',
+      fechaAsignacion: enMes,
+      montoPreliminar: '100',
+      montoPresentado: '110',
+    });
+    await crearServicio({
+      baseId: base,
+      estado: 'EJECUTADO',
+      fechaAsignacion: enMes,
+      montoPreliminar: '50',
+    });
+    await crearServicio({ baseId: base, estado: 'PENDIENTE', fechaAsignacion: enMes });
+    await crearServicio({
+      baseId: base,
+      estado: 'CANCELADO',
+      fechaAsignacion: enMes,
+      montoPreliminar: '999',
+      montoPresentado: '999',
+    });
+    // Del mes anterior: un ejecutado valorizado y un pendiente ya vencido.
+    await crearServicio({
+      baseId: base,
+      estado: 'EJECUTADO',
+      fechaAsignacion: enAnterior,
+      montoPreliminar: '70',
+      montoPresentado: '70',
+    });
+    await crearServicio({
+      baseId: base,
+      estado: 'PENDIENTE',
+      fechaAsignacion: enAnterior,
+      fechaLimite: diaRelativo(-2),
+    });
+
+    const delMes = await request(app.getHttpServer())
+      .get(`/api/tablero?baseId=${base}&mes=${mes}`)
+      .set(gerencia.auth)
+      .expect(200);
+    expect(delMes.body.mes).toBe(mes);
+    expect(delMes.body.total).toBe(4);
+    expect(delMes.body.pendientes).toBe(1);
+    expect(delMes.body.porEstado.EJECUTADO).toBe(2);
+    // Las alertas no se filtran por mes: el vencido del mes anterior sigue a la vista.
+    expect(delMes.body.alertas.vencidos).toBe(1);
+    expect(delMes.body.toleranciaPorcentaje).toBe('10');
+
+    const esperado = {
+      servicios: 3,
+      ejecutados: 2,
+      valorizados: 1,
+      prevalorizadoUsd: '150.00',
+      valorizadoUsd: '110.00',
+      diferenciaPorcentaje: '10.00',
+    };
+    expect(delMes.body.produccion.total).toEqual(esperado);
+    expect(delMes.body.produccion.porBase).toEqual([
+      { base: { id: base, codigo, nombre: 'Mes prueba' }, ...esperado },
+    ]);
+
+    const tendencia = delMes.body.tendencia as Array<Record<string, string>>;
+    expect(tendencia).toHaveLength(6);
+    expect(tendencia.at(-1)).toEqual({
+      mes,
+      prevalorizadoUsd: '150.00',
+      valorizadoUsd: '110.00',
+    });
+    expect(tendencia.at(-2)).toEqual({
+      mes: anterior,
+      prevalorizadoUsd: '70.00',
+      valorizadoUsd: '70.00',
+    });
+
+    // Sin mes: todo el histórico.
+    const historico = await request(app.getHttpServer())
+      .get(`/api/tablero?baseId=${base}`)
+      .set(gerencia.auth)
+      .expect(200);
+    expect(historico.body.mes).toBeNull();
+    expect(historico.body.total).toBe(6);
+    expect(historico.body.produccion.total.ejecutados).toBe(3);
+  });
+
+  it('rechaza un mes con formato inválido', async () => {
+    const gerencia = await crearUsuarioConToken(app, prisma, 'GERENCIA');
+    await request(app.getHttpServer())
+      .get('/api/tablero?mes=2026-13')
+      .set(gerencia.auth)
+      .expect(400);
+  });
+
   it('un analista solo ve los indicadores de su base y no puede pedir otra', async () => {
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
 
@@ -104,6 +223,10 @@ describe('Tablero de inicio (indicadores del día)', () => {
       .set(analistaLima.auth)
       .expect(200);
     expect(propio.body.bases.map((b: { id: number }) => b.id)).toEqual([bases.CTL]);
+    // La comparativa por base solo trae su base.
+    expect(propio.body.produccion.porBase.map((p: { base: { id: number } }) => p.base.id)).toEqual([
+      bases.CTL,
+    ]);
 
     await request(app.getHttpServer())
       .get(`/api/tablero?baseId=${bases.CTS}`)

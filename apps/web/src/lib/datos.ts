@@ -235,28 +235,64 @@ export function useCuadrillasDetalle(baseId: number | null, soloActivas = true) 
  * Resumen del día para el panel de inicio, tal como lo devuelve `GET /api/tablero`.
  * `bases` ya viene filtrado por los permisos del usuario (para construir el selector).
  */
+/** Producción de un período (mes o histórico). Montos en USD sin IGV, texto con 2 decimales. */
+export interface ResumenProduccion {
+  servicios: number;
+  ejecutados: number;
+  /** Con monto presentado: acta e informe cargados en el sistema del cliente. */
+  valorizados: number;
+  /** Monto preliminar de los ejecutados. */
+  prevalorizadoUsd: string;
+  /** Monto presentado. */
+  valorizadoUsd: string;
+  /** Diferencia % del valorizado frente al prevalorizado, con signo. `null` sin datos. */
+  diferenciaPorcentaje: string | null;
+}
+
+export interface PuntoTendencia {
+  /** `AAAA-MM` */
+  mes: string;
+  prevalorizadoUsd: string;
+  valorizadoUsd: string;
+}
+
 export interface Tablero {
   /** Día del resumen, en formato `AAAA-MM-DD`. */
   fecha: string;
+  /** Mes filtrado (`AAAA-MM`) o `null` para todo el histórico. */
+  mes: string | null;
   bases: Base[];
+  /** Servicios del período (todos los estados). */
   total: number;
-  /** Conteo de servicios por estado del día. */
+  /** Conteo de servicios por estado del período. */
   porEstado: Record<EstadoServicio, number>;
+  /** Servicios pendientes del período. */
+  pendientes: number;
   /** Servicios de hoy que faltan ejecutar (programados o reprogramados). */
   programadosHoy: number;
   /** Servicios programados para hoy (hora de Lima), sin cancelados. */
   serviciosHoy: number;
+  /** Alertas de todos los servicios abiertos, sin importar el mes. */
   alertas: { vencidos: number; porVencer: number };
+  produccion: {
+    porBase: Array<ResumenProduccion & { base: Base }>;
+    total: ResumenProduccion;
+  };
+  /** Prevalorizado y valorizado de los 6 meses que terminan en el mes elegido (o el actual). */
+  tendencia: PuntoTendencia[];
+  /** Tolerancia entre preliminar y final (%), de Parámetros. */
+  toleranciaPorcentaje: string;
 }
 
 /**
- * Indicadores del día para el panel de inicio. Pasa `baseId` para limitar a una base;
- * sin él, el backend agrega todas las bases que el usuario puede ver.
+ * Indicadores para el panel de inicio. Pasa `baseId` para limitar a una base; sin él, el
+ * backend agrega todas las bases que el usuario puede ver. `mes` (`AAAA-MM`) filtra por mes de
+ * asignación; sin él, todo el histórico.
  */
-export function useTablero(baseId?: number) {
+export function useTablero(baseId?: number, mes?: string) {
   return useQuery({
-    queryKey: ['tablero', { baseId: baseId ?? null }],
-    queryFn: () => api.get<Tablero>('/tablero', { query: { baseId } }),
+    queryKey: ['tablero', { baseId: baseId ?? null, mes: mes ?? null }],
+    queryFn: () => api.get<Tablero>('/tablero', { query: { baseId, mes } }),
     placeholderData: keepPreviousData,
   });
 }

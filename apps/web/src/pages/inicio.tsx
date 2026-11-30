@@ -1,7 +1,7 @@
 import {
   CalendarCheckIcon,
-  ClipboardListIcon,
   ClockIcon,
+  HourglassIcon,
   type LucideIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
@@ -25,11 +25,28 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useAlertas, useTablero, type Alerta, type Tablero } from '@/lib/datos';
+import { hoyISO } from '@/lib/formato';
 import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
+import { nombreMes, ProduccionPorBase, TendenciaValorizacion } from './inicio-produccion';
 
 /** Marcador del selector para «todas las bases» (sin filtro). */
 const TODAS = '__todas__';
+
+/** Marcador del selector para «todos los meses» (sin filtro de mes). */
+const TODOS_LOS_MESES = '__todos__';
+
+/** Meses que ofrece el selector, hacia atrás desde el actual. */
+const MESES_EN_SELECTOR = 12;
+
+/** Los últimos meses (`AAAA-MM`) desde el actual de Lima, del más reciente al más antiguo. */
+function mesesRecientes(): string[] {
+  const [anio, mes] = hoyISO().slice(0, 7).split('-').map(Number) as [number, number];
+  return Array.from({ length: MESES_EN_SELECTOR }, (_, i) => {
+    const indice = anio * 12 + (mes - 1) - i;
+    return `${Math.floor(indice / 12)}-${String((indice % 12) + 1).padStart(2, '0')}`;
+  });
+}
 
 /** Cuántas alertas se listan en el panel (las más urgentes). */
 const MAX_ALERTAS = 6;
@@ -54,11 +71,13 @@ interface Kpi {
   titulo: string;
   valor: number;
   icono: LucideIcon;
+  /** Alcance del indicador (del mes, de hoy, de todos los abiertos). */
+  nota: string;
   /** Color del ícono para los indicadores de alerta. Por defecto, el de texto tenue. */
   acento?: string;
 }
 
-function TarjetaKpi({ titulo, valor, icono: Icono, acento }: Kpi) {
+function TarjetaKpi({ titulo, valor, icono: Icono, acento, nota }: Kpi) {
   return (
     <Card className="gap-0 py-5">
       <CardHeader className="gap-1.5">
@@ -67,33 +86,46 @@ function TarjetaKpi({ titulo, valor, icono: Icono, acento }: Kpi) {
           {titulo}
         </CardDescription>
         <CardTitle className="cifras text-3xl font-semibold tabular-nums">{valor}</CardTitle>
+        <p className="text-xs text-muted-foreground">{nota}</p>
       </CardHeader>
     </Card>
   );
 }
 
 /**
- * `GET /tablero` devuelve además `serviciosHoy`: los programados para hoy (fecha de Lima, sin
- * cancelados), incluidos los ya ejecutados. `programadosHoy` es la parte que falta ejecutar.
+ * Tarjetas acordadas en la primera presentación (REQ-043): Pendientes (del mes elegido),
+ * Programados para hoy (lo de hoy que falta ejecutar) y las alertas de fecha límite, que cuentan
+ * todos los servicios abiertos para que un vencido de otro mes no se oculte.
  */
-type TableroDelDia = Tablero & { serviciosHoy?: number };
-
-function Indicadores({ tablero }: { tablero: TableroDelDia }) {
+function Indicadores({ tablero }: { tablero: Tablero }) {
   const kpis: Kpi[] = [
-    // Nunca el total de la bolsa: solo lo que está en la agenda de hoy.
-    { titulo: 'Servicios del día', valor: tablero.serviciosHoy ?? 0, icono: ClipboardListIcon },
-    { titulo: 'Por ejecutar hoy', valor: tablero.programadosHoy, icono: CalendarCheckIcon },
+    {
+      titulo: 'Pendientes',
+      valor: tablero.pendientes,
+      icono: HourglassIcon,
+      nota: tablero.mes
+        ? `Asignados en ${nombreMes(tablero.mes).toLowerCase()}`
+        : 'Asignados en todos los meses',
+    },
+    {
+      titulo: 'Programados para hoy',
+      valor: tablero.programadosHoy,
+      icono: CalendarCheckIcon,
+      nota: 'Aún por ejecutar hoy',
+    },
     {
       titulo: 'Vencidos',
       valor: tablero.alertas.vencidos,
       icono: TriangleAlertIcon,
       acento: 'text-alerta-vencido',
+      nota: 'Abiertos, de todos los meses',
     },
     {
       titulo: 'Por vencer',
       valor: tablero.alertas.porVencer,
       icono: ClockIcon,
       acento: 'text-advertencia',
+      nota: 'Abiertos, de todos los meses',
     },
   ];
   return (
@@ -127,7 +159,7 @@ function GraficoPorEstado({ porEstado }: { porEstado: Tablero['porEstado'] }) {
         Servicios por estado
       </figcaption>
       <table className="w-full border-collapse">
-        <caption className="sr-only">Cantidad de servicios por estado del día.</caption>
+        <caption className="sr-only">Cantidad de servicios por estado del período elegido.</caption>
         <thead className="sr-only">
           <tr>
             <th scope="col">Estado</th>
@@ -250,8 +282,11 @@ export function PaginaInicio() {
   // `null` = «todas» (sin filtro). Un rol no administrador no puede ver «todas»: en
   // cuanto se conocen sus bases, se fija la primera (el backend ya filtra por permisos).
   const [baseId, setBaseId] = useState<number | null>(null);
+  // Mes de asignación (REQ-042): por defecto el actual; `null` = todos los meses.
+  const meses = useMemo(mesesRecientes, []);
+  const [mes, setMes] = useState<string | null>(() => meses[0] ?? null);
 
-  const tablero = useTablero(baseId ?? undefined);
+  const tablero = useTablero(baseId ?? undefined, mes ?? undefined);
   const bases = useMemo(() => tablero.data?.bases ?? [], [tablero.data]);
   const alertas = useAlertas({ baseId: baseId ?? undefined });
 
@@ -265,6 +300,7 @@ export function PaginaInicio() {
   const mostrarSelector = esAdmin || bases.length > 1;
   const valorSelector = baseId === null ? TODAS : String(baseId);
   const baseUnica = !mostrarSelector && bases.length === 1 ? bases[0] : null;
+  const periodo = mes ? nombreMes(mes) : 'Todos los meses';
 
   return (
     <>
@@ -272,33 +308,51 @@ export function PaginaInicio() {
         titulo="Inicio"
         descripcion={
           tablero.data
-            ? `Indicadores del ${fechaLarga(tablero.data.fecha)}.`
-            : 'Panel con los indicadores del día, los servicios por estado y las alertas.'
+            ? `Hoy es ${fechaLarga(tablero.data.fecha)}. Producción de: ${periodo.toLowerCase()}.`
+            : 'Panel con los indicadores del mes, la producción por base y las alertas.'
         }
         acciones={
-          mostrarSelector ? (
+          <div className="flex flex-wrap items-center gap-2">
             <Select
-              value={valorSelector}
-              onValueChange={(valor) => setBaseId(valor === TODAS ? null : Number(valor))}
-              disabled={bases.length === 0}
+              value={mes ?? TODOS_LOS_MESES}
+              onValueChange={(valor) => setMes(valor === TODOS_LOS_MESES ? null : valor)}
             >
-              <SelectTrigger size="sm" className="w-48" aria-label="Base">
-                <SelectValue placeholder="Elige la base" />
+              <SelectTrigger size="sm" className="w-48" aria-label="Mes">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {esAdmin ? <SelectItem value={TODAS}>Todas las bases</SelectItem> : null}
-                {bases.map((base) => (
-                  <SelectItem key={base.id} value={String(base.id)}>
-                    {base.nombre}
+                {meses.map((opcion) => (
+                  <SelectItem key={opcion} value={opcion}>
+                    {nombreMes(opcion)}
                   </SelectItem>
                 ))}
+                <SelectItem value={TODOS_LOS_MESES}>Todos los meses</SelectItem>
               </SelectContent>
             </Select>
-          ) : baseUnica ? (
-            <p className="text-sm text-muted-foreground">
-              Base <span className="font-medium text-foreground">{baseUnica.nombre}</span>
-            </p>
-          ) : null
+            {mostrarSelector ? (
+              <Select
+                value={valorSelector}
+                onValueChange={(valor) => setBaseId(valor === TODAS ? null : Number(valor))}
+                disabled={bases.length === 0}
+              >
+                <SelectTrigger size="sm" className="w-48" aria-label="Base">
+                  <SelectValue placeholder="Elige la base" />
+                </SelectTrigger>
+                <SelectContent>
+                  {esAdmin ? <SelectItem value={TODAS}>Todas las bases</SelectItem> : null}
+                  {bases.map((base) => (
+                    <SelectItem key={base.id} value={String(base.id)}>
+                      {base.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : baseUnica ? (
+              <p className="text-sm text-muted-foreground">
+                Base <span className="font-medium text-foreground">{baseUnica.nombre}</span>
+              </p>
+            ) : null}
+          </div>
         }
       />
 
@@ -319,6 +373,14 @@ export function PaginaInicio() {
       ) : (
         <div className="flex flex-col gap-5">
           <Indicadores tablero={tablero.data} />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ProduccionPorBase
+              produccion={tablero.data.produccion}
+              tolerancia={tablero.data.toleranciaPorcentaje}
+              periodo={periodo}
+            />
+            <TendenciaValorizacion tendencia={tablero.data.tendencia} />
+          </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <GraficoPorEstado porEstado={tablero.data.porEstado} />
             <PanelAlertas

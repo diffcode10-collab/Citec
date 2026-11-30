@@ -23,6 +23,21 @@ const TABLERO = {
   },
   programadosHoy: 0,
   alertas: { vencidos: 0, porVencer: 0 },
+  mes: '2026-11',
+  pendientes: 0,
+  produccion: {
+    porBase: [],
+    total: {
+      servicios: 0,
+      ejecutados: 0,
+      valorizados: 0,
+      prevalorizadoUsd: '0.00',
+      valorizadoUsd: '0.00',
+      diferenciaPorcentaje: null,
+    },
+  },
+  tendencia: [],
+  toleranciaPorcentaje: '10',
 };
 
 function abrirApp(ruta: string) {
