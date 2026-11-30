@@ -642,6 +642,120 @@
       ],
       "inicio": "2026-12-28",
       "fin": "2027-01-06"
+    },
+    {
+      "codigo": "REQ-042",
+      "nombre": "Filtro por mes en el panel de inicio",
+      "descripcion": "Observación de la primera presentación (28/11/2026): CITEC recibe el programa del cliente mes a mes, así que el panel de inicio debe poder verse por mes y no solo con todo el histórico. El mes se toma por la fecha de asignación del servicio.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel tiene un selector de mes que por defecto muestra el mes actual",
+        "Se puede elegir «Todos los meses» para ver el histórico",
+        "Los servicios por estado y la producción por base respetan el mes elegido",
+        "Vencidos y Por vencer siguen contando todos los servicios abiertos, sin importar el mes"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-043",
+      "nombre": "Tarjetas del día: pendientes, programados, vencidos y por vencer",
+      "descripcion": "Observación de la primera presentación (28/11/2026): «Servicios del día» y «Por ejecutar hoy» se leen redundantes. Las tarjetas pasan a ser Pendientes, Programados para hoy, Vencidos y Por vencer.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel muestra las tarjetas Pendientes, Programados para hoy, Vencidos y Por vencer",
+        "Pendientes cuenta los servicios en estado Pendiente del mes elegido",
+        "Programados para hoy cuenta lo programado para la fecha de hoy que aún no se ejecuta"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-044",
+      "nombre": "Indicador de servicios valorizados",
+      "descripcion": "Observación de la primera presentación (28/11/2026): CITEC llama «valorizado» al servicio cuya acta e informe ya se cargaron en el sistema del cliente. Se toma como valorizado el servicio con monto presentado registrado (decisión a confirmar con CITEC; el estado «certificado» quedó sin definir).",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel muestra la cantidad de servicios ejecutados y valorizados del mes",
+        "Un servicio cuenta como valorizado cuando tiene registrado el monto presentado",
+        "El cálculo vive en el servidor y tiene pruebas"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-045",
+      "nombre": "Comparativa de producción por base",
+      "descripcion": "Observación de la primera presentación (28/11/2026): una columna por base (Lima, Norte y Sur) con la cantidad de servicios ejecutados y su ingreso, para comparar la producción de las tres bases en el mes.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel muestra una columna por base y una de total",
+        "Cada columna muestra servicios del mes, ejecutados, valorizados, monto prevalorizado y monto valorizado en USD sin IGV",
+        "Un analista ve solo las bases que tiene asignadas"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-046",
+      "nombre": "Tendencia de prevalorizado frente a valorizado",
+      "descripcion": "Observación de la primera presentación (28/11/2026): ver como indicador visible el monto prevalorizado frente al valorizado y su tendencia mes a mes, con la diferencia porcentual frente a la tolerancia configurada.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel muestra un gráfico de los últimos 6 meses con el monto prevalorizado y el valorizado",
+        "Se muestra la diferencia porcentual entre valorizado y prevalorizado de los servicios que tienen ambos montos",
+        "La diferencia se resalta cuando supera la tolerancia entre preliminar y final de Parámetros"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-047",
+      "nombre": "Horas trabajadas por actividad",
+      "descripcion": "Observación de la primera presentación (28/11/2026): medir las horas trabajadas y la duración real de cada actividad frente a la estimada al programar. Pendiente de definir con CITEC si se mide la duración del servicio (inicio real a culminación) o las horas-hombre.",
+      "prioridad": "baja",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "CITEC confirma qué se mide: duración del servicio u horas-hombre",
+        "Se muestra el promedio real frente al estimado por actividad"
+      ]
+    },
+    {
+      "codigo": "REQ-048",
+      "nombre": "Buscar la instalación por razón social al registrar un servicio",
+      "descripcion": "Observación de la primera presentación (28/11/2026): al registrar un servicio, poder buscar la instalación también por su razón social, no solo por el número.",
+      "prioridad": "baja",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El formulario de nuevo servicio encuentra la instalación por número o por razón social"
+      ]
+    },
+    {
+      "codigo": "REQ-049",
+      "nombre": "Etiquetas del Gantt más visibles",
+      "descripcion": "Observación de la primera presentación (28/11/2026): las etiquetas de los servicios en el Gantt deben leerse mejor (hora, instalación, retraso y homologación).",
+      "prioridad": "media",
+      "categoria": "diseño",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Cada servicio del Gantt muestra su hora y su instalación sin quedar cortado en la vista semanal",
+        "El retraso y la homologación se distinguen a simple vista",
+        "Al pasar el cursor se ve el detalle completo del servicio"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
     }
   ]
 }
