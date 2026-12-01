@@ -1,66 +1,92 @@
-import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import {
+  Controller,
+  Get,
+  Injectable,
+  Module,
+  NotFoundException,
+  Param,
+  Query,
+} from '@nestjs/common';
+import {
+  enTarjeta,
   ESTADOS_SERVICIO,
   type EstadoServicio,
   esMes,
   mesDe,
   mesesHasta,
-  rangoDeMes,
   resumirProduccion,
-  resumirVencimientos,
+  resumirTarjetas,
   type ServicioProduccion,
+  TARJETAS_PANEL,
+  type TarjetaPanel,
   tendenciaMensual,
 } from '@citec/shared';
 import { z } from 'zod';
 import { esGlobal, exigirBase, filtroBase, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { ParametrosModule, ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { aFecha, hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 
-// Estados con el trabajo aún sin concluir: la fecha límite sigue en juego.
-const ESTADOS_ABIERTOS: EstadoServicio[] = ['PENDIENTE', 'PROGRAMADO', 'REPROGRAMADO', 'OBSERVADO'];
-// Programados para una fecha y aún sin ejecutar.
-const ESTADOS_POR_EJECUTAR: EstadoServicio[] = ['PROGRAMADO', 'REPROGRAMADO'];
 /** Meses que muestra la tendencia de prevalorizado frente a valorizado (REQ-046). */
 const MESES_TENDENCIA = 6;
+/** Tope de servicios que devuelve la lista de una tarjeta. */
+const MAX_LISTA_TARJETA = 500;
 
 const filtroTablero = z.object({
   baseId: z.coerce.number().int().positive().optional(),
-  /** Mes de asignación `AAAA-MM` (REQ-042). Sin él, todo el histórico. */
+  /** Lote de importación de Solgas (REQ-042). Sin él, todos los lotes. */
+  loteId: z.coerce.number().int().positive().optional(),
+  /** Mes de asignación `AAAA-MM`, filtro secundario. Sin él, todos los meses. */
   mes: z.string().refine(esMes, 'El mes debe tener la forma AAAA-MM').optional(),
 });
 type FiltroTablero = z.infer<typeof filtroTablero>;
 
-const seleccionProduccion = {
+/** Lo que el panel necesita de cada servicio para tarjetas, indicadores y tendencia. */
+const seleccionPanel = {
+  id: true,
   baseId: true,
+  loteId: true,
   estado: true,
   fechaAsignacion: true,
+  fechaProgramada: true,
+  fechaLimite: true,
+  culminadoEn: true,
   montoPreliminar: true,
-  montoPresentado: true,
-} as const;
+  montoFinal: true,
+} as const satisfies Prisma.ServicioSelect;
+type FilaPanel = Prisma.ServicioGetPayload<{ select: typeof seleccionPanel }>;
+
+/** Servicio de la lista de una tarjeta (REQ-043). */
+const seleccionLista = {
+  id: true,
+  codigoActa: true,
+  estado: true,
+  fechaAsignacion: true,
+  fechaLimite: true,
+  fechaProgramada: true,
+  culminadoEn: true,
+  instalacion: { select: { id: true, numero: true, razonSocial: true } },
+  base: { select: { id: true, codigo: true, nombre: true } },
+  actividad: { select: { codigo: true, nombre: true } },
+  lote: { select: { id: true, codigo: true } },
+} as const satisfies Prisma.ServicioSelect;
 
 /** Fila de Prisma a los datos que usa el cálculo compartido (montos como texto decimal). */
-function aProduccion(fila: {
-  baseId: number;
-  estado: EstadoServicio;
-  fechaAsignacion: Date;
-  montoPreliminar: { toString(): string } | null;
-  montoPresentado: { toString(): string } | null;
-}): ServicioProduccion {
+function aProduccion(fila: FilaPanel): ServicioProduccion {
   return {
     baseId: fila.baseId,
     estado: fila.estado,
     fechaAsignacion: fila.fechaAsignacion.toISOString().slice(0, 10),
+    importado: fila.loteId !== null,
     montoPreliminar: fila.montoPreliminar?.toString() ?? null,
-    montoPresentado: fila.montoPresentado?.toString() ?? null,
+    montoFinal: fila.montoFinal?.toString() ?? null,
   };
 }
 
-/** Condición de Prisma para la fecha de asignación dentro de `[desde, hasta)`. */
-const entreFechas = (desde: string, hasta: string) => ({
-  fechaAsignacion: { gte: aFecha(desde), lt: aFecha(hasta) },
-});
+const delMes = (fila: FilaPanel, mes: string | null) =>
+  mes === null || mesDe(fila.fechaAsignacion.toISOString()) === mes;
 
 @Injectable()
 export class TableroService {
@@ -70,75 +96,62 @@ export class TableroService {
   ) {}
 
   /**
-   * Indicadores del panel de inicio. Respeta las bases del usuario (un analista solo ve las suyas)
-   * y admite filtrar por una base y por mes de asignación (REQ-042).
+   * Servicios del ámbito del panel: las bases del usuario (un analista solo ve las suyas), la base
+   * y el lote elegidos, sin anulados. El mes no se aplica aquí: cada indicador decide si lo usa.
+   */
+  private async ambito(filtro: FiltroTablero, usuario: UsuarioSesion) {
+    if (filtro.baseId !== undefined) exigirBase(usuario, filtro.baseId);
+    if (filtro.loteId !== undefined) {
+      const lote = await this.prisma.loteImportacion.findUnique({
+        where: { id: filtro.loteId },
+        select: { id: true },
+      });
+      if (!lote) throw new NotFoundException('No se encontró el lote de importación');
+    }
+    const where: Prisma.ServicioWhereInput = {
+      AND: [filtroBase(usuario), { baseId: filtro.baseId, loteId: filtro.loteId, anuladoEn: null }],
+    };
+    return this.prisma.servicio.findMany({ where, select: seleccionPanel });
+  }
+
+  /**
+   * Indicadores del panel de inicio. Todo respeta las bases del usuario, la base y el lote
+   * elegidos (REQ-042). El mes (de asignación) es un filtro secundario:
    *
-   * - Del mes (o de todo el histórico, sin `mes`): servicios por estado, `pendientes` y la
-   *   producción por base (REQ-043 a REQ-045).
-   * - Del día (fecha de Lima), sin importar el mes: `serviciosHoy` (programados para hoy, sin
-   *   cancelados) y `programadosHoy` (los que de ellos faltan ejecutar).
-   * - De todos los servicios abiertos, sin importar el mes: alertas de vencidos y por vencer,
-   *   para que un vencido de un mes anterior no se oculte.
-   * - `tendencia`: prevalorizado y valorizado de los 6 meses que terminan en el mes elegido (o en el
-   *   actual), REQ-046.
+   * - `tarjetas` (REQ-043): Pendientes respeta el mes; Programados para hoy, Vencen hoy, Vencido
+   *   acumulado y Ejecutados hoy son del día (Lima) y no dependen del mes.
+   * - `porEstado` y `produccion` (REQ-044 y REQ-045): del mes, o de todos los meses sin él.
+   * - `tendencia` (REQ-046): los 6 meses que terminan en el mes elegido (o en el actual).
+   * - `lotes`: los lotes con servicios visibles para el usuario, para el selector.
    */
   async resumen(filtro: FiltroTablero, usuario: UsuarioSesion) {
-    if (filtro.baseId !== undefined) exigirBase(usuario, filtro.baseId);
-
-    const umbrales = await this.parametros.listaNumeros('DIAS_ALERTA_FECHA_LIMITE');
+    const servicios = await this.ambito(filtro, usuario);
     const tolerancia = await this.parametros.numero('TOLERANCIA');
     const hoy = hoyEnLima();
-    const ambito = { AND: [filtroBase(usuario), { baseId: filtro.baseId, anuladoEn: null }] };
-    const rango = filtro.mes ? rangoDeMes(filtro.mes) : null;
-    const delPeriodo = rango ? [...ambito.AND, entreFechas(rango.desde, rango.hasta)] : ambito.AND;
+    const mes = filtro.mes ?? null;
 
     const basesVisibles = await this.prisma.base.findMany({
       where: esGlobal(usuario) ? { activo: true } : { id: { in: usuario.baseIds } },
       select: { id: true, codigo: true, nombre: true },
       orderBy: { codigo: 'asc' },
     });
-
-    const grupos = await this.prisma.servicio.groupBy({
-      by: ['estado'],
-      where: { AND: delPeriodo },
-      _count: { _all: true },
+    const lotes = await this.prisma.loteImportacion.findMany({
+      where: { servicios: { some: { AND: [filtroBase(usuario), { anuladoEn: null }] } } },
+      select: { id: true, codigo: true, creadoEn: true },
+      orderBy: { creadoEn: 'desc' },
     });
+
+    const { tarjetas, abiertosSinFechaLimite } = resumirTarjetas(servicios, { hoy, mes });
+
+    const delPeriodo = servicios.filter((fila) => delMes(fila, mes));
     const porEstado = Object.fromEntries(ESTADOS_SERVICIO.map((e) => [e, 0])) as Record<
       EstadoServicio,
       number
     >;
-    for (const grupo of grupos) porEstado[grupo.estado] = grupo._count._all;
-    const total = Object.values(porEstado).reduce((suma, n) => suma + n, 0);
-
-    // Agenda del día (fecha de Lima): todo lo programado para hoy salvo lo cancelado,
-    // incluido lo que ya se ejecutó. `programadosHoy` es la parte que aún falta ejecutar.
-    const deHoy = [...ambito.AND, { fechaProgramada: aFecha(hoy) }];
-    const serviciosHoy = await this.prisma.servicio.count({
-      where: { AND: [...deHoy, { estado: { not: 'CANCELADO' as const } }] },
-    });
-    const programadosHoy = await this.prisma.servicio.count({
-      where: { AND: [...deHoy, { estado: { in: ESTADOS_POR_EJECUTAR } }] },
-    });
-
-    const abiertos = await this.prisma.servicio.findMany({
-      where: { AND: [...ambito.AND, { estado: { in: ESTADOS_ABIERTOS } }] },
-      select: { fechaLimite: true },
-    });
-    // Los que no tienen fecha límite (REQ-054) no cuentan como vencidos ni por vencer: se informan
-    // aparte para que el analista la complete.
-    const alertas = resumirVencimientos(
-      abiertos.map((servicio) => servicio.fechaLimite),
-      hoy,
-      umbrales,
-    );
+    for (const fila of delPeriodo) porEstado[fila.estado] += 1;
 
     // Producción del período: una columna por base (comparativa) y el total.
-    const delMes = (
-      await this.prisma.servicio.findMany({
-        where: { AND: delPeriodo },
-        select: seleccionProduccion,
-      })
-    ).map(aProduccion);
+    const produccionDelPeriodo = delPeriodo.map(aProduccion);
     const basesDelPanel =
       filtro.baseId === undefined
         ? basesVisibles
@@ -146,38 +159,49 @@ export class TableroService {
     const produccion = {
       porBase: basesDelPanel.map((base) => ({
         base,
-        ...resumirProduccion(delMes.filter((servicio) => servicio.baseId === base.id)),
+        ...resumirProduccion(produccionDelPeriodo.filter((s) => s.baseId === base.id)),
       })),
-      total: resumirProduccion(delMes),
+      total: resumirProduccion(produccionDelPeriodo),
     };
 
-    // Tendencia: los últimos meses hasta el elegido (o el actual).
-    const meses = mesesHasta(filtro.mes ?? mesDe(hoy), MESES_TENDENCIA);
-    const desde = rangoDeMes(meses[0]!).desde;
-    const hasta = rangoDeMes(meses[meses.length - 1]!).hasta;
-    const deLaTendencia = (
-      await this.prisma.servicio.findMany({
-        where: { AND: [...ambito.AND, entreFechas(desde, hasta)] },
-        select: seleccionProduccion,
-      })
-    ).map(aProduccion);
+    // Tendencia: los últimos meses hasta el elegido (o el actual), con el mismo lote y base.
+    const meses = mesesHasta(mes ?? mesDe(hoy), MESES_TENDENCIA);
 
     return {
       fecha: hoy,
-      mes: filtro.mes ?? null,
+      mes,
+      loteId: filtro.loteId ?? null,
       bases: basesVisibles,
-      total,
+      lotes,
+      total: delPeriodo.length,
       porEstado,
-      pendientes: porEstado.PENDIENTE,
-      serviciosHoy,
-      programadosHoy,
-      alertas,
+      tarjetas,
+      abiertosSinFechaLimite,
       produccion,
-      tendencia: tendenciaMensual(deLaTendencia, meses),
+      tendencia: tendenciaMensual(servicios.map(aProduccion), meses),
       toleranciaPorcentaje: tolerancia.toString(),
     };
   }
+
+  /**
+   * Servicios que cuenta una tarjeta del panel (REQ-043), con el mismo filtro que `resumen`.
+   * Ordenados por fecha límite (los sin fecha al final) y código de acta.
+   */
+  async listaDeTarjeta(tarjeta: TarjetaPanel, filtro: FiltroTablero, usuario: UsuarioSesion) {
+    const servicios = await this.ambito(filtro, usuario);
+    const contexto = { hoy: hoyEnLima(), mes: filtro.mes ?? null };
+    const ids = servicios.filter((s) => enTarjeta(tarjeta, s, contexto)).map((s) => s.id);
+    const lista = await this.prisma.servicio.findMany({
+      where: { id: { in: ids } },
+      select: seleccionLista,
+      orderBy: [{ fechaLimite: { sort: 'asc', nulls: 'last' } }, { codigoActa: 'asc' }],
+      take: MAX_LISTA_TARJETA,
+    });
+    return { tarjeta, total: ids.length, servicios: lista };
+  }
 }
+
+const parametroTarjeta = z.enum(TARJETAS_PANEL, 'La tarjeta no existe');
 
 @Controller('tablero')
 export class TableroController {
@@ -189,6 +213,15 @@ export class TableroController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     return this.tablero.resumen(filtro, usuario);
+  }
+
+  @Get('tarjetas/:tarjeta')
+  listaDeTarjeta(
+    @Param('tarjeta', new ZodPipe(parametroTarjeta)) tarjeta: TarjetaPanel,
+    @Query(new ZodPipe(filtroTablero)) filtro: FiltroTablero,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.tablero.listaDeTarjeta(tarjeta, filtro, usuario);
   }
 }
 

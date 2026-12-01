@@ -8,11 +8,14 @@ import { obtenerSesion } from '@/lib/sesion';
 import { crearRouter } from '@/router';
 import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
 
+const cero = { cantidad: 0, montoUsd: '0.00' };
 const TABLERO = {
   fecha: '2026-11-27',
+  mes: null,
+  loteId: null,
   bases: [{ id: 2, codigo: 'CTL', nombre: 'Lima' }],
+  lotes: [],
   total: 0,
-  serviciosHoy: 0,
   porEstado: {
     PENDIENTE: 0,
     PROGRAMADO: 0,
@@ -21,18 +24,15 @@ const TABLERO = {
     OBSERVADO: 0,
     CANCELADO: 0,
   },
-  programadosHoy: 0,
-  alertas: { vencidos: 0, porVencer: 0, sinFechaLimite: 0 },
-  mes: '2026-11',
-  pendientes: 0,
+  tarjetas: { PENDIENTES: 0, PROGRAMADOS_HOY: 0, VENCEN_HOY: 0, VENCIDOS: 0, EJECUTADOS_HOY: 0 },
+  abiertosSinFechaLimite: 0,
   produccion: {
     porBase: [],
     total: {
-      servicios: 0,
-      ejecutados: 0,
-      valorizados: 0,
-      prevalorizadoUsd: '0.00',
-      valorizadoUsd: '0.00',
+      actasCargadas: cero,
+      prevalorizado: cero,
+      ejecutado: cero,
+      valorizado: cero,
       diferenciaPorcentaje: null,
     },
   },
