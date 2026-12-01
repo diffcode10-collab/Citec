@@ -11,7 +11,7 @@ Base (Norte CTN · Lima CTL · Sur CTS)
  └─ Instalación (N° instalación Solgas, razón social, tipo DC/SI/CA, ubigeo, GPS, zona de movilización, contactos)
        └─ Tanque (serie, capacidad gal, tipo: a nivel / elevado / soterrado, año)
 
-ActividadPrincipal (Preventivo, Correctivo, Cambio de válvulas, Rotación, Inspección, Recertificación/Emisiones acústicas, Inyecto asistido…)
+ActividadPrincipal (Cambio de válvulas, Inspección, Inyecto asistido, Mantenimiento correctivo, Mantenimiento preventivo, Recertificación / Emisiones acústicas, Rotación, Otros)
  └─ Escenario (2–4 por actividad; variante de alcance)
        └─ EscenarioPartida (obligatoria?, cantidad sugerida por tanque/capacidad)
 
@@ -70,7 +70,8 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | ManttOne | Plataforma de Solgas donde se registran servicios. Sin integración en Fase 1. |
 | Código de acta | Código que Solgas asigna al servicio y lo identifica (único). Lo trae Solgas; el sistema no lo genera. Ver `03-reglas-de-negocio.md`. |
 | OT | Orden de trabajo de Solgas. No se usa en el sistema desde REQ-051 (28/11/2026). |
-| Actividad principal | Tipo de trabajo asignado por Solgas. |
+| Actividad principal | Tipo de trabajo asignado por Solgas. Recertificación y emisiones acústicas son una sola actividad (REQ-053). |
+| Actividad «Otros» | Actividad principal sin actividades secundarias predeterminadas (ayuda memoria vacía): el analista agrega las líneas a mano y el código de servicio llega en el código de acta (REQ-053). No confundir con los «Otros» fuera del contrato. |
 | Actividad secundaria / partida | Ítem del tarifario (Anexo 2 o no contractual) que compone el servicio. |
 | Escenario | Variante de alcance de una actividad (2–4 por actividad). |
 | Prevalorización PRELIMINAR | Monto estimado antes de ejecutar (versión 1). |
