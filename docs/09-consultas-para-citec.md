@@ -205,9 +205,9 @@ En [PRES1 48:23–56:04] Gerencia pidió ajustes al panel de inicio. Se implemen
 | N.° | Definición usada | Origen | Estado |
 |---|---|---|---|
 | 14.1 | El **mes** de un servicio es el de su **fecha de asignación** (el programa del cliente llega mes a mes). Vencidos y Por vencer cuentan todos los abiertos, sin importar el mes | [PRES1 48:23–48:54] | ⬜ ☐ Correcto · Corrección: ____ |
-| 14.2 | Un servicio está **valorizado** cuando tiene registrado el **monto presentado**, es decir, el acta y el informe ya se cargaron en el sistema del cliente (coincide con la «liquidación» de P10) | [PRES1 49:10–51:37] | ⬜ ☐ Correcto · Corrección: ____ |
+| 14.2 | **Decidido por la jefatura (01/12/2026):** un servicio está **valorizado** cuando su valorización está en estado **FINAL** (monto final: lo que realmente se gastó). Antes se usaba el monto presentado | [PRES1 49:10–51:37] | ✅ |
 | 14.3 | ¿Qué es «**certificado**»? Se mencionó como posible indicador, pero no se definió | [PRES1 50:01] | ⬜ Pendiente: ____ |
-| 14.4 | **Ingreso por base**: prevalorizado = monto preliminar de los servicios ejecutados; valorizado = monto presentado. Montos en USD sin IGV | [PRES1 51:11–52:19] | ⬜ ☐ Correcto · Corrección: ____ |
+| 14.4 | **Decidido por la jefatura (01/12/2026):** el panel se filtra por **lote importado** (el mes es secundario). Actas cargadas = importadas de Solgas; prevalorizado = con PRELIMINAR (monto preliminar); ejecutado = culminados, y su ingreso suma el monto final o, si no hay, el preliminar. Montos en USD sin IGV | [PRES1 51:11–52:19] | ✅ |
 | 14.5 | La **diferencia** entre valorizado y prevalorizado se compara con la tolerancia de Parámetros (10 %) | [PRES1 52:12–52:14] | ⬜ ☐ Correcto · Corrección: ____ |
 | 14.6 | **Horas trabajadas** (REQ-047, en espera): ¿se mide la **duración** del servicio (inicio real a culminación) o las **horas-hombre** (personas × horas)? | [PRES1 52:39–53:35] | ⬜ Pendiente: ____ |
 

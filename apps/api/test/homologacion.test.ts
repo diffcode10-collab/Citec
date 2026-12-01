@@ -390,6 +390,7 @@ describe('Homologación (REQ-056)', () => {
     await get(`/servicios/${servicio.id}/valorizacion`, soma).expect(403);
     await get(`/servicios/${servicio.id}/adicionales`, soma).expect(403);
     await get('/tablero', soma).expect(403);
+    await get('/tablero/tarjetas/PENDIENTES', soma).expect(403);
     await get('/reportes', soma).expect(403);
     await get('/partidas', soma).expect(403);
     await get('/materiales', soma).expect(403);
