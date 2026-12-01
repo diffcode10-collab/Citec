@@ -209,7 +209,7 @@ En [PRES1 48:23–56:04] Gerencia pidió ajustes al panel de inicio. Se implemen
 | 14.3 | ¿Qué es «**certificado**»? Se mencionó como posible indicador, pero no se definió | [PRES1 50:01] | ⬜ Pendiente: ____ |
 | 14.4 | **Decidido por la jefatura (01/12/2026):** el panel se filtra por **lote importado** (el mes es secundario). Actas cargadas = importadas de Solgas; prevalorizado = con PRELIMINAR (monto preliminar); ejecutado = culminados, y su ingreso suma el monto final o, si no hay, el preliminar. Montos en USD sin IGV | [PRES1 51:11–52:19] | ✅ |
 | 14.5 | La **diferencia** entre valorizado y prevalorizado se compara con la tolerancia de Parámetros (10 %) | [PRES1 52:12–52:14] | ⬜ ☐ Correcto · Corrección: ____ |
-| 14.6 | **Horas trabajadas** (REQ-047, en espera): ¿se mide la **duración** del servicio (inicio real a culminación) o las **horas-hombre** (personas × horas)? | [PRES1 52:39–53:35] | ⬜ Pendiente: ____ |
+| 14.6 | **Decidido por la jefatura (01/12/2026):** las **horas trabajadas** son las **horas ejecutadas registradas día a día** (REQ-058), comparadas con las **estimadas al programar** (REQ-057). El panel muestra el total del filtro y, por actividad principal, el promedio real frente al estimado por servicio; las **horas-hombre** (personas × horas) se informan aparte | [PRES1 52:39–53:35] | ✅ |
 
 ---
 

@@ -42,7 +42,7 @@ Observaciones de Gerencia en la primera presentación del sistema. Se agregaron 
 | REQ-044 Indicadores | Implementado | En cantidad y USD sin IGV: **actas cargadas** (importadas, con lote), **prevalorizado** (con PRELIMINAR, monto preliminar), **ejecutado** (culminados) y **valorizado** (con valorización FINAL, monto final). Actas y ejecutado suman el monto de referencia: el final o, si no hay, el preliminar |
 | REQ-045 Comparativa por base | Implementado | Una columna por base y el total: actas cargadas, prevalorizado, ejecutados con su ingreso, valorizado y diferencia. Respeta el lote y las bases del usuario |
 | REQ-046 Prevalorizado vs. valorizado | Implementado | Gráfico de los últimos 6 meses y diferencia % resaltada si supera la tolerancia de Parámetros |
-| REQ-047 Horas trabajadas | **En espera** | Falta que CITEC defina si se mide la duración o las horas-hombre (`docs/09`, P14.6) |
+| REQ-047 Horas trabajadas | Implementado | Bloque «Horas trabajadas» del panel, con el lote, el mes y la base. **Ejecutadas**: suma de las horas de los días ejecutados (registro diario); **estimadas**: días del plan vigente (sin reprogramados ni anulados); **horas-hombre**: personas × horas registradas. Por actividad principal, promedio real frente al estimado por servicio y desviación %, solo de los servicios que terminaron su plan. Cálculo en `resumirHoras` (`@citec/shared`); `GET /tablero` devuelve `horas` |
 | REQ-048 Buscar instalación por razón social | **En espera** | Postergado por decisión del equipo |
 | REQ-049 Etiquetas del Gantt | Implementado | La barra muestra hora y duración, N.° de instalación, razón social y distintivos con texto (Vencido, retraso, Homolog.) |
 

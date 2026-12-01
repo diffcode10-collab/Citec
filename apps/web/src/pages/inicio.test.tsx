@@ -32,6 +32,38 @@ const TENDENCIA = ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-
   (mes, i) => ({ mes, prevalorizadoUsd: `${(i + 1) * 100}.00`, valorizadoUsd: `${i * 100}.00` }),
 );
 
+/** Horas trabajadas (REQ-047), como las calcula `resumirHoras` en el servidor. */
+const HORAS = {
+  horasEjecutadas: '41.50',
+  horasEstimadas: '50.00',
+  horasHombre: '83.00',
+  serviciosConHoras: 4,
+  porActividad: [
+    {
+      actividad: { id: 1, codigo: 'MANT', nombre: 'Mantenimiento de tanque' },
+      servicios: 3,
+      horasEjecutadas: '29.50',
+      horasEstimadas: '32.00',
+      horasHombre: '59.00',
+      comparables: 2,
+      promedioEstimadas: '12.00',
+      promedioEjecutadas: '12.25',
+      desviacionPorcentaje: '2.08',
+    },
+    {
+      actividad: { id: 2, codigo: 'PRU', nombre: 'Prueba hidrostática' },
+      servicios: 1,
+      horasEjecutadas: '12.00',
+      horasEstimadas: '18.00',
+      horasHombre: '24.00',
+      comparables: 0,
+      promedioEstimadas: null,
+      promedioEjecutadas: null,
+      desviacionPorcentaje: null,
+    },
+  ],
+};
+
 /** Tablero con las tres bases (lo que ve Gerencia / Coordinación). Conteos distintos entre sí. */
 const TABLERO_TODAS = {
   fecha: '2026-12-01',
@@ -89,6 +121,7 @@ const TABLERO_TODAS = {
     }),
   },
   tendencia: TENDENCIA,
+  horas: HORAS,
   toleranciaPorcentaje: '10',
 };
 
@@ -301,6 +334,71 @@ describe('Panel de inicio', () => {
       figura.getByRole('rowheader', { name: 'Noviembre de 2026' }).closest('tr'),
     ).toHaveTextContent('USD 600.00USD 500.00');
     expect(figura.getAllByRole('row')).toHaveLength(7); // encabezado + 6 meses
+  });
+
+  it('muestra las horas ejecutadas y, por actividad, el promedio real frente al estimado', async () => {
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS);
+
+    const seccion = within(await screen.findByRole('region', { name: 'Horas trabajadas' }));
+    const cifra = (titulo: string) =>
+      seccion.getByText(titulo, { selector: 'span' }).closest('div')?.textContent;
+    expect(cifra('Horas ejecutadas')).toContain('41.5 h');
+    expect(cifra('Horas ejecutadas')).toContain('Registro diario de 4 servicios');
+    expect(cifra('Horas estimadas')).toContain('50 h');
+    expect(cifra('Horas-hombre')).toContain('83 h');
+    expect(cifra('Horas-hombre')).toContain('Personas × horas');
+
+    const tabla = within(
+      seccion.getByRole('region', { name: 'Promedio por servicio, por actividad principal' }),
+    );
+    expect(tabla.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
+      'Actividad',
+      'Terminados',
+      'Estimado',
+      'Real',
+      'Desviación',
+      'Real frente a estimado',
+    ]);
+    const celdas = (actividad: string) =>
+      Array.from(
+        tabla
+          .getByRole('rowheader', { name: new RegExp(`^${actividad}`) })
+          .closest('tr')!
+          .querySelectorAll('td'),
+      ).map((td) => td.textContent);
+    expect(tabla.getByRole('rowheader', { name: /^Mantenimiento de tanque/ })).toHaveTextContent(
+      '29.5 h ejecutadas · 3 servicios',
+    );
+    expect(celdas('Mantenimiento de tanque').slice(0, 4)).toEqual([
+      '2',
+      '12 h',
+      '12.25 h',
+      '+2.08 %',
+    ]);
+    // Sin servicios terminados no hay promedio que comparar.
+    expect(celdas('Prueba hidrostática').slice(0, 4)).toEqual(['0', '—', '—', '—']);
+  });
+
+  it('las horas sin datos lo dicen en lugar de mostrar una tabla vacía', async () => {
+    abrir(
+      { ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' },
+      {
+        ...TABLERO_TODAS,
+        horas: {
+          horasEjecutadas: '0.00',
+          horasEstimadas: '0.00',
+          horasHombre: '0.00',
+          serviciosConHoras: 0,
+          porActividad: [],
+        },
+      },
+    );
+
+    const seccion = within(await screen.findByRole('region', { name: 'Horas trabajadas' }));
+    expect(
+      seccion.getByText('Aún no hay horas programadas ni registradas con este filtro.'),
+    ).toBeVisible();
+    expect(seccion.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('dibuja el gráfico de servicios por estado con el conteo de cada estado', async () => {

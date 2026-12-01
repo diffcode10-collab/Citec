@@ -37,6 +37,13 @@ const TABLERO = {
     },
   },
   tendencia: [],
+  horas: {
+    horasEjecutadas: '0.00',
+    horasEstimadas: '0.00',
+    horasHombre: '0.00',
+    serviciosConHoras: 0,
+    porActividad: [],
+  },
   toleranciaPorcentaje: '10',
 };
 
