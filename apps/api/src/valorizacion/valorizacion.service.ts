@@ -7,6 +7,9 @@ import {
 import {
   calcularDiferencias,
   calcularValorizacion,
+  descripcionLineaGasto,
+  planificarIncorporacion,
+  planVacio,
   precioDesdeCosto,
   superaTolerancia,
   type LineaEntrada,
@@ -89,8 +92,13 @@ const seleccionLinea = {
   cobrable: true,
   aplicaRecargo: true,
   realizada: true,
+  gastoDiaId: true,
   costoUsd: true,
   ingresoUsd: true,
+  // REQ-058: de qué día del registro diario sale la línea (distintivo «Registro diario · Día n»).
+  gastoDia: {
+    select: { id: true, anuladoEn: true, dia: { select: { id: true, numero: true, fecha: true } } },
+  },
 } as const satisfies Prisma.LineaValorizacionSelect;
 
 type LineaLeida = Prisma.LineaValorizacionGetPayload<{ select: typeof seleccionLinea }>;
@@ -394,6 +402,12 @@ export class ValorizacionService {
     return this.prisma.$transaction(async (tx) => {
       await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
       const antes = await this.lineaDeVersion(tx, versionId, lineaId);
+      if (antes.gastoDiaId !== null) {
+        // Volvería a entrar con la próxima incorporación: el gasto se anula en su día.
+        throw new ConflictException(
+          'La línea viene del registro diario: anula el gasto en la pestaña Ejecución (queda como no realizada)',
+        );
+      }
       await tx.lineaValorizacion.delete({ where: { id: lineaId } });
       await this.recalcular(tx, versionId);
       await this.bitacora.registrar(
@@ -454,150 +468,320 @@ export class ValorizacionService {
    * La versión cerrada no se toca: la PRELIMINAR nunca se modifica.
    */
   async nuevaVersion(servicioId: number, autor: UsuarioSesion) {
-    return this.prisma.$transaction(async (tx) => {
-      const servicio = await this.servicioConPermiso(tx, servicioId, autor);
-      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
-      const versiones = await tx.versionValorizacion.findMany({
-        where: { servicioId },
-        orderBy: { numero: 'desc' },
-        select: { id: true, numero: true, estado: true },
+    return this.prisma.$transaction((tx) => this.abrirVersionEnTx(tx, servicioId, autor));
+  }
+
+  /**
+   * Igual que `nuevaVersion`, dentro de una transacción ya abierta. Además de la copia y los
+   * adicionales, incorpora el registro diario (REQ-058): los gastos de los días cerrados que aún
+   * no están en ninguna versión.
+   */
+  async abrirVersionEnTx(tx: Tx, servicioId: number, autor: UsuarioSesion) {
+    const servicio = await this.servicioConPermiso(tx, servicioId, autor);
+    if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+    const versiones = await tx.versionValorizacion.findMany({
+      where: { servicioId },
+      orderBy: { numero: 'desc' },
+      select: { id: true, numero: true, estado: true },
+    });
+    if (!versiones.some((v) => v.estado === 'PRELIMINAR')) {
+      throw new ConflictException(
+        'Primero cierra la prevalorización como PRELIMINAR; luego se abre la versión nueva',
+      );
+    }
+    const abierta = versiones.find((v) => ESTADOS_ABIERTOS.includes(v.estado));
+    if (abierta) {
+      throw new ConflictException(
+        `Ya hay una versión abierta (v${abierta.numero}, ${abierta.estado}); termínala antes de abrir otra`,
+      );
+    }
+    if (servicio.montoPresentado !== null) {
+      throw new ConflictException(
+        'El servicio ya tiene monto presentado; la valorización final no se puede reabrir',
+      );
+    }
+    const base = versiones.find((v) => ESTADOS_CERRADOS.includes(v.estado))!;
+    const origen = await tx.versionValorizacion.findUniqueOrThrow({
+      where: { id: base.id },
+      select: {
+        numeroCotizacion: true,
+        tipoCambio: true,
+        fechaTipoCambio: true,
+        factorRentabilidad: true,
+        recargoPorcentaje: true,
+        igvPorcentaje: true,
+        lineas: { select: seleccionLinea, orderBy: [{ orden: 'asc' }, { id: 'asc' }] },
+      },
+    });
+    const numero = versiones[0]!.numero + 1;
+    const version = await tx.versionValorizacion.create({
+      data: {
+        servicioId,
+        numero,
+        estado: 'EN_ACTUALIZACION',
+        numeroCotizacion: origen.numeroCotizacion,
+        tipoCambio: origen.tipoCambio,
+        fechaTipoCambio: origen.fechaTipoCambio,
+        factorRentabilidad: origen.factorRentabilidad,
+        recargoPorcentaje: origen.recargoPorcentaje,
+        igvPorcentaje: origen.igvPorcentaje,
+        creadoPorId: autor.id,
+      },
+      select: { id: true },
+    });
+
+    // Copia fiel de las líneas: mismos precios, costos y moneda (valores congelados).
+    if (origen.lineas.length > 0) {
+      await tx.lineaValorizacion.createMany({
+        data: origen.lineas.map((l, i) => ({
+          versionId: version.id,
+          seccion: l.seccion,
+          origen: l.origen,
+          orden: i,
+          partidaId: l.partidaId,
+          materialId: l.materialId,
+          perfilId: l.perfilId,
+          tipoOtroId: l.tipoOtroId,
+          descripcion: l.descripcion,
+          unidad: l.unidad,
+          cantidad: l.cantidad,
+          moneda: l.moneda,
+          costoUnitario: l.costoUnitario,
+          precioUnitario: l.precioUnitario,
+          montoPropuesto: l.montoPropuesto,
+          cobrable: l.cobrable,
+          aplicaRecargo: l.aplicaRecargo,
+          realizada: l.realizada,
+          gastoDiaId: l.gastoDiaId,
+          costoUsd: l.costoUsd,
+          ingresoUsd: l.ingresoUsd,
+        })),
       });
-      if (!versiones.some((v) => v.estado === 'PRELIMINAR')) {
-        throw new ConflictException(
-          'Primero cierra la prevalorización como PRELIMINAR; luego se abre la versión nueva',
-        );
-      }
-      const abierta = versiones.find((v) => ESTADOS_ABIERTOS.includes(v.estado));
-      if (abierta) {
-        throw new ConflictException(
-          `Ya hay una versión abierta (v${abierta.numero}, ${abierta.estado}); termínala antes de abrir otra`,
-        );
-      }
-      if (servicio.montoPresentado !== null) {
-        throw new ConflictException(
-          'El servicio ya tiene monto presentado; la valorización final no se puede reabrir',
-        );
-      }
-      const base = versiones.find((v) => ESTADOS_CERRADOS.includes(v.estado))!;
-      const origen = await tx.versionValorizacion.findUniqueOrThrow({
-        where: { id: base.id },
+    }
+
+    const incluidos = await this.adicionalesIncluidos(tx, servicioId);
+    const adicionales = (
+      await tx.adicional.findMany({
+        where: { servicioId, estado: 'AUTORIZADO', anuladoEn: null },
+        orderBy: { id: 'asc' },
         select: {
-          numeroCotizacion: true,
-          tipoCambio: true,
-          fechaTipoCambio: true,
-          factorRentabilidad: true,
-          recargoPorcentaje: true,
-          igvPorcentaje: true,
-          lineas: { select: seleccionLinea, orderBy: [{ orden: 'asc' }, { id: 'asc' }] },
+          id: true,
+          partidaId: true,
+          descripcion: true,
+          cantidad: true,
+          montoUsd: true,
+          partida: { select: { unidad: true } },
         },
+      })
+    ).filter((a) => !incluidos.has(a.id));
+    if (adicionales.length > 0) {
+      await tx.lineaValorizacion.createMany({
+        data: adicionales.map((a, i) => {
+          // `montoUsd` es el monto total autorizado: precio unitario = monto / cantidad.
+          const cantidad = D(a.cantidad).gt(0) ? D(a.cantidad) : new Prisma.Decimal(1);
+          return {
+            versionId: version.id,
+            seccion: a.partidaId ? SeccionLinea.ACTIVIDAD_SECUNDARIA : SeccionLinea.OTRO,
+            origen: OrigenLinea.ADICIONAL,
+            orden: origen.lineas.length + i,
+            partidaId: a.partidaId,
+            descripcion: `${prefijoAdicional(a.id)}${a.descripcion}`.slice(0, 400),
+            unidad: a.partida?.unidad ?? null,
+            cantidad,
+            moneda: Moneda.USD,
+            costoUnitario: new Prisma.Decimal(0),
+            precioUnitario: D(a.montoUsd)
+              .div(cantidad)
+              .toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP),
+            cobrable: true,
+            aplicaRecargo: false,
+          };
+        }),
       });
-      const numero = versiones[0]!.numero + 1;
-      const version = await tx.versionValorizacion.create({
-        data: {
+    }
+
+    const totales = await this.recalcular(tx, version.id);
+    await this.bitacora.registrar(
+      {
+        entidad: 'VersionValorizacion',
+        entidadId: version.id,
+        accion: 'CREAR',
+        despues: {
           servicioId,
           numero,
           estado: 'EN_ACTUALIZACION',
-          numeroCotizacion: origen.numeroCotizacion,
-          tipoCambio: origen.tipoCambio,
-          fechaTipoCambio: origen.fechaTipoCambio,
-          factorRentabilidad: origen.factorRentabilidad,
-          recargoPorcentaje: origen.recargoPorcentaje,
-          igvPorcentaje: origen.igvPorcentaje,
-          creadoPorId: autor.id,
+          copiaDeVersionId: base.id,
+          lineasCopiadas: origen.lineas.length,
+          adicionalesIncluidos: adicionales.map((a) => a.id),
+          ingresoUsd: totales.ingresoUsd,
         },
-        select: { id: true },
-      });
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    await this.incorporarRegistroDiarioEnTx(tx, version.id, autor);
+    return this.leerVersion(tx, version.id);
+  }
 
-      // Copia fiel de las líneas: mismos precios, costos y moneda (valores congelados).
-      if (origen.lineas.length > 0) {
-        await tx.lineaValorizacion.createMany({
-          data: origen.lineas.map((l, i) => ({
-            versionId: version.id,
-            seccion: l.seccion,
-            origen: l.origen,
-            orden: i,
-            partidaId: l.partidaId,
-            materialId: l.materialId,
-            perfilId: l.perfilId,
-            tipoOtroId: l.tipoOtroId,
-            descripcion: l.descripcion,
-            unidad: l.unidad,
-            cantidad: l.cantidad,
-            moneda: l.moneda,
-            costoUnitario: l.costoUnitario,
-            precioUnitario: l.precioUnitario,
-            montoPropuesto: l.montoPropuesto,
-            cobrable: l.cobrable,
-            aplicaRecargo: l.aplicaRecargo,
-            realizada: l.realizada,
-            costoUsd: l.costoUsd,
-            ingresoUsd: l.ingresoUsd,
-          })),
-        });
-      }
+  // ───────────── Registro diario (REQ-058) ─────────────
 
-      const incluidos = await this.adicionalesIncluidos(tx, servicioId);
-      const adicionales = (
-        await tx.adicional.findMany({
-          where: { servicioId, estado: 'AUTORIZADO', anuladoEn: null },
-          orderBy: { id: 'asc' },
-          select: {
-            id: true,
-            partidaId: true,
-            descripcion: true,
-            cantidad: true,
-            montoUsd: true,
-            partida: { select: { unidad: true } },
-          },
-        })
-      ).filter((a) => !incluidos.has(a.id));
-      if (adicionales.length > 0) {
-        await tx.lineaValorizacion.createMany({
-          data: adicionales.map((a, i) => {
-            // `montoUsd` es el monto total autorizado: precio unitario = monto / cantidad.
-            const cantidad = D(a.cantidad).gt(0) ? D(a.cantidad) : new Prisma.Decimal(1);
-            return {
-              versionId: version.id,
-              seccion: a.partidaId ? SeccionLinea.ACTIVIDAD_SECUNDARIA : SeccionLinea.OTRO,
-              origen: OrigenLinea.ADICIONAL,
-              orden: origen.lineas.length + i,
-              partidaId: a.partidaId,
-              descripcion: `${prefijoAdicional(a.id)}${a.descripcion}`.slice(0, 400),
-              unidad: a.partida?.unidad ?? null,
-              cantidad,
-              moneda: Moneda.USD,
-              costoUnitario: new Prisma.Decimal(0),
-              precioUnitario: D(a.montoUsd)
-                .div(cantidad)
-                .toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP),
-              cobrable: true,
-              aplicaRecargo: false,
-            };
-          }),
-        });
-      }
-
-      const totales = await this.recalcular(tx, version.id);
-      await this.bitacora.registrar(
-        {
-          entidad: 'VersionValorizacion',
-          entidadId: version.id,
-          accion: 'CREAR',
-          despues: {
-            servicioId,
-            numero,
-            estado: 'EN_ACTUALIZACION',
-            copiaDeVersionId: base.id,
-            lineasCopiadas: origen.lineas.length,
-            adicionalesIncluidos: adicionales.map((a) => a.id),
-            ingresoUsd: totales.ingresoUsd,
-          },
-          usuarioId: autor.id,
-        },
-        tx,
-      );
-      return this.leerVersion(tx, version.id);
+  /**
+   * Lleva el registro diario a la valorización (al cerrar un día, o al registrar o anular un
+   * gasto de un día ya cerrado):
+   * - versión abierta (EN_ACTUALIZACION u OBSERVADA): se incorpora ahí;
+   * - última versión PRELIMINAR y hay gastos por incorporar: se abre la siguiente versión (con
+   *   la misma lógica de «nueva versión»), que los incorpora;
+   * - BORRADOR, POR_VALIDAR o FINAL: no se toca; entra en la siguiente versión.
+   * La PRELIMINAR nunca se modifica. Devuelve la versión que cambió (o `null`).
+   */
+  async alimentarRegistroDiarioEnTx(tx: Tx, servicioId: number, autor: UsuarioSesion) {
+    const ultima = await tx.versionValorizacion.findFirst({
+      where: { servicioId },
+      orderBy: { numero: 'desc' },
+      select: { id: true, estado: true, servicio: { select: { montoPresentado: true } } },
     });
+    if (!ultima) return null;
+    if (ESTADOS_ACTUALIZACION.includes(ultima.estado)) {
+      const cambio = await this.incorporarRegistroDiarioEnTx(tx, ultima.id, autor);
+      return cambio ? { ...cambio, versionNueva: false } : null;
+    }
+    if (ultima.estado !== 'PRELIMINAR' || ultima.servicio.montoPresentado !== null) return null;
+    const porIncorporar = await tx.gastoDia.count({
+      where: {
+        anuladoEn: null,
+        dia: { servicioId, estado: 'EJECUTADO' },
+        lineas: { none: {} },
+      },
+    });
+    if (porIncorporar === 0) return null;
+    const version = await this.abrirVersionEnTx(tx, servicioId, autor);
+    const agregadas = version.lineas.filter((l) => l.origen === OrigenLinea.REGISTRO_DIARIO).length;
+    return {
+      versionId: version.id,
+      numero: version.numero,
+      estado: version.estado,
+      agregadas,
+      versionNueva: true,
+    };
+  }
+
+  /**
+   * Incorpora el registro diario a una versión abierta (EN_ACTUALIZACION u OBSERVADA). Es
+   * idempotente (ver `planificarIncorporacion`): agrega como líneas REGISTRO_DIARIO los gastos de
+   * días cerrados que no están en ninguna versión, deja no realizadas las líneas de gastos
+   * anulados y, cuando entran las primeras horas-hombre o movilización reales, las estimadas de
+   * B.1 / B.2. El precio es costo × factor de la versión. En otro estado no hace nada.
+   */
+  async incorporarRegistroDiarioEnTx(tx: Tx, versionId: number, autor: UsuarioSesion) {
+    const version = await tx.versionValorizacion.findUniqueOrThrow({
+      where: { id: versionId },
+      select: {
+        id: true,
+        numero: true,
+        estado: true,
+        servicioId: true,
+        factorRentabilidad: true,
+        fechaTipoCambio: true,
+      },
+    });
+    if (!ESTADOS_ACTUALIZACION.includes(version.estado)) return null;
+
+    // Consultas en serie: una transacción usa una sola conexión.
+    const lineas = await tx.lineaValorizacion.findMany({
+      where: { versionId },
+      select: { id: true, seccion: true, origen: true, gastoDiaId: true, realizada: true },
+    });
+    const gastos = await tx.gastoDia.findMany({
+      where: { dia: { servicioId: version.servicioId, estado: 'EJECUTADO' } },
+      orderBy: [{ dia: { fecha: 'asc' } }, { id: 'asc' }],
+      select: {
+        id: true,
+        seccion: true,
+        perfilId: true,
+        materialId: true,
+        tipoOtroId: true,
+        descripcion: true,
+        unidad: true,
+        cantidad: true,
+        moneda: true,
+        costoUnitario: true,
+        cobrable: true,
+        anuladoEn: true,
+        dia: { select: { numero: true, fecha: true } },
+      },
+    });
+    const incluidas = await tx.lineaValorizacion.findMany({
+      where: { gastoDiaId: { not: null }, version: { servicioId: version.servicioId } },
+      select: { gastoDiaId: true },
+    });
+    const plan = planificarIncorporacion(
+      lineas,
+      gastos.map((g) => ({ id: g.id, seccion: g.seccion, anulado: g.anuladoEn !== null })),
+      new Set(incluidas.map((l) => l.gastoDiaId!)),
+    );
+    if (planVacio(plan)) return null;
+
+    const porId = new Map(gastos.map((g) => [g.id, g]));
+    let orden = await this.siguienteOrden(tx, versionId);
+    for (const gastoId of plan.agregar) {
+      const g = porId.get(gastoId)!;
+      const descripcion = descripcionLineaGasto(g.dia.numero, g.dia.fecha, g.descripcion);
+      // Mismo cálculo que una línea no contractual: precio = costo × factor de la versión.
+      const precio = await this.resolverPrecio(tx, version, {
+        seccion: g.seccion,
+        descripcion,
+        unidad: g.unidad,
+        cantidad: D(g.cantidad),
+        costoUnitario: D(g.costoUnitario),
+        moneda: g.moneda,
+      });
+      await tx.lineaValorizacion.create({
+        data: {
+          versionId,
+          seccion: g.seccion,
+          origen: OrigenLinea.REGISTRO_DIARIO,
+          orden: orden++,
+          gastoDiaId: g.id,
+          perfilId: g.perfilId,
+          materialId: g.materialId,
+          tipoOtroId: g.tipoOtroId,
+          descripcion,
+          cantidad: g.cantidad,
+          ...precio,
+          cobrable: g.cobrable,
+          aplicaRecargo: g.seccion === SeccionLinea.MANO_OBRA,
+        },
+      });
+    }
+    const noRealizadas = [...plan.anularLineas, ...plan.estimadasNoRealizadas];
+    if (noRealizadas.length > 0) {
+      await tx.lineaValorizacion.updateMany({
+        where: { id: { in: noRealizadas }, versionId },
+        data: { realizada: false },
+      });
+    }
+    const totales = await this.recalcular(tx, versionId);
+    await this.bitacora.registrar(
+      {
+        entidad: 'VersionValorizacion',
+        entidadId: versionId,
+        accion: 'REGISTRO_DIARIO_INCORPORADO',
+        despues: {
+          gastosAgregados: plan.agregar,
+          lineasDeGastosAnulados: plan.anularLineas,
+          estimadasNoRealizadas: plan.estimadasNoRealizadas,
+          ingresoUsd: totales.ingresoUsd,
+        },
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    return {
+      versionId,
+      numero: version.numero,
+      estado: version.estado,
+      agregadas: plan.agregar.length,
+    };
   }
 
   /**
@@ -613,6 +797,9 @@ export class ValorizacionService {
     return this.prisma.$transaction(async (tx) => {
       await this.versionEnEstado(tx, versionId, autor, ESTADOS_ACTUALIZACION);
       const antes = await this.lineaDeVersion(tx, versionId, lineaId);
+      if (realizada && antes.gastoDia?.anuladoEn) {
+        throw new ConflictException('El gasto del registro diario está anulado: no se realizó');
+      }
       await tx.lineaValorizacion.update({ where: { id: lineaId }, data: { realizada } });
       await this.recalcular(tx, versionId);
       await this.bitacora.registrar(
@@ -637,6 +824,20 @@ export class ValorizacionService {
   async enviarValidacion(versionId: number, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_ACTUALIZACION);
+      // REQ-058: la valorización se arma con lo registrado en los días; no se envía con días
+      // por trabajar.
+      const pendientes = await tx.servicioDia.findMany({
+        where: { servicioId: version.servicioId, estado: { in: ['PROGRAMADO', 'EN_CURSO'] } },
+        orderBy: { fecha: 'asc' },
+        select: { numero: true },
+      });
+      if (pendientes.length > 0) {
+        throw new ConflictException(
+          `Quedan ${pendientes.length} día(s) por trabajar (día ${pendientes.map((d) => d.numero).join(', ')}): ` +
+            'ciérralos en la pestaña Ejecución antes de enviar la valorización a validación',
+        );
+      }
+      await this.incorporarRegistroDiarioEnTx(tx, versionId, autor);
       const lineas = await tx.lineaValorizacion.findMany({
         where: { versionId },
         select: { descripcion: true, seccion: true, costoUnitario: true, realizada: true },
@@ -828,6 +1029,7 @@ export class ValorizacionService {
       precioUnitario: l.precioUnitario,
       cobrable: l.cobrable,
       realizada: l.realizada,
+      gastoDia: l.gastoDia,
       costoUsd: l.costoUsd,
       ingresoUsd: l.ingresoUsd,
     });

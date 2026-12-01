@@ -54,7 +54,7 @@ type AnularArchivo = z.infer<typeof anularArchivo>;
 
 /** Multer responde en inglés cuando el archivo supera el límite: se traduce. */
 @Catch(PayloadTooLargeException)
-class ArchivoGrandeFilter implements ExceptionFilter {
+export class ArchivoGrandeFilter implements ExceptionFilter {
   catch(_error: PayloadTooLargeException, host: ArgumentsHost) {
     host.switchToHttp().getResponse<Response>().status(HttpStatus.PAYLOAD_TOO_LARGE).json({
       statusCode: HttpStatus.PAYLOAD_TOO_LARGE,

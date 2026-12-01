@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { TIPO_XLSX } from '../comun/excel.js';
-import { UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { Roles, ROLES_CON_MONTOS, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { fechaDia } from '../tarifario/utiles.js';
 import { DocumentosService } from './documentos.service.js';
@@ -35,6 +35,7 @@ export class DocumentosController {
 
   /** REQ-021: PDF de la prevalorización («Ficha de control operativo»). */
   @Get('valorizaciones/:versionId/pdf')
+  @Roles(...ROLES_CON_MONTOS) // el SOMA no ve montos (REQ-056)
   async pdfPrevalorizacion(
     @Param('versionId', ParseIntPipe) versionId: number,
     @UsuarioActual() usuario: UsuarioSesion,
@@ -46,6 +47,7 @@ export class DocumentosController {
 
   /** REQ-021: Excel de la prevalorización, con la misma estructura y totales que el PDF. */
   @Get('valorizaciones/:versionId/excel')
+  @Roles(...ROLES_CON_MONTOS)
   async excelPrevalorizacion(
     @Param('versionId', ParseIntPipe) versionId: number,
     @UsuarioActual() usuario: UsuarioSesion,

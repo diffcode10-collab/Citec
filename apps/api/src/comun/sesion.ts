@@ -45,6 +45,27 @@ export const ROLES_OPERACION: Rol[] = [
   Rol.ANALISTA,
 ];
 
+/**
+ * Roles que ven montos (valorizaciones, tarifas, costos, reportes y tablero). El SOMA solo
+ * gestiona la homologación: no ve dinero (REQ-056).
+ */
+export const ROLES_CON_MONTOS: Rol[] = Object.values(Rol).filter((rol) => rol !== Rol.SOMA);
+
+/** Roles que ven el módulo de Homologación (REQ-056). */
+export const ROLES_HOMOLOGACION: Rol[] = [
+  Rol.GERENCIA,
+  Rol.COORDINACION,
+  Rol.SUPERVISOR,
+  Rol.ANALISTA,
+  Rol.SOMA,
+];
+
+/** Roles que cambian el estado de la homologación y subsanan sus requisitos. */
+export const ROLES_GESTION_HOMOLOGACION: Rol[] = [Rol.GERENCIA, Rol.COORDINACION, Rol.SOMA];
+
+/** Roles que registran, corrigen y anulan los requisitos de homologación (el analista). */
+export const ROLES_REQUISITOS_HOMOLOGACION: Rol[] = ROLES_OPERACION;
+
 export function esGlobal(usuario: UsuarioSesion): boolean {
   return ROLES_GLOBALES.includes(usuario.rol);
 }

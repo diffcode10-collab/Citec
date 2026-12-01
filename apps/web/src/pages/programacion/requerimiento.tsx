@@ -118,7 +118,7 @@ function FilaMaterial({
                       Base
                     </th>
                     <th scope="col" className="px-2 py-1 text-left font-medium">
-                      Fecha programada
+                      Días programados
                     </th>
                     <th scope="col" className="px-2 py-1 text-left font-medium">
                       Versión
@@ -148,7 +148,10 @@ function FilaMaterial({
                       </td>
                       <td className="px-2 py-1">{servicio.base}</td>
                       <td className="cifras px-2 py-1">
-                        {formatearFecha(servicio.fechaProgramada)}
+                        {/* REQ-057: los días del servicio dentro del rango. */}
+                        {servicio.dias?.length
+                          ? servicio.dias.map((dia) => formatearFecha(dia)).join(', ')
+                          : formatearFecha(servicio.fechaProgramada)}
                       </td>
                       <td className="cifras px-2 py-1">v{servicio.versionNumero}</td>
                       <td className="cifras px-2 py-1 text-right">

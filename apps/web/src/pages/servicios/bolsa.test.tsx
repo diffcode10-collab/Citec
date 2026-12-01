@@ -1,11 +1,12 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
 import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
+import { completarProgramacion, DISPONIBILIDAD_SIMULADA } from '@/test/programar';
 
 // Valores ficticios.
 const BASES = [{ id: 1, codigo: 'CTL', nombre: 'Base Central' }];
@@ -32,9 +33,10 @@ const BOLSA = {
       codigoActa: 'ACTA-CTL-12345678',
       estado: 'PENDIENTE',
       fechaAsignacion: '2026-03-01T00:00:00.000Z',
-      fechaLimite: '2026-12-31T00:00:00.000Z',
+      // Lejana: así los días de prueba (2099) quedan dentro del plazo al programar (REQ-057).
+      fechaLimite: '2099-12-31T00:00:00.000Z',
       requiereHomologacion: true,
-      estadoHomologacion: 'EN_TRAMITE',
+      estadoHomologacion: 'CONCLUIDO',
       reprogramaciones: 0,
       cuadrillaId: null,
       fechaProgramada: null,
@@ -63,6 +65,7 @@ function abrir(
     'GET /bases': { status: 200, cuerpo: BASES },
     'GET /actividades': { status: 200, cuerpo: ACTIVIDADES },
     'GET /cuadrillas': { status: 200, cuerpo: CUADRILLAS },
+    ...DISPONIBILIDAD_SIMULADA,
     ...extra,
   });
   const router = crearRouter({
@@ -94,7 +97,8 @@ describe('Bolsa de servicios', () => {
     expect(screen.queryByRole('columnheader', { name: 'OT' })).not.toBeInTheDocument();
     expect(screen.getByText('Cliente Ficticio S.A.')).toBeInTheDocument();
     expect(screen.getByText('Pendiente', { selector: 'span[data-estado]' })).toBeInTheDocument();
-    expect(screen.getByText('En trámite')).toBeInTheDocument();
+    // REQ-056: concluida, el servicio muestra la etiqueta «Homologación lista».
+    expect(screen.getByText('Homologación lista')).toBeInTheDocument();
   });
 
   it('muestra el nombre de la actividad, no su código', async () => {
@@ -140,6 +144,58 @@ describe('Bolsa de servicios', () => {
     );
   });
 
+  it('filtra por «requiere homologación» y por su estado (REQ-056)', async () => {
+    const simulacion = abrir(USUARIO_DE_PRUEBA);
+    const usuario = userEvent.setup();
+    await screen.findByText('ACTA-CTL-12345678');
+
+    await usuario.click(screen.getByRole('combobox', { name: 'Homologación' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Requiere homologación' }));
+    await vi.waitFor(() =>
+      expect(
+        simulacion.mock.calls.some(([url]) => String(url).includes('requiereHomologacion=true')),
+      ).toBe(true),
+    );
+
+    await usuario.click(screen.getByRole('combobox', { name: 'Homologación' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Observado' }));
+    await vi.waitFor(() =>
+      expect(
+        simulacion.mock.calls.some(([url]) => String(url).includes('estadoHomologacion=OBSERVADO')),
+      ).toBe(true),
+    );
+  });
+
+  it('no ofrece «Programar» mientras la homologación no esté concluida (REQ-056)', async () => {
+    abrir(USUARIO_DE_PRUEBA, {
+      'GET /servicios': {
+        status: 200,
+        cuerpo: {
+          ...BOLSA,
+          datos: [{ ...BOLSA.datos[0]!, estadoHomologacion: 'OBSERVADO' }],
+        },
+      },
+    });
+    const usuario = userEvent.setup();
+    const fila = (await screen.findByText('ACTA-CTL-12345678')).closest('tr')!;
+    // Muestra el estado, no la etiqueta de lista.
+    expect(within(fila).getByText('Observado')).toBeInTheDocument();
+    expect(within(fila).queryByText('Homologación lista')).not.toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Listos para programar' }));
+    expect(
+      screen.queryByRole('button', { name: 'Programar el servicio ACTA-CTL-12345678' }),
+    ).not.toBeInTheDocument();
+    await usuario.click(
+      screen.getByRole('button', { name: 'Acciones del servicio ACTA-CTL-12345678' }),
+    );
+    expect(await screen.findByRole('menuitem', { name: 'Programar' })).toHaveAttribute(
+      'data-disabled',
+    );
+    expect(screen.getByRole('menuitem', { name: 'Reprogramar' })).toHaveAttribute('data-disabled');
+    expect(screen.getByText(/se programa cuando esté concluida/)).toBeInTheDocument();
+  });
+
   it('muestra «Nuevo servicio» a un rol de operación', async () => {
     abrir(USUARIO_DE_PRUEBA);
 
@@ -158,7 +214,7 @@ describe('Bolsa de servicios', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('en «Listos para programar» programa con cuadrilla, día, hora, duración y prioridad, y muestra el aviso de capacidad', async () => {
+  it('en «Listos para programar» programa por días con prioridad y muestra el aviso de capacidad', async () => {
     const enviados: unknown[] = [];
     abrir(USUARIO_DE_PRUEBA, {
       'POST /servicios/10/programar': ({ cuerpo }) => {
@@ -176,12 +232,8 @@ describe('Bolsa de servicios', () => {
     });
     const { usuario, dialogo } = await abrirProgramar();
 
-    await usuario.click(dialogo.getByRole('combobox', { name: 'Cuadrilla' }));
-    await usuario.click(await screen.findByRole('option', { name: 'CTL-01 · Alfa' }));
-    fireEvent.change(dialogo.getByLabelText('Día'), { target: { value: '2099-01-20' } });
-    fireEvent.change(dialogo.getByLabelText('Hora'), { target: { value: '09:00' } });
-    await usuario.type(dialogo.getByLabelText('Duración (horas)'), '1,5');
-    await usuario.type(dialogo.getByLabelText('Prioridad'), '2');
+    await completarProgramacion(dialogo, usuario, { dias: ['2099-01-20', '2099-01-22'] });
+    await usuario.click(dialogo.getByRole('radio', { name: 'Alta' }));
     await usuario.click(dialogo.getByRole('button', { name: 'Programar' }));
 
     expect(
@@ -191,10 +243,19 @@ describe('Bolsa de servicios', () => {
     expect(enviados).toEqual([
       {
         cuadrillaId: 5,
-        fechaProgramada: '2099-01-20',
-        horaProgramada: '09:00',
-        duracionHoras: '1.5',
-        prioridad: 2,
+        inicioTentativo: '2099-01-20T09:00',
+        finTentativo: '2099-01-22T13:00',
+        diasRequeridos: 2,
+        dias: [
+          { fecha: '2099-01-20', horaInicio: '09:00', horaFin: '13:00' },
+          { fecha: '2099-01-22', horaInicio: '09:00', horaFin: '13:00' },
+        ],
+        prioridad: 'ALTA',
+        // REQ-059: el personal que precargó la cuadrilla.
+        personal: [
+          { personaId: 101, esLider: true },
+          { personaId: 102, esLider: false },
+        ],
       },
     ]);
 
@@ -212,20 +273,20 @@ describe('Bolsa de servicios', () => {
     });
     const { usuario, dialogo } = await abrirProgramar();
 
-    await usuario.click(dialogo.getByRole('combobox', { name: 'Cuadrilla' }));
-    await usuario.click(await screen.findByRole('option', { name: 'CTL-01 · Alfa' }));
-    fireEvent.change(dialogo.getByLabelText('Día'), { target: { value: '2099-01-20' } });
-    fireEvent.change(dialogo.getByLabelText('Hora'), { target: { value: '20:00' } });
+    await completarProgramacion(dialogo, usuario, { inicio: '20:00', fin: '22:00' });
     await usuario.click(dialogo.getByRole('checkbox', { name: 'Coordinado con el cliente' }));
     await usuario.click(dialogo.getByRole('button', { name: 'Programar' }));
 
     expect(await screen.findByText('Servicio programado')).toBeInTheDocument();
-    expect(enviados[0]).toMatchObject({ horaProgramada: '20:00', coordinadoConCliente: true });
+    expect(enviados[0]).toMatchObject({
+      dias: [{ fecha: '2099-01-20', horaInicio: '20:00', horaFin: '22:00' }],
+      coordinadoConCliente: true,
+    });
     // Sin avisos, el diálogo se cierra.
     expect(screen.queryByRole('dialog', { name: 'Programar servicio' })).not.toBeInTheDocument();
   });
 
-  it('exige la cuadrilla y el día antes de llamar a la API', async () => {
+  it('exige la cuadrilla y el inicio y fin tentativos antes de llamar a la API', async () => {
     const simulacion = abrir(USUARIO_DE_PRUEBA);
     const { usuario, dialogo } = await abrirProgramar();
 
@@ -235,7 +296,9 @@ describe('Bolsa de servicios', () => {
       await dialogo.findByText('Elige la cuadrilla', { selector: '[data-slot="form-message"]' }),
     ).toBeInTheDocument();
     expect(
-      dialogo.getByText('Indica el día', { selector: '[data-slot="form-message"]' }),
+      dialogo.getByText('Indica la fecha y hora de inicio', {
+        selector: '[data-slot="form-message"]',
+      }),
     ).toBeInTheDocument();
     expect(
       simulacion.mock.calls.filter(([url]) => String(url).endsWith('/programar')),
@@ -251,9 +314,7 @@ describe('Bolsa de servicios', () => {
     });
     const { usuario, dialogo } = await abrirProgramar();
 
-    await usuario.click(dialogo.getByRole('combobox', { name: 'Cuadrilla' }));
-    await usuario.click(await screen.findByRole('option', { name: 'CTL-01 · Alfa' }));
-    fireEvent.change(dialogo.getByLabelText('Día'), { target: { value: '2099-01-20' } });
+    await completarProgramacion(dialogo, usuario);
     await usuario.click(dialogo.getByRole('button', { name: 'Programar' }));
 
     const alerta = within(await dialogo.findByRole('alert'));

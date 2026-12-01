@@ -1,8 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import type { EstadoServicio } from '@citec/shared';
-import { CircleAlertIcon, ShieldCheckIcon } from 'lucide-react';
+import {
+  bloqueaProgramacionPorHomologacion,
+  type EstadoServicio,
+  homologacionLista,
+  NOMBRE_ESTADO_HOMOLOGACION,
+  type Prioridad,
+} from '@citec/shared';
+import { CircleAlertIcon } from 'lucide-react';
 import { SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
-import { Badge } from '@/components/ui/badge';
+import { HomologacionBadge, HomologacionListaBadge } from '@/components/homologacion-badge';
 import { api } from '@/lib/api';
 import type { EstadoHomologacion } from '@/lib/datos';
 import { formatearFecha, hoyISO } from '@/lib/formato';
@@ -68,9 +74,14 @@ export interface ServicioDetalle extends ServicioLista {
   actualizadoEn: string;
   /** `HH:mm`. */
   horaProgramada?: string | null;
-  /** Decimal como texto. */
+  /** Decimal como texto: total de horas estimadas de los días (REQ-057). */
   duracionHoras?: string | null;
-  prioridad?: number | null;
+  /** REQ-057: inicio y fin tentativos (ISO), cantidad de días y fecha del último día. */
+  inicioTentativo?: string | null;
+  finTentativo?: string | null;
+  diasRequeridos?: number | null;
+  fechaFinProgramada?: string | null;
+  prioridad?: Prioridad | null;
   coordinadoConCliente?: boolean;
   tanque: { id: number; serie: string; capacidadGal: string } | null;
   codigoServicio: RefCorta | null;
@@ -95,12 +106,15 @@ export interface ServicioRef {
   baseId: number;
   /** Código de acta de Solgas: identifica al servicio en los diálogos. */
   codigoActa: string;
+  /** Plazo en que se eligen los días al programar (REQ-057), si se conoce. */
+  fechaAsignacion?: string | null;
+  fechaLimite?: string | null;
   /** Programación actual, para precargar el diálogo «Programar» (si se conoce). */
   cuadrillaId?: number | null;
   fechaProgramada?: string | null;
   horaProgramada?: string | null;
   duracionHoras?: string | null;
-  prioridad?: number | null;
+  prioridad?: Prioridad | null;
   coordinadoConCliente?: boolean;
 }
 
@@ -115,11 +129,7 @@ export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   CANCELADO: 'Cancelado',
 };
 
-export const ETIQUETA_HOMOLOGACION: Record<EstadoHomologacion, string> = {
-  PENDIENTE: 'Pendiente',
-  EN_TRAMITE: 'En trámite',
-  APROBADA: 'Aprobada',
-};
+export const ETIQUETA_HOMOLOGACION: Record<EstadoHomologacion, string> = NOMBRE_ESTADO_HOMOLOGACION;
 
 export const ETIQUETA_HISTORIAL: Record<string, string> = {
   CREACION: 'Registro',
@@ -132,6 +142,7 @@ export const ETIQUETA_HISTORIAL: Record<string, string> = {
   CULMINACION: 'Culminación',
   ANULACION: 'Anulación',
   IMPORTACION: 'Actualización desde Solgas',
+  HOMOLOGACION: 'Homologación',
 };
 
 // ───────────── Reglas de presentación ─────────────
@@ -147,6 +158,20 @@ export function esActionable(servicio: {
 }
 
 /**
+ * REQ-056: un servicio que requiere homologación no se programa, reprograma ni reasigna hasta
+ * que esté concluida (la API lo valida igual).
+ */
+export function bloqueadoPorHomologacion(servicio: {
+  requiereHomologacion?: boolean;
+  estadoHomologacion?: EstadoHomologacion | null;
+}): boolean {
+  return bloqueaProgramacionPorHomologacion({
+    requiereHomologacion: servicio.requiereHomologacion ?? false,
+    estadoHomologacion: servicio.estadoHomologacion ?? null,
+  });
+}
+
+/**
  * Se puede programar (asignar cuadrilla, día y hora) un servicio abierto que aún no tiene
  * cuadrilla. Si ya la tiene, el cambio de fecha va por «Reprogramar» (con motivo y contador).
  */
@@ -154,8 +179,12 @@ export function puedeProgramar(servicio: {
   estado: EstadoServicio;
   anuladoEn: string | null;
   cuadrillaId: number | null;
+  requiereHomologacion?: boolean;
+  estadoHomologacion?: EstadoHomologacion | null;
 }): boolean {
-  return esActionable(servicio) && servicio.cuadrillaId === null;
+  return (
+    esActionable(servicio) && servicio.cuadrillaId === null && !bloqueadoPorHomologacion(servicio)
+  );
 }
 
 /** Se puede quitar la programación de un servicio abierto con cuadrilla o fecha y sin iniciar. */
@@ -208,7 +237,11 @@ const ESPACIO_FIJO = String.fromCharCode(160);
  * Fecha límite con su alerta: vencido (rojo) o por vencer en ≤ 3 días (advertencia). Sin fecha
  * límite muestra la marca «Sin fecha límite» (REQ-054), sin semáforo.
  */
-export function SemaforoLimite({ servicio }: { servicio: ServicioLista }) {
+export function SemaforoLimite({
+  servicio,
+}: {
+  servicio: Pick<ServicioLista, 'fechaLimite' | 'estado' | 'anuladoEn'>;
+}) {
   if (!servicio.fechaLimite) return <SinFechaLimiteBadge />;
   const dias = diasHastaLimite(servicio.fechaLimite);
   const vigente = esActionable(servicio);
@@ -230,15 +263,18 @@ export function SemaforoLimite({ servicio }: { servicio: ServicioLista }) {
   );
 }
 
-export function HomologacionCelda({ servicio }: { servicio: ServicioLista }) {
+/**
+ * Homologación del servicio en listas y fichas: «—» si no la requiere, «Homologación lista»
+ * si está concluida y, si no, el estado en que va (REQ-056).
+ */
+export function HomologacionCelda({
+  servicio,
+}: {
+  servicio: Pick<ServicioLista, 'requiereHomologacion' | 'estadoHomologacion'>;
+}) {
   if (!servicio.requiereHomologacion) {
     return <span className="text-muted-foreground">—</span>;
   }
-  const estado = servicio.estadoHomologacion;
-  return (
-    <Badge variant="outline" className="gap-1">
-      <ShieldCheckIcon aria-hidden="true" className="size-3" />
-      {estado ? ETIQUETA_HOMOLOGACION[estado] : 'Requerida'}
-    </Badge>
-  );
+  if (homologacionLista(servicio)) return <HomologacionListaBadge />;
+  return <HomologacionBadge estado={servicio.estadoHomologacion ?? 'ELABORADO'} />;
 }

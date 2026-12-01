@@ -34,6 +34,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
+import { esPendiente, esVigente, useDiasServicio } from '@/lib/dias';
 import {
   culminarServicio,
   esErrorR1,
@@ -44,6 +45,7 @@ import {
   type CamposEjecucion,
 } from '@/lib/ejecucion';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
+import { textoCambioValorizacion } from '@/lib/registro-diario';
 import { cn } from '@/lib/utils';
 import type { ServicioDetalle } from '../../servicio-comun';
 import { ErrorRaiz, PieDialogo, Seccion } from './comun';
@@ -166,13 +168,43 @@ export function PlazoValorizacion({ servicio }: { servicio: CamposEjecucion }) {
 
 type Modo = 'inicio' | 'culminacion';
 
-function crearEsquema(modo: Modo, inicioReal: string | null) {
+/** Horas con hasta 2 decimales, mayores que cero y hasta 24 (sin pasar por float). */
+const HORAS = /^(\d{1,2})(\.\d{1,2})?$/;
+function horasValidas(texto: string): boolean {
+  if (!HORAS.test(texto) || !/[1-9]/.test(texto)) return false;
+  const [entero = '0', fraccion = ''] = texto.split('.');
+  return Number(entero) < 24 || (Number(entero) === 24 && /^0*$/.test(fraccion));
+}
+
+/**
+ * `conDia`: se cierra un día del plan (REQ-058) y se piden lo realizado (obligatorio) y las
+ * horas ejecutadas (opcional: si faltan, la API toma las que hay entre inicio y cierre).
+ */
+function crearEsquema(modo: Modo, inicioReal: string | null, conDia: boolean) {
   return z
     .object({
       fechaHora: z.string().min(1, 'Indica la fecha y hora'),
       comentario: z.string().trim().max(1000, 'Máximo 1000 caracteres'),
+      realizado: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
+      horasEjecutadas: z.string().trim(),
     })
     .superRefine((valores, ctx) => {
+      if (modo === 'culminacion' && conDia) {
+        if (valores.realizado.length < 3) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Describe lo realizado en el día (al menos 3 caracteres)',
+            path: ['realizado'],
+          });
+        }
+        if (valores.horasEjecutadas && !horasValidas(valores.horasEjecutadas)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Indica horas mayores que cero y hasta 24 (hasta 2 decimales, con punto)',
+            path: ['horasEjecutadas'],
+          });
+        }
+      }
       const fecha = new Date(valores.fechaHora);
       if (Number.isNaN(fecha.getTime())) {
         ctx.addIssue({ code: 'custom', message: 'Fecha y hora no válida', path: ['fechaHora'] });
@@ -196,32 +228,56 @@ function crearEsquema(modo: Modo, inicioReal: string | null) {
 }
 type ValoresRegistro = z.infer<ReturnType<typeof crearEsquema>>;
 
-function DialogoRegistro({
+export function DialogoRegistro({
   modo,
   servicio,
+  dia,
   onCerrar,
 }: {
   modo: Modo;
   servicio: ServicioConEjecucion;
+  /** Día que se inicia o se cierra (REQ-057), si el servicio tiene días. */
+  dia: { numero: number; total: number; inicioReal: string | null } | null;
   onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<{ mensaje: string; r1: boolean } | null>(null);
-  const inicioReal = servicio.inicioReal ?? null;
+  const inicioReal = dia ? dia.inicioReal : (servicio.inicioReal ?? null);
+  // Con varios días, culminar cierra el día; el servicio se culmina al cerrar el último.
+  const cierraDia = dia !== null && dia.total > 1;
+  const culminar = modo === 'culminacion';
+  // REQ-058: al cerrar un día se registra lo realizado y las horas ejecutadas.
+  const registraDia = culminar && dia !== null;
   const form = useForm<ValoresRegistro>({
-    resolver: zodResolver(crearEsquema(modo, inicioReal)),
-    defaultValues: { fechaHora: aFechaHoraLocal(new Date()), comentario: '' },
+    resolver: zodResolver(crearEsquema(modo, inicioReal, registraDia)),
+    defaultValues: {
+      fechaHora: aFechaHoraLocal(new Date()),
+      comentario: '',
+      realizado: '',
+      horasEjecutadas: '',
+    },
   });
   const enviando = form.formState.isSubmitting;
-  const culminar = modo === 'culminacion';
 
   async function enviar(valores: ValoresRegistro) {
     setError(null);
     const fechaHora = new Date(valores.fechaHora).toISOString();
     try {
       if (culminar) {
-        await culminarServicio(servicio.id, fechaHora, valores.comentario);
-        toast.success('Culminación registrada. Corre el plazo de valorización.');
+        const resultado = await culminarServicio(
+          servicio.id,
+          fechaHora,
+          valores.comentario,
+          registraDia
+            ? { realizado: valores.realizado, horasEjecutadas: valores.horasEjecutadas }
+            : undefined,
+        );
+        toast.success(
+          resultado.plazoValorizacion
+            ? 'Culminación registrada. Corre el plazo de valorización.'
+            : `Día cerrado. Quedan ${resultado.diasPorTrabajar ?? 0} día(s) por trabajar.`,
+          { description: textoCambioValorizacion(resultado.valorizacion) ?? undefined },
+        );
       } else {
         await iniciarServicio(servicio.id, fechaHora);
         toast.success('Inicio registrado');
@@ -237,11 +293,13 @@ function DialogoRegistro({
     <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{culminar ? 'Registrar culminación' : 'Registrar inicio'}</DialogTitle>
+          <DialogTitle>{tituloRegistro(culminar, dia)}</DialogTitle>
           <DialogDescription>
             Acta {servicio.codigoActa}.{' '}
             {culminar
-              ? 'El servicio pasa a «Ejecutado» y empieza el plazo para cerrar la valorización final.'
+              ? dia && dia.numero < dia.total
+                ? 'Se cierra el día; el servicio sigue en ejecución hasta cerrar el último día.'
+                : 'El servicio pasa a «Ejecutado» y empieza el plazo para cerrar la valorización final.'
               : 'Registra cuándo empezó la ejecución en campo.'}
           </DialogDescription>
         </DialogHeader>
@@ -276,6 +334,54 @@ function DialogoRegistro({
                 </FormItem>
               )}
             />
+            {registraDia ? (
+              <>
+                <FormField
+                  control={form.control}
+                  name="realizado"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Lo realizado en el día</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          rows={3}
+                          maxLength={2000}
+                          required
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        Queda en el registro diario. Lo gastado se carga en cada día.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="horasEjecutadas"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Horas ejecutadas</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          className="cifras w-28"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        Opcional. Si la dejas vacía, se toman las horas entre el inicio y el cierre.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </>
+            ) : null}
             {culminar ? (
               <FormField
                 control={form.control}
@@ -311,13 +417,29 @@ function DialogoRegistro({
             <PieDialogo
               enviando={enviando}
               onCerrar={onCerrar}
-              textoConfirmar={culminar ? 'Registrar culminación' : 'Registrar inicio'}
+              textoConfirmar={
+                culminar
+                  ? cierraDia
+                    ? dia.numero < dia.total
+                      ? 'Cerrar día'
+                      : 'Cerrar último día'
+                    : 'Registrar culminación'
+                  : 'Registrar inicio'
+              }
             />
           </form>
         </Form>
       </DialogContent>
     </Dialog>
   );
+}
+
+/** «Registrar inicio del día 2 de 4», «Cerrar día 2 de 4» o los textos de un solo día. */
+function tituloRegistro(culminar: boolean, dia: { numero: number; total: number } | null) {
+  if (!dia || dia.total <= 1) return culminar ? 'Registrar culminación' : 'Registrar inicio';
+  const cual = `${dia.numero} de ${dia.total}`;
+  if (!culminar) return `Registrar inicio del día ${cual}`;
+  return dia.numero < dia.total ? `Cerrar día ${cual}` : `Cerrar último día (${cual})`;
 }
 
 // ───────────── Bloque ─────────────
@@ -333,11 +455,25 @@ export function InicioCulminacion({
   const motivo = motivoNoEjecutable(servicio);
   const ejecutable = motivo === null && servicio.estado !== 'EJECUTADO';
   const responsable = culminadoPor(servicio);
+  // REQ-057: se inicia y se cierra día por día; sin días (datos anteriores), el servicio entero.
+  const dias = useDiasServicio(servicio.id).data;
+  const conDias = (dias ?? []).filter(esVigente);
+  const pendientes = conDias.filter(esPendiente);
+  const enCurso = pendientes.find((d) => d.estado === 'EN_CURSO') ?? null;
+  const diaActual = enCurso ?? pendientes[0] ?? null;
+  const puedeIniciar =
+    conDias.length > 0 ? !enCurso && pendientes.length > 0 : !servicio.inicioReal;
+  const datosDia = diaActual
+    ? { numero: diaActual.numero, total: conDias.length, inicioReal: diaActual.inicioReal }
+    : null;
+  const cierraDia = pendientes.length > 1;
+  // REQ-058: con días, se inicia y se cierra cada día en el registro diario.
+  const porDias = conDias.length > 0;
 
   const acciones =
-    operar && ejecutable ? (
+    operar && ejecutable && !porDias ? (
       <>
-        {!servicio.inicioReal ? (
+        {puedeIniciar ? (
           <Button size="sm" variant="outline" onClick={() => setDialogo('inicio')}>
             <PlayIcon aria-hidden="true" />
             Registrar inicio
@@ -345,7 +481,7 @@ export function InicioCulminacion({
         ) : null}
         <Button size="sm" onClick={() => setDialogo('culminacion')}>
           <FlagIcon aria-hidden="true" />
-          Registrar culminación
+          {cierraDia && diaActual ? `Cerrar día ${diaActual.numero}` : 'Registrar culminación'}
         </Button>
       </>
     ) : null;
@@ -385,6 +521,13 @@ export function InicioCulminacion({
 
       {servicio.culminadoEn ? <PlazoValorizacion servicio={servicio} /> : null}
 
+      {operar && ejecutable && porDias ? (
+        <p className="text-sm text-muted-foreground">
+          Cada día se inicia y se cierra en el registro diario, con lo realizado y lo gastado. El
+          servicio se culmina al cerrar el último día.
+        </p>
+      ) : null}
+
       {operar && motivo && servicio.estado !== 'EJECUTADO' ? (
         <p className="text-sm text-muted-foreground">{motivo}</p>
       ) : null}
@@ -394,6 +537,7 @@ export function InicioCulminacion({
           key={dialogo}
           modo={dialogo}
           servicio={servicio}
+          dia={datosDia}
           onCerrar={() => setDialogo(null)}
         />
       ) : null}

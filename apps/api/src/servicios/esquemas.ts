@@ -43,6 +43,10 @@ const codigoActa = z
 
 const estadoHomologacion = z.enum(EstadoHomologacion, 'Estado de homologación no válido');
 
+/**
+ * El estado de la homologación no se edita en la ficha: lo mueve el módulo de Homologación
+ * (REQ-056). Marcar «requiere homologación» lo deja en «Elaborado».
+ */
 export const crearServicio = z.object({
   codigoActa,
   instalacionId: id,
@@ -62,7 +66,6 @@ export const crearServicio = z.object({
   condicionHorariaId: id.nullish(),
   ingenieroSolgas: textoOpcional(120),
   requiereHomologacion: z.boolean().default(false),
-  estadoHomologacion: estadoHomologacion.nullish(),
   indicaciones: textoOpcional(2000),
   observaciones: textoOpcional(2000),
 });
@@ -78,7 +81,6 @@ export const editarServicio = z.object({
   condicionHorariaId: id.nullish(),
   ingenieroSolgas: textoOpcional(120),
   requiereHomologacion: z.boolean().optional(),
-  estadoHomologacion: estadoHomologacion.nullish(),
   indicaciones: textoOpcional(2000),
   observaciones: textoOpcional(2000),
 });
@@ -127,6 +129,10 @@ export const filtroBolsa = z.object({
   baseSinConfirmar: booleanoConsulta,
   /** `true`: solo los que aún no tienen ficha (ninguna versión de valorización). */
   sinFicha: booleanoConsulta,
+  /** `true`: solo los que requieren homologación; `false`: solo los que no (REQ-056). */
+  requiereHomologacion: booleanoConsulta,
+  /** Estado de la homologación (implica que la requiere). */
+  estadoHomologacion: estadoHomologacion.optional(),
   incluirAnulados: booleanoConsulta,
   /** Busca por código de acta o número de instalación. */
   q: z.string().trim().max(100).optional(),

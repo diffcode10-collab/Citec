@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { ESTADOS_SERVICIO } from '@citec/shared';
+import { ESTADOS_HOMOLOGACION, ESTADOS_SERVICIO } from '@citec/shared';
 import {
   CalendarOffIcon,
   CalendarPlusIcon,
@@ -51,8 +51,10 @@ import { cn } from '@/lib/utils';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { DialogoServicio } from './formulario-servicio';
 import {
+  bloqueadoPorHomologacion,
   esActionable,
   ETIQUETA_ESTADO,
+  ETIQUETA_HOMOLOGACION,
   HomologacionCelda,
   puedeDesprogramar,
   puedeProgramar,
@@ -70,6 +72,19 @@ interface PaginaBolsa {
 
 const TODAS = '__todas__';
 const TODOS = '__todos__';
+const REQUIERE = '__requiere__';
+const NO_REQUIERE = '__no_requiere__';
+
+/** Valor del selector «Homologación» → parámetros de `GET /servicios` (REQ-056). */
+function filtroHomologacion(valor: string): {
+  requiereHomologacion?: boolean;
+  estadoHomologacion?: string;
+} {
+  if (valor === TODOS) return {};
+  if (valor === REQUIERE) return { requiereHomologacion: true };
+  if (valor === NO_REQUIERE) return { requiereHomologacion: false };
+  return { estadoHomologacion: valor };
+}
 const POR_PAGINA = 25;
 const COLUMNAS = 9;
 /** Índices de las columnas que solo se muestran desde 1536 px (base y reprogramaciones). */
@@ -94,11 +109,15 @@ function AccionesFila({
     id: servicio.id,
     baseId: servicio.baseId,
     codigoActa: servicio.codigoActa,
+    fechaAsignacion: servicio.fechaAsignacion,
+    fechaLimite: servicio.fechaLimite,
     cuadrillaId: servicio.cuadrillaId,
     fechaProgramada: servicio.fechaProgramada,
   };
   const actionable = esActionable(servicio);
   const programable = puedeProgramar(servicio);
+  // REQ-056: sin homologación concluida tampoco se reprograma ni reasigna.
+  const homologacionPendiente = bloqueadoPorHomologacion(servicio);
   const params = { servicioId: String(servicio.id) };
   return (
     <div className="flex items-center justify-end gap-1">
@@ -150,14 +169,22 @@ function AccionesFila({
                 Quitar programación
               </DropdownMenuItem>
               <DropdownMenuItem
-                disabled={!actionable}
+                disabled={!actionable || homologacionPendiente}
                 onSelect={() => onAccion('reprogramar', ref)}
               >
                 Reprogramar
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={!actionable} onSelect={() => onAccion('reasignar', ref)}>
+              <DropdownMenuItem
+                disabled={!actionable || homologacionPendiente}
+                onSelect={() => onAccion('reasignar', ref)}
+              >
                 Reasignar
               </DropdownMenuItem>
+              {homologacionPendiente && actionable ? (
+                <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">
+                  Requiere homologación: se programa cuando esté concluida.
+                </p>
+              ) : null}
               <DropdownMenuItem disabled={!actionable} onSelect={() => onAccion('cancelar', ref)}>
                 Cancelar
               </DropdownMenuItem>
@@ -203,6 +230,8 @@ export function PaginaBolsa() {
   const [porRevisar, setPorRevisar] = useState(false);
   const [baseSinConfirmar, setBaseSinConfirmar] = useState(false);
   const [sinFicha, setSinFicha] = useState(false);
+  // REQ-056: «requiere homologación» (o no) y, si la requiere, en qué estado va.
+  const [homologacion, setHomologacion] = useState<string>(TODOS);
   const [pagina, setPagina] = useState(1);
 
   const [nuevo, setNuevo] = useState(false);
@@ -224,6 +253,7 @@ export function PaginaBolsa() {
         porRevisar,
         baseSinConfirmar,
         sinFicha,
+        homologacion,
         pagina,
       },
     ],
@@ -242,6 +272,7 @@ export function PaginaBolsa() {
           revisarImportacion: porRevisar ? true : undefined,
           baseSinConfirmar: baseSinConfirmar ? true : undefined,
           sinFicha: sinFicha ? true : undefined,
+          ...filtroHomologacion(homologacion),
           pagina,
           porPagina: POR_PAGINA,
         },
@@ -274,7 +305,8 @@ export function PaginaBolsa() {
     lote !== TODOS ||
     porRevisar ||
     baseSinConfirmar ||
-    sinFicha;
+    sinFicha ||
+    homologacion !== TODOS;
 
   return (
     <>
@@ -360,6 +392,27 @@ export function PaginaBolsa() {
               {ESTADOS_SERVICIO.map((e) => (
                 <SelectItem key={e} value={e}>
                   {ETIQUETA_ESTADO[e]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="serv-homologacion">Homologación</Label>
+          <Select
+            value={homologacion}
+            onValueChange={(valor) => aplicarFiltro(() => setHomologacion(valor))}
+          >
+            <SelectTrigger id="serv-homologacion" className="w-56">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={TODOS}>Con o sin homologación</SelectItem>
+              <SelectItem value={REQUIERE}>Requiere homologación</SelectItem>
+              <SelectItem value={NO_REQUIERE}>No requiere homologación</SelectItem>
+              {ESTADOS_HOMOLOGACION.map((e) => (
+                <SelectItem key={e} value={e}>
+                  {ETIQUETA_HOMOLOGACION[e]}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -489,6 +542,7 @@ export function PaginaBolsa() {
                 setPorRevisar(false);
                 setBaseSinConfirmar(false);
                 setSinFicha(false);
+                setHomologacion(TODOS);
               })
             }
           >

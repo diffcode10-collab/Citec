@@ -14,7 +14,13 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
-import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  Roles,
+  ROLES_ADMIN,
+  ROLES_CON_MONTOS,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { ArchivoSubido, MAX_BYTES_IMPORTACION, TIPO_XLSX } from '../comun/excel.js';
 import {
@@ -38,7 +44,9 @@ const consultaImportar = z.object({
 });
 type ConsultaImportar = z.infer<typeof consultaImportar>;
 
+// El SOMA no ve montos (REQ-056).
 @Controller('partidas')
+@Roles(...ROLES_CON_MONTOS)
 export class TarifarioController {
   constructor(private readonly tarifario: TarifarioService) {}
 

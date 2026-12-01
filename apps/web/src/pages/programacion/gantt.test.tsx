@@ -50,15 +50,34 @@ const AGENDA = [
     fechaProgramada: `${HOY}T09:00:00.000Z`,
     horaProgramada: '09:00',
     duracionHoras: '2',
-    prioridad: 1,
+    prioridad: 'ALTA',
     coordinadoConCliente: false,
     requiereHomologacion: true,
-    estadoHomologacion: 'EN_TRAMITE',
+    estadoHomologacion: 'PENDIENTE_HOMOLOGACION',
     cuadrillaId: 20,
     instalacion: { id: 3, numero: '000777', razonSocial: 'Cliente Ficticio S.A.' },
     base: { codigo: 'CTL', nombre: 'Lima' },
     actividad: { codigo: 'MANT', nombre: 'Mantenimiento' },
     cuadrilla: { id: 20, codigo: 'CTL-01', nombre: 'Alfa' },
+    // REQ-059: personal asignado ese día (valores ficticios).
+    personal: [
+      {
+        asignacionId: 1,
+        personaId: 100,
+        nombre: 'Juan Pérez',
+        cargo: 'Técnico líder',
+        esLider: true,
+        base: { id: 2, codigo: 'CTL', nombre: 'Lima' },
+      },
+      {
+        asignacionId: 2,
+        personaId: 300,
+        nombre: 'Elsa Díaz',
+        cargo: null,
+        esLider: false,
+        base: { id: 2, codigo: 'CTL', nombre: 'Lima' },
+      },
+    ],
   },
 ];
 
@@ -131,12 +150,54 @@ describe('Gantt de programación', () => {
     expect(barra).toHaveAttribute('title', expect.stringContaining('09:00'));
     expect(barra).toHaveAttribute('title', expect.stringContaining('Inst. 000777'));
     expect(barra).toHaveAttribute('title', expect.stringContaining('2 h'));
+    // REQ-059: el personal asignado ese día, no la plantilla de la cuadrilla.
+    expect(barra).toHaveAttribute(
+      'title',
+      expect.stringContaining('Personal: Juan Pérez (líder), Elsa Díaz'),
+    );
     // La instalación se ve en la barra (REQ-049) y el detalle completo queda para lectores.
     expect(within(barra).getByText('Cliente Ficticio S.A.')).not.toHaveClass('sr-only');
     expect(within(barra).getByText(/Inst\. 000777 · Cliente Ficticio S\.A\./)).toHaveClass(
       'sr-only',
     );
     expect(within(barra).getByText('· 2 h')).toBeInTheDocument();
+  });
+
+  it('REQ-057: dibuja una barra por día del servicio con «Día n/total» y su horario', async () => {
+    const manana = new Date(Date.parse(`${HOY}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const lunes = lunesDeHoy();
+    // Dos días del mismo servicio dentro de la semana visible (el segundo, ya ejecutado).
+    const dia1 = { ...AGENDA[0], fechaProgramada: `${lunes}T00:00:00.000Z` };
+    const otroDia = HOY === lunes ? manana : HOY;
+    abrir(USUARIO_DE_PRUEBA, [
+      {
+        ...dia1,
+        horaProgramada: '08:00',
+        horaFin: '12:00',
+        duracionHoras: '4.00',
+        dia: { id: 51, numero: 1, total: 2, estado: 'EJECUTADO' },
+        inicioReal: null,
+        culminadoEn: null,
+      },
+      {
+        ...dia1,
+        fechaProgramada: `${otroDia}T00:00:00.000Z`,
+        horaProgramada: '13:00',
+        horaFin: '17:00',
+        duracionHoras: '4.00',
+        dia: { id: 52, numero: 2, total: 2, estado: 'PROGRAMADO' },
+        inicioReal: null,
+        culminadoEn: null,
+      },
+    ]);
+
+    const barras = await screen.findAllByTitle(/^Acta ACTA-CTL-12345678 · Día /);
+    expect(barras.map((b) => b.getAttribute('title')?.split(' · ').slice(1, 4))).toEqual([
+      ['Día 1/2', 'Ejecutado', '08:00–12:00'],
+      ['Día 2/2', 'Programado', '13:00–17:00'],
+    ]);
+    expect(within(barras[1]!).getByText('Día 2/2')).toBeInTheDocument();
+    expect(within(barras[1]!).getByText('13:00–17:00')).toBeInTheDocument();
   });
 
   it('un servicio sin fecha límite se dibuja y no se marca vencido (REQ-054)', async () => {
@@ -185,6 +246,21 @@ describe('Gantt de programación', () => {
     // La barra del servicio homologado lleva su distintivo con texto visible, no solo un ícono.
     const barra = await screen.findByTitle(/ACTA-CTL-12345678.*Requiere homologación/);
     expect(within(barra).getByText('Homolog.')).toBeInTheDocument();
+  });
+
+  it('REQ-056: con la homologación concluida muestra «Homologación lista»', async () => {
+    abrir(USUARIO_DE_PRUEBA, [{ ...AGENDA[0], estadoHomologacion: 'CONCLUIDO' }]);
+
+    const barra = await screen.findByTitle(/ACTA-CTL-12345678.*Homologación lista/);
+    expect(within(barra).getByText('Homolog. lista')).toBeInTheDocument();
+  });
+
+  it('muestra la prioridad con su etiqueta, no con un número (REQ-055)', async () => {
+    abrir();
+
+    const barra = await screen.findByTitle(/^Acta ACTA-CTL-12345678 · /);
+    expect(barra).toHaveAttribute('title', expect.stringContaining('Prioridad alta'));
+    expect(within(barra).getByText('Alta')).toBeInTheDocument();
   });
 
   it('muestra el personal de la cuadrilla al pulsarla', async () => {

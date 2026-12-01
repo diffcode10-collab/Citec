@@ -6,6 +6,13 @@ import {
   LoaderCircleIcon,
   Share2Icon,
 } from 'lucide-react';
+import {
+  compararPrioridad,
+  ETIQUETA_HOMOLOGACION_LISTA,
+  etiquetaPrioridad,
+  homologacionLista,
+  textoNumeroDia,
+} from '@citec/shared';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -24,6 +31,7 @@ import { mensajeDeError } from '@/lib/api';
 import { useDescarga } from '@/lib/control';
 import { useAgenda, type ServicioAgenda } from '@/lib/datos';
 import { hoyISO } from '@/lib/formato';
+import { textoPersonal } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
 import { useBasesVisibles } from './gantt';
 
@@ -59,12 +67,18 @@ interface GrupoCuadrilla {
   servicios: ServicioAgenda[];
 }
 
-/** Dentro de una cuadrilla: primero por hora (los sin hora al final), luego por instalación. */
+/**
+ * Dentro de una cuadrilla: primero por hora (los sin hora al final), a igual hora la prioridad
+ * Alta primero (REQ-055) y luego por instalación.
+ */
 function ordenarServicios(a: ServicioAgenda, b: ServicioAgenda): number {
   const horaA = a.horaProgramada ?? '99:99';
   const horaB = b.horaProgramada ?? '99:99';
   if (horaA !== horaB) return horaA.localeCompare(horaB);
-  return a.instalacion.numero.localeCompare(b.instalacion.numero);
+  return (
+    compararPrioridad(a.prioridad, b.prioridad) ||
+    a.instalacion.numero.localeCompare(b.instalacion.numero)
+  );
 }
 
 /** Agrupa los servicios por cuadrilla y los ordena para que la nota salga estable. */
@@ -125,14 +139,32 @@ export function construirNota(
       `👥 ${nombreCuadrilla} — ${contar(grupo.servicios.length, 'servicio', 'servicios')}`,
     );
     for (const servicio of grupo.servicios) {
-      const hora = servicio.horaProgramada ?? 'Sin hora';
+      const hora = servicio.horaProgramada
+        ? `${servicio.horaProgramada}${servicio.horaFin ? `–${servicio.horaFin}` : ''}`
+        : 'Sin hora';
+      // REQ-057: un servicio de varios días dice qué día del plan es («día 2/4»).
+      const dia =
+        servicio.dia && servicio.dia.total > 1
+          ? ` · Día ${textoNumeroDia(servicio.dia.numero, servicio.dia.total)}`
+          : '';
       lineas.push(
-        `• ${hora} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
+        `• ${hora}${dia} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
       );
       lineas.push(`   ${servicio.actividad.nombre} · Acta ${servicio.codigoActa}`);
+      // REQ-059: quién va ese día (el personal asignado al día, no la plantilla).
+      const personal = textoPersonal(servicio.personal);
+      if (personal) lineas.push(`   Personal: ${personal}`);
       const marcas: string[] = [];
+      const prioridad = etiquetaPrioridad(servicio.prioridad);
+      if (prioridad) marcas.push(`Prioridad ${prioridad.toLowerCase()}`);
       if (servicio.coordinadoConCliente) marcas.push('🤝 Coordinado con cliente');
-      if (servicio.requiereHomologacion) marcas.push('🛡️ Requiere homologación');
+      if (servicio.requiereHomologacion) {
+        marcas.push(
+          homologacionLista(servicio)
+            ? `🛡️ ${ETIQUETA_HOMOLOGACION_LISTA}`
+            : '🛡️ Requiere homologación',
+        );
+      }
       if (marcas.length > 0) lineas.push(`   ${marcas.join(' · ')}`);
     }
   }

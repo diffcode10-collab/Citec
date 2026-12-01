@@ -37,17 +37,17 @@ Observaciones de Gerencia en la primera presentación del sistema. Se agregaron 
 
 | Requerimiento | Estado | Qué se hizo |
 |---|---|---|
-| REQ-042 Filtro por mes | Implementado | Selector de mes en Inicio (por defecto el actual, o «Todos los meses»). El mes es el de la **fecha de asignación**. `GET /tablero?mes=AAAA-MM` |
-| REQ-043 Tarjetas del día | Implementado | Pendientes (del mes), Programados para hoy, Vencidos y Por vencer (estas dos, de todos los abiertos) |
-| REQ-044 Valorizados | Implementado | Valorizado = servicio con **monto presentado** (acta e informe cargados en el sistema del cliente) |
-| REQ-045 Comparativa por base | Implementado | Tabla con una columna por base y el total: servicios, ejecutados, valorizados, prevalorizado, valorizado y diferencia |
+| REQ-042 Filtro por lote | Implementado | Selector de **lote importado** (REQ-050), con «Todos los lotes» por defecto; el mes de asignación queda como filtro secundario. Todo el panel respeta el lote (tarjetas, listas, indicadores, comparativa, tendencia y alertas). `GET /tablero?loteId=…&mes=AAAA-MM` |
+| REQ-043 Tarjetas del día | Implementado | Pendientes (respeta el mes), Programados para hoy, Vencen hoy, Vencido acumulado y Ejecutados hoy. Al hacer clic se abre la lista de sus servicios (`GET /tablero/tarjetas/:tarjeta`). Sin fecha límite no cuentan como vencidos ni «vencen hoy» |
+| REQ-044 Indicadores | Implementado | En cantidad y USD sin IGV: **actas cargadas** (importadas, con lote), **prevalorizado** (con PRELIMINAR, monto preliminar), **ejecutado** (culminados) y **valorizado** (con valorización FINAL, monto final). Actas y ejecutado suman el monto de referencia: el final o, si no hay, el preliminar |
+| REQ-045 Comparativa por base | Implementado | Una columna por base y el total: actas cargadas, prevalorizado, ejecutados con su ingreso, valorizado y diferencia. Respeta el lote y las bases del usuario |
 | REQ-046 Prevalorizado vs. valorizado | Implementado | Gráfico de los últimos 6 meses y diferencia % resaltada si supera la tolerancia de Parámetros |
-| REQ-047 Horas trabajadas | **En espera** | Falta que CITEC defina si se mide la duración o las horas-hombre (`docs/09`, P14.6) |
+| REQ-047 Horas trabajadas | Implementado | Bloque «Horas trabajadas» del panel, con el lote, el mes y la base. **Ejecutadas**: suma de las horas de los días ejecutados (registro diario); **estimadas**: días del plan vigente (sin reprogramados ni anulados); **horas-hombre**: personas × horas registradas. Por actividad principal, promedio real frente al estimado por servicio y desviación %, solo de los servicios que terminaron su plan. Cálculo en `resumirHoras` (`@citec/shared`); `GET /tablero` devuelve `horas` |
 | REQ-048 Buscar instalación por razón social | **En espera** | Postergado por decisión del equipo |
 | REQ-049 Etiquetas del Gantt | Implementado | La barra muestra hora y duración, N.° de instalación, razón social y distintivos con texto (Vencido, retraso, Homolog.) |
 
 - El cálculo de la producción vive en `packages/shared/src/tablero.ts` (con pruebas) y lo usa la API.
-- Las definiciones de mes, valorizado e ingreso por base están por confirmar con CITEC (`docs/09`, P14).
+- Las definiciones de lote, tarjetas e indicadores las fijó la jefatura el 01/12/2026 (`docs/09`, P14).
 - Los analistas ven los montos de producción (ingreso) de su base. Si CITEC confirma que los montos son solo para Gerencia y Coordinación (`docs/09`, P12.12), hay que ocultarlos para ese rol.
 
 ## Correcciones tras la revisión con datos de demostración (28/11)

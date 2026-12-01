@@ -102,6 +102,35 @@ describe('Alertas de fecha límite (semáforo)', () => {
     }
   });
 
+  it('filtra por lote de importación para el panel de inicio (REQ-042)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const lote = await prisma.loteImportacion.create({
+      data: {
+        codigo: unico('L').slice(0, 20),
+        archivoNombre: 'asignados-ficticio.xlsx',
+        archivoSha256: '0'.repeat(64),
+        usuarioId: coordinacion.id,
+        filas: 0,
+        nuevos: 0,
+        actualizados: 0,
+        omitidos: 0,
+        conError: 0,
+        detalle: {},
+      },
+    });
+    const delLote = await crearServicio(diaRelativo(-1));
+    await prisma.servicio.update({ where: { id: delLote }, data: { loteId: lote.id } });
+    const sinLote = await crearServicio(diaRelativo(-1));
+
+    const respuesta = await request(app.getHttpServer())
+      .get(`/api/alertas?loteId=${lote.id}`)
+      .set(coordinacion.auth)
+      .expect(200);
+    const ids = respuesta.body.map((s: { id: number }) => s.id);
+    expect(ids).toEqual([delLote]);
+    expect(ids).not.toContain(sinLote);
+  });
+
   it('respeta las bases del usuario', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);

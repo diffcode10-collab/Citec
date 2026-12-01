@@ -1,5 +1,9 @@
+import { Link } from '@tanstack/react-router';
 import {
   CalendarCheckIcon,
+  CalendarClockIcon,
+  ChevronRightIcon,
+  CircleCheckIcon,
   ClockIcon,
   HourglassIcon,
   type LucideIcon,
@@ -10,10 +14,17 @@ import {
   EstadoBadge,
   ORDEN_ESTADOS,
   PRESENTACION_ESTADO,
+  SinFechaLimiteBadge,
   VencidoBadge,
 } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   Select,
   SelectContent,
@@ -24,14 +35,31 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useAlertas, useTablero, type Alerta, type Tablero } from '@/lib/datos';
-import { hoyISO } from '@/lib/formato';
+import {
+  useAlertas,
+  useListaDeTarjeta,
+  useTablero,
+  type Alerta,
+  type FiltroTablero,
+  type Tablero,
+  type TarjetaPanel,
+} from '@/lib/datos';
+import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
 import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
-import { nombreMes, ProduccionPorBase, TendenciaValorizacion } from './inicio-produccion';
+import { HorasTrabajadas } from './inicio-horas';
+import {
+  IndicadoresProduccion,
+  nombreMes,
+  ProduccionPorBase,
+  TendenciaValorizacion,
+} from './inicio-produccion';
 
 /** Marcador del selector para «todas las bases» (sin filtro). */
 const TODAS = '__todas__';
+
+/** Marcador del selector para «todos los lotes» (sin filtro de lote). */
+const TODOS_LOS_LOTES = '__todos_lotes__';
 
 /** Marcador del selector para «todos los meses» (sin filtro de mes). */
 const TODOS_LOS_MESES = '__todos__';
@@ -65,79 +93,254 @@ function fechaLarga(iso: string): string {
   return Number.isNaN(fecha.getTime()) ? iso : fmtFechaLarga.format(fecha);
 }
 
-// ───────────── Tarjetas de indicadores (KPI) ─────────────
+// ───────────── Tarjetas del día (REQ-043) ─────────────
 
-interface Kpi {
+interface DefinicionTarjeta {
+  tarjeta: TarjetaPanel;
   titulo: string;
-  valor: number;
   icono: LucideIcon;
-  /** Alcance del indicador (del mes, de hoy, de todos los abiertos). */
-  nota: string;
-  /** Color del ícono para los indicadores de alerta. Por defecto, el de texto tenue. */
+  /** Color del ícono para las tarjetas de alerta. Por defecto, el de texto tenue. */
   acento?: string;
-}
-
-function TarjetaKpi({ titulo, valor, icono: Icono, acento, nota }: Kpi) {
-  return (
-    <Card className="gap-0 py-5">
-      <CardHeader className="gap-1.5">
-        <CardDescription className="flex items-center gap-1.5">
-          <Icono aria-hidden="true" className={cn('size-4', acento ?? 'text-muted-foreground')} />
-          {titulo}
-        </CardDescription>
-        <CardTitle className="cifras text-3xl font-semibold tabular-nums">{valor}</CardTitle>
-        <p className="text-xs text-muted-foreground">{nota}</p>
-      </CardHeader>
-    </Card>
-  );
+  /** Alcance de la tarjeta, debajo del número. */
+  nota: (tablero: Tablero) => string;
+  /** Texto de la lista vacía. */
+  vacia: string;
 }
 
 /**
- * Tarjetas acordadas en la primera presentación (REQ-043): Pendientes (del mes elegido),
- * Programados para hoy (lo de hoy que falta ejecutar) y las alertas de fecha límite, que cuentan
- * todos los servicios abiertos para que un vencido de otro mes no se oculte.
+ * Tarjetas acordadas con la jefatura (01/12/2026). Pendientes respeta el mes; las demás son del
+ * día o del acumulado y no dependen del mes. Todas respetan el lote y la base.
  */
-function Indicadores({ tablero }: { tablero: Tablero }) {
-  const kpis: Kpi[] = [
-    {
-      titulo: 'Pendientes',
-      valor: tablero.pendientes,
-      icono: HourglassIcon,
-      nota: tablero.mes
-        ? `Asignados en ${nombreMes(tablero.mes).toLowerCase()}`
-        : 'Asignados en todos los meses',
-    },
-    {
-      titulo: 'Programados para hoy',
-      valor: tablero.programadosHoy,
-      icono: CalendarCheckIcon,
-      nota: 'Aún por ejecutar hoy',
-    },
-    {
-      titulo: 'Vencidos',
-      valor: tablero.alertas.vencidos,
-      icono: TriangleAlertIcon,
-      acento: 'text-alerta-vencido',
-      nota: 'Abiertos, de todos los meses',
-    },
-    {
-      titulo: 'Por vencer',
-      valor: tablero.alertas.porVencer,
-      icono: ClockIcon,
-      acento: 'text-advertencia',
-      // Los que no tienen fecha límite (REQ-054) no cuentan: se avisa cuántos faltan completar.
-      nota:
-        tablero.alertas.sinFechaLimite > 0
-          ? `Abiertos, de todos los meses. ${tablero.alertas.sinFechaLimite} sin fecha límite`
-          : 'Abiertos, de todos los meses',
-    },
-  ];
+const TARJETAS: DefinicionTarjeta[] = [
+  {
+    tarjeta: 'PENDIENTES',
+    titulo: 'Pendientes',
+    icono: HourglassIcon,
+    nota: (t) =>
+      t.mes ? `Asignados en ${nombreMes(t.mes).toLowerCase()}` : 'Asignados en todos los meses',
+    vacia: 'No hay servicios pendientes con este filtro.',
+  },
+  {
+    tarjeta: 'PROGRAMADOS_HOY',
+    titulo: 'Programados para hoy',
+    icono: CalendarCheckIcon,
+    nota: () => 'Aún por ejecutar hoy',
+    vacia: 'No hay servicios programados para hoy por ejecutar.',
+  },
+  {
+    tarjeta: 'VENCEN_HOY',
+    titulo: 'Vencen hoy',
+    icono: CalendarClockIcon,
+    acento: 'text-advertencia',
+    nota: () => 'Abiertos con fecha límite hoy',
+    vacia: 'Ningún servicio abierto vence hoy.',
+  },
+  {
+    tarjeta: 'VENCIDOS',
+    titulo: 'Vencido acumulado',
+    icono: TriangleAlertIcon,
+    acento: 'text-alerta-vencido',
+    // Los que no tienen fecha límite (REQ-054) no cuentan: se avisa cuántos faltan completar.
+    nota: (t) =>
+      t.abiertosSinFechaLimite > 0
+        ? `Abiertos, de todos los meses. ${t.abiertosSinFechaLimite} sin fecha límite`
+        : 'Abiertos, de todos los meses',
+    vacia: 'No hay servicios abiertos vencidos.',
+  },
+  {
+    tarjeta: 'EJECUTADOS_HOY',
+    titulo: 'Ejecutados hoy',
+    icono: CircleCheckIcon,
+    acento: 'text-exito',
+    nota: () => 'Culminados hoy',
+    vacia: 'Aún no se culminó ningún servicio hoy.',
+  },
+];
+
+/**
+ * Cada tarjeta es un botón que abre la lista de los servicios que cuenta. Todo su contenido es
+ * texto, sin otros controles adentro, así que el botón puede envolver la tarjeta completa.
+ */
+function TarjetasDelDia({
+  tablero,
+  onAbrir,
+}: {
+  tablero: Tablero;
+  onAbrir: (tarjeta: TarjetaPanel) => void;
+}) {
   return (
-    <section aria-label="Indicadores del día" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {kpis.map((kpi) => (
-        <TarjetaKpi key={kpi.titulo} {...kpi} />
+    <section
+      aria-label="Tarjetas del día"
+      className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+    >
+      {TARJETAS.map(({ tarjeta, titulo, icono: Icono, acento, nota }) => (
+        <button
+          key={tarjeta}
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => onAbrir(tarjeta)}
+          data-tarjeta={tarjeta}
+          className="group flex flex-col gap-1.5 rounded-xl border bg-card px-4 py-4 text-left sm:px-5 text-card-foreground shadow-sm transition-colors hover:border-ring/60 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <Icono
+              aria-hidden="true"
+              className={cn('size-4 shrink-0', acento ?? 'text-muted-foreground')}
+            />
+            {titulo}
+            <ChevronRightIcon
+              aria-hidden="true"
+              className="ml-auto size-4 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+            />
+          </span>
+          <span className="cifras text-3xl font-semibold tabular-nums">
+            {tablero.tarjetas[tarjeta]}
+          </span>
+          <span className="text-xs text-muted-foreground">{nota(tablero)}</span>
+          <span className="sr-only">. Ver la lista de servicios.</span>
+        </button>
       ))}
     </section>
+  );
+}
+
+/** Fecha límite en la lista: sin ella, la marca neutra de REQ-054. */
+function CeldaFechaLimite({ fecha }: { fecha: string | null }) {
+  if (!fecha) return <SinFechaLimiteBadge />;
+  return <span className="cifras tabular-nums">{formatearFecha(fecha)}</span>;
+}
+
+const CLASE_ENCABEZADO = 'border-b px-3 py-2 text-left font-medium whitespace-nowrap';
+
+/** Lista de los servicios de una tarjeta, con el mismo filtro del panel. */
+function ListaDeTarjeta({
+  tarjeta,
+  filtro,
+  filtroTexto,
+  onCerrar,
+}: {
+  tarjeta: TarjetaPanel | null;
+  filtro: FiltroTablero;
+  filtroTexto: string;
+  onCerrar: () => void;
+}) {
+  const lista = useListaDeTarjeta(tarjeta, filtro);
+  const definicion = TARJETAS.find((t) => t.tarjeta === tarjeta);
+  const tablaId = useId();
+  const datos = lista.data;
+  const ejecutados = tarjeta === 'EJECUTADOS_HOY';
+
+  return (
+    <Dialog open={tarjeta !== null} onOpenChange={(abierto) => (abierto ? undefined : onCerrar())}>
+      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-5xl">
+        <DialogHeader>
+          <DialogTitle>{definicion?.titulo ?? 'Servicios'}</DialogTitle>
+          <DialogDescription>
+            {datos ? `${datos.total} ${datos.total === 1 ? 'servicio' : 'servicios'} · ` : ''}
+            {filtroTexto}
+          </DialogDescription>
+        </DialogHeader>
+        {lista.isError ? (
+          <p role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+            {mensajeDeError(lista.error)}
+          </p>
+        ) : lista.isLoading || !datos ? (
+          <div className="flex flex-col gap-2" aria-busy="true">
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-8 w-full" />
+          </div>
+        ) : datos.servicios.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{definicion?.vacia}</p>
+        ) : (
+          <>
+            {/* Región con nombre y foco: la tabla también se desplaza con el teclado. */}
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby={tablaId}
+              className="relative min-h-0 overflow-auto overscroll-contain rounded-md border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <table className="w-full border-separate border-spacing-0 text-sm">
+                <caption id={tablaId} className="sr-only">
+                  Servicios de la tarjeta {definicion?.titulo}
+                </caption>
+                <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" className={CLASE_ENCABEZADO}>
+                      Código de acta
+                    </th>
+                    <th scope="col" className={CLASE_ENCABEZADO}>
+                      Instalación
+                    </th>
+                    <th scope="col" className={CLASE_ENCABEZADO}>
+                      Base
+                    </th>
+                    <th scope="col" className={CLASE_ENCABEZADO}>
+                      Actividad
+                    </th>
+                    <th scope="col" className={CLASE_ENCABEZADO}>
+                      Estado
+                    </th>
+                    <th scope="col" className={CLASE_ENCABEZADO}>
+                      {ejecutados ? 'Culminado' : 'Fecha límite'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {datos.servicios.map((servicio) => (
+                    <tr key={servicio.id} className="align-top hover:bg-muted/40">
+                      <th
+                        scope="row"
+                        className="border-b px-3 py-2 text-left font-medium whitespace-nowrap"
+                      >
+                        <Link
+                          to="/servicios/$servicioId"
+                          params={{ servicioId: String(servicio.id) }}
+                          className="cifras text-primary underline-offset-2 hover:underline"
+                        >
+                          {servicio.codigoActa}
+                        </Link>
+                      </th>
+                      <td className="border-b px-3 py-2">
+                        <span className="block min-w-40">{servicio.instalacion.razonSocial}</span>
+                        <span className="cifras block text-xs text-muted-foreground">
+                          {servicio.instalacion.numero}
+                        </span>
+                      </td>
+                      <td className="border-b px-3 py-2 whitespace-nowrap">
+                        {servicio.base.nombre}
+                      </td>
+                      <td className="border-b px-3 py-2">
+                        <span className="block min-w-32">{servicio.actividad.nombre}</span>
+                      </td>
+                      <td className="border-b px-3 py-2">
+                        <EstadoBadge estado={servicio.estado} />
+                      </td>
+                      <td className="border-b px-3 py-2 whitespace-nowrap">
+                        {ejecutados ? (
+                          <span className="cifras tabular-nums">
+                            {formatearFechaHora(servicio.culminadoEn)}
+                          </span>
+                        ) : (
+                          <CeldaFechaLimite fecha={servicio.fechaLimite} />
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {datos.total > datos.servicios.length ? (
+              <p className="text-xs text-muted-foreground">
+                Se muestran los primeros {datos.servicios.length} de {datos.total}. Para ver el
+                resto, usa la bolsa de servicios.
+              </p>
+            ) : null}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -286,13 +489,22 @@ export function PaginaInicio() {
   // `null` = «todas» (sin filtro). Un rol no administrador no puede ver «todas»: en
   // cuanto se conocen sus bases, se fija la primera (el backend ya filtra por permisos).
   const [baseId, setBaseId] = useState<number | null>(null);
-  // Mes de asignación (REQ-042): por defecto el actual; `null` = todos los meses.
+  // Lote importado (REQ-042), el filtro principal: `null` = todos los lotes.
+  const [loteId, setLoteId] = useState<number | null>(null);
+  // Mes de asignación, filtro secundario: `null` = todos los meses.
   const meses = useMemo(mesesRecientes, []);
-  const [mes, setMes] = useState<string | null>(() => meses[0] ?? null);
+  const [mes, setMes] = useState<string | null>(null);
+  const [tarjetaAbierta, setTarjetaAbierta] = useState<TarjetaPanel | null>(null);
 
-  const tablero = useTablero(baseId ?? undefined, mes ?? undefined);
+  const filtro: FiltroTablero = {
+    baseId: baseId ?? undefined,
+    loteId: loteId ?? undefined,
+    mes: mes ?? undefined,
+  };
+  const tablero = useTablero(filtro);
   const bases = useMemo(() => tablero.data?.bases ?? [], [tablero.data]);
-  const alertas = useAlertas({ baseId: baseId ?? undefined });
+  const lotes = useMemo(() => tablero.data?.lotes ?? [], [tablero.data]);
+  const alertas = useAlertas({ baseId: filtro.baseId, loteId: filtro.loteId });
 
   useEffect(() => {
     const primera = bases[0];
@@ -304,7 +516,10 @@ export function PaginaInicio() {
   const mostrarSelector = esAdmin || bases.length > 1;
   const valorSelector = baseId === null ? TODAS : String(baseId);
   const baseUnica = !mostrarSelector && bases.length === 1 ? bases[0] : null;
-  const periodo = mes ? nombreMes(mes) : 'Todos los meses';
+  const loteElegido = lotes.find((lote) => lote.id === loteId);
+  const textoLote =
+    loteId === null ? 'Todos los lotes' : `Lote ${loteElegido?.codigo ?? 'elegido'}`;
+  const textoFiltro = `${textoLote} · ${mes ? nombreMes(mes) : 'Todos los meses'}`;
 
   return (
     <>
@@ -312,25 +527,41 @@ export function PaginaInicio() {
         titulo="Inicio"
         descripcion={
           tablero.data
-            ? `Hoy es ${fechaLarga(tablero.data.fecha)}. Producción de: ${periodo.toLowerCase()}.`
-            : 'Panel con los indicadores del mes, la producción por base y las alertas.'
+            ? `Hoy es ${fechaLarga(tablero.data.fecha)}. ${textoFiltro}.`
+            : 'Panel con las tarjetas del día, los indicadores por lote, la producción por base, las horas trabajadas y las alertas.'
         }
         acciones={
           <div className="flex flex-wrap items-center gap-2">
             <Select
-              value={mes ?? TODOS_LOS_MESES}
-              onValueChange={(valor) => setMes(valor === TODOS_LOS_MESES ? null : valor)}
+              value={loteId === null ? TODOS_LOS_LOTES : String(loteId)}
+              onValueChange={(valor) => setLoteId(valor === TODOS_LOS_LOTES ? null : Number(valor))}
             >
-              <SelectTrigger size="sm" className="w-48" aria-label="Mes">
+              <SelectTrigger size="sm" className="w-44" aria-label="Lote">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value={TODOS_LOS_LOTES}>Todos los lotes</SelectItem>
+                {lotes.map((lote) => (
+                  <SelectItem key={lote.id} value={String(lote.id)}>
+                    {lote.codigo}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={mes ?? TODOS_LOS_MESES}
+              onValueChange={(valor) => setMes(valor === TODOS_LOS_MESES ? null : valor)}
+            >
+              <SelectTrigger size="sm" className="w-44" aria-label="Mes">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={TODOS_LOS_MESES}>Todos los meses</SelectItem>
                 {meses.map((opcion) => (
                   <SelectItem key={opcion} value={opcion}>
                     {nombreMes(opcion)}
                   </SelectItem>
                 ))}
-                <SelectItem value={TODOS_LOS_MESES}>Todos los meses</SelectItem>
               </SelectContent>
             </Select>
             {mostrarSelector ? (
@@ -339,7 +570,7 @@ export function PaginaInicio() {
                 onValueChange={(valor) => setBaseId(valor === TODAS ? null : Number(valor))}
                 disabled={bases.length === 0}
               >
-                <SelectTrigger size="sm" className="w-48" aria-label="Base">
+                <SelectTrigger size="sm" className="w-40" aria-label="Base">
                   <SelectValue placeholder="Elige la base" />
                 </SelectTrigger>
                 <SelectContent>
@@ -366,25 +597,27 @@ export function PaginaInicio() {
         </div>
       ) : tablero.isLoading || !tablero.data ? (
         <div className="flex flex-col gap-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-24 w-full" />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {TARJETAS.map((t) => (
+              <Skeleton key={t.tarjeta} className="h-28 w-full" />
+            ))}
           </div>
+          <Skeleton className="h-28 w-full" />
           <Skeleton className="h-64 w-full" />
         </div>
       ) : (
         <div className="flex flex-col gap-5">
-          <Indicadores tablero={tablero.data} />
+          <TarjetasDelDia tablero={tablero.data} onAbrir={setTarjetaAbierta} />
+          <IndicadoresProduccion total={tablero.data.produccion.total} periodo={textoFiltro} />
           <div className="grid gap-4 lg:grid-cols-2">
             <ProduccionPorBase
               produccion={tablero.data.produccion}
               tolerancia={tablero.data.toleranciaPorcentaje}
-              periodo={periodo}
+              periodo={textoFiltro}
             />
             <TendenciaValorizacion tendencia={tablero.data.tendencia} />
           </div>
+          <HorasTrabajadas horas={tablero.data.horas} periodo={textoFiltro} />
           <div className="grid gap-4 lg:grid-cols-2">
             <GraficoPorEstado porEstado={tablero.data.porEstado} />
             <PanelAlertas
@@ -395,6 +628,13 @@ export function PaginaInicio() {
           </div>
         </div>
       )}
+
+      <ListaDeTarjeta
+        tarjeta={tarjetaAbierta}
+        filtro={filtro}
+        filtroTexto={textoFiltro}
+        onCerrar={() => setTarjetaAbierta(null)}
+      />
     </>
   );
 }

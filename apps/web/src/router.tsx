@@ -23,6 +23,8 @@ import { PaginaInstalaciones } from '@/pages/maestros/instalaciones';
 import { PaginaMateriales } from '@/pages/maestros/materiales';
 import { PaginaParametros } from '@/pages/maestros/parametros';
 import { PaginaTipoCambio } from '@/pages/maestros/tipo-de-cambio';
+import { PaginaDetalleHomologacion } from '@/pages/homologacion/detalle';
+import { PaginaHomologacion } from '@/pages/homologacion/lista';
 import { PaginaInicio } from '@/pages/inicio';
 import { PaginaAltaGuiada } from '@/pages/operaciones/alta-guiada';
 import { NoEncontrada } from '@/pages/no-encontrada';
@@ -148,12 +150,39 @@ const rutaFichaServicio = createRoute({
   },
 });
 
+/**
+ * Inicio. El SOMA no ve el tablero (montos): su inicio es el módulo de Homologación (REQ-056).
+ */
+const rutaInicio = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/',
+  beforeLoad: () => {
+    if (obtenerSesion().usuario?.rol === 'SOMA') throw redirect({ to: '/homologacion' });
+  },
+  component: PaginaInicio,
+});
+
+/** Homologación de un servicio (`/homologacion/123`): requisitos, estado y comentarios. */
+const rutaDetalleHomologacion = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/homologacion/$servicioId',
+  component: function RutaDetalleHomologacion() {
+    const { servicioId } = rutaDetalleHomologacion.useParams();
+    const { usuario } = useAuth();
+    // Mismos roles que la lista (`/homologacion` en el menú).
+    if (usuario && !rolPuedeVer(usuario.rol, '/homologacion')) return <AccesoRestringido />;
+    return <PaginaDetalleHomologacion servicioId={Number(servicioId)} />;
+  },
+});
+
 const arbolDeRutas = rutaRaiz.addChildren([
   rutaLogin,
   rutaApp.addChildren([
-    pantalla('/', PaginaInicio),
+    rutaInicio,
     rutaCuenta,
     pantalla('/servicios', PaginaBolsa),
+    pantalla('/homologacion', PaginaHomologacion),
+    rutaDetalleHomologacion,
     pantalla('/operaciones', PaginaAltaGuiada),
     // Parte del flujo de servicios: no tienen entrada propia en el menú.
     rutaFichaServicio,

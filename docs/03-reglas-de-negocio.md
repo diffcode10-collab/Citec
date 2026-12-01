@@ -8,9 +8,33 @@ Fuentes: Informe Rev. 4 (secciones 3, 7, 10, 11 y 13), Contrato N.° 351 Solgas�
 |---|---|---|---|
 | R1 | Ningún servicio inicia sin prevalorización | No se programa ni se registra inicio sin versión PRELIMINAR. Sin excepciones. | Bloqueo |
 | R2 | Todo adicional tiene sustento y autorización | Adjunto obligatorio. Si requiere autorización del cliente, queda PENDIENTE hasta adjuntarla. | Bloqueo |
-| R3 | Valorización actualizada en máximo 12 h | Reloj desde la culminación. A las 12 h: alerta por correo a analista y Coordinación, marca «fuera de plazo», indicador por analista. | Alerta + indicador |
+| R3 | Valorización actualizada en máximo 12 h | Reloj desde la culminación (en un servicio de varios días, desde el cierre del último día: REQ-057). A las 12 h: alerta por correo a analista y Coordinación, marca «fuera de plazo», indicador por analista. | Alerta + indicador |
 | R4 | Coordinación valida antes de facturar | Solo el rol Coordinación (usuario líder) pasa a FINAL. Sin FINAL no hay monto presentado. | Bloqueo |
 | R5 | Toda diferencia se identifica y justifica | Δ1 = final − preliminar, Δ2 = presentado − final, Δ3 = aprobado − presentado. Si Δ ≠ 0, se exigen un motivo del catálogo y un comentario. | Bloqueo |
+
+### Regla del sistema: homologación antes de programar (REQ-056)
+
+Cambio de alcance acordado con CITEC (reunión del 28/11/2026). **Un servicio que requiere homologación no se programa, reprograma ni reasigna a cuadrilla o día hasta que su homologación esté «Concluida».** Igual que R1, se valida en el servidor (`programar`, `reprogramar` y `reasignar` responden 409 con el mensaje «El servicio requiere homologación y aún no está concluida…»); la interfaz además desactiva esas acciones. Si R1 tampoco se cumple, se informa primero R1.
+
+## 1.1 Homologación (REQ-056)
+
+- Algunas instalaciones exigen documentación de acceso. En el servicio se marca «requiere homologación»; al marcarlo queda en **Elaborado**.
+- El **analista** (y el supervisor, Gerencia o Coordinación) registra los **requisitos** que pide la homologación: descripción y, si hace falta, observación y archivo de sustento (el archivo queda también en los documentos del servicio). Un requisito no se borra: se **anula con motivo** y deja de contar.
+- El **SOMA** (seguridad, salud ocupacional y medio ambiente; rol propio, por base) subsana los requisitos y mueve el estado. Gerencia y Coordinación pueden hacer todo.
+- Estados y transiciones válidas (función compartida `errorCambioHomologacion`, con pruebas):
+
+  | Desde | Puede pasar a |
+  |---|---|
+  | Elaborado | Pendiente de homologación (exige al menos un requisito) |
+  | Pendiente de homologación | Observado (con comentario obligatorio) · Concluido |
+  | Observado | Levantamiento de observaciones |
+  | Levantamiento de observaciones | Pendiente de homologación · Concluido |
+  | Concluido | — (ya no admite cambios) |
+
+- Para **concluir**, todos los requisitos vigentes deben estar subsanados. Concluida, el servicio muestra la etiqueta **«Homologación lista»** (bolsa, ficha, Gantt, nota diaria y formatos de programación).
+- Cada requisito, subsanación, cambio de estado y comentario queda en el **historial del servicio** y en la **bitácora**.
+- Con la homologación ya en curso (después de «Elaborado»), solo Gerencia o Coordinación pueden quitar la marca «requiere homologación».
+- El SOMA no ve montos: ni valorizaciones, adicionales, tarifas, materiales, reportes ni el tablero (la API responde 403). Ve la bolsa, la ficha (solo el resumen), la programación, instalaciones y cuadrillas.
 
 ## 2. Maestros
 
@@ -78,6 +102,43 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
 - **Documentos de sustento** (16 tipos marcables): O/S de Solgas, presupuesto, informe técnico, memoria fotográfica, acta de entrega operativa, acta de hermeticidad, guía de remisión, pantalla Osinergmin, etc.
 - **Control Solgas:** N.° AFI / gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES).
 
+### 4.1 Registro diario que alimenta la valorización (REQ-058)
+
+Cambio de alcance acordado con CITEC (reunión del 28/11/2026, revisado por la jefatura). **La valorización se arma con lo registrado en los días trabajados**, para cobrarle a Solgas.
+
+- **Por cada día trabajado** (pestaña Ejecución, «Registro diario») se registran:
+  - **lo realizado**, al cerrar el día (obligatorio en la interfaz), y las **horas ejecutadas** (si no se indican, las que hay entre el inicio y el cierre reales, hasta 24);
+  - **lo gastado**: horas-hombre (persona y perfil de mano de obra; la persona propone su perfil), movilización, repuestos (material), grúa y otros, con archivo de sustento opcional.
+- Un gasto se registra solo en un día **en curso o cerrado**. Guarda la **foto del costo**: el del perfil o el precio del material **vigente en la fecha del día** (o el costo que se indique). Nunca se borra: se **anula con motivo**.
+- Cada gasto va a una sección de la ficha y **se cobra con precio = costo × factor de la versión**, como toda línea no contractual:
+
+  | Gasto | Sección | Se cobra por defecto |
+  |---|---|---|
+  | Horas-hombre | B.1 mano de obra (cantidad = horas, con recargo horario) | Sí |
+  | Movilización | B.2 facilidades | Sí |
+  | Repuesto | A. suministros | Si el material es facturable |
+  | Grúa | B.4 grúa y maniobras | No (requiere aprobación de Solgas, sección 5) |
+  | Otros | B.5 otros adicionales | No (ídem) |
+
+  «Se cobra» se puede cambiar en cada gasto. La grúa y los otros exigen un costo mayor que cero.
+- **Al cerrar cada día**, sus gastos entran como líneas «Registro diario» («Día 2 (21/11): …») a la **versión abierta** de la valorización (en actualización u observada). Si la última versión es la PRELIMINAR, se abre la siguiente (copia las líneas y los adicionales autorizados, igual que «Nueva versión»). La **PRELIMINAR nunca se toca**; a una versión **por validar o final no se le incorpora nada**: lo pendiente entra en la versión siguiente. Un gasto registrado o anulado en un día ya cerrado se refleja de inmediato en la versión abierta.
+- La incorporación es **idempotente**: agrega solo lo que no está en ninguna versión (como los adicionales). Un gasto anulado deja su línea como **no realizada** (no se borra y no suma). Una línea del registro diario no se quita de la versión: se anula el gasto en su día.
+- Cuando entran las primeras horas-hombre o movilización reales, las líneas **estimadas** de B.1 y B.2 que venían de la prevalorización quedan **no realizadas** (se conservan; la diferencia Δ1 lo refleja). Si el analista vuelve a marcar alguna como realizada, no se toca de nuevo.
+- **No se envía a validación** una versión mientras queden días programados o en curso (409).
+- **El plazo de 12 h para valorizar empieza al cerrar el último día** (REQ-057, R3).
+- El SOMA no ve el registro diario (lleva costos).
+
+Ejemplo de dos días (valores ficticios; factor 1.3, tipo de cambio 3.8). PRELIMINAR: técnico estimado 8 H-H × 20 USD, movilización estimada 100 USD y un material.
+
+| Día | Gasto | Línea en la versión 2 | Precio unitario |
+|---|---|---|---|
+| 1 | 9.5 H-H de técnico (20 USD) | B.1 «Día 1 (20/11): Técnico» | 26 USD, con recargo horario |
+| 1 | Movilización S/ 380 | B.2 «Día 1 (20/11): Camioneta…» | S/ 494 |
+| 1 | 2 válvulas (precio vigente el 20/11: 50 USD) | A «Día 1 (20/11): …» | 65 USD |
+| 2 | Grúa S/ 900, no cobrable | B.4 «Día 2 (21/11): Grúa…» | solo costo |
+
+Al cerrar el día 1 se abre la versión 2 con las tres primeras líneas, y el técnico y la movilización estimados pasan a no realizados; al cerrar el día 2 la grúa entra en la misma versión 2 y empieza el reloj de 12 h.
+
 ## 5. Otros (no contractual)
 
 - Ningún «otro» se registra sin costo.
@@ -94,6 +155,20 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
 - **Cuadrilla:** pertenece a una base y tiene un líder. Un servicio con fecha y sin cuadrilla queda «por asignar».
 - **Semáforo:** vencido / programación vencida / vence en ≤ 7 días / vence en ≤ 30 días / sin fecha límite.
 - **Reprogramación:** motivo de catálogo (categoría, responsable, acción sugerida, plazo). El contador sube en +1. Con 2 reprogramaciones se escala al supervisor de Solgas; con 3, a gerencia.
+- **Programación por días (REQ-057, reunión del 28/11/2026, revisado por la jefatura):**
+  - Al programar se indican la **fecha y hora tentativas de inicio y de fin**, la **cantidad de días** y los **días a trabajar**, cada uno con su horario (por defecto, el del inicio y fin tentativos). Los días **no tienen que ser seguidos**: se eligen dentro del rango **fecha de asignación – fecha límite** (sin tope si aún no hay fecha límite). Al programar el rango es **estricto** (400); un día fuera del inicio y fin tentativos solo se avisa. Las fechas no se repiten y la cantidad de días debe coincidir con los días elegidos (1 a 60).
+  - Siguen valiendo R1 (sin PRELIMINAR no se programa), la homologación concluida (REQ-056), la prioridad (REQ-055), el aviso de capacidad de la cuadrilla (por cada día) y el horario contractual (si un día empieza antes o termina después, se marca «coordinado con el cliente»).
+  - **Reprogramar un día** que aún no empieza (por ejemplo, falta un repuesto) **cuenta como reprogramación del servicio**: motivo del catálogo MOTIVO_REPROGRAMACION, el contador sube en +1, el servicio pasa a «Reprogramado» y aplica el mismo escalamiento. El día no se edita: queda «Reprogramado» y se crea otro que apunta a él. Al reprogramar **se permite pasar la fecha límite** con una advertencia que queda en el historial; nunca antes de la asignación ni en un día que el plan ya tiene. «Reprogramar» del servicio (sin elegir el día) mueve el primer día que aún no empieza.
+  - **Agregar un día** lleva motivo y no cuenta como reprogramación (también puede pasar la fecha límite con advertencia). **Anular un día** pendiente lleva motivo; no se anula el único día del plan (para eso se quita la programación). Si al anular ya no quedan días por trabajar y hay días ejecutados, el servicio se culmina con el cierre del último día.
+  - **Ejecución por días:** «Registrar inicio» inicia el primer día por trabajar (queda «En curso») y «Registrar culminación» cierra el día en curso. Mientras queden días programados o en curso, el servicio sigue en ejecución; al **cerrar el último día** pasa a «Ejecutado» y **empieza el reloj de 12 h** de la valorización (R3). Desde REQ-058 cada día se inicia y se cierra en el registro diario, con lo realizado y lo gastado (sección 4.1).
+  - Quitar la programación, cancelar o anular el servicio anulan sus días pendientes (con el motivo). Nada se borra.
+  - El Gantt, la nota diaria y los formatos FO-OP-07/08 muestran **cada día** («Día 2/4» con su horario); «Programados para hoy» cuenta el servicio el día que le toca, y el requerimiento de materiales toma los servicios con algún día en el rango (una vez por servicio).
+- **Armado de la cuadrilla con el personal disponible (REQ-059, reunión del 28/11/2026, revisado por la jefatura):**
+  - Al programar se ve la lista del personal activo de **todas las bases** y se elige quiénes van y quién es el **líder** (un líder por día). La cuadrilla del maestro queda como **equipo/plantilla** (código, líder, placa y fila del Gantt): elegirla precarga a sus integrantes libres. La cuadrilla real de cada día es el **personal asignado a ese día**.
+  - Una persona está **ocupada** si ya tiene una asignación vigente en otro servicio (no anulado ni cancelado) **en la misma fecha y con horas que se cruzan**; terminar a la hora en que empieza el otro no es cruce, y si alguno de los dos días no tiene horas se toma el **día completo**. La persona ocupada se ve en gris con la etiqueta **«Asignado a otra actividad»** (acta y horario) y no se puede elegir; el servidor responde **409** si se intenta. El personal **no habilitado** (SCTR, examen médico o inducción vencidos a la fecha del día) también se ve deshabilitado con su motivo (400).
+  - La lista se filtra por base (empieza en la del servicio). Si se elige personal **de otra base**, aparece un aviso para **coordinar su traslado con el supervisor** de esa base (usuarios SUPERVISOR de la base); el aviso queda también en el historial.
+  - El personal de un día que aún no se cierra se puede cambiar (quien sale queda con su asignación anulada y el motivo). Al **reprogramar** un día o **agregar** uno, el personal se copia del día (o del último día del plan) y se revalida en la nueva fecha: quien esté ocupado se omite con aviso. Anular un día, quitar la programación, cancelar o anular el servicio **liberan** a su personal. Las asignaciones se validan dentro de la transacción con un bloqueo por persona, para que dos programaciones simultáneas no asignen dos veces a la misma persona.
+  - La nota diaria, el detalle del Gantt y los formatos FO-OP-07/08 muestran el **personal asignado ese día**, no la plantilla de la cuadrilla.
 - **Gantt por base:** Norte, Lima y Sur. Al hacer clic en la fecha de asignación se abre el Gantt de los servicios programados, en ejecución, vencidos o retrasados y reprogramados. Debe indicar si la instalación o el proyecto requiere **documentación de homologación**.
 - **Nota diaria para WhatsApp:** por cada acta y fecha registrada por el analista de cada base, se genera el texto de «PROGRAMACIÓN DIARIA». La estructura sale del correo de ejemplo: resumen por cuadrilla y, por servicio, hora, prioridad / duración, N.° de instalación, dirección, ubigeo, enlace de Maps, contacto, tanque (serie y capacidad), indicaciones, requerimiento de compra o alquiler, y alcance.
 - **Técnicos habilitados:** no se programa a un técnico con SCTR, examen médico (más de 6 meses) o inducción Solgas vencidos.

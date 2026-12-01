@@ -6,8 +6,9 @@ import { formatearDinero, formatearMonto } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 
 /**
- * Producción del panel de inicio (REQ-044 a REQ-046): comparativa por base y tendencia de
- * prevalorizado frente a valorizado. Los montos llegan calculados del servidor (USD sin IGV).
+ * Producción del panel de inicio (REQ-044 a REQ-046): indicadores, comparativa por base y
+ * tendencia de prevalorizado frente a valorizado. Los montos llegan calculados del servidor
+ * (USD sin IGV).
  */
 
 const fmtMes = new Intl.DateTimeFormat('es-PE', {
@@ -37,34 +38,127 @@ function textoDiferencia(diferencia: string | null): string {
   return `${signo}${diferencia} %`;
 }
 
-// ───────────── Comparativa por base ─────────────
+// ───────────── Indicadores de producción (REQ-044) ─────────────
+
+interface DefinicionIndicador {
+  clave: 'actasCargadas' | 'prevalorizado' | 'ejecutado' | 'valorizado';
+  titulo: string;
+  /** Qué cuenta y qué monto suma, en palabras del negocio. */
+  ayuda: string;
+}
+
+const INDICADORES: DefinicionIndicador[] = [
+  {
+    clave: 'actasCargadas',
+    titulo: 'Actas cargadas',
+    ayuda: 'Importadas desde Solgas',
+  },
+  {
+    clave: 'prevalorizado',
+    titulo: 'Prevalorizado',
+    ayuda: 'Con prevalorización PRELIMINAR: lo estimado',
+  },
+  {
+    clave: 'ejecutado',
+    titulo: 'Ejecutado',
+    ayuda: 'Servicios culminados: el ingreso',
+  },
+  {
+    clave: 'valorizado',
+    titulo: 'Valorizado',
+    ayuda: 'Con valorización FINAL: lo real',
+  },
+];
+
+/**
+ * Los cuatro indicadores del filtro elegido, en cantidad y en USD sin IGV. Los montos llegan
+ * calculados del servidor.
+ */
+export function IndicadoresProduccion({
+  total,
+  periodo,
+}: {
+  total: ResumenProduccion;
+  /** Texto del filtro, p. ej. «L-20261128-01 · Todos los meses». */
+  periodo: string;
+}) {
+  const tituloId = useId();
+  return (
+    <section
+      aria-labelledby={tituloId}
+      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 id={tituloId} className="text-sm font-semibold">
+          Indicadores de producción
+        </h2>
+        <p className="text-xs text-muted-foreground">{periodo} · montos en USD sin IGV</p>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:divide-x lg:divide-border">
+        {INDICADORES.map((indicador) => {
+          const valor = total[indicador.clave];
+          return (
+            <div key={indicador.clave} className="flex flex-col gap-1 lg:px-4 lg:first:pl-0">
+              <dt>
+                <span className="block text-sm font-medium">{indicador.titulo}</span>
+                <span className="block text-xs text-muted-foreground">{indicador.ayuda}</span>
+              </dt>
+              <dd className="cifras text-2xl font-semibold tabular-nums">
+                {valor.cantidad}
+                <span className="sr-only"> servicios,</span>
+              </dd>
+              <dd className="cifras text-sm text-muted-foreground tabular-nums">
+                {formatearDinero(valor.montoUsd, 'USD')}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
+// ───────────── Comparativa por base (REQ-045) ─────────────
 
 interface FilaIndicador {
   titulo: string;
   ayuda?: string;
-  valor: (r: ResumenProduccion) => string | number;
-  /** Dinero o diferencia: alineado a la derecha con cifras tabulares (todas lo están). */
+  /** Cantidad de servicios, o `null` si la fila es solo un porcentaje. */
+  cantidad?: (r: ResumenProduccion) => number;
+  /** Texto principal (diferencia) o monto debajo de la cantidad. */
+  monto?: (r: ResumenProduccion) => string;
   diferencia?: boolean;
 }
 
 const FILAS: FilaIndicador[] = [
-  { titulo: 'Servicios', ayuda: 'Sin cancelados', valor: (r) => r.servicios },
-  { titulo: 'Ejecutados', valor: (r) => r.ejecutados },
-  { titulo: 'Valorizados', ayuda: 'Acta e informe cargados', valor: (r) => r.valorizados },
+  {
+    titulo: 'Actas cargadas',
+    ayuda: 'Importadas desde Solgas',
+    cantidad: (r) => r.actasCargadas.cantidad,
+    monto: (r) => formatearMonto(r.actasCargadas.montoUsd),
+  },
   {
     titulo: 'Prevalorizado',
-    ayuda: 'USD sin IGV, de los ejecutados',
-    valor: (r) => formatearMonto(r.prevalorizadoUsd),
+    ayuda: 'Monto preliminar',
+    cantidad: (r) => r.prevalorizado.cantidad,
+    monto: (r) => formatearMonto(r.prevalorizado.montoUsd),
+  },
+  {
+    titulo: 'Ejecutados',
+    ayuda: 'Cantidad e ingreso',
+    cantidad: (r) => r.ejecutado.cantidad,
+    monto: (r) => formatearMonto(r.ejecutado.montoUsd),
   },
   {
     titulo: 'Valorizado',
-    ayuda: 'USD sin IGV, monto presentado',
-    valor: (r) => formatearMonto(r.valorizadoUsd),
+    ayuda: 'Monto final',
+    cantidad: (r) => r.valorizado.cantidad,
+    monto: (r) => formatearMonto(r.valorizado.montoUsd),
   },
   {
     titulo: 'Diferencia',
     ayuda: 'Valorizado frente a prevalorizado',
-    valor: (r) => textoDiferencia(r.diferenciaPorcentaje),
+    monto: (r) => textoDiferencia(r.diferenciaPorcentaje),
     diferencia: true,
   },
 ];
@@ -76,7 +170,7 @@ export function ProduccionPorBase({
 }: {
   produccion: Tablero['produccion'];
   tolerancia: string;
-  /** Texto del período, p. ej. «Noviembre de 2026» o «Todos los meses». */
+  /** Texto del filtro, p. ej. «L-20261128-01 · Noviembre de 2026». */
   periodo: string;
 }) {
   const tituloId = useId();
@@ -100,7 +194,7 @@ export function ProduccionPorBase({
           Producción por base
         </h2>
         <p className="text-xs text-muted-foreground">
-          {periodo} · por mes de asignación · montos en USD sin IGV
+          {periodo} · cantidad de servicios y, debajo, monto en USD sin IGV
         </p>
       </div>
       {columnas.length === 0 ? (
@@ -111,7 +205,7 @@ export function ProduccionPorBase({
           tabIndex={0}
           role="region"
           aria-label="Tabla de producción por base"
-          className="overflow-x-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="relative overflow-x-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <table className="w-full border-separate border-spacing-0 text-sm">
             <caption className="sr-only">
@@ -163,22 +257,34 @@ export function ProduccionPorBase({
                           columna.clave === 'total' && 'bg-muted/60 font-semibold',
                         )}
                       >
-                        <span
-                          className={cn(
-                            'inline-flex items-center gap-1',
-                            fuera && 'font-semibold text-advertencia',
-                          )}
-                        >
-                          {fuera ? (
-                            <TriangleAlertIcon aria-hidden="true" className="size-3.5" />
-                          ) : null}
-                          {fila.valor(columna.resumen)}
-                          {fuera ? (
-                            <span className="sr-only">
-                              , fuera de la tolerancia de {tolerancia} %
+                        {fila.cantidad ? (
+                          <>
+                            <span className="block">
+                              {fila.cantidad(columna.resumen)}
+                              <span className="sr-only"> servicios, USD</span>
                             </span>
-                          ) : null}
-                        </span>
+                            <span className="block text-xs font-normal text-muted-foreground">
+                              {fila.monto?.(columna.resumen)}
+                            </span>
+                          </>
+                        ) : (
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1',
+                              fuera && 'font-semibold text-advertencia',
+                            )}
+                          >
+                            {fuera ? (
+                              <TriangleAlertIcon aria-hidden="true" className="size-3.5" />
+                            ) : null}
+                            {fila.monto?.(columna.resumen)}
+                            {fuera ? (
+                              <span className="sr-only">
+                                , fuera de la tolerancia de {tolerancia} %
+                              </span>
+                            ) : null}
+                          </span>
+                        )}
                       </td>
                     );
                   })}

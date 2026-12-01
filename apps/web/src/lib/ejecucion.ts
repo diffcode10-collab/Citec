@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, ApiError, refrescarSesion } from './api';
 import type { RefCatalogo } from './datos';
+import type { CambioValorizacion } from './registro-diario';
 import { limpiarSesion, obtenerSesion } from './sesion';
 
 /**
@@ -37,12 +38,19 @@ export interface ServicioEjecucion {
   culminadoPor: { id: number; nombre: string } | null;
 }
 
-/** `POST /servicios/:id/culminar` añade el plazo de valorización. */
+/**
+ * `POST /servicios/:id/culminar` cierra el día en curso (REQ-057). Si era el último, el servicio
+ * se culmina y llega el plazo de valorización; si quedan días, el plazo es `null`.
+ */
 export interface ResultadoCulminar extends ServicioEjecucion {
   /** Decimal como texto (por defecto «12»). */
   horasValorizacion: string;
-  /** ISO. */
-  plazoValorizacion: string;
+  /** ISO, o null si aún quedan días por trabajar. */
+  plazoValorizacion: string | null;
+  diaCerrado?: { numero: number; total: number } | null;
+  diasPorTrabajar?: number;
+  /** REQ-058: versión de la valorización que recibió lo gastado en el día (o null). */
+  valorizacion?: CambioValorizacion | null;
 }
 
 /** Documento de sustento, de `GET /servicios/:id/archivos`. */
@@ -115,8 +123,10 @@ export interface ServicioRequerimiento {
   /** Nombre de la instalación (razón social). */
   razonSocial: string;
   base: string;
-  /** `AAAA-MM-DD` o null. */
+  /** `AAAA-MM-DD` o null: primer día programado del servicio dentro del rango. */
   fechaProgramada: string | null;
+  /** Días programados del servicio dentro del rango (`AAAA-MM-DD`, REQ-057). */
+  dias?: string[];
   versionNumero: number;
   /** Decimal como texto. */
   cantidad: string;
@@ -412,6 +422,8 @@ export async function refrescarServicio(queryClient: QueryClient, servicioId: nu
     queryClient.invalidateQueries({ queryKey: ['alertas'] }),
     queryClient.invalidateQueries({ queryKey: ['tablero'] }),
     queryClient.invalidateQueries({ queryKey: ['requerimiento-materiales'] }),
+    // REQ-058: al cerrar un día o registrar un gasto cambia la valorización.
+    queryClient.invalidateQueries({ queryKey: ['valorizacion', servicioId] }),
   ]);
 }
 
@@ -421,10 +433,18 @@ export function iniciarServicio(servicioId: number, fechaHora: string) {
   return api.post<ServicioEjecucion>(`/servicios/${servicioId}/iniciar`, { fechaHora });
 }
 
-export function culminarServicio(servicioId: number, fechaHora: string, comentario?: string) {
+export function culminarServicio(
+  servicioId: number,
+  fechaHora: string,
+  comentario?: string,
+  /** REQ-058: lo realizado en el día y las horas ejecutadas (decimal como texto). */
+  dia?: { realizado?: string; horasEjecutadas?: string },
+) {
   return api.post<ResultadoCulminar>(`/servicios/${servicioId}/culminar`, {
     fechaHora,
     comentario: comentario || undefined,
+    realizado: dia?.realizado || undefined,
+    horasEjecutadas: dia?.horasEjecutadas || undefined,
   });
 }
 
@@ -532,6 +552,23 @@ export async function subirArchivoServicio(
   });
   if (!respuesta.ok) throw await errorDe(respuesta);
   return (await respuesta.json()) as ArchivoServicio;
+}
+
+/**
+ * Sube el archivo de sustento de un requisito de homologación (REQ-056). Queda en los archivos
+ * del servicio, con las mismas validaciones. Devuelve el requisito actualizado.
+ */
+export async function subirSustentoRequisito<T>(requisitoId: number, archivo: File): Promise<T> {
+  const error = validarArchivoCliente(archivo);
+  if (error) throw new ApiError(400, error);
+  const cuerpo = new FormData();
+  cuerpo.append('archivo', archivo);
+  const respuesta = await enviarCrudo(`/homologacion/requisitos/${requisitoId}/sustento`, {
+    method: 'POST',
+    body: cuerpo,
+  });
+  if (!respuesta.ok) throw await errorDe(respuesta);
+  return (await respuesta.json()) as T;
 }
 
 /** Nombre del archivo según `Content-Disposition` (prefiere `filename*` en UTF-8). */

@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { ProgramacionModule } from '../programacion/programacion.module.js';
 import {
   Anular,
   anular,
@@ -127,6 +128,7 @@ export class ServiciosController {
 }
 
 @Module({
+  imports: [ProgramacionModule],
   controllers: [ServiciosController],
   providers: [ServiciosService],
   exports: [ServiciosService],

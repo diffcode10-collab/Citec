@@ -11,16 +11,26 @@ import {
 } from '@nestjs/common';
 import { ArchivosModule } from '../archivos/archivos.module.js';
 import { TIPO_XLSX } from '../comun/excel.js';
-import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  Roles,
+  ROLES_CON_MONTOS,
+  ROLES_OPERACION,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { MaterialesModule } from '../materiales/materiales.module.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import { TarifarioModule } from '../tarifario/tarifario.module.js';
 import { TipoCambioModule } from '../tipo-cambio/tipo-cambio.module.js';
+import { ValorizacionModule } from '../valorizacion/valorizacion.module.js';
 import { AdicionalesService } from './adicionales.service.js';
 import { EjecucionService } from './ejecucion.service.js';
 import {
   Anular,
   anular,
+  RegistrarGasto,
+  registrarGasto,
   AutorizarAdicional,
   autorizarAdicional,
   ConsultaAdicionales,
@@ -36,6 +46,7 @@ import {
   RechazarAdicional,
   rechazarAdicional,
 } from './esquemas.js';
+import { RegistroDiarioService } from './registro-diario.service.js';
 import { RequerimientoMaterialesService } from './requerimiento.service.js';
 
 @Controller()
@@ -43,7 +54,42 @@ export class EjecucionController {
   constructor(
     private readonly ejecucion: EjecucionService,
     private readonly adicionales: AdicionalesService,
+    private readonly registroDiario: RegistroDiarioService,
   ) {}
+
+  // ───────────── Registro diario (REQ-058) ─────────────
+
+  /**
+   * Historial día por día con lo realizado y lo gastado. Va aparte de `GET /servicios/:id/dias`
+   * (programación) porque lleva costos: el SOMA no ve montos (REQ-056).
+   */
+  @Get('servicios/:id/registro-diario')
+  @Roles(...ROLES_CON_MONTOS)
+  registro(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.registroDiario.listar(id, usuario);
+  }
+
+  @Post('servicios/:id/dias/:diaId/gastos')
+  @Roles(...ROLES_OPERACION)
+  registrarGasto(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('diaId', ParseIntPipe) diaId: number,
+    @Body(new ZodPipe(registrarGasto)) datos: RegistrarGasto,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.registroDiario.registrarGasto(id, diaId, datos, autor);
+  }
+
+  @Post('servicios/:id/gastos/:gastoId/anular')
+  @Roles(...ROLES_OPERACION)
+  anularGasto(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('gastoId', ParseIntPipe) gastoId: number,
+    @Body(new ZodPipe(anular)) datos: Anular,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.registroDiario.anularGasto(id, gastoId, datos.motivo, autor);
+  }
 
   // ───────────── Inicio y culminación (REQ-027) ─────────────
 
@@ -70,6 +116,7 @@ export class EjecucionController {
   // ───────────── Adicionales (REQ-028) ─────────────
 
   @Get('servicios/:id/adicionales')
+  @Roles(...ROLES_CON_MONTOS) // el SOMA no ve montos (REQ-056)
   listarAdicionales(
     @Param('id', ParseIntPipe) id: number,
     @Query(new ZodPipe(consultaAdicionales)) consulta: ConsultaAdicionales,
@@ -119,7 +166,9 @@ export class EjecucionController {
   }
 }
 
+// El SOMA no ve montos (REQ-056).
 @Controller('requerimiento-materiales')
+@Roles(...ROLES_CON_MONTOS)
 export class RequerimientoMaterialesController {
   constructor(private readonly requerimiento: RequerimientoMaterialesService) {}
 
@@ -147,9 +196,26 @@ export class RequerimientoMaterialesController {
 }
 
 @Module({
-  imports: [ArchivosModule, TarifarioModule, TipoCambioModule, ParametrosModule],
+  imports: [
+    ArchivosModule,
+    TarifarioModule,
+    TipoCambioModule,
+    ParametrosModule,
+    MaterialesModule,
+    ValorizacionModule,
+  ],
   controllers: [EjecucionController, RequerimientoMaterialesController],
-  providers: [EjecucionService, AdicionalesService, RequerimientoMaterialesService],
-  exports: [EjecucionService, AdicionalesService, RequerimientoMaterialesService],
+  providers: [
+    EjecucionService,
+    AdicionalesService,
+    RegistroDiarioService,
+    RequerimientoMaterialesService,
+  ],
+  exports: [
+    EjecucionService,
+    AdicionalesService,
+    RegistroDiarioService,
+    RequerimientoMaterialesService,
+  ],
 })
 export class EjecucionModule {}

@@ -114,6 +114,18 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
         estado: opciones.estado ?? 'PROGRAMADO',
         cuadrillaId: cuadrilla?.id ?? null,
         fechaProgramada: new Date(`${opciones.fechaProgramada ?? '2026-11-20'}T00:00:00.000Z`),
+        diasRequeridos: 1,
+        // REQ-057: el plan está en los días; un servicio de un día tiene su día n.º 1.
+        dias: {
+          create: {
+            numero: 1,
+            fecha: new Date(`${opciones.fechaProgramada ?? '2026-11-20'}T00:00:00.000Z`),
+            horaInicio: '08:00',
+            horaFin: '12:00',
+            horasEstimadas: 4,
+            estado: opciones.estado === 'CANCELADO' ? 'ANULADO' : 'PROGRAMADO',
+          },
+        },
       },
     });
     return {

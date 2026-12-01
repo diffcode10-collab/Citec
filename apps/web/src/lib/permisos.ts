@@ -23,3 +23,30 @@ const ROLES_GLOBALES: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'ADMINISTRAC
 export function esRolGlobal(rol: Rol | undefined): boolean {
   return rol !== undefined && ROLES_GLOBALES.includes(rol);
 }
+
+/** Roles que ven el módulo de Homologación (coincide con ROLES_HOMOLOGACION de la API). */
+export const ROLES_HOMOLOGACION: readonly Rol[] = [
+  'GERENCIA',
+  'COORDINACION',
+  'SUPERVISOR',
+  'ANALISTA',
+  'SOMA',
+];
+
+/** Cambian el estado de la homologación y subsanan requisitos (ROLES_GESTION_HOMOLOGACION). */
+const ROLES_GESTION_HOMOLOGACION: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'SOMA'];
+
+/** `true` si el rol mueve el estado de la homologación y subsana requisitos (SOMA, REQ-056). */
+export function puedeGestionarHomologacion(rol: Rol | undefined): boolean {
+  return rol !== undefined && ROLES_GESTION_HOMOLOGACION.includes(rol);
+}
+
+/** `true` si el rol registra, corrige y anula requisitos de homologación (el analista). */
+export function puedeRegistrarRequisitos(rol: Rol | undefined): boolean {
+  return puedeOperar(rol);
+}
+
+/** `true` si el rol ve montos (valorizaciones, tarifas, reportes, tablero). El SOMA no (REQ-056). */
+export function puedeVerMontos(rol: Rol | undefined): boolean {
+  return rol !== undefined && rol !== 'SOMA';
+}

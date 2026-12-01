@@ -44,6 +44,8 @@ export const crearPersona = z.object({
   sctrVence: fechaOpcional,
   examenMedicoVence: fechaOpcional,
   induccionVence: fechaOpcional,
+  /** Perfil de mano de obra que se propone al registrar sus horas-hombre (REQ-058). */
+  perfilManoObraId: id.nullish(),
 });
 export type CrearPersona = z.infer<typeof crearPersona>;
 

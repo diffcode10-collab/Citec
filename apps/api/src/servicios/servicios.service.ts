@@ -1,16 +1,19 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
+import { ESTADO_INICIAL_HOMOLOGACION, leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
-import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
-import { MENSAJE_R1, tienePreliminar } from '../ejecucion/ejecucion.service.js';
+import { exigirBase, filtroBase, ROLES_ADMIN, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
+import { EstadoHomologacion, EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
+import { ProgramacionService } from '../programacion/programacion.service.js';
+import { exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
+import { anularDiasPendientes } from '../programacion/resumen.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import {
   Anular,
@@ -61,6 +64,11 @@ const seleccionDetalle = {
   motivoAnulacion: true,
   horaProgramada: true,
   duracionHoras: true,
+  // REQ-057: plan por días (los días se consultan en GET /servicios/:id/dias).
+  inicioTentativo: true,
+  finTentativo: true,
+  diasRequeridos: true,
+  fechaFinProgramada: true,
   prioridad: true,
   coordinadoConCliente: true,
   culminadoEn: true,
@@ -92,6 +100,7 @@ export class ServiciosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly bitacora: BitacoraService,
+    private readonly programacion: ProgramacionService,
   ) {}
 
   // ───────────── Registro ─────────────
@@ -194,9 +203,7 @@ export class ServiciosService {
         condicionHorariaId: datos.condicionHorariaId ?? null,
         ingenieroSolgas: datos.ingenieroSolgas ?? null,
         requiereHomologacion: datos.requiereHomologacion,
-        estadoHomologacion: datos.requiereHomologacion
-          ? (datos.estadoHomologacion ?? 'PENDIENTE')
-          : null,
+        estadoHomologacion: datos.requiereHomologacion ? ESTADO_INICIAL_HOMOLOGACION : null,
         indicaciones: datos.indicaciones ?? null,
         observaciones: datos.observaciones ?? null,
       },
@@ -241,6 +248,25 @@ export class ServiciosService {
         }
       }
       const requiereHomologacion = datos.requiereHomologacion ?? antes.requiereHomologacion;
+      const cambiaHomologacion = requiereHomologacion !== antes.requiereHomologacion;
+      // REQ-056: con la homologación ya en curso, solo Gerencia o Coordinación quitan la marca
+      // (si no, bastaría desmarcarla para saltarse el bloqueo de programación).
+      if (
+        cambiaHomologacion &&
+        !requiereHomologacion &&
+        antes.estadoHomologacion !== null &&
+        antes.estadoHomologacion !== ESTADO_INICIAL_HOMOLOGACION &&
+        !ROLES_ADMIN.includes(autor.rol)
+      ) {
+        throw new ForbiddenException(
+          'La homologación ya está en curso: solo Gerencia o Coordinación pueden quitar la marca «requiere homologación»',
+        );
+      }
+      const estadoHomologacion: EstadoHomologacion | null = !requiereHomologacion
+        ? null
+        : cambiaHomologacion
+          ? ESTADO_INICIAL_HOMOLOGACION
+          : antes.estadoHomologacion;
       const despues = await tx.servicio.update({
         where: { id },
         data: {
@@ -252,13 +278,7 @@ export class ServiciosService {
           ...(datos.condicionHorariaId !== undefined && {
             condicionHorariaId: datos.condicionHorariaId ?? null,
           }),
-          ...(datos.requiereHomologacion !== undefined && { requiereHomologacion }),
-          ...((datos.estadoHomologacion !== undefined ||
-            datos.requiereHomologacion !== undefined) && {
-            estadoHomologacion: requiereHomologacion
-              ? (datos.estadoHomologacion ?? antes.estadoHomologacion ?? 'PENDIENTE')
-              : null,
-          }),
+          ...(cambiaHomologacion && { requiereHomologacion, estadoHomologacion }),
         },
         select: seleccionDetalle,
       });
@@ -305,32 +325,28 @@ export class ServiciosService {
 
   // ───────────── Cambios de estado (con motivo del catálogo e historial) ─────────────
 
+  /**
+   * Reprogramación del servicio (REQ-057): mueve el primer día que aún no empieza a la nueva
+   * fecha. Es lo mismo que reprogramar ese día (motivo del catálogo, +1 al contador, estado
+   * REPROGRAMADO y la fecha anterior en el historial).
+   */
   async reprogramar(id: number, datos: Reprogramar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
-      const servicio = await this.paraCambio(tx, id, autor, 'reprogramar');
-      await this.exigirPreliminar(tx, id);
-      await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REPROGRAMACION');
-      const despues = await tx.servicio.update({
-        where: { id },
-        data: {
-          fechaProgramada: datos.fechaProgramada,
-          estado: 'REPROGRAMADO',
-          reprogramaciones: { increment: 1 },
+      const { advertencias } = await this.programacion.reprogramarPrimerDia(
+        tx,
+        id,
+        {
+          fecha: aDia(datos.fechaProgramada),
+          motivoId: datos.motivoId,
+          comentario: datos.comentario,
         },
+        autor,
+      );
+      const despues = await tx.servicio.findUniqueOrThrow({
+        where: { id },
         select: seleccionDetalle,
       });
-      await this.registrarHistorial(tx, {
-        servicioId: id,
-        tipo: 'REPROGRAMACION',
-        motivoId: datos.motivoId,
-        comentario: datos.comentario,
-        antes: {
-          fechaProgramada: servicio.fechaProgramada ? aDia(servicio.fechaProgramada) : null,
-        },
-        despues: { fechaProgramada: aDia(datos.fechaProgramada) },
-        autor,
-      });
-      return despues;
+      return { ...despues, advertencias };
     });
   }
 
@@ -338,6 +354,7 @@ export class ServiciosService {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraCambio(tx, id, autor, 'cancelar');
       await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_CANCELACION');
+      await anularDiasPendientes(tx, id, 'Servicio cancelado');
       const despues = await tx.servicio.update({
         where: { id },
         data: { estado: 'CANCELADO' },
@@ -356,20 +373,12 @@ export class ServiciosService {
     });
   }
 
+  /** Cambia la cuadrilla del servicio (sus días no cambian). Mismas reglas que programar. */
   async reasignar(id: number, datos: Reasignar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
-      const servicio = await this.paraCambio(tx, id, autor, 'reasignar');
-      await this.exigirPreliminar(tx, id);
+      const servicio = await validarProgramable(tx, id, autor, 'reasignar');
       await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REASIGNACION');
-      const cuadrilla = await tx.cuadrilla.findFirst({
-        where: { id: datos.cuadrillaId, activo: true },
-        select: { id: true, baseId: true },
-      });
-      if (!cuadrilla)
-        throw new BadRequestException('La cuadrilla indicada no existe o está inactiva');
-      if (cuadrilla.baseId !== servicio.baseId) {
-        throw new BadRequestException('La cuadrilla pertenece a otra base');
-      }
+      await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
       const despues = await tx.servicio.update({
         where: { id },
         data: { cuadrillaId: datos.cuadrillaId },
@@ -398,6 +407,7 @@ export class ServiciosService {
       if (!servicio) throw new NotFoundException('No se encontró el servicio');
       exigirBase(autor, servicio.baseId);
       if (servicio.anuladoEn) throw new ConflictException('El servicio ya está anulado');
+      await anularDiasPendientes(tx, id, 'Servicio anulado');
       const despues = await tx.servicio.update({
         where: { id },
         data: { anuladoEn: new Date(), motivoAnulacion: datos.motivo },
@@ -549,6 +559,13 @@ export class ServiciosService {
         filtro.sinFicha === undefined
           ? {}
           : { versiones: filtro.sinFicha ? { none: {} } : { some: {} } },
+        // REQ-056: «requiere homologación» y su estado.
+        filtro.requiereHomologacion === undefined
+          ? {}
+          : { requiereHomologacion: filtro.requiereHomologacion },
+        filtro.estadoHomologacion
+          ? { requiereHomologacion: true, estadoHomologacion: filtro.estadoHomologacion }
+          : {},
         filtro.desde || filtro.hasta
           ? { fechaLimite: { gte: filtro.desde, lte: filtro.hasta } }
           : {},
@@ -632,14 +649,6 @@ export class ServiciosService {
       );
     }
     return servicio;
-  }
-
-  /**
-   * Regla R1: reprogramar o reasignar deja al servicio con fecha o cuadrilla, igual que
-   * programarlo; sin la prevalorización cerrada (versión PRELIMINAR) no se permite.
-   */
-  private async exigirPreliminar(tx: Tx, servicioId: number) {
-    if (!(await tienePreliminar(tx, servicioId))) throw new ConflictException(MENSAJE_R1);
   }
 
   private async exigirMotivo(tx: Tx, motivoId: number, tipo: TipoCatalogo) {

@@ -1,14 +1,34 @@
-import { Body, Controller, Get, Module, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Module,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
+  AgregarDia,
+  agregarDia,
+  AnularDia,
+  anularDia,
   Desprogramar,
   desprogramar,
+  EditarPersonalDia,
+  editarPersonalDia,
   FiltroAgenda,
   filtroAgenda,
+  FiltroDisponibilidad,
+  filtroDisponibilidad,
   Programar,
   programar,
+  ReprogramarDia,
+  reprogramarDia,
 } from './esquemas.js';
 import { ProgramacionService } from './programacion.service.js';
 
@@ -16,12 +36,23 @@ import { ProgramacionService } from './programacion.service.js';
 export class ProgramacionController {
   constructor(private readonly programacion: ProgramacionService) {}
 
+  /** Un elemento por día programado en el rango (REQ-057). */
   @Get('programacion')
   agenda(
     @Query(new ZodPipe(filtroAgenda)) filtro: FiltroAgenda,
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     return this.programacion.agenda(filtro, usuario);
+  }
+
+  /** Personal de todas las bases con su disponibilidad en los días indicados (REQ-059). */
+  @Get('programacion/disponibilidad')
+  @Roles(...ROLES_OPERACION)
+  disponibilidad(
+    @Query(new ZodPipe(filtroDisponibilidad)) filtro: FiltroDisponibilidad,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.programacion.disponibilidad(filtro, usuario);
   }
 
   @Post('servicios/:id/programar')
@@ -42,6 +73,57 @@ export class ProgramacionController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.programacion.desprogramar(id, datos, autor);
+  }
+
+  // ───────────── Días del servicio (REQ-057) ─────────────
+
+  @Get('servicios/:id/dias')
+  listarDias(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.programacion.listarDias(id, usuario);
+  }
+
+  @Post('servicios/:id/dias')
+  @Roles(...ROLES_OPERACION)
+  agregarDia(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(agregarDia)) datos: AgregarDia,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.programacion.agregarDia(id, datos, autor);
+  }
+
+  @Post('servicios/:id/dias/:diaId/reprogramar')
+  @Roles(...ROLES_OPERACION)
+  reprogramarDia(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('diaId', ParseIntPipe) diaId: number,
+    @Body(new ZodPipe(reprogramarDia)) datos: ReprogramarDia,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.programacion.reprogramarDia(id, diaId, datos, autor);
+  }
+
+  /** Cambia el personal de un día (REQ-059). */
+  @Put('servicios/:id/dias/:diaId/personal')
+  @Roles(...ROLES_OPERACION)
+  editarPersonalDia(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('diaId', ParseIntPipe) diaId: number,
+    @Body(new ZodPipe(editarPersonalDia)) datos: EditarPersonalDia,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.programacion.editarPersonalDia(id, diaId, datos, autor);
+  }
+
+  @Post('servicios/:id/dias/:diaId/anular')
+  @Roles(...ROLES_OPERACION)
+  anularDia(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('diaId', ParseIntPipe) diaId: number,
+    @Body(new ZodPipe(anularDia)) datos: AnularDia,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.programacion.anularDia(id, diaId, datos, autor);
   }
 }
 

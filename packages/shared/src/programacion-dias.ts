@@ -1,0 +1,212 @@
+/**
+ * Programación por días dentro del plazo (REQ-057). Código puro, sin base de datos ni reloj.
+ *
+ * Al programar se indican la fecha y hora tentativas de inicio y de fin, la cantidad de días y
+ * los días a trabajar. Los días no tienen que ser seguidos: se eligen dentro del rango
+ * **fecha de asignación – fecha límite** (sin tope si el servicio aún no tiene fecha límite).
+ * Al programar el rango es estricto; al reprogramar o agregar un día se permite pasar la fecha
+ * límite con una advertencia que queda en el historial.
+ *
+ * Fechas como `AAAA-MM-DD` y horas como `HH:mm` (24 h, hora de Lima).
+ */
+
+/** Estados de un día de trabajo del servicio (mismo orden que el enum de la base). */
+export const ESTADOS_DIA = [
+  'PROGRAMADO',
+  'EN_CURSO',
+  'EJECUTADO',
+  'REPROGRAMADO',
+  'ANULADO',
+] as const;
+export type EstadoDia = (typeof ESTADOS_DIA)[number];
+
+/** Días que forman el plan vigente del servicio (los reprogramados y anulados quedan como historial). */
+export const ESTADOS_DIA_VIGENTES: readonly EstadoDia[] = ['PROGRAMADO', 'EN_CURSO', 'EJECUTADO'];
+
+/** Días que faltan trabajar: mientras haya alguno, el servicio no se culmina. */
+export const ESTADOS_DIA_PENDIENTES: readonly EstadoDia[] = ['PROGRAMADO', 'EN_CURSO'];
+
+export const NOMBRE_ESTADO_DIA: Record<EstadoDia, string> = {
+  PROGRAMADO: 'Programado',
+  EN_CURSO: 'En curso',
+  EJECUTADO: 'Ejecutado',
+  REPROGRAMADO: 'Reprogramado',
+  ANULADO: 'Anulado',
+};
+
+/** Tope de días por servicio (evita errores de captura; un servicio largo es de semanas). */
+export const MAX_DIAS_SERVICIO = 60;
+
+export const esDiaVigente = (estado: EstadoDia) => ESTADOS_DIA_VIGENTES.includes(estado);
+export const esDiaPendiente = (estado: EstadoDia) => ESTADOS_DIA_PENDIENTES.includes(estado);
+
+const PATRON_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const PATRON_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** `true` si el texto es una hora `HH:mm` de 24 h. */
+export function esHora(texto: string): boolean {
+  return PATRON_HORA.test(texto);
+}
+
+/** `true` si el texto es un día calendario `AAAA-MM-DD` que existe. */
+export function esFecha(texto: string): boolean {
+  if (!PATRON_FECHA.test(texto)) return false;
+  const fecha = new Date(`${texto}T00:00:00.000Z`);
+  return !Number.isNaN(fecha.getTime()) && fecha.toISOString().slice(0, 10) === texto;
+}
+
+/** `AAAA-MM-DD` de una fecha guardada como día (medianoche UTC), de un ISO o de un texto. */
+export function diaDe(fecha: Date | string): string {
+  return typeof fecha === 'string' ? fecha.slice(0, 10) : fecha.toISOString().slice(0, 10);
+}
+
+/** «02/02» de un `AAAA-MM-DD`. */
+export function diaCorto(fecha: string): string {
+  return `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`;
+}
+
+const minutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
+
+/**
+ * Horas entre el inicio y el fin del día, con dos decimales («8.50»). `null` si alguna hora no
+ * es válida o el fin no es posterior al inicio (un día no cruza la medianoche).
+ */
+export function horasEntre(horaInicio: string, horaFin: string): string | null {
+  if (!esHora(horaInicio) || !esHora(horaFin)) return null;
+  const diferencia = minutos(horaFin) - minutos(horaInicio);
+  if (diferencia <= 0) return null;
+  return (diferencia / 60).toFixed(2);
+}
+
+/** `true` si el día está entre `desde` y `hasta` (ambos incluidos). `hasta = null`: sin tope. */
+export function dentroDelRango(fecha: string, desde: string, hasta: string | null): boolean {
+  return fecha >= desde && (hasta === null || fecha <= hasta);
+}
+
+/** Día del plan tal como se elige al programar. */
+export interface DiaPlan {
+  fecha: string;
+  horaInicio: string;
+  horaFin: string;
+}
+
+export interface PlanProgramacion {
+  /** Fecha de asignación del servicio (`AAAA-MM-DD`). */
+  fechaAsignacion: string;
+  /** Fecha límite (`AAAA-MM-DD`) o `null` si Solgas aún no la indica (REQ-054). */
+  fechaLimite: string | null;
+  /** Inicio y fin tentativos, `AAAA-MM-DDTHH:mm` (hora de Lima). */
+  inicioTentativo: string;
+  finTentativo: string;
+  /** Cantidad de días que dura el trabajo. */
+  diasRequeridos: number;
+  dias: DiaPlan[];
+}
+
+export interface ResultadoPlan {
+  /** Errores que impiden programar (el servidor responde 400). */
+  errores: string[];
+  /** Avisos que no impiden programar (por ejemplo, un día fuera del inicio y fin tentativos). */
+  advertencias: string[];
+}
+
+/** «del 02/02/2026 al 10/02/2026» o «desde el 02/02/2026» (sin fecha límite). */
+export function textoRango(desde: string, hasta: string | null): string {
+  return hasta === null
+    ? `desde el ${fechaLarga(desde)}`
+    : `del ${fechaLarga(desde)} al ${fechaLarga(hasta)}`;
+}
+
+/** «02/02/2026» de un `AAAA-MM-DD`. */
+export function fechaLarga(fecha: string): string {
+  return `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}`;
+}
+
+/**
+ * Valida el plan de días al programar (REQ-057):
+ * - la cantidad de días coincide con los días elegidos (1 a 60) y no hay fechas repetidas;
+ * - cada día y el inicio y fin tentativos están dentro de asignación – fecha límite (estricto);
+ * - el fin tentativo es posterior al inicio y cada día termina después de empezar.
+ *
+ * Un día fuera del inicio y fin tentativos no es error: se avisa.
+ */
+export function validarPlan(plan: PlanProgramacion): ResultadoPlan {
+  const errores: string[] = [];
+  const advertencias: string[] = [];
+  const { fechaAsignacion: desde, fechaLimite: hasta } = plan;
+  const rango = textoRango(desde, hasta);
+
+  if (
+    !Number.isInteger(plan.diasRequeridos) ||
+    plan.diasRequeridos < 1 ||
+    plan.diasRequeridos > MAX_DIAS_SERVICIO
+  ) {
+    errores.push(`La cantidad de días debe estar entre 1 y ${MAX_DIAS_SERVICIO}`);
+  } else if (plan.dias.length !== plan.diasRequeridos) {
+    errores.push(`Elige ${plan.diasRequeridos} día(s): hay ${plan.dias.length} elegido(s)`);
+  }
+
+  const inicioDia = plan.inicioTentativo.slice(0, 10);
+  const finDia = plan.finTentativo.slice(0, 10);
+  if (plan.finTentativo <= plan.inicioTentativo) {
+    errores.push('El fin tentativo debe ser posterior al inicio tentativo');
+  }
+  if (!dentroDelRango(inicioDia, desde, hasta) || !dentroDelRango(finDia, desde, hasta)) {
+    errores.push(`El inicio y el fin tentativos deben estar ${rango}`);
+  }
+
+  const vistas = new Set<string>();
+  for (const dia of plan.dias) {
+    if (vistas.has(dia.fecha)) {
+      errores.push(`El día ${diaCorto(dia.fecha)} está repetido`);
+      continue;
+    }
+    vistas.add(dia.fecha);
+    if (!dentroDelRango(dia.fecha, desde, hasta)) {
+      errores.push(`El día ${diaCorto(dia.fecha)} está fuera del plazo: elige días ${rango}`);
+    } else if (!dentroDelRango(dia.fecha, inicioDia, finDia)) {
+      advertencias.push(`El día ${diaCorto(dia.fecha)} está fuera del inicio y fin tentativos`);
+    }
+    if (horasEntre(dia.horaInicio, dia.horaFin) === null) {
+      errores.push(
+        `El día ${diaCorto(dia.fecha)}: la hora de fin debe ser posterior a la de inicio`,
+      );
+    }
+  }
+  return { errores, advertencias };
+}
+
+/**
+ * Valida la fecha de un día que se reprograma o se agrega a un servicio ya programado: no antes
+ * de la asignación ni en un día que ya tiene el plan. Pasar la fecha límite no es error, pero
+ * se avisa (queda en el historial).
+ */
+export function validarCambioDeDia(datos: {
+  fecha: string;
+  fechaAsignacion: string;
+  fechaLimite: string | null;
+  /** Fechas de los otros días vigentes del servicio. */
+  ocupadas: readonly string[];
+}): ResultadoPlan {
+  const errores: string[] = [];
+  const advertencias: string[] = [];
+  if (datos.fecha < datos.fechaAsignacion) {
+    errores.push(
+      `El día no puede ser anterior a la asignación (${fechaLarga(datos.fechaAsignacion)})`,
+    );
+  }
+  if (datos.ocupadas.includes(datos.fecha)) {
+    errores.push(`El servicio ya tiene programado el día ${diaCorto(datos.fecha)}`);
+  }
+  if (datos.fechaLimite !== null && datos.fecha > datos.fechaLimite) {
+    advertencias.push(
+      `El día ${diaCorto(datos.fecha)} pasa la fecha límite (${fechaLarga(datos.fechaLimite)})`,
+    );
+  }
+  return { errores, advertencias };
+}
+
+/** Texto «2/4» del día dentro del plan del servicio. */
+export function textoNumeroDia(numero: number, total: number): string {
+  return `${numero}/${total}`;
+}

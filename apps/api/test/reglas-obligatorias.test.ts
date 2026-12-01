@@ -92,6 +92,7 @@ describe('Reglas obligatorias R1–R5 (flujo completo)', () => {
       codigoActa: unico('ACTA'),
       instalacionId: instalacion.id,
       actividadId: actividad.id,
+      fechaAsignacion: '2026-11-01',
       fechaLimite: '2027-12-31',
     }).expect(201);
     servicioId = creado.body.id;
@@ -118,8 +119,10 @@ describe('Reglas obligatorias R1–R5 (flujo completo)', () => {
   it('R1 · sin prevalorización PRELIMINAR no se programa ni se inicia', async () => {
     await post(`/servicios/${servicioId}/programar`, analista, {
       cuadrillaId,
-      fechaProgramada: '2026-11-20',
-      horaProgramada: '09:00',
+      inicioTentativo: '2026-11-20T09:00',
+      finTentativo: '2026-11-20T17:00',
+      diasRequeridos: 1,
+      dias: [{ fecha: '2026-11-20', horaInicio: '09:00', horaFin: '17:00' }],
     }).expect(409);
     await post(`/servicios/${servicioId}/iniciar`, analista).expect(409);
 
@@ -135,8 +138,10 @@ describe('Reglas obligatorias R1–R5 (flujo completo)', () => {
 
     await post(`/servicios/${servicioId}/programar`, analista, {
       cuadrillaId,
-      fechaProgramada: '2026-11-20',
-      horaProgramada: '09:00',
+      inicioTentativo: '2026-11-20T09:00',
+      finTentativo: '2026-11-20T17:00',
+      diasRequeridos: 1,
+      dias: [{ fecha: '2026-11-20', horaInicio: '09:00', horaFin: '17:00' }],
     }).expect(201);
     await post(`/servicios/${servicioId}/iniciar`, analista, {
       fechaHora: '2026-11-20T09:05:00-05:00',

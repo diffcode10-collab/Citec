@@ -1,6 +1,12 @@
 import { Body, Controller, Get, Module, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { ActividadesModule } from '../actividades/actividades.module.js';
-import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  Roles,
+  ROLES_CON_MONTOS,
+  ROLES_OPERACION,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { Rol } from '../generated/prisma/enums.js';
 import { MaterialesModule } from '../materiales/materiales.module.js';
@@ -32,7 +38,9 @@ import {
 import { PerfilesManoObraController, PerfilesManoObraService } from './perfiles.js';
 import { ValorizacionService } from './valorizacion.service.js';
 
+// El SOMA no ve montos (REQ-056).
 @Controller()
+@Roles(...ROLES_CON_MONTOS)
 export class ValorizacionController {
   constructor(private readonly valorizacion: ValorizacionService) {}
 
