@@ -140,6 +140,33 @@ const seleccionSugerencia = {
   partida: { select: { codigo: true, descripcion: true, unidad: true } },
 } as const satisfies Prisma.SugerenciaPartidaSelect;
 
+/** Capacidad de tanque (o ninguna, si la instalación no tiene tanques) y cuántos la tienen. */
+export interface GrupoCapacidad {
+  capacidad?: Prisma.Decimal;
+  tanques: number;
+}
+
+type TarifaPropuesta = Awaited<
+  ReturnType<ActividadesService['sugerencias']>
+>[number]['partida']['tarifaVigente'];
+
+/** Partida de la ayuda memoria con la cantidad propuesta para la instalación o el tanque. */
+export interface PartidaPropuesta {
+  partidaId: number;
+  codigo: string;
+  descripcion: string;
+  unidad: string | null;
+  obligatoria: boolean;
+  cantidadPropuesta: Prisma.Decimal;
+  /** Tarifa vigente hoy, solo de referencia: la ficha usa la de su fecha de cálculo. */
+  tarifaVigente: TarifaPropuesta;
+}
+
+export interface PropuestaPartidas {
+  grupos: GrupoCapacidad[];
+  partidas: PartidaPropuesta[];
+}
+
 @Injectable()
 export class ValorizacionService {
   constructor(
@@ -213,56 +240,58 @@ export class ValorizacionService {
 
   /** Abre la prevalorización (v1) en BORRADOR con el snapshot de tipo de cambio, factor, recargo e IGV. */
   async crearVersion(servicioId: number, datos: CrearVersion, autor: UsuarioSesion) {
-    return this.prisma.$transaction(async (tx) => {
-      const servicio = await this.servicioConPermiso(tx, servicioId, autor);
-      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
-      const previa = await tx.versionValorizacion.findFirst({
-        where: { servicioId },
-        orderBy: { numero: 'desc' },
-        select: { estado: true },
-      });
-      if (previa?.estado === 'BORRADOR') {
-        throw new ConflictException('Ya hay una versión en borrador; ciérrala antes de abrir otra');
-      }
-      if (previa) {
-        throw new ConflictException(
-          'La prevalorización ya se cerró; usa «nueva versión» para actualizar la valorización',
-        );
-      }
+    return this.prisma.$transaction((tx) => this.crearVersionEnTx(tx, servicioId, datos, autor));
+  }
 
-      const fecha = datos.fechaCalculo ?? servicio.fechaAsignacion;
-      const tc = await this.tipoCambio.vigente(fecha, tx);
-      const factorRentabilidad = await this.parametros.numero('FACTOR_RENTABILIDAD', tx);
-      const igvPorcentaje = await this.parametros.numero('IGV', tx);
-      const recargoPorcentaje =
-        servicio.condicionHoraria?.recargoPorcentaje ?? new Prisma.Decimal(0);
-
-      const version = await tx.versionValorizacion.create({
-        data: {
-          servicioId,
-          numero: 1,
-          estado: 'BORRADOR',
-          tipoCambio: tc.venta,
-          fechaTipoCambio: new Date(`${tc.fechaUsada}T00:00:00.000Z`),
-          factorRentabilidad,
-          recargoPorcentaje,
-          igvPorcentaje,
-          creadoPorId: autor.id,
-        },
-        select: { id: true },
-      });
-      await this.bitacora.registrar(
-        {
-          entidad: 'VersionValorizacion',
-          entidadId: version.id,
-          accion: 'CREAR',
-          despues: { servicioId, numero: 1, estado: 'BORRADOR' },
-          usuarioId: autor.id,
-        },
-        tx,
-      );
-      return this.leerVersion(tx, version.id);
+  /** Igual que `crearVersion`, dentro de una transacción ya abierta (alta guiada, REQ-052). */
+  async crearVersionEnTx(tx: Tx, servicioId: number, datos: CrearVersion, autor: UsuarioSesion) {
+    const servicio = await this.servicioConPermiso(tx, servicioId, autor);
+    if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+    const previa = await tx.versionValorizacion.findFirst({
+      where: { servicioId },
+      orderBy: { numero: 'desc' },
+      select: { estado: true },
     });
+    if (previa?.estado === 'BORRADOR') {
+      throw new ConflictException('Ya hay una versión en borrador; ciérrala antes de abrir otra');
+    }
+    if (previa) {
+      throw new ConflictException(
+        'La prevalorización ya se cerró; usa «nueva versión» para actualizar la valorización',
+      );
+    }
+
+    const fecha = datos.fechaCalculo ?? servicio.fechaAsignacion;
+    const tc = await this.tipoCambio.vigente(fecha, tx);
+    const factorRentabilidad = await this.parametros.numero('FACTOR_RENTABILIDAD', tx);
+    const igvPorcentaje = await this.parametros.numero('IGV', tx);
+    const recargoPorcentaje = servicio.condicionHoraria?.recargoPorcentaje ?? new Prisma.Decimal(0);
+
+    const version = await tx.versionValorizacion.create({
+      data: {
+        servicioId,
+        numero: 1,
+        estado: 'BORRADOR',
+        tipoCambio: tc.venta,
+        fechaTipoCambio: new Date(`${tc.fechaUsada}T00:00:00.000Z`),
+        factorRentabilidad,
+        recargoPorcentaje,
+        igvPorcentaje,
+        creadoPorId: autor.id,
+      },
+      select: { id: true },
+    });
+    await this.bitacora.registrar(
+      {
+        entidad: 'VersionValorizacion',
+        entidadId: version.id,
+        accion: 'CREAR',
+        despues: { servicioId, numero: 1, estado: 'BORRADOR' },
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    return this.leerVersion(tx, version.id);
   }
 
   async agregarLinea(versionId: number, datos: AgregarLinea, autor: UsuarioSesion) {
@@ -943,164 +972,198 @@ export class ValorizacionService {
   }
 
   /**
-   * Genera y registra la sugerencia de partidas de la versión con la «ayuda memoria» de la
-   * actividad (`ActividadesService.sugerencias`) por capacidad del tanque:
-   * - Tanques: el del servicio si lo indica; si no, los tanques activos de la instalación.
-   * - Por cada capacidad distinta se piden las partidas; si `porTanque`, la cantidad sugerida se
-   *   multiplica por el número de tanques de esa capacidad; si no, va una sola vez.
-   * - Se omiten las partidas que ya están como línea de la versión.
-   * Si la versión ya tiene sugerencias sin resolver, las devuelve sin generar otras.
+   * Propuesta de partidas («ayuda memoria») para una actividad en una instalación, sin grabar
+   * nada. La usan la sugerencia de la ficha (REQ-035) y el alta guiada de Operaciones (REQ-052):
+   * - Tanques: el indicado (el del servicio o el del acta); si no hay, los tanques activos de la
+   *   instalación.
+   * - Por cada capacidad distinta se piden las partidas de la actividad; si `porTanque`, la
+   *   cantidad sugerida se multiplica por el número de tanques de esa capacidad; si no, va una
+   *   sola vez (la mayor de las propuestas).
+   * Una actividad sin ayuda memoria (p. ej. «Otros», REQ-053) devuelve una lista vacía.
    */
-  async generarSugerencias(versionId: number, autor: UsuarioSesion) {
-    return this.prisma.$transaction(async (tx) => {
-      const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
-      const pendientes = await tx.sugerenciaPartida.count({
-        where: { versionId, aceptada: null },
-      });
-      if (pendientes > 0) return this.leerSugerencias(tx, versionId);
-
-      const servicio = await tx.servicio.findUniqueOrThrow({
-        where: { id: version.servicioId },
-        select: {
-          actividadId: true,
-          instalacionId: true,
-          tanque: { select: { capacidadGal: true } },
-        },
-      });
-      const tanques = servicio.tanque
-        ? [servicio.tanque]
-        : await tx.tanque.findMany({
-            where: { instalacionId: servicio.instalacionId, activo: true },
+  async proponerPartidas(
+    db: Tx | PrismaService,
+    origen: { actividadId: number; instalacionId: number; tanqueId?: number | null },
+  ): Promise<PropuestaPartidas> {
+    const tanques =
+      origen.tanqueId != null
+        ? await db.tanque.findMany({
+            where: { id: origen.tanqueId },
+            select: { capacidadGal: true },
+          })
+        : await db.tanque.findMany({
+            where: { instalacionId: origen.instalacionId, activo: true },
             select: { capacidadGal: true },
           });
-      const porCapacidad = new Map<string, number>();
-      for (const t of tanques) {
-        const clave = D(t.capacidadGal).toString();
-        porCapacidad.set(clave, (porCapacidad.get(clave) ?? 0) + 1);
-      }
-      const grupos: { capacidad?: Prisma.Decimal; tanques: number }[] =
-        porCapacidad.size > 0
-          ? [...porCapacidad].map(([c, n]) => ({ capacidad: D(c), tanques: n }))
-          : [{ tanques: 1 }];
+    const porCapacidad = new Map<string, number>();
+    for (const t of tanques) {
+      const clave = D(t.capacidadGal).toString();
+      porCapacidad.set(clave, (porCapacidad.get(clave) ?? 0) + 1);
+    }
+    const grupos: GrupoCapacidad[] =
+      porCapacidad.size > 0
+        ? [...porCapacidad].map(([c, n]) => ({ capacidad: D(c), tanques: n }))
+        : [{ tanques: 1 }];
 
-      const propuestas = new Map<number, Prisma.Decimal>();
-      for (const grupo of grupos) {
-        const vinculos = await this.actividades.sugerencias(servicio.actividadId, grupo.capacidad);
-        for (const v of vinculos) {
-          const sugerida = D(v.cantidadSugerida);
-          const previa = propuestas.get(v.partidaId) ?? new Prisma.Decimal(0);
-          propuestas.set(
-            v.partidaId,
-            v.porTanque
-              ? previa.plus(sugerida.times(grupo.tanques))
-              : Prisma.Decimal.max(previa, sugerida),
-          );
-        }
+    const partidas = new Map<number, PartidaPropuesta>();
+    for (const grupo of grupos) {
+      const vinculos = await this.actividades.sugerencias(origen.actividadId, grupo.capacidad);
+      for (const v of vinculos) {
+        const sugerida = D(v.cantidadSugerida);
+        const previa = partidas.get(v.partidaId);
+        const acumulada = previa?.cantidadPropuesta ?? new Prisma.Decimal(0);
+        partidas.set(v.partidaId, {
+          partidaId: v.partidaId,
+          codigo: v.partida.codigo,
+          descripcion: v.partida.descripcion,
+          unidad: v.partida.unidad,
+          obligatoria: (previa?.obligatoria ?? false) || v.obligatoria,
+          tarifaVigente: v.partida.tarifaVigente,
+          cantidadPropuesta: v.porTanque
+            ? acumulada.plus(sugerida.times(grupo.tanques))
+            : Prisma.Decimal.max(acumulada, sugerida),
+        });
       }
-      const enLineas = new Set(
-        (
-          await tx.lineaValorizacion.findMany({
-            where: { versionId, partidaId: { not: null } },
-            select: { partidaId: true },
-          })
-        ).map((l) => l.partidaId),
-      );
-      const nuevas = [...propuestas]
-        .filter(([partidaId]) => !enLineas.has(partidaId))
-        .map(([partidaId, cantidadPropuesta]) => ({ versionId, partidaId, cantidadPropuesta }));
-      if (nuevas.length > 0) await tx.sugerenciaPartida.createMany({ data: nuevas });
-      await this.bitacora.registrar(
-        {
-          entidad: 'VersionValorizacion',
-          entidadId: versionId,
-          accion: 'SUGERENCIAS_GENERADAS',
-          despues: { actividadId: servicio.actividadId, grupos, propuestas: nuevas },
-          usuarioId: autor.id,
-        },
-        tx,
-      );
-      return this.leerSugerencias(tx, versionId);
+    }
+    return { grupos, partidas: [...partidas.values()] };
+  }
+
+  /**
+   * Genera y registra la sugerencia de partidas de la versión con `proponerPartidas` (tanque del
+   * servicio o, si no lo indica, los de la instalación). Se omiten las partidas que ya están como
+   * línea de la versión. Si la versión ya tiene sugerencias sin resolver, las devuelve sin
+   * generar otras.
+   */
+  async generarSugerencias(versionId: number, autor: UsuarioSesion) {
+    return this.prisma.$transaction((tx) => this.generarSugerenciasEnTx(tx, versionId, autor));
+  }
+
+  /** Igual que `generarSugerencias`, dentro de una transacción ya abierta (REQ-052). */
+  async generarSugerenciasEnTx(tx: Tx, versionId: number, autor: UsuarioSesion) {
+    const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+    const pendientes = await tx.sugerenciaPartida.count({
+      where: { versionId, aceptada: null },
     });
+    if (pendientes > 0) return this.leerSugerencias(tx, versionId);
+
+    const servicio = await tx.servicio.findUniqueOrThrow({
+      where: { id: version.servicioId },
+      select: { actividadId: true, instalacionId: true, tanqueId: true },
+    });
+    const { grupos, partidas } = await this.proponerPartidas(tx, servicio);
+    const enLineas = new Set(
+      (
+        await tx.lineaValorizacion.findMany({
+          where: { versionId, partidaId: { not: null } },
+          select: { partidaId: true },
+        })
+      ).map((l) => l.partidaId),
+    );
+    const nuevas = partidas
+      .filter((p) => !enLineas.has(p.partidaId))
+      .map((p) => ({ versionId, partidaId: p.partidaId, cantidadPropuesta: p.cantidadPropuesta }));
+    if (nuevas.length > 0) await tx.sugerenciaPartida.createMany({ data: nuevas });
+    await this.bitacora.registrar(
+      {
+        entidad: 'VersionValorizacion',
+        entidadId: versionId,
+        accion: 'SUGERENCIAS_GENERADAS',
+        despues: { actividadId: servicio.actividadId, grupos, propuestas: nuevas },
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    return this.leerSugerencias(tx, versionId);
   }
 
   /** Registra qué sugerencias se aceptaron (con la cantidad corregida) y las vuelve líneas SUGERIDA. */
   async resolverSugerencias(versionId: number, datos: ResolverSugerencias, autor: UsuarioSesion) {
-    return this.prisma.$transaction(async (tx) => {
-      const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
-      const sugerencias = await tx.sugerenciaPartida.findMany({
-        where: { versionId, id: { in: datos.items.map((i) => i.sugerenciaId) } },
-        select: seleccionSugerencia,
-      });
-      if (sugerencias.length !== datos.items.length) {
-        throw new NotFoundException('Alguna sugerencia no existe o no es de esta valorización');
-      }
-      const resuelta = sugerencias.find((s) => s.aceptada !== null);
-      if (resuelta) {
-        throw new ConflictException(
-          `La sugerencia de «${resuelta.partida.descripcion}» ya se resolvió`,
-        );
-      }
-      const porId = new Map(sugerencias.map((s) => [s.id, s]));
-      let orden = await this.siguienteOrden(tx, versionId);
-      const ahora = new Date();
-      for (const item of datos.items) {
-        const sugerencia = porId.get(item.sugerenciaId)!;
-        const cantidad = item.aceptada ? (item.cantidad ?? sugerencia.cantidadPropuesta) : null;
-        if (item.aceptada && cantidad) {
-          const linea: AgregarLinea = {
-            seccion: SeccionLinea.ACTIVIDAD_SECUNDARIA,
-            descripcion: sugerencia.partida.descripcion,
-            unidad: sugerencia.partida.unidad,
-            cantidad: D(cantidad),
-            partidaId: sugerencia.partidaId,
-          };
-          const precio = await this.resolverPrecio(tx, version, linea);
-          await tx.lineaValorizacion.create({
-            data: {
-              versionId,
-              seccion: linea.seccion,
-              origen: OrigenLinea.SUGERIDA,
-              orden: orden++,
-              partidaId: sugerencia.partidaId,
-              descripcion: linea.descripcion,
-              cantidad: linea.cantidad,
-              ...precio,
-              cobrable: true,
-              aplicaRecargo: false,
-            },
-          });
-        }
-        await tx.sugerenciaPartida.update({
-          where: { id: sugerencia.id },
+    return this.prisma.$transaction((tx) =>
+      this.resolverSugerenciasEnTx(tx, versionId, datos, autor),
+    );
+  }
+
+  /** Igual que `resolverSugerencias`, dentro de una transacción ya abierta (REQ-052). */
+  async resolverSugerenciasEnTx(
+    tx: Tx,
+    versionId: number,
+    datos: ResolverSugerencias,
+    autor: UsuarioSesion,
+  ) {
+    const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+    const sugerencias = await tx.sugerenciaPartida.findMany({
+      where: { versionId, id: { in: datos.items.map((i) => i.sugerenciaId) } },
+      select: seleccionSugerencia,
+    });
+    if (sugerencias.length !== datos.items.length) {
+      throw new NotFoundException('Alguna sugerencia no existe o no es de esta valorización');
+    }
+    const resuelta = sugerencias.find((s) => s.aceptada !== null);
+    if (resuelta) {
+      throw new ConflictException(
+        `La sugerencia de «${resuelta.partida.descripcion}» ya se resolvió`,
+      );
+    }
+    const porId = new Map(sugerencias.map((s) => [s.id, s]));
+    let orden = await this.siguienteOrden(tx, versionId);
+    const ahora = new Date();
+    for (const item of datos.items) {
+      const sugerencia = porId.get(item.sugerenciaId)!;
+      const cantidad = item.aceptada ? (item.cantidad ?? sugerencia.cantidadPropuesta) : null;
+      if (item.aceptada && cantidad) {
+        const linea: AgregarLinea = {
+          seccion: SeccionLinea.ACTIVIDAD_SECUNDARIA,
+          descripcion: sugerencia.partida.descripcion,
+          unidad: sugerencia.partida.unidad,
+          cantidad: D(cantidad),
+          partidaId: sugerencia.partidaId,
+        };
+        const precio = await this.resolverPrecio(tx, version, linea);
+        await tx.lineaValorizacion.create({
           data: {
-            aceptada: item.aceptada,
-            cantidadAceptada: cantidad,
-            usuarioId: autor.id,
-            resueltoEn: ahora,
+            versionId,
+            seccion: linea.seccion,
+            origen: OrigenLinea.SUGERIDA,
+            orden: orden++,
+            partidaId: sugerencia.partidaId,
+            descripcion: linea.descripcion,
+            cantidad: linea.cantidad,
+            ...precio,
+            cobrable: true,
+            aplicaRecargo: false,
           },
         });
       }
-      await this.recalcular(tx, versionId);
-      await this.bitacora.registrar(
-        {
-          entidad: 'VersionValorizacion',
-          entidadId: versionId,
-          accion: 'SUGERENCIAS_RESUELTAS',
-          antes: sugerencias.map((s) => ({
-            sugerenciaId: s.id,
-            partidaId: s.partidaId,
-            cantidadPropuesta: s.cantidadPropuesta,
-          })),
-          despues: datos.items,
+      await tx.sugerenciaPartida.update({
+        where: { id: sugerencia.id },
+        data: {
+          aceptada: item.aceptada,
+          cantidadAceptada: cantidad,
           usuarioId: autor.id,
+          resueltoEn: ahora,
         },
-        tx,
-      );
-      return {
-        version: await this.leerVersion(tx, versionId),
-        sugerencias: await this.leerSugerencias(tx, versionId),
-      };
-    });
+      });
+    }
+    await this.recalcular(tx, versionId);
+    await this.bitacora.registrar(
+      {
+        entidad: 'VersionValorizacion',
+        entidadId: versionId,
+        accion: 'SUGERENCIAS_RESUELTAS',
+        antes: sugerencias.map((s) => ({
+          sugerenciaId: s.id,
+          partidaId: s.partidaId,
+          cantidadPropuesta: s.cantidadPropuesta,
+        })),
+        despues: datos.items,
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    return {
+      version: await this.leerVersion(tx, versionId),
+      sugerencias: await this.leerSugerencias(tx, versionId),
+    };
   }
 
   // ───────────── Cálculo ─────────────

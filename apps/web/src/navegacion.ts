@@ -5,6 +5,7 @@ import {
   Building2Icon,
   CalendarRangeIcon,
   ClipboardListIcon,
+  ClipboardPlusIcon,
   FileSpreadsheetIcon,
   HistoryIcon,
   HouseIcon,
@@ -46,6 +47,9 @@ export interface GrupoMenu {
 /** Coincide con ROLES_ADMIN de la API: usuarios, bitácora y notificaciones solo los leen ellos. */
 const SOLO_ADMIN: readonly Rol[] = ['GERENCIA', 'COORDINACION'];
 
+/** Coincide con ROLES_OPERACION de la API: el alta guiada (REQ-052) solo la usan ellos. */
+const OPERACION: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'SUPERVISOR', 'ANALISTA'];
+
 /**
  * Menú lateral. Los maestros, parámetros y reportes los puede leer cualquier rol (la API solo
  * restringe la edición), así que no llevan `roles`; la pantalla oculta lo que no puede editar.
@@ -56,6 +60,7 @@ export const MENU: GrupoMenu[] = [
     entradas: [
       { titulo: 'Inicio', ruta: '/', icono: HouseIcon, exacta: true },
       { titulo: 'Servicios', ruta: '/servicios', icono: ClipboardListIcon },
+      { titulo: 'Operaciones', ruta: '/operaciones', icono: ClipboardPlusIcon, roles: OPERACION },
       {
         titulo: 'Programación',
         ruta: '/programacion',
