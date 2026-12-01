@@ -33,7 +33,7 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `auth` | Login con argon2, token de acceso (JWT, 15 min) y refresh token en cookie httpOnly (7 días, rotativo, revocable), bloqueo tras 5 intentos (15 min), cambio de clave (conserva la sesión actual y revoca las demás; la web obliga a cambiarla si `debeCambiarClave`). Guarda global: toda ruta exige sesión salvo `@Publico()` | REQ-004 |
 | `usuarios` | Altas, edición, roles, bases, inactivación y restablecimiento de clave | REQ-005 |
 | `bitacora` | Registro transversal (`BitacoraService.registrar`) y consulta de solo lectura | REQ-006 |
-| `catalogos` | Catálogos editables (códigos del acta, tipos, motivos…) y bases | REQ-010 |
+| `catalogos` | Catálogos editables (códigos del acta, tipos, motivos…) y bases. Los de la importación de Solgas (servicio de Solgas, alcance, rubro, clasificación) se alimentan solos; el servicio de Solgas se mapea a la actividad principal (`actividadId`) | REQ-010, REQ-050 |
 | `parametros` | Parámetros tipados y condiciones horarias (recargos) | REQ-012 |
 | `personal` | Personas (habilitación por SCTR, examen médico e inducción) y cuadrillas | REQ-007 |
 | `instalaciones` | Instalaciones y tanques, importación desde Excel con validación previa | REQ-008 |
@@ -41,7 +41,8 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `actividades` | Actividades principales y ayuda memoria (partidas sugeridas por capacidad) | REQ-009, REQ-035 |
 | `materiales` | Materiales y precios con vigencia | REQ-011 |
 | `tipo-cambio` | Tipo de cambio diario (BCRP y manual) y consulta del vigente | REQ-013 |
-| `servicios` | Registro del servicio con el código de acta de Solgas (único: 409 si se repite; sugiere base, tanque y código de servicio a partir del código), edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa | REQ-014, REQ-015, REQ-016 |
+| `servicios` | Registro del servicio con el código de acta de Solgas (único: 409 si se repite; sugiere base, tanque y código de servicio a partir del código), edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa (filtros por lote, «por revisar», base por confirmar y sin ficha), `POST /servicios/:id/revision-importacion` y `POST /servicios/:id/confirmar-base` | REQ-014, REQ-015, REQ-016, REQ-050 |
+| `importacion-asignados` | Importación del Excel de asignados de Solgas por lote: `POST /importaciones/asignados?simular=true\|false` (vista previa y carga en una sola transacción; solo Gerencia y Coordinación), `GET /importaciones/lotes` y `GET /importaciones/lotes/:id` (roles globales) | REQ-050 |
 | `valorizacion` | Versiones (BORRADOR → PRELIMINAR → actualización → POR_VALIDAR → FINAL/OBSERVADA), líneas, sugerencias, validación, comparación, montos y diferencias; también perfiles de mano de obra (`/perfiles-mano-obra`) | REQ-017 a REQ-020, REQ-031, REQ-032, REQ-035 |
 | `programacion` | Programar y desprogramar (regla R1, capacidad, horario contractual; no se desprograma lo iniciado, ejecutado o cancelado) y agenda por rango | REQ-022 |
 | `alertas` | Semáforo de fecha límite | REQ-023 |
@@ -60,7 +61,7 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `router.tsx` | Rutas (TanStack Router). Todo lo que cuelga de `app` exige sesión |
 | `navegacion.ts` | Menú lateral; `menuPara(rol)` quita las entradas restringidas |
 | `layouts/app-shell.tsx` | Menú lateral, cabecera con la cuenta y contenido |
-| `pages/` | Una carpeta por área: `servicios` (bolsa, ficha con pestañas, prevalorización), `programacion` (Gantt, nota diaria, requerimiento), `reportes`, `maestros`, `admin` |
+| `pages/` | Una carpeta por área: `servicios` (bolsa, ficha con pestañas, prevalorización), `operaciones` (importación de Solgas por lote), `programacion` (Gantt, nota diaria, requerimiento), `reportes`, `maestros`, `admin` |
 | `lib/` | Cliente HTTP (`api.ts`, renueva el token con la cookie de refresco), sesión en memoria (`sesion.ts`, `auth.tsx`), permisos por rol (`permisos.ts`), consultas por dominio (`datos.ts`, `valorizacion.ts`, `ejecucion.ts`, `control.ts`), formatos (`formato.ts`) |
 | `components/` | Piezas comunes (tabla de datos, diálogos de confirmación y de motivo, insignias de estado) y `ui/` (shadcn/ui) |
 | `styles/` | Tokens de la marca ([12-paleta-de-colores.md](12-paleta-de-colores.md)) |
@@ -73,6 +74,7 @@ El token de acceso vive **solo en memoria** (nunca en `localStorage`); al recarg
 |---|---|
 | `valorizacion.ts` | Motor de cálculo: ingreso, costo, margen, IGV y total en USD/PEN, recargo horario, precio desde costo × factor, diferencias Δ1–Δ3 y tolerancia. Aritmética decimal exacta |
 | `servicio.ts` | Lectura y normalización del código de acta (`leerCodigoActa`, `normalizarCodigoActa`, `errorCodigoActa`, `tanquePorIdentificador`; solo sugieren, nunca bloquean un código) y formato del número de cotización |
+| `importacion-asignados.ts` | Importación del Excel de asignados de Solgas: encabezados tolerantes (tildes y codificación rota), lectura de la fila (fechas `dd/mm/aaaa` o `aaaa-mm-dd`, «—» = vacío), clasificación (nuevo, actualizado, omitido, con error), diferencias con el servicio (un vacío no borra) y código del lote |
 | `alertas.ts` | Semáforo de fecha límite por umbrales |
 | `estados-servicio.ts` | Estados del servicio y su orden |
 | `bases.ts` | Bases (CTN, CTL, CTS) |
@@ -88,7 +90,7 @@ Esquema completo en `apps/api/prisma/schema.prisma`; el dominio se explica en [0
 | Recursos | `persona`, `cuadrilla`, `cuadrilla_integrante` |
 | Instalaciones | `instalacion`, `tanque` |
 | Tarifario | `actividad_principal`, `partida`, `tarifa_partida` (vigencias), `actividad_partida` (ayuda memoria), `material`, `precio_material`, `perfil_mano_obra` |
-| Servicio | `servicio` (código de acta único; programación, ejecución y montos de control), `historial_servicio` |
+| Servicio | `servicio` (código de acta único; datos de Solgas, lote, `baseConfirmada` y `revisarImportacion`; programación, ejecución y montos de control), `historial_servicio`, `lote_importacion` (L-AAAAMMDD-NN con el detalle fila por fila) |
 | Valorización | `version_valorizacion` (snapshot de tipo de cambio, factor, recargo e IGV), `linea_valorizacion` (valores congelados), `sugerencia_partida`, `adicional`, `diferencia`, `archivo` |
 | Alertas | `notificacion` (clave única para no repetir avisos) |
 

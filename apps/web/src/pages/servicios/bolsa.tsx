@@ -1,9 +1,21 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ESTADOS_SERVICIO } from '@citec/shared';
-import { CalendarOffIcon, CalendarPlusIcon, MoreHorizontalIcon, PlusIcon } from 'lucide-react';
+import {
+  CalendarOffIcon,
+  CalendarPlusIcon,
+  FileDiffIcon,
+  FilePlus2Icon,
+  MapPinIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+} from 'lucide-react';
 import { useState } from 'react';
-import { EstadoBadge } from '@/components/estado-badge';
+import {
+  BaseSinConfirmarBadge,
+  EstadoBadge,
+  RevisarImportacionBadge,
+} from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,8 +45,8 @@ import {
 } from '@/components/ui/table';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useActividades, useBases } from '@/lib/datos';
-import { puedeOperar } from '@/lib/permisos';
+import { useActividades, useBases, useLotesImportacion } from '@/lib/datos';
+import { esRolGlobal, puedeOperar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { DialogoServicio } from './formulario-servicio';
@@ -172,6 +184,9 @@ export function PaginaBolsa() {
 
   const bases = useBases();
   const actividades = useActividades();
+  // Los lotes de importación solo los leen los roles globales (REQ-050).
+  const verLotes = esRolGlobal(usuario?.rol);
+  const lotes = useLotesImportacion(verLotes);
 
   const [q, setQ] = useState('');
   const [busqueda, setBusqueda] = useState('');
@@ -183,6 +198,11 @@ export function PaginaBolsa() {
   const [listos, setListos] = useState(false);
   // REQ-054: servicios que Solgas asignó sin fecha límite, para que el analista la complete.
   const [sinFechaLimite, setSinFechaLimite] = useState(false);
+  // REQ-050: marcas de la importación de Solgas.
+  const [lote, setLote] = useState<string>(TODOS);
+  const [porRevisar, setPorRevisar] = useState(false);
+  const [baseSinConfirmar, setBaseSinConfirmar] = useState(false);
+  const [sinFicha, setSinFicha] = useState(false);
   const [pagina, setPagina] = useState(1);
 
   const [nuevo, setNuevo] = useState(false);
@@ -191,7 +211,21 @@ export function PaginaBolsa() {
   const consulta = useQuery({
     queryKey: [
       'servicios',
-      { base, actividad, estado, desde, hasta, q: busqueda, listos, sinFechaLimite, pagina },
+      {
+        base,
+        actividad,
+        estado,
+        desde,
+        hasta,
+        q: busqueda,
+        listos,
+        sinFechaLimite,
+        lote,
+        porRevisar,
+        baseSinConfirmar,
+        sinFicha,
+        pagina,
+      },
     ],
     queryFn: () =>
       api.get<PaginaBolsa>('/servicios', {
@@ -204,6 +238,10 @@ export function PaginaBolsa() {
           q: busqueda || undefined,
           listos: listos ? true : undefined,
           sinFechaLimite: sinFechaLimite ? true : undefined,
+          loteId: lote === TODOS ? undefined : Number(lote),
+          revisarImportacion: porRevisar ? true : undefined,
+          baseSinConfirmar: baseSinConfirmar ? true : undefined,
+          sinFicha: sinFicha ? true : undefined,
           pagina,
           porPagina: POR_PAGINA,
         },
@@ -232,7 +270,11 @@ export function PaginaBolsa() {
     hasta !== '' ||
     busqueda !== '' ||
     listos ||
-    sinFechaLimite;
+    sinFechaLimite ||
+    lote !== TODOS ||
+    porRevisar ||
+    baseSinConfirmar ||
+    sinFicha;
 
   return (
     <>
@@ -380,6 +422,51 @@ export function PaginaBolsa() {
           <CalendarOffIcon aria-hidden="true" />
           Sin fecha límite
         </Button>
+        {verLotes ? (
+          <div className="grid gap-1.5">
+            <Label htmlFor="serv-lote">Lote de Solgas</Label>
+            <Select value={lote} onValueChange={(valor) => aplicarFiltro(() => setLote(valor))}>
+              <SelectTrigger id="serv-lote" className="w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={TODOS}>Todos los lotes</SelectItem>
+                {(lotes.data?.datos ?? []).map((l) => (
+                  <SelectItem key={l.id} value={String(l.id)}>
+                    {l.codigo}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+        <Button
+          type="button"
+          variant={porRevisar ? 'default' : 'outline'}
+          aria-pressed={porRevisar}
+          onClick={() => aplicarFiltro(() => setPorRevisar(!porRevisar))}
+        >
+          <FileDiffIcon aria-hidden="true" />
+          Por revisar (importación)
+        </Button>
+        <Button
+          type="button"
+          variant={baseSinConfirmar ? 'default' : 'outline'}
+          aria-pressed={baseSinConfirmar}
+          onClick={() => aplicarFiltro(() => setBaseSinConfirmar(!baseSinConfirmar))}
+        >
+          <MapPinIcon aria-hidden="true" />
+          Base por confirmar
+        </Button>
+        <Button
+          type="button"
+          variant={sinFicha ? 'default' : 'outline'}
+          aria-pressed={sinFicha}
+          onClick={() => aplicarFiltro(() => setSinFicha(!sinFicha))}
+        >
+          <FilePlus2Icon aria-hidden="true" />
+          Sin ficha
+        </Button>
         <Button type="submit" variant="outline">
           Buscar
         </Button>
@@ -398,6 +485,10 @@ export function PaginaBolsa() {
                 setHasta('');
                 setListos(false);
                 setSinFechaLimite(false);
+                setLote(TODOS);
+                setPorRevisar(false);
+                setBaseSinConfirmar(false);
+                setSinFicha(false);
               })
             }
           >
@@ -484,6 +575,12 @@ export function PaginaBolsa() {
                         >
                           {servicio.codigoActa}
                         </Link>
+                        {servicio.revisarImportacion || servicio.baseConfirmada === false ? (
+                          <span className="mt-1 flex flex-wrap gap-1">
+                            {servicio.revisarImportacion ? <RevisarImportacionBadge /> : null}
+                            {servicio.baseConfirmada === false ? <BaseSinConfirmarBadge /> : null}
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell className="min-w-36 px-3 align-top whitespace-normal">
                         <span className="cifras font-medium">{servicio.instalacion.numero}</span>

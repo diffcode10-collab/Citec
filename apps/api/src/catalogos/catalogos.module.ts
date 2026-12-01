@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -36,6 +37,11 @@ export const NOMBRES_CATALOGO: Record<TipoCatalogo, string> = {
   MOTIVO_ADICIONAL: 'Motivos de adicional',
   MOTIVO_DIFERENCIA: 'Motivos de diferencia',
   MOTIVO_OBSERVACION: 'Motivos de observación',
+  // Se alimentan solos con la importación del Excel de asignados de Solgas (REQ-050).
+  SERVICIO_SOLGAS: 'Servicios de Solgas (importación)',
+  ALCANCE: 'Alcances de Solgas (importación)',
+  RUBRO: 'Rubros de instalación (importación)',
+  CLASIFICACION: 'Clasificaciones de Solgas (importación)',
 };
 
 const tipoCatalogo = z
@@ -56,6 +62,8 @@ const crearItem = z.object({
   nombre: z.string().trim().min(1, 'Indica el nombre').max(160),
   descripcion: z.string().trim().max(500).nullish(),
   orden: z.number().int().min(0).max(9999).optional(),
+  /** Solo en «Servicios de Solgas»: actividad principal a la que corresponde (REQ-050). */
+  actividadId: z.number().int().positive().nullish(),
 });
 
 const editarItem = crearItem.partial();
@@ -84,6 +92,10 @@ const usos = {
   archivosTipo: true,
   adicionalesMotivo: true,
   diferenciasMotivo: true,
+  instalacionesRubro: true,
+  serviciosSolgas: true,
+  serviciosClasificacion: true,
+  serviciosAlcance: true,
 } as const;
 
 const seleccion = {
@@ -95,6 +107,8 @@ const seleccion = {
   orden: true,
   activo: true,
   creadoEn: true,
+  actividadId: true,
+  actividad: { select: { id: true, codigo: true, nombre: true } },
 } as const;
 
 @Injectable()
@@ -133,8 +147,25 @@ export class CatalogosService {
     }));
   }
 
+  /** La actividad solo se mapea en «Servicios de Solgas» y debe existir. */
+  private async validarActividad(
+    tx: Pick<PrismaService, 'actividadPrincipal'>,
+    tipo: TipoCatalogo,
+    actividadId: number | null | undefined,
+  ) {
+    if (actividadId == null) return;
+    if (tipo !== 'SERVICIO_SOLGAS') {
+      throw new BadRequestException(
+        'La actividad principal solo se indica en el catálogo de servicios de Solgas',
+      );
+    }
+    const actividad = await tx.actividadPrincipal.findUnique({ where: { id: actividadId } });
+    if (!actividad) throw new BadRequestException('La actividad principal indicada no existe');
+  }
+
   async crear(tipo: TipoCatalogo, datos: z.infer<typeof crearItem>, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
+      await this.validarActividad(tx, tipo, datos.actividadId);
       const existe = await tx.catalogoItem.findUnique({
         where: { tipo_codigo: { tipo, codigo: datos.codigo } },
       });
@@ -150,6 +181,7 @@ export class CatalogosService {
           nombre: datos.nombre,
           descripcion: datos.descripcion || null,
           orden: datos.orden ?? (ultimo._max.orden ?? -1) + 1,
+          actividadId: datos.actividadId ?? null,
         },
         select: seleccion,
       });
@@ -176,6 +208,7 @@ export class CatalogosService {
       if (!actual) throw new NotFoundException('No se encontró el valor del catálogo');
       const { _count, ...antes } = actual;
       const enUso = Object.values(_count).some((n) => n > 0);
+      await this.validarActividad(tx, antes.tipo, datos.actividadId);
 
       if (datos.codigo !== undefined && datos.codigo !== antes.codigo) {
         if (enUso) {
@@ -198,6 +231,7 @@ export class CatalogosService {
           nombre: datos.nombre,
           orden: datos.orden,
           ...(datos.descripcion !== undefined && { descripcion: datos.descripcion || null }),
+          ...(datos.actividadId !== undefined && { actividadId: datos.actividadId ?? null }),
         },
         select: seleccion,
       });

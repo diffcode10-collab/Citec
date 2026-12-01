@@ -1,3 +1,4 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
   BanIcon,
@@ -5,22 +6,52 @@ import {
   CalendarPlusIcon,
   CalendarXIcon,
   CircleAlertIcon,
+  FileDiffIcon,
   FileSpreadsheetIcon,
+  LoaderCircleIcon,
+  MapPinIcon,
   PencilIcon,
   ShuffleIcon,
   XCircleIcon,
 } from 'lucide-react';
-import { TEXTO_SIN_FECHA_LIMITE } from '@citec/shared';
+import {
+  ETIQUETAS_CAMPO_IMPORTACION,
+  TEXTO_SIN_FECHA_LIMITE,
+  type CampoImportacion,
+} from '@citec/shared';
 import { useId, useState, type ReactNode } from 'react';
-import { EstadoBadge, SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
+import { toast } from 'sonner';
+import {
+  BaseSinConfirmarBadge,
+  EstadoBadge,
+  RevisarImportacionBadge,
+  SinFechaLimiteBadge,
+  VencidoBadge,
+} from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ApiError, mensajeDeError } from '@/lib/api';
+import { api, ApiError, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useCuadrillas } from '@/lib/datos';
+import { useBases, useCuadrillas } from '@/lib/datos';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { puedeOperar } from '@/lib/permisos';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
@@ -118,6 +149,22 @@ function leerObjeto(valor: unknown): Record<string, unknown> {
 
 /** Traduce `antes` / `despues` del historial a filas legibles. La fecha anterior se conserva. */
 function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string): Cambio[] {
+  // REQ-050: una actualización desde Solgas guarda la lista de cambios { campo, antes, despues }.
+  if (Array.isArray(entrada.despues)) {
+    const legible = (campo: string, valor: unknown) =>
+      valor === null || valor === undefined
+        ? null
+        : campo === 'fechaAsignacion' || campo === 'fechaLimite'
+          ? formatearFecha(String(valor))
+          : String(valor);
+    return (entrada.despues as { campo: string; antes: unknown; despues: unknown }[]).map(
+      (cambio) => ({
+        campo: ETIQUETAS_CAMPO_IMPORTACION[cambio.campo as CampoImportacion] ?? cambio.campo,
+        antes: legible(cambio.campo, cambio.antes) ?? 'sin dato',
+        despues: legible(cambio.campo, cambio.despues),
+      }),
+    );
+  }
   const antes = leerObjeto(entrada.antes);
   const despues = leerObjeto(entrada.despues);
   const cambios: Cambio[] = [];
@@ -145,6 +192,9 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
     ['observaciones', 'Observaciones'],
     ['requiereHomologacion', 'Requiere homologación'],
     ['estadoHomologacion', 'Estado de homologación'],
+    ['base', 'Base'],
+    ['baseConfirmada', 'Base confirmada'],
+    ['revisarImportacion', 'Por revisar (importación)'],
   ];
   for (const [clave, etiqueta] of campos) {
     if (!(clave in antes) && !(clave in despues)) continue;
@@ -328,6 +378,19 @@ function Resumen({ servicio }: { servicio: ServicioDetalle }) {
           </Dato>
         </Bloque>
 
+        {servicio.lote || servicio.servicioSolgas || servicio.clasificacion || servicio.alcance ? (
+          <Bloque titulo="Datos de Solgas">
+            <Dato etiqueta="Servicio de Solgas">{servicio.servicioSolgas?.nombre}</Dato>
+            <Dato etiqueta="Clasificación">{servicio.clasificacion?.nombre}</Dato>
+            <Dato etiqueta="Lote de importación">
+              {servicio.lote ? <span className="cifras">{servicio.lote.codigo}</span> : null}
+            </Dato>
+            <Dato etiqueta="Alcance" ancho>
+              {servicio.alcance?.nombre}
+            </Dato>
+          </Bloque>
+        ) : null}
+
         <Bloque titulo="Cliente y homologación">
           <Dato etiqueta="Ingeniero de Solgas">{servicio.ingenieroSolgas}</Dato>
           <Dato etiqueta="Homologación">
@@ -345,6 +408,152 @@ function Resumen({ servicio }: { servicio: ServicioDetalle }) {
       </div>
 
       <Historial servicio={servicio} />
+    </div>
+  );
+}
+
+// ───────────── Marcas de la importación de Solgas (REQ-050) ─────────────
+
+function DialogoConfirmarBase({
+  servicio,
+  onCerrar,
+}: {
+  servicio: ServicioDetalle;
+  onCerrar: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const bases = useBases();
+  const [baseId, setBaseId] = useState(String(servicio.baseId));
+  // La cuadrilla es de una base: con cuadrilla asignada solo se confirma la base actual.
+  const puedeCambiar = servicio.cuadrillaId === null;
+  const mutacion = useMutation({
+    mutationFn: () =>
+      api.post(`/servicios/${servicio.id}/confirmar-base`, {
+        baseId: Number(baseId) === servicio.baseId ? undefined : Number(baseId),
+      }),
+    onSuccess: async () => {
+      toast.success('Base confirmada');
+      await queryClient.invalidateQueries({ queryKey: ['servicio', servicio.id] });
+      await queryClient.invalidateQueries({ queryKey: ['servicios'] });
+      onCerrar();
+    },
+    onError: (error) => toast.error(mensajeDeError(error)),
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(abierto) => (abierto || mutacion.isPending ? undefined : onCerrar())}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Confirmar base</DialogTitle>
+          <DialogDescription>
+            La base se sugirió desde el código de acta {servicio.codigoActa}. Confírmala o elige la
+            correcta.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-1.5">
+          <Label htmlFor="confirmar-base">Base</Label>
+          <Select value={baseId} onValueChange={setBaseId} disabled={!puedeCambiar}>
+            <SelectTrigger id="confirmar-base" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(bases.data ?? [servicio.base]).map((b) => (
+                <SelectItem key={b.id} value={String(b.id)}>
+                  {b.nombre} ({b.codigo})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {!puedeCambiar ? (
+            <p className="text-xs text-muted-foreground">
+              Tiene cuadrilla asignada: para cambiar la base, quita antes la programación.
+            </p>
+          ) : null}
+        </div>
+        <DialogFooter className="mt-1">
+          <Button variant="outline" disabled={mutacion.isPending} onClick={onCerrar}>
+            Cancelar
+          </Button>
+          <Button disabled={mutacion.isPending} onClick={() => mutacion.mutate()}>
+            {mutacion.isPending ? (
+              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+            ) : null}
+            Confirmar base
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Pendientes que dejó la importación de Solgas: cambios por revisar (el detalle está en el
+ * historial) y la base sugerida por el acta que falta confirmar.
+ */
+function AvisosImportacion({ servicio, operar }: { servicio: ServicioDetalle; operar: boolean }) {
+  const queryClient = useQueryClient();
+  const [confirmar, setConfirmar] = useState(false);
+  const revisado = useMutation({
+    mutationFn: () => api.post(`/servicios/${servicio.id}/revision-importacion`),
+    onSuccess: async () => {
+      toast.success('Cambios marcados como revisados');
+      await queryClient.invalidateQueries({ queryKey: ['servicio', servicio.id] });
+      await queryClient.invalidateQueries({ queryKey: ['servicios'] });
+    },
+    onError: (error) => toast.error(mensajeDeError(error)),
+  });
+  const abierto = servicio.anuladoEn === null;
+  const revisar = abierto && servicio.revisarImportacion === true;
+  const base = abierto && servicio.baseConfirmada === false;
+  if (!revisar && !base) return null;
+  return (
+    <div className="mb-5 flex flex-col gap-2">
+      {revisar ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md bg-advertencia-fondo px-4 py-2.5 text-sm text-advertencia"
+        >
+          <p className="flex items-start gap-2">
+            <FileDiffIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            Solgas cambió datos de este servicio en una importación. Revisa el detalle en el
+            historial.
+          </p>
+          {operar ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={revisado.isPending}
+              onClick={() => revisado.mutate()}
+            >
+              {revisado.isPending ? (
+                <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+              ) : null}
+              Marcar como revisado
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {base ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md bg-info-fondo px-4 py-2.5 text-sm text-info"
+        >
+          <p className="flex items-start gap-2">
+            <MapPinIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            La base {servicio.base.nombre} se sugirió desde el código de acta y falta confirmarla.
+          </p>
+          {operar ? (
+            <Button variant="outline" size="sm" onClick={() => setConfirmar(true)}>
+              Confirmar base
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {confirmar ? (
+        <DialogoConfirmarBase servicio={servicio} onCerrar={() => setConfirmar(false)} />
+      ) : null}
     </div>
   );
 }
@@ -533,11 +742,15 @@ export function PaginaFichaServicio({
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <EstadoBadge estado={servicio.estado} />
         <AlertaLimite servicio={servicio} />
+        {servicio.revisarImportacion ? <RevisarImportacionBadge /> : null}
         <Badge variant="outline">{servicio.base.nombre}</Badge>
+        {servicio.baseConfirmada === false ? <BaseSinConfirmarBadge /> : null}
         <span className="text-sm text-muted-foreground">
           {servicio.instalacion.numero} · {servicio.instalacion.razonSocial}
         </span>
       </div>
+
+      <AvisosImportacion servicio={servicio} operar={operar} />
 
       {servicio.anuladoEn ? (
         <div role="status" className="mb-5 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">

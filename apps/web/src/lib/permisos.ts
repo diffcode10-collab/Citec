@@ -15,3 +15,11 @@ export function puedeAdministrar(rol: Rol | undefined): boolean {
 export function puedeOperar(rol: Rol | undefined): boolean {
   return rol !== undefined && ROLES_OPERACION.includes(rol);
 }
+
+/** Roles que ven y operan las tres bases (coincide con ROLES_GLOBALES de la API). */
+const ROLES_GLOBALES: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'ADMINISTRACION'];
+
+/** `true` si el rol ve las tres bases (por ejemplo, los lotes de importación de Solgas). */
+export function esRolGlobal(rol: Rol | undefined): boolean {
+  return rol !== undefined && ROLES_GLOBALES.includes(rol);
+}

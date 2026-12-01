@@ -16,6 +16,8 @@ import {
   anular,
   Cancelar,
   cancelar,
+  ConfirmarBase,
+  confirmarBase,
   CrearServicio,
   crearServicio,
   EditarServicio,
@@ -93,6 +95,24 @@ export class ServiciosController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.servicios.reasignar(id, datos, autor);
+  }
+
+  /** Quita la marca «por revisar» que dejó una importación de Solgas (REQ-050). */
+  @Post(':id/revision-importacion')
+  @Roles(...ROLES_OPERACION)
+  marcarRevisado(@Param('id', ParseIntPipe) id: number, @UsuarioActual() autor: UsuarioSesion) {
+    return this.servicios.marcarRevisado(id, autor);
+  }
+
+  /** Confirma (o corrige) la base que se sugirió desde el código de acta (REQ-050). */
+  @Post(':id/confirmar-base')
+  @Roles(...ROLES_OPERACION)
+  confirmarBase(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(confirmarBase)) datos: ConfirmarBase,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.servicios.confirmarBase(id, datos, autor);
   }
 
   @Post(':id/anular')

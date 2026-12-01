@@ -48,6 +48,11 @@ enum TipoCatalogo {
   MOTIVO_ADICIONAL
   MOTIVO_DIFERENCIA
   MOTIVO_OBSERVACION
+  // Se alimentan solos con la importación del Excel de asignados de Solgas (REQ-050)
+  SERVICIO_SOLGAS // «Servicio» de Solgas; se mapea a la actividad principal
+  ALCANCE
+  RUBRO // de la instalación (p. ej. «DC - RESTAURANTES»)
+  CLASIFICACION // AFI o GASTO
 }
 
 enum EstadoServicio {
@@ -75,6 +80,7 @@ enum TipoHistorial {
   REASIGNACION
   CULMINACION
   ANULACION
+  IMPORTACION // datos de Solgas actualizados por un lote (REQ-050)
 }
 
 enum EstadoValorizacion {
@@ -169,6 +175,7 @@ model Usuario {
   sesiones      Sesion[]
   bitacora      Bitacora[]
   historial     HistorialServicio[]
+  lotes         LoteImportacion[]
   versiones     VersionValorizacion[] @relation("VersionCreadaPor")
   validaciones  VersionValorizacion[] @relation("VersionValidadaPor")
   archivos      Archivo[]
@@ -234,20 +241,27 @@ model CatalogoItem {
   orden       Int          @default(0)
   activo      Boolean      @default(true)
   creadoEn    DateTime     @default(now())
+  /// Solo en SERVICIO_SOLGAS: actividad principal a la que corresponde (REQ-050).
+  actividadId Int?
 
-  instalacionesTipo Instalacion[]        @relation("InstalacionTipo")
-  tanquesTipo       Tanque[]             @relation("TanqueTipo")
-  personasCargo     Persona[]            @relation("PersonaCargo")
-  materialesFamilia Material[]           @relation("MaterialFamilia")
-  actividadesCodigo ActividadPrincipal[] @relation("ActividadCodigoServicio")
-  actividadesActivo ActividadPrincipal[] @relation("ActividadActivoActa")
-  serviciosCodigo   Servicio[]           @relation("ServicioCodigoServicio")
-  serviciosActivo   Servicio[]           @relation("ServicioActivoActa")
-  historialMotivo   HistorialServicio[]
-  lineasTipoOtro    LineaValorizacion[]
-  archivosTipo      Archivo[]
-  adicionalesMotivo Adicional[]
-  diferenciasMotivo Diferencia[]
+  actividad              ActividadPrincipal?  @relation("ServicioSolgasActividad", fields: [actividadId], references: [id])
+  instalacionesTipo      Instalacion[]        @relation("InstalacionTipo")
+  instalacionesRubro     Instalacion[]        @relation("InstalacionRubro")
+  serviciosSolgas        Servicio[]           @relation("ServicioServicioSolgas")
+  serviciosClasificacion Servicio[]           @relation("ServicioClasificacion")
+  serviciosAlcance       Servicio[]           @relation("ServicioAlcance")
+  tanquesTipo            Tanque[]             @relation("TanqueTipo")
+  personasCargo          Persona[]            @relation("PersonaCargo")
+  materialesFamilia      Material[]           @relation("MaterialFamilia")
+  actividadesCodigo      ActividadPrincipal[] @relation("ActividadCodigoServicio")
+  actividadesActivo      ActividadPrincipal[] @relation("ActividadActivoActa")
+  serviciosCodigo        Servicio[]           @relation("ServicioCodigoServicio")
+  serviciosActivo        Servicio[]           @relation("ServicioActivoActa")
+  historialMotivo        HistorialServicio[]
+  lineasTipoOtro         LineaValorizacion[]
+  archivosTipo           Archivo[]
+  adicionalesMotivo      Adicional[]
+  diferenciasMotivo      Diferencia[]
 
   @@unique([tipo, codigo])
   @@map("catalogo_item")
@@ -375,11 +389,14 @@ model Instalacion {
   contactoNombre   String?  @db.VarChar(120)
   contactoTelefono String?  @db.VarChar(60)
   observaciones    String?
+  /// Rubro que informa Solgas (catálogo RUBRO, REQ-050).
+  rubroId          Int?
   activo           Boolean  @default(true)
   creadoEn         DateTime @default(now())
   actualizadoEn    DateTime @updatedAt
 
   tipo      CatalogoItem? @relation("InstalacionTipo", fields: [tipoId], references: [id])
+  rubro     CatalogoItem? @relation("InstalacionRubro", fields: [rubroId], references: [id])
   base      Base          @relation(fields: [baseId], references: [id])
   tanques   Tanque[]
   servicios Servicio[]
@@ -420,10 +437,11 @@ model ActividadPrincipal {
   orden            Int     @default(0)
   activo           Boolean @default(true)
 
-  codigoServicio CatalogoItem?      @relation("ActividadCodigoServicio", fields: [codigoServicioId], references: [id])
-  activoActa     CatalogoItem?      @relation("ActividadActivoActa", fields: [activoActaId], references: [id])
-  partidas       ActividadPartida[]
-  servicios      Servicio[]
+  codigoServicio  CatalogoItem?      @relation("ActividadCodigoServicio", fields: [codigoServicioId], references: [id])
+  activoActa      CatalogoItem?      @relation("ActividadActivoActa", fields: [activoActaId], references: [id])
+  partidas        ActividadPartida[]
+  servicios       Servicio[]
+  serviciosSolgas CatalogoItem[]     @relation("ServicioSolgasActividad")
 
   @@map("actividad_principal")
 }
@@ -558,6 +576,17 @@ model Servicio {
   indicaciones         String?
   observaciones        String?
 
+  // Datos de Solgas que trae la importación del Excel de asignados (REQ-050)
+  servicioSolgasId   Int?
+  clasificacionId    Int?
+  alcanceId          Int?
+  /// Lote de importación que creó el servicio.
+  loteId             Int?
+  /// `false` si la base se sugirió desde el código de acta y falta que el analista la confirme.
+  baseConfirmada     Boolean @default(true)
+  /// Un lote posterior cambió datos de Solgas: el analista lo revisa (detalle en el historial).
+  revisarImportacion Boolean @default(false)
+
   // Programación
   cuadrillaId          Int?
   fechaProgramada      DateTime? @db.Date
@@ -597,6 +626,10 @@ model Servicio {
   activoActa       CatalogoItem?      @relation("ServicioActivoActa", fields: [activoActaId], references: [id])
   condicionHoraria CondicionHoraria?  @relation(fields: [condicionHorariaId], references: [id])
   cuadrilla        Cuadrilla?         @relation(fields: [cuadrillaId], references: [id])
+  servicioSolgas   CatalogoItem?      @relation("ServicioServicioSolgas", fields: [servicioSolgasId], references: [id])
+  clasificacion    CatalogoItem?      @relation("ServicioClasificacion", fields: [clasificacionId], references: [id])
+  alcance          CatalogoItem?      @relation("ServicioAlcance", fields: [alcanceId], references: [id])
+  lote             LoteImportacion?   @relation(fields: [loteId], references: [id])
 
   culminadoPor Usuario? @relation("ServicioCulminadoPor", fields: [culminadoPorId], references: [id])
 
@@ -607,10 +640,38 @@ model Servicio {
   diferencias Diferencia[]
 
   @@index([instalacionId])
+  @@index([instalacionId, actividadId])
+  @@index([loteId])
   @@index([baseId, estado])
   @@index([fechaLimite])
   @@index([fechaProgramada, cuadrillaId])
   @@map("servicio")
+}
+
+/// Lote de importación del Excel de asignados de Solgas (REQ-050). Solo se inserta.
+model LoteImportacion {
+  id            Int      @id @default(autoincrement())
+  /// L-AAAAMMDD-NN: fecha de subida (Lima) y correlativo del día.
+  codigo        String   @unique @db.VarChar(20)
+  archivoNombre String   @db.VarChar(260)
+  /// Para avisar «este archivo ya se importó».
+  archivoSha256 String   @db.VarChar(64)
+  usuarioId     Int
+  creadoEn      DateTime @default(now())
+  filas         Int
+  nuevos        Int
+  actualizados  Int
+  omitidos      Int
+  conError      Int
+  /// Resultado fila por fila: nuevos, actualizados (con los cambios), omitidos y con error.
+  detalle       Json
+
+  usuario   Usuario    @relation(fields: [usuarioId], references: [id])
+  servicios Servicio[]
+
+  @@index([archivoSha256])
+  @@index([creadoEn])
+  @@map("lote_importacion")
 }
 
 /// Historial de fechas y estados. La fecha anterior nunca se pierde.

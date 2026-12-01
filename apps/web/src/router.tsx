@@ -26,6 +26,7 @@ import { PaginaTipoCambio } from '@/pages/maestros/tipo-de-cambio';
 import { PaginaInicio } from '@/pages/inicio';
 import { PaginaAltaGuiada } from '@/pages/operaciones/alta-guiada';
 import { NoEncontrada } from '@/pages/no-encontrada';
+import { PaginaImportarAsignados } from '@/pages/operaciones/importar-asignados';
 import { PaginaProgramacion } from '@/pages/programacion/gantt';
 import { PaginaNotaDiaria } from '@/pages/programacion/nota';
 import { PaginaRequerimientoMateriales } from '@/pages/programacion/requerimiento';
@@ -157,6 +158,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
     // Parte del flujo de servicios: no tienen entrada propia en el menú.
     rutaFichaServicio,
     rutaPrevalorizacion,
+    pantalla('/operaciones/importar', PaginaImportarAsignados),
     pantalla('/programacion', PaginaProgramacion),
     pantalla('/programacion/nota', PaginaNotaDiaria),
     pantalla('/programacion/requerimiento', PaginaRequerimientoMateriales),
