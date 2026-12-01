@@ -47,6 +47,7 @@ import {
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
 import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
+import { HorasTrabajadas } from './inicio-horas';
 import {
   IndicadoresProduccion,
   nombreMes,
@@ -527,7 +528,7 @@ export function PaginaInicio() {
         descripcion={
           tablero.data
             ? `Hoy es ${fechaLarga(tablero.data.fecha)}. ${textoFiltro}.`
-            : 'Panel con las tarjetas del día, los indicadores por lote, la producción por base y las alertas.'
+            : 'Panel con las tarjetas del día, los indicadores por lote, la producción por base, las horas trabajadas y las alertas.'
         }
         acciones={
           <div className="flex flex-wrap items-center gap-2">
@@ -616,6 +617,7 @@ export function PaginaInicio() {
             />
             <TendenciaValorizacion tendencia={tablero.data.tendencia} />
           </div>
+          <HorasTrabajadas horas={tablero.data.horas} periodo={textoFiltro} />
           <div className="grid gap-4 lg:grid-cols-2">
             <GraficoPorEstado porEstado={tablero.data.porEstado} />
             <PanelAlertas
