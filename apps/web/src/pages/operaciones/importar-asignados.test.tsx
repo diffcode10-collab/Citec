@@ -73,7 +73,11 @@ const VISTA_PREVIA = {
   catalogosNuevos: [],
 };
 
-function abrir(rol = 'COORDINACION', extra: Parameters<typeof simularApi>[0] = {}) {
+function abrir(
+  rol = 'COORDINACION',
+  extra: Parameters<typeof simularApi>[0] = {},
+  ruta = '/operaciones/importar',
+) {
   const simulacion = simularApi({
     'POST /auth/refresh': {
       status: 200,
@@ -83,7 +87,7 @@ function abrir(rol = 'COORDINACION', extra: Parameters<typeof simularApi>[0] = {
     ...extra,
   });
   const router = crearRouter({
-    history: createMemoryHistory({ initialEntries: ['/operaciones/importar'] }),
+    history: createMemoryHistory({ initialEntries: [ruta] }),
   });
   render(<App router={router} queryClient={crearQueryClient()} />);
   return simulacion;
@@ -95,6 +99,25 @@ describe('Importar de Solgas', () => {
     expect(await screen.findByRole('heading', { name: 'Importar de Solgas' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'L-20261201-01' })).toBeInTheDocument();
     expect(screen.getByText('asignados-ficticio.xlsx')).toBeInTheDocument();
+  });
+
+  it('Operaciones enlaza la importación solo para Gerencia y Coordinación', async () => {
+    abrir('COORDINACION', {}, '/operaciones');
+    expect(
+      await screen.findByRole('heading', { name: 'Operaciones · Alta guiada' }),
+    ).toBeInTheDocument();
+    // Una en el menú lateral y otra en la cabecera de Operaciones.
+    const enlaces = screen.getAllByRole('link', { name: 'Importar de Solgas' });
+    expect(enlaces.some((e) => e.closest('main') !== null)).toBe(true);
+    expect(enlaces.every((e) => e.getAttribute('href') === '/operaciones/importar')).toBe(true);
+  });
+
+  it('un analista no ve el enlace de importación en Operaciones', async () => {
+    abrir('ANALISTA', {}, '/operaciones');
+    expect(
+      await screen.findByRole('heading', { name: 'Operaciones · Alta guiada' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Importar de Solgas' })).not.toBeInTheDocument();
   });
 
   it('un analista no puede abrir la pantalla', async () => {

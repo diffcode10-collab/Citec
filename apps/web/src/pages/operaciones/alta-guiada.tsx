@@ -1,5 +1,5 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
   errorCodigoActa,
   leerCodigoActa,
@@ -10,6 +10,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckIcon,
+  FileUpIcon,
   InfoIcon,
   LoaderCircleIcon,
   PlusIcon,
@@ -34,6 +35,7 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, mensajeDeError } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import {
   useActividades,
   useBases,
@@ -42,6 +44,7 @@ import {
   type RefCatalogo,
 } from '@/lib/datos';
 import { formatearCantidad, formatearFecha, formatearTarifa, hoyISO } from '@/lib/formato';
+import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import {
   DialogoInstalacion,
@@ -1106,6 +1109,9 @@ function PasoResumen({
 // ───────────── Página ─────────────
 
 export function PaginaAltaGuiada() {
+  const { usuario } = useAuth();
+  // La importación del Excel de Solgas la hacen Gerencia y Coordinación (REQ-050).
+  const importaSolgas = puedeAdministrar(usuario?.rol);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const actividadesConsulta = useActividades();
@@ -1419,6 +1425,16 @@ export function PaginaAltaGuiada() {
       <PageHeader
         titulo="Operaciones · Alta guiada"
         descripcion="Arma las fichas de control operativo de una instalación: elige las actividades, los códigos de acta de Solgas y las actividades secundarias de cada acta."
+        acciones={
+          importaSolgas ? (
+            <Button variant="outline" asChild>
+              <Link to="/operaciones/importar">
+                <FileUpIcon aria-hidden="true" />
+                Importar de Solgas
+              </Link>
+            </Button>
+          ) : null
+        }
       />
       <IndicadorPasos actual={paso} />
 

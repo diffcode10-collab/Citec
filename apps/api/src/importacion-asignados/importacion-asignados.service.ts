@@ -696,6 +696,11 @@ export class ImportacionAsignadosService {
     }
 
     // 3. Servicios nuevos: pendientes, sin ficha y con la base por confirmar.
+    // Misma lógica que `ServiciosService.crearEnTx`: base leída del acta, tanque activo cuya serie
+    // coincide con el identificador y código de servicio/activo del acta o, si no, los de la
+    // actividad. No se llama a `crearEnTx` por fila porque la importación debe aceptar actividades
+    // de tanque sin tanque identificado (se completa en Operaciones) y escribir hasta ~2000 filas
+    // con el contexto ya cargado; quedan listos para el alta guiada (sin ficha).
     const servicioIdPorActa = new Map<string, number>();
     for (const a of analizadas) {
       if (a.tipo !== 'NUEVO') continue;
