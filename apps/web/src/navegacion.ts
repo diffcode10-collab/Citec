@@ -6,6 +6,7 @@ import {
   CalendarRangeIcon,
   ClipboardListIcon,
   FileSpreadsheetIcon,
+  FileUpIcon,
   HistoryIcon,
   HouseIcon,
   ListChecksIcon,
@@ -56,6 +57,13 @@ export const MENU: GrupoMenu[] = [
     entradas: [
       { titulo: 'Inicio', ruta: '/', icono: HouseIcon, exacta: true },
       { titulo: 'Servicios', ruta: '/servicios', icono: ClipboardListIcon },
+      {
+        titulo: 'Importar de Solgas',
+        ruta: '/operaciones/importar',
+        icono: FileUpIcon,
+        // El archivo trae las tres bases: lo cargan Gerencia y Coordinación (REQ-050).
+        roles: SOLO_ADMIN,
+      },
       {
         titulo: 'Programación',
         ruta: '/programacion',

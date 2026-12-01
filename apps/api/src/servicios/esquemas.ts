@@ -119,6 +119,14 @@ export const filtroBolsa = z.object({
   listos: booleanoConsulta,
   /** `true`: solo los que no tienen fecha límite (REQ-054); `false`: solo los que la tienen. */
   sinFechaLimite: booleanoConsulta,
+  /** Servicios creados por un lote de importación de Solgas (REQ-050). */
+  loteId: idConsulta,
+  /** `true`: solo los que un lote marcó para revisión. */
+  revisarImportacion: booleanoConsulta,
+  /** `true`: solo los que tienen la base sugerida por el acta sin confirmar. */
+  baseSinConfirmar: booleanoConsulta,
+  /** `true`: solo los que aún no tienen ficha (ninguna versión de valorización). */
+  sinFicha: booleanoConsulta,
   incluirAnulados: booleanoConsulta,
   /** Busca por código de acta o número de instalación. */
   q: z.string().trim().max(100).optional(),
@@ -126,3 +134,9 @@ export const filtroBolsa = z.object({
   porPagina: z.coerce.number().int().min(1).max(200).default(25),
 });
 export type FiltroBolsa = z.infer<typeof filtroBolsa>;
+
+/** Confirma la base sugerida por el código de acta (REQ-050); se puede corregir al confirmarla. */
+export const confirmarBase = z.object({
+  baseId: id.optional(),
+});
+export type ConfirmarBase = z.infer<typeof confirmarBase>;

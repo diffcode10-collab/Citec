@@ -33,6 +33,12 @@ export interface ServicioLista {
   /** ISO. Inicio real de la ejecución; con él ya no se quita la programación. */
   inicioReal?: string | null;
   anuladoEn: string | null;
+  /** REQ-050: `false` si la base se sugirió desde el código de acta y falta confirmarla. */
+  baseConfirmada?: boolean;
+  /** REQ-050: un lote de importación de Solgas le cambió datos. */
+  revisarImportacion?: boolean;
+  /** REQ-050: lote de importación que creó el servicio. */
+  lote?: { id: number; codigo: string } | null;
   instalacion: { id: number; numero: string; razonSocial: string };
   base: RefCorta;
   actividad: RefCorta;
@@ -76,6 +82,10 @@ export interface ServicioDetalle extends ServicioLista {
     recargoPorcentaje: string;
   } | null;
   cuadrilla: { id: number; codigo: string; nombre: string | null } | null;
+  /** Datos de Solgas que trae la importación (REQ-050). */
+  servicioSolgas?: RefCorta | null;
+  clasificacion?: RefCorta | null;
+  alcance?: RefCorta | null;
   historial: HistorialEntrada[];
 }
 
@@ -121,6 +131,7 @@ export const ETIQUETA_HISTORIAL: Record<string, string> = {
   REASIGNACION: 'Reasignación',
   CULMINACION: 'Culminación',
   ANULACION: 'Anulación',
+  IMPORTACION: 'Actualización desde Solgas',
 };
 
 // ───────────── Reglas de presentación ─────────────

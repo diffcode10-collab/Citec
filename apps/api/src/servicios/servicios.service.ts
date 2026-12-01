@@ -15,6 +15,7 @@ import { aDia, hoy } from '../tarifario/utiles.js';
 import {
   Anular,
   Cancelar,
+  ConfirmarBase,
   CrearServicio,
   EditarServicio,
   FiltroBolsa,
@@ -39,6 +40,10 @@ const seleccionLista = {
   // La bolsa no ofrece «Quitar programación» a un servicio ya iniciado.
   inicioReal: true,
   anuladoEn: true,
+  // REQ-050: marcas de la importación de Solgas.
+  baseConfirmada: true,
+  revisarImportacion: true,
+  lote: { select: { id: true, codigo: true } },
   instalacion: { select: { id: true, numero: true, razonSocial: true } },
   base: catalogo,
   actividad: catalogo,
@@ -69,6 +74,9 @@ const seleccionDetalle = {
   condicionHoraria: { select: { id: true, codigo: true, nombre: true, recargoPorcentaje: true } },
   cuadrilla: { select: { id: true, codigo: true, nombre: true } },
   culminadoPor: { select: { id: true, nombre: true } },
+  servicioSolgas: catalogo,
+  clasificacion: catalogo,
+  alcance: catalogo,
 } as const satisfies Prisma.ServicioSelect;
 
 /** Estados en los que el servicio ya no admite cambios de programación. */
@@ -413,6 +421,111 @@ export class ServiciosService {
     });
   }
 
+  // ───────────── Marcas de la importación de Solgas (REQ-050) ─────────────
+
+  /** El analista revisó los cambios que trajo un lote: se quita la marca (queda en el historial). */
+  async marcarRevisado(id: number, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await tx.servicio.findUnique({
+        where: { id },
+        select: { baseId: true, revisarImportacion: true, anuladoEn: true },
+      });
+      if (!servicio) throw new NotFoundException('No se encontró el servicio');
+      exigirBase(autor, servicio.baseId);
+      if (!servicio.revisarImportacion) {
+        throw new ConflictException('El servicio no tiene cambios de importación por revisar');
+      }
+      const despues = await tx.servicio.update({
+        where: { id },
+        data: { revisarImportacion: false },
+        select: seleccionDetalle,
+      });
+      await tx.historialServicio.create({
+        data: {
+          servicioId: id,
+          tipo: 'EDICION',
+          comentario: 'Cambios de la importación de Solgas revisados',
+          antes: { revisarImportacion: true },
+          despues: { revisarImportacion: false },
+          usuarioId: autor.id,
+        },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'REVISAR_IMPORTACION',
+          antes: { revisarImportacion: true },
+          despues: { revisarImportacion: false },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return despues;
+    });
+  }
+
+  /**
+   * Confirma la base que se sugirió desde el código de acta. Se puede corregir al confirmarla si
+   * el servicio aún no tiene cuadrilla (la cuadrilla es de una base).
+   */
+  async confirmarBase(id: number, datos: ConfirmarBase, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await tx.servicio.findUnique({
+        where: { id },
+        select: {
+          baseId: true,
+          baseConfirmada: true,
+          cuadrillaId: true,
+          anuladoEn: true,
+          base: { select: { codigo: true } },
+        },
+      });
+      if (!servicio) throw new NotFoundException('No se encontró el servicio');
+      exigirBase(autor, servicio.baseId);
+      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+      const baseId = datos.baseId ?? servicio.baseId;
+      const cambiaBase = baseId !== servicio.baseId;
+      if (servicio.baseConfirmada && !cambiaBase) {
+        throw new ConflictException('La base del servicio ya está confirmada');
+      }
+      let codigoBase = servicio.base.codigo;
+      if (cambiaBase) {
+        exigirBase(autor, baseId);
+        const base = await tx.base.findFirst({ where: { id: baseId, activo: true } });
+        if (!base) throw new BadRequestException('La base indicada no existe o está inactiva');
+        if (servicio.cuadrillaId !== null) {
+          throw new ConflictException(
+            'El servicio ya tiene cuadrilla: quita la programación antes de cambiar la base',
+          );
+        }
+        codigoBase = base.codigo;
+      }
+      const despues = await tx.servicio.update({
+        where: { id },
+        data: { baseId, baseConfirmada: true },
+        select: seleccionDetalle,
+      });
+      const antes = { base: servicio.base.codigo, baseConfirmada: servicio.baseConfirmada };
+      const nuevo = { base: codigoBase, baseConfirmada: true };
+      await tx.historialServicio.create({
+        data: { servicioId: id, tipo: 'EDICION', antes, despues: nuevo, usuarioId: autor.id },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'CONFIRMAR_BASE',
+          antes,
+          despues: nuevo,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return despues;
+    });
+  }
+
   // ───────────── Bolsa de servicios ─────────────
 
   async listar(filtro: FiltroBolsa, usuario: UsuarioSesion) {
@@ -425,6 +538,14 @@ export class ServiciosService {
         filtro.sinFechaLimite === undefined
           ? {}
           : { fechaLimite: filtro.sinFechaLimite ? null : { not: null } },
+        { loteId: filtro.loteId },
+        filtro.revisarImportacion === undefined
+          ? {}
+          : { revisarImportacion: filtro.revisarImportacion },
+        filtro.baseSinConfirmar === undefined ? {} : { baseConfirmada: !filtro.baseSinConfirmar },
+        filtro.sinFicha === undefined
+          ? {}
+          : { versiones: filtro.sinFicha ? { none: {} } : { some: {} } },
         filtro.desde || filtro.hasta
           ? { fechaLimite: { gte: filtro.desde, lte: filtro.hasta } }
           : {},

@@ -77,6 +77,7 @@ const SERVICIO_PENDIENTE = {
 
 let parches: Record<string, unknown>[] = [];
 let desprogramaciones: unknown[] = [];
+let marcas: { ruta: string; cuerpo: unknown }[] = [];
 
 function abrir(
   usuario: unknown = USUARIO_DE_PRUEBA,
@@ -85,6 +86,7 @@ function abrir(
 ) {
   parches = [];
   desprogramaciones = [];
+  marcas = [];
   const simulacion = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /servicios/10': { status: 200, cuerpo: servicio },
@@ -116,6 +118,21 @@ function abrir(
       ],
     },
     'POST /servicios/10/reprogramar': { status: 200, cuerpo: SERVICIO },
+    'POST /servicios/10/revision-importacion': ({ cuerpo }) => {
+      marcas.push({ ruta: 'revision-importacion', cuerpo });
+      return { status: 201, cuerpo: servicio };
+    },
+    'POST /servicios/10/confirmar-base': ({ cuerpo }) => {
+      marcas.push({ ruta: 'confirmar-base', cuerpo });
+      return { status: 201, cuerpo: servicio };
+    },
+    'GET /bases': {
+      status: 200,
+      cuerpo: [
+        { id: 1, codigo: 'CTL', nombre: 'Base Central' },
+        { id: 2, codigo: 'CTN', nombre: 'Base Norte' },
+      ],
+    },
     'GET /actividades': { status: 200, cuerpo: [] },
     'GET /condiciones-horarias': { status: 200, cuerpo: [] },
     'PATCH /servicios/10': ({ cuerpo }) => {
@@ -324,6 +341,59 @@ describe('Ficha del servicio', () => {
       'href',
       '/servicios/10/prevalorizacion',
     );
+  });
+
+  it('importado de Solgas: muestra lo que cambió, marca como revisado y confirma la base', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO_PENDIENTE,
+      revisarImportacion: true,
+      baseConfirmada: false,
+      lote: { id: 4, codigo: 'L-20261201-01' },
+      servicioSolgas: {
+        id: 50,
+        codigo: 'MANTENIMIENTO_PREVENTIVO',
+        nombre: 'Mantenimiento Preventivo',
+      },
+      clasificacion: { id: 51, codigo: 'AFI', nombre: 'AFI' },
+      alcance: null,
+      historial: [
+        {
+          id: 3,
+          tipo: 'IMPORTACION',
+          comentario: 'Lote L-20261202-01',
+          antes: null,
+          despues: [
+            { campo: 'fechaLimite', antes: '2026-12-20', despues: '2026-12-31' },
+            { campo: 'clasificacion', antes: null, despues: 'AFI' },
+          ],
+          fecha: '2026-12-02T15:00:00.000Z',
+          motivo: null,
+          usuario: { id: 1, nombre: 'Coordinación Ficticia' },
+        },
+      ],
+    });
+    const usuario = userEvent.setup();
+
+    const historial = within(await screen.findByRole('region', { name: 'Historial' }));
+    expect(historial.getByText('Actualización desde Solgas')).toBeInTheDocument();
+    expect(historial.getByText('20/12/2026')).toBeInTheDocument();
+    expect(historial.getByText('31/12/2026')).toBeInTheDocument();
+    expect(historial.getByText('Lote L-20261202-01')).toBeInTheDocument();
+    expect(screen.getByText('L-20261201-01')).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Marcar como revisado' }));
+    expect(await screen.findByText('Cambios marcados como revisados')).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Confirmar base' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Confirmar base' }));
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Base' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Base Norte (CTN)' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Confirmar base' }));
+    expect(await screen.findByText('Base confirmada')).toBeInTheDocument();
+    expect(marcas).toEqual([
+      { ruta: 'revision-importacion', cuerpo: undefined },
+      { ruta: 'confirmar-base', cuerpo: { baseId: 2 } },
+    ]);
   });
 
   it('abre la pestaña indicada en la dirección', async () => {
