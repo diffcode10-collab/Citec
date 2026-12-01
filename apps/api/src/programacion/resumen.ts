@@ -54,12 +54,24 @@ export async function sincronizarResumen(tx: Tx, servicioId: number) {
 }
 
 /**
- * Anula los días que aún no terminan (programados o en curso), con el motivo. Se usa al quitar o
- * reemplazar la programación y al cancelar o anular el servicio. Nada se borra.
+ * Anula los días que aún no terminan (programados o en curso) y su personal, con el motivo. Se
+ * usa al quitar o reemplazar la programación y al cancelar o anular el servicio. Nada se borra.
  */
 export async function anularDiasPendientes(tx: Tx, servicioId: number, motivo: string) {
-  await tx.servicioDia.updateMany({
+  const dias = await tx.servicioDia.findMany({
     where: { servicioId, estado: { in: DIAS_PENDIENTES } },
-    data: { estado: 'ANULADO', anuladoEn: new Date(), motivoAnulacion: motivo },
+    select: { id: true },
+  });
+  if (dias.length === 0) return;
+  const ids = dias.map((d) => d.id);
+  const anuladoEn = new Date();
+  await tx.servicioDia.updateMany({
+    where: { id: { in: ids } },
+    data: { estado: 'ANULADO', anuladoEn, motivoAnulacion: motivo },
+  });
+  // REQ-059: el personal de esos días queda libre (sus asignaciones se anulan con el motivo).
+  await tx.asignacionPersonal.updateMany({
+    where: { servicioDiaId: { in: ids }, anuladoEn: null },
+    data: { anuladoEn, motivoAnulacion: motivo },
   });
 }

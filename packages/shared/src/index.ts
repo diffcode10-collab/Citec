@@ -3,6 +3,7 @@ export * from './bases';
 export * from './estados-servicio';
 export * from './homologacion';
 export * from './importacion-asignados';
+export * from './personal-dias';
 export * from './prioridad';
 export * from './programacion-dias';
 export * from './servicio';
