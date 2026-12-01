@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { diasHastaFechaLimite, normalizarUmbrales, semaforoFechaLimite } from './alertas';
+import {
+  diasHastaFechaLimite,
+  normalizarUmbrales,
+  resumirVencimientos,
+  semaforoFechaLimite,
+  tieneFechaLimite,
+} from './alertas';
 
 describe('semáforo de la fecha límite', () => {
   const HOY = '2026-12-10';
@@ -43,6 +49,45 @@ describe('semáforo de la fecha límite', () => {
     expect(semaforoFechaLimite('2026-12-14', HOY, [10, 5])).toMatchObject({
       nivel: 'ALERTA',
       umbral: 5, // faltan 4 días: cabe en 5
+    });
+  });
+});
+
+describe('servicio sin fecha límite (REQ-054)', () => {
+  const HOY = '2026-12-10';
+
+  it('no tiene semáforo: ni vencido, ni alerta, ni normal', () => {
+    expect(tieneFechaLimite(null)).toBe(false);
+    expect(tieneFechaLimite(undefined)).toBe(false);
+    expect(tieneFechaLimite('')).toBe(false);
+    expect(tieneFechaLimite('2026-12-10')).toBe(true);
+    expect(semaforoFechaLimite(null, HOY)).toBeNull();
+    expect(semaforoFechaLimite(undefined, HOY)).toBeNull();
+    expect(semaforoFechaLimite('', HOY)).toBeNull();
+  });
+
+  it('no cuenta como vencido ni por vencer: se cuenta aparte', () => {
+    expect(
+      resumirVencimientos(
+        [
+          '2026-12-09', // vencido
+          '2026-12-10', // vence hoy → por vencer
+          '2026-12-13', // por vencer
+          '2027-02-01', // en verde
+          null,
+          undefined,
+        ],
+        HOY,
+      ),
+    ).toEqual({ vencidos: 1, porVencer: 2, sinFechaLimite: 2 });
+    expect(resumirVencimientos([], HOY)).toEqual({ vencidos: 0, porVencer: 0, sinFechaLimite: 0 });
+  });
+
+  it('respeta los umbrales configurados', () => {
+    expect(resumirVencimientos(['2026-12-17', null], HOY, [5])).toEqual({
+      vencidos: 0,
+      porVencer: 0,
+      sinFechaLimite: 1,
     });
   });
 });

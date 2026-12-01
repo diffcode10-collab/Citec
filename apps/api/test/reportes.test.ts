@@ -165,6 +165,20 @@ describe('Reportes en Excel (REQ-034)', { timeout: 60_000 }, () => {
       .expect(400);
   });
 
+  it('servicios.xlsx: un servicio sin fecha límite dice «Sin fecha límite» (REQ-054)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const sinFecha = await crearServicio(bases.CTL, '62000054', { fechaLimite: null });
+
+    const respuesta = await descargar('/reportes/servicios.xlsx', coordinacion.auth, {
+      baseId: bases.CTL,
+      desde: '2026-10-15',
+      hasta: '2026-10-15',
+    }).expect(200);
+    const { filas } = await leerTabla(respuesta.body as Buffer);
+    const fila = filas.find((f) => f['N.° instalación'] === sinFecha.numero);
+    expect(fila?.['Fecha límite']).toBe('Sin fecha límite');
+  });
+
   it('valorizaciones.xlsx y diferencias.xlsx: filas esperadas y base del usuario', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const analistaSur = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTS]);

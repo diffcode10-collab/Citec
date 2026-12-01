@@ -96,7 +96,13 @@ const esquema = z
       if (error) ctx.addIssue({ code: 'custom', message: error });
     }),
     fechaAsignacion: z.string().min(1, 'Indica la fecha de asignación'),
-    fechaLimite: z.string().min(1, 'La fecha límite es obligatoria'),
+    /**
+     * Opcional (REQ-054): Solgas asigna muchos servicios sin fecha límite y el analista la
+     * completa después. Una vez registrada ya no se puede dejar vacía.
+     */
+    fechaLimite: z.string(),
+    /** Al editar: el servicio ya tenía fecha límite. */
+    fechaLimiteRegistrada: z.boolean(),
     condicionHorariaId: z.string(),
     ingenieroSolgas: z.string().trim().max(120, 'Máximo 120 caracteres'),
     requiereHomologacion: z.enum(['true', 'false']),
@@ -123,6 +129,13 @@ const esquema = z
     }
     if (valores.instalacionId && !valores.baseId) {
       ctx.addIssue({ code: 'custom', path: ['baseId'], message: 'Elige la base del servicio' });
+    }
+    if (valores.fechaLimiteRegistrada && !valores.fechaLimite) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fechaLimite'],
+        message: 'La fecha límite ya está registrada: puedes cambiarla, pero no dejarla vacía',
+      });
     }
     if (
       valores.fechaAsignacion &&
@@ -309,6 +322,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           codigoActa: servicio.codigoActa,
           fechaAsignacion: aFecha(servicio.fechaAsignacion),
           fechaLimite: aFecha(servicio.fechaLimite),
+          fechaLimiteRegistrada: servicio.fechaLimite !== null,
           condicionHorariaId:
             servicio.condicionHorariaId === null ? SIN : String(servicio.condicionHorariaId),
           ingenieroSolgas: servicio.ingenieroSolgas ?? '',
@@ -327,6 +341,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           codigoActa: '',
           fechaAsignacion: hoyISO(),
           fechaLimite: '',
+          fechaLimiteRegistrada: false,
           condicionHorariaId: SIN,
           ingenieroSolgas: '',
           requiereHomologacion: 'false',
@@ -381,6 +396,8 @@ export function DialogoServicio(props: PropsDialogoServicio) {
     'requiereHomologacion',
     'fechaAsignacion',
   ]);
+  // Al editar un servicio que ya tiene fecha límite, se puede cambiar pero no vaciar (REQ-054).
+  const fechaLimiteRegistrada = Boolean(servicio?.fechaLimite);
   const listaActividades = actividades.data ?? [];
   const actividad = listaActividades.find((a) => String(a.id) === actividadId) ?? null;
   const usaSerieTanque = actividad?.usaSerieTanque === true;
@@ -428,7 +445,8 @@ export function DialogoServicio(props: PropsDialogoServicio) {
     try {
       if (servicio) {
         await api.patch(`/servicios/${servicio.id}`, {
-          fechaLimite: valores.fechaLimite,
+          // Vacía solo puede quedar si nunca se registró: entonces no se envía.
+          fechaLimite: valores.fechaLimite || undefined,
           codigoActa: normalizarCodigoActa(valores.codigoActa),
           condicionHorariaId,
           ingenieroSolgas: valores.ingenieroSolgas || null,
@@ -452,7 +470,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           tanqueId:
             valores.tanqueId === SIN || valores.tanqueId === '' ? null : Number(valores.tanqueId),
           fechaAsignacion: valores.fechaAsignacion,
-          fechaLimite: valores.fechaLimite,
+          fechaLimite: valores.fechaLimite || null,
           condicionHorariaId,
           ingenieroSolgas: valores.ingenieroSolgas || undefined,
           requiereHomologacion: homologa,
@@ -790,12 +808,17 @@ export function DialogoServicio(props: PropsDialogoServicio) {
                       <FormControl>
                         <Input
                           type="date"
-                          required
+                          required={fechaLimiteRegistrada}
                           min={fechaAsignacion || undefined}
                           disabled={enviando}
                           {...field}
                         />
                       </FormControl>
+                      {fechaLimiteRegistrada ? null : (
+                        <FormDescription>
+                          Opcional. Complétala cuando Solgas la confirme.
+                        </FormDescription>
+                      )}
                       <FormMessage />
                     </FormItem>
                   )}

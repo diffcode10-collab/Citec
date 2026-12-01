@@ -191,7 +191,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
     expect(conocido.body.codigoServicioId).toBe(mpv);
   });
 
-  it('exige el código de acta (sin espacios, máx. 80) y la fecha límite', async () => {
+  it('exige el código de acta (sin espacios, máx. 80)', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const e = await escenario();
     const datos = { instalacionId: e.instalacionId, actividadId: e.actividadId };
@@ -210,7 +210,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
     await registrar({ ...datos, codigoActa: 'X'.repeat(81), fechaLimite: '2026-12-31' }).expect(
       400,
     );
-    await registrar({ ...datos, codigoActa: unico('ACTA') }).expect(400);
+    await registrar({ ...datos, codigoActa: unico('ACTA'), fechaLimite: '2026-02-30' }).expect(400);
     // La OT ya no existe: si alguien la envía, se ignora.
     const sinOt = await registrar({
       ...datos,
@@ -313,6 +313,89 @@ describe('Servicios (registro, estados y bolsa)', () => {
     expect(Object.keys(edicion.despues).sort()).toEqual(['fechaLimite', 'indicaciones']);
     expect(edicion.antes.fechaLimite).toContain('2026-12-31');
     expect(detalle.body).toHaveProperty('horaProgramada');
+  });
+
+  it('registra sin fecha límite y el analista la completa sin motivo; luego no se puede vaciar (REQ-054)', async () => {
+    const e = await escenario(bases.CTL);
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
+    const creado = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(analista.auth)
+      .send({
+        codigoActa: unico('ACTA'),
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+      })
+      .expect(201);
+    expect(creado.body.fechaLimite).toBeNull();
+
+    // Vacía explícita (como la envía el formulario) también se acepta.
+    const vacia = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(analista.auth)
+      .send({
+        codigoActa: unico('ACTA'),
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: null,
+      })
+      .expect(201);
+    expect(vacia.body.fechaLimite).toBeNull();
+
+    // El analista la completa con la edición normal: no se pide motivo.
+    const completado = await request(app.getHttpServer())
+      .patch(`/api/servicios/${creado.body.id}`)
+      .set(analista.auth)
+      .send({ fechaLimite: '2027-02-15' })
+      .expect(200);
+    expect(completado.body.fechaLimite).toContain('2027-02-15');
+
+    const detalle = await request(app.getHttpServer())
+      .get(`/api/servicios/${creado.body.id}`)
+      .set(analista.auth)
+      .expect(200);
+    const edicion = detalle.body.historial.find((h: { tipo: string }) => h.tipo === 'EDICION');
+    expect(edicion.antes).toEqual({ fechaLimite: null });
+    expect(edicion.despues.fechaLimite).toContain('2027-02-15');
+
+    // Una fecha límite registrada no se puede dejar vacía.
+    await request(app.getHttpServer())
+      .patch(`/api/servicios/${creado.body.id}`)
+      .set(analista.auth)
+      .send({ fechaLimite: null })
+      .expect(400);
+  });
+
+  it('la bolsa filtra los servicios sin fecha límite y los deja al final (REQ-054)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const registrar = (fechaLimite?: string) =>
+      request(app.getHttpServer())
+        .post('/api/servicios')
+        .set(coordinacion.auth)
+        .send({
+          codigoActa: unico('ACTA'),
+          instalacionId: e.instalacionId,
+          actividadId: e.actividadId,
+          fechaLimite,
+        })
+        .expect(201);
+    const sinFecha = (await registrar()).body.id;
+    const conFecha = (await registrar('2027-03-01')).body.id;
+
+    const ids = async (consulta: string) =>
+      (
+        await request(app.getHttpServer())
+          .get(`/api/servicios?actividadId=${e.actividadId}${consulta}`)
+          .set(coordinacion.auth)
+          .expect(200)
+      ).body.datos.map((s: { id: number }) => s.id);
+
+    expect(await ids('')).toEqual([conFecha, sinFecha]);
+    expect(await ids('&sinFechaLimite=true')).toEqual([sinFecha]);
+    expect(await ids('&sinFechaLimite=false')).toEqual([conFecha]);
+    // El rango de fechas límite no incluye a los que no la tienen.
+    expect(await ids('&desde=2027-01-01&hasta=2027-12-31')).toEqual([conFecha]);
   });
 
   it('no registra servicios en una instalación inactiva', async () => {

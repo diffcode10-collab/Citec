@@ -83,6 +83,7 @@ function llamadasA(simulacion: ReturnType<typeof simularApi>, metodo: string, ru
 async function completarFormulario(
   codigoActa: string,
   actividad = 'MANT · Mantenimiento preventivo',
+  fechaLimite = '2026-12-31',
 ) {
   const usuario = userEvent.setup();
   await usuario.click(await screen.findByRole('button', { name: /Nuevo servicio/ }));
@@ -97,9 +98,11 @@ async function completarFormulario(
   await usuario.click(await screen.findByRole('option', { name: actividad }));
 
   if (codigoActa) await usuario.type(enDialogo.getByLabelText('Código de acta'), codigoActa);
-  fireEvent.change(enDialogo.getByLabelText('Fecha límite'), {
-    target: { value: '2026-12-31' },
-  });
+  if (fechaLimite) {
+    fireEvent.change(enDialogo.getByLabelText('Fecha límite'), {
+      target: { value: fechaLimite },
+    });
+  }
   return { usuario, enDialogo };
 }
 
@@ -165,6 +168,25 @@ describe('Formulario de servicio', () => {
       tanqueId: 11,
       baseId: LIMA.id,
     });
+  });
+
+  it('registra sin fecha límite: es opcional y el analista la completa después (REQ-054)', async () => {
+    const enviado = { cuerpo: {} as Record<string, unknown> };
+    abrir(capturar(enviado));
+
+    const { usuario, enDialogo } = await completarFormulario(
+      '60000001mpvintctl50000003',
+      undefined,
+      '',
+    );
+
+    const campo = enDialogo.getByLabelText('Fecha límite');
+    expect(campo).not.toBeRequired();
+    expect(campo).toHaveAccessibleDescription(/Complétala cuando Solgas la confirme/);
+
+    await usuario.click(enDialogo.getByRole('button', { name: 'Registrar servicio' }));
+    expect(await screen.findByText(/Servicio registrado/)).toBeInTheDocument();
+    expect(enviado.cuerpo).toMatchObject({ fechaLimite: null });
   });
 
   it('acepta un código que no se puede leer y deja elegir la base a mano', async () => {

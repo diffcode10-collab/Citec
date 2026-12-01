@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { TEXTO_SIN_FECHA_LIMITE } from '@citec/shared';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
@@ -125,7 +126,11 @@ export class ReportesService {
       { titulo: 'Actividad principal', tipo: 'texto', valor: (f) => f.actividad.nombre },
       { titulo: 'Estado', tipo: 'texto', valor: (f) => f.estado },
       { titulo: 'Fecha de asignación', tipo: 'fecha', valor: (f) => f.fechaAsignacion },
-      { titulo: 'Fecha límite', tipo: 'fecha', valor: (f) => f.fechaLimite },
+      {
+        titulo: 'Fecha límite',
+        tipo: 'fecha',
+        valor: (f) => f.fechaLimite ?? TEXTO_SIN_FECHA_LIMITE,
+      },
       { titulo: 'Fecha programada', tipo: 'fecha', valor: (f) => f.fechaProgramada },
       { titulo: 'Hora programada', tipo: 'texto', valor: (f) => f.horaProgramada },
       { titulo: 'Cuadrilla', tipo: 'texto', valor: (f) => f.cuadrilla?.codigo },

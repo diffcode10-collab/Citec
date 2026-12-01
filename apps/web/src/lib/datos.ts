@@ -143,8 +143,8 @@ export interface ServicioAgenda {
   id: number;
   codigoActa: string;
   estado: EstadoServicio;
-  /** ISO (Date serializado). */
-  fechaLimite: string;
+  /** ISO (Date serializado) o null si aún no tiene fecha límite (REQ-054). */
+  fechaLimite: string | null;
   /** ISO (Date serializado). */
   fechaProgramada: string;
   /** `HH:mm` o null. */
@@ -272,7 +272,12 @@ export interface Tablero {
   /** Servicios programados para hoy (hora de Lima), sin cancelados. */
   serviciosHoy: number;
   /** Alertas de todos los servicios abiertos, sin importar el mes. */
-  alertas: { vencidos: number; porVencer: number };
+  alertas: {
+    vencidos: number;
+    porVencer: number;
+    /** Abiertos sin fecha límite (REQ-054): no cuentan como vencidos ni por vencer. */
+    sinFechaLimite: number;
+  };
   produccion: {
     porBase: Array<ResumenProduccion & { base: Base }>;
     total: ResumenProduccion;
@@ -304,7 +309,7 @@ export interface Alerta {
   id: number;
   codigoActa: string;
   estado: EstadoServicio;
-  /** ISO (Date serializado). */
+  /** ISO (Date serializado). Siempre presente: sin fecha límite no hay alerta (REQ-054). */
   fechaLimite: string;
   /** ISO (Date serializado) o null si aún no está programado. */
   fechaProgramada: string | null;

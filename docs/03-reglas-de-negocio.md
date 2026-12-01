@@ -24,7 +24,7 @@ Fuentes: Informe Rev. 4 (secciones 3, 7, 10, 11 y 13), Contrato N.° 351 Solgas�
 ## 3. Asignación (servicio)
 
 - Unidad de control: **el servicio lo identifica el código de acta de Solgas**, que es único (un código repetido se rechaza, aunque el servicio anterior esté anulado). La OT no se usa en el sistema (REQ-051, reunión del 28/11/2026).
-- La fecha límite es obligatoria.
+- La fecha límite es **opcional** (REQ-054, reunión del 28/11/2026): Solgas asigna muchos servicios sin ella y el analista la completa cuando Solgas la confirma. Mientras falte, el servicio queda marcado «Sin fecha límite» (se puede filtrar en la bolsa) y **no cuenta** para vencidos, «vence hoy», «por vencer», semáforo, avisos por correo ni reportes de vencimiento; el tablero informa cuántos abiertos están sin ella. Completarla no pide motivo; el cambio queda en el historial. Una fecha límite registrada se puede cambiar, pero no dejar vacía.
 - Selección en cascada: actividad → solo sus escenarios → solo las partidas del escenario (con las obligatorias marcadas). No se agregan partidas de otro escenario salvo como **adicional**.
 - La reprogramación, la cancelación y la reasignación siempre llevan un motivo e historial. La fecha anterior nunca se borra.
 

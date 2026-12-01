@@ -22,7 +22,7 @@ const TABLERO = {
     CANCELADO: 0,
   },
   programadosHoy: 0,
-  alertas: { vencidos: 0, porVencer: 0 },
+  alertas: { vencidos: 0, porVencer: 0, sinFechaLimite: 0 },
   mes: '2026-11',
   pendientes: 0,
   produccion: {

@@ -7,7 +7,7 @@ import {
   mesesHasta,
   rangoDeMes,
   resumirProduccion,
-  semaforoFechaLimite,
+  resumirVencimientos,
   type ServicioProduccion,
   tendenciaMensual,
 } from '@citec/shared';
@@ -124,13 +124,13 @@ export class TableroService {
       where: { AND: [...ambito.AND, { estado: { in: ESTADOS_ABIERTOS } }] },
       select: { fechaLimite: true },
     });
-    let vencidos = 0;
-    let porVencer = 0;
-    for (const servicio of abiertos) {
-      const nivel = semaforoFechaLimite(servicio.fechaLimite, hoy, umbrales).nivel;
-      if (nivel === 'VENCIDO') vencidos += 1;
-      else if (nivel === 'ALERTA') porVencer += 1;
-    }
+    // Los que no tienen fecha límite (REQ-054) no cuentan como vencidos ni por vencer: se informan
+    // aparte para que el analista la complete.
+    const alertas = resumirVencimientos(
+      abiertos.map((servicio) => servicio.fechaLimite),
+      hoy,
+      umbrales,
+    );
 
     // Producción del período: una columna por base (comparativa) y el total.
     const delMes = (
@@ -171,7 +171,7 @@ export class TableroService {
       pendientes: porEstado.PENDIENTE,
       serviciosHoy,
       programadosHoy,
-      alertas: { vencidos, porVencer },
+      alertas,
       produccion,
       tendencia: tendenciaMensual(deLaTendencia, meses),
       toleranciaPorcentaje: tolerancia.toString(),

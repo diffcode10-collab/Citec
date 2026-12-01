@@ -197,6 +197,76 @@ describe('Ficha del servicio', () => {
     expect(parches[0]).not.toHaveProperty('ot');
   });
 
+  it('marca «Sin fecha límite» y el analista la completa al editar (REQ-054)', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO_PENDIENTE,
+      fechaLimite: null,
+      historial: [
+        {
+          id: 3,
+          tipo: 'EDICION',
+          comentario: null,
+          antes: { fechaLimite: null },
+          despues: { fechaLimite: '2099-06-30T00:00:00.000Z' },
+          fecha: '2026-03-03T10:00:00.000Z',
+          motivo: null,
+          usuario: { id: 1, nombre: 'Ana Lista Demo' },
+        },
+      ],
+    });
+    const usuario = userEvent.setup();
+
+    await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' });
+    // En la cabecera (servicio abierto) y en el bloque de fechas.
+    expect(
+      screen.getAllByText('Sin fecha límite', { selector: '[data-sin-fecha-limite]' }),
+    ).toHaveLength(2);
+    expect(screen.queryByText(/Vencido/)).not.toBeInTheDocument();
+    // El historial muestra que se completó: «Sin fecha límite → 30/06/2099».
+    const historial = within(screen.getByRole('region', { name: 'Historial' }));
+    expect(historial.getByText('Sin fecha límite')).toBeInTheDocument();
+    expect(historial.getByText('30/06/2099')).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const campo = dialogo.getByLabelText('Fecha límite');
+    expect(campo).toHaveValue('');
+    expect(campo).toHaveAccessibleDescription(/Complétala cuando Solgas la confirme/);
+
+    // Guardar sin completarla no envía fecha límite.
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
+    expect(await screen.findByText('Cambios guardados')).toBeInTheDocument();
+    expect(parches[0]).not.toHaveProperty('fechaLimite');
+  });
+
+  it('completa la fecha límite sin motivo y no deja vaciar una ya registrada', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', { ...SERVICIO_PENDIENTE, fechaLimite: null });
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    fireEvent.change(dialogo.getByLabelText('Fecha límite'), { target: { value: '2099-06-30' } });
+    expect(dialogo.queryByLabelText(/Motivo/)).not.toBeInTheDocument();
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
+    expect(await screen.findByText('Cambios guardados')).toBeInTheDocument();
+    expect(parches[0]).toMatchObject({ fechaLimite: '2099-06-30' });
+  });
+
+  it('una fecha límite registrada se puede cambiar pero no dejar vacía', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const campo = dialogo.getByLabelText('Fecha límite');
+    expect(campo).toBeRequired();
+    fireEvent.change(campo, { target: { value: '' } });
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(await dialogo.findByText(/no dejarla vacía/)).toBeInTheDocument();
+    expect(parches).toHaveLength(0);
+  });
+
   it('oculta las acciones de escritura a un rol sin permiso de operación', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'ALMACEN' });
 
