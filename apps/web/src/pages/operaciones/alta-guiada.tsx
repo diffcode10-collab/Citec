@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { SinFechaLimiteBadge } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -128,7 +129,8 @@ interface ActaManual {
   actividadId: number;
   baseId: number;
   tanqueId: number | null;
-  fechaLimite: string;
+  /** Opcional (REQ-054): Solgas puede asignar el acta sin fecha límite. */
+  fechaLimite: string | null;
 }
 
 /** Acta elegida en el paso 3, ya sea importada (con `servicioId`) o pegada a mano. */
@@ -205,6 +207,11 @@ function IndicadorPasos({ actual }: { actual: number }) {
       </ol>
     </nav>
   );
+}
+
+/** Fecha límite del acta o, si Solgas no la asignó (REQ-054), la marca «Sin fecha límite». */
+function FechaLimite({ fecha }: { fecha: string | null }) {
+  return fecha ? <span>Límite {formatearFecha(fecha)}</span> : <SinFechaLimiteBadge />;
 }
 
 function Aviso({
@@ -565,9 +572,7 @@ function FormularioActaManual({
   const [tanqueId, setTanqueId] = useState<number | null>(null);
   const [tanqueManual, setTanqueManual] = useState(false);
   const [fechaLimite, setFechaLimite] = useState('');
-  const [errores, setErrores] = useState<
-    Partial<Record<'codigo' | 'base' | 'tanque' | 'fecha', string>>
-  >({});
+  const [errores, setErrores] = useState<Partial<Record<'codigo' | 'base' | 'tanque', string>>>({});
   const refCodigo = useRef<HTMLInputElement>(null);
 
   const activos = instalacion.tanques.filter((t) => t.activo);
@@ -598,7 +603,6 @@ function FormularioActaManual({
         ? `Registra el tanque ${serieSinRegistrar} con su capacidad: la ayuda memoria depende de ella`
         : 'Esta actividad se hace sobre un tanque: elígelo o regístralo';
     }
-    if (!fechaLimite) nuevos.fecha = 'Indica la fecha límite';
     setErrores(nuevos);
     if (Object.keys(nuevos).length > 0) {
       if (nuevos.codigo) refCodigo.current?.focus();
@@ -609,7 +613,7 @@ function FormularioActaManual({
       actividadId: actividad.id,
       baseId: baseEfectiva,
       tanqueId: tanqueEfectivo,
-      fechaLimite,
+      fechaLimite: fechaLimite || null,
     });
     setCodigo('');
     setBaseId(null);
@@ -673,18 +677,12 @@ function FormularioActaManual({
             type="date"
             min={hoyISO()}
             value={fechaLimite}
-            onChange={(evento) => {
-              setFechaLimite(evento.target.value);
-              if (errores.fecha) setErrores({ ...errores, fecha: undefined });
-            }}
-            aria-invalid={errores.fecha ? true : undefined}
-            aria-describedby={errores.fecha ? id('fecha-error') : undefined}
+            onChange={(evento) => setFechaLimite(evento.target.value)}
+            aria-describedby={id('fecha-ayuda')}
           />
-          {errores.fecha ? (
-            <p id={id('fecha-error')} className="text-xs text-error">
-              {errores.fecha}
-            </p>
-          ) : null}
+          <p id={id('fecha-ayuda')} className="text-xs text-muted-foreground">
+            Opcional. Complétala cuando Solgas la confirme.
+          </p>
         </div>
       </div>
       <SelectorTanque
@@ -802,7 +800,7 @@ function PasoActas({
                           onCambiar={(valor) => onAlternar(acta.servicioId, valor)}
                         >
                           <span className="cifras font-medium break-all">{acta.codigoActa}</span>
-                          <span className="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground">
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
                             <span>Base {acta.base.nombre}</span>
                             <span>
                               Tanque{' '}
@@ -810,7 +808,7 @@ function PasoActas({
                                 ? `${textoTanque(acta.tanque)}${acta.tanqueSugerido ? ' · leído del acta' : ''}`
                                 : '—'}
                             </span>
-                            <span>Límite {formatearFecha(acta.fechaLimite)}</span>
+                            <FechaLimite fecha={acta.fechaLimite} />
                           </span>
                         </Casilla>
                         {requiereTanque ? (
@@ -864,10 +862,10 @@ function PasoActas({
                       <span className="min-w-0 text-sm">
                         <span className="cifras font-medium break-all">{acta.codigoActa}</span>{' '}
                         <Badge variant="outline">A mano</Badge>
-                        <span className="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground">
+                        <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
                           <span>Base {bases.find((b) => b.id === acta.baseId)?.nombre ?? '—'}</span>
                           <span>Tanque {tanque ? textoTanque(tanque) : '—'}</span>
-                          <span>Límite {formatearFecha(acta.fechaLimite)}</span>
+                          <FechaLimite fecha={acta.fechaLimite} />
                         </span>
                       </span>
                       <Button
@@ -1078,10 +1076,10 @@ function PasoResumen({
                 <span className="text-muted-foreground">· {acta.actividad.nombre}</span>
                 {acta.manual ? <Badge variant="outline">Se registra el servicio</Badge> : null}
               </p>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                Base {acta.base?.nombre ?? '—'} · Tanque{' '}
-                {acta.tanque ? textoTanque(acta.tanque) : '—'} · Límite{' '}
-                {formatearFecha(acta.fechaLimite)}
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                <span>Base {acta.base?.nombre ?? '—'}</span>
+                <span>Tanque {acta.tanque ? textoTanque(acta.tanque) : '—'}</span>
+                <FechaLimite fecha={acta.fechaLimite} />
               </p>
               {marcadas.length === 0 ? (
                 <p className="mt-1.5 text-sm">Sin actividades secundarias marcadas.</p>

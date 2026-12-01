@@ -65,7 +65,12 @@ export class OperacionesService {
           actividad: { select: { id: true, codigo: true, nombre: true, usaSerieTanque: true } },
           tanque: seleccionTanque,
         },
-        orderBy: [{ actividad: { orden: 'asc' } }, { fechaLimite: 'asc' }, { id: 'asc' }],
+        // Sin fecha límite (REQ-054) van al final de cada actividad.
+        orderBy: [
+          { actividad: { orden: 'asc' } },
+          { fechaLimite: { sort: 'asc', nulls: 'last' } },
+          { id: 'asc' },
+        ],
       }),
       this.prisma.base.findMany({ where: { activo: true }, select: ref.select }),
     ]);

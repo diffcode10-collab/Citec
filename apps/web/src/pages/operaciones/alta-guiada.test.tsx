@@ -65,7 +65,8 @@ const ACTAS_SIN_FICHA = [
         servicioId: 101,
         codigoActa: ACTA_PREVENTIVO,
         estado: 'PENDIENTE',
-        fechaLimite: '2026-12-31T00:00:00.000Z',
+        // Solgas la asignó sin fecha límite (REQ-054).
+        fechaLimite: null,
         base: BASES[0],
         baseSugerida: BASES[0],
         identificador: '60000001',
@@ -206,6 +207,11 @@ describe('Operaciones: alta guiada', () => {
     );
     await usuario.click(screen.getByRole('checkbox', { name: new RegExp(ACTA_PREVENTIVO) }));
     await usuario.click(screen.getByRole('checkbox', { name: new RegExp(ACTA_VALVULAS) }));
+    // El acta sin fecha límite lleva la marca de REQ-054.
+    const filaPreventivo = screen
+      .getByRole('checkbox', { name: new RegExp(ACTA_PREVENTIVO) })
+      .closest('li')!;
+    expect(within(filaPreventivo).getByText('Sin fecha límite')).toBeInTheDocument();
     // El tanque del acta de válvulas se leyó de la serie.
     expect(screen.getByText(/T1000001 \(500 gal\) · leído del acta/)).toBeInTheDocument();
     await siguiente(usuario);
@@ -322,9 +328,10 @@ describe('Operaciones: alta guiada', () => {
       within(otros).getByLabelText('Código de acta de Solgas'),
       '60000001OTSINTCTL00000009',
     );
-    fireEvent.change(within(otros).getByLabelText('Fecha límite'), {
-      target: { value: '2027-02-15' },
-    });
+    // La fecha límite es opcional (REQ-054): esta acta va sin ella.
+    expect(
+      within(otros).getByText('Opcional. Complétala cuando Solgas la confirme.'),
+    ).toBeInTheDocument();
     await usuario.click(within(otros).getByRole('button', { name: 'Agregar acta' }));
     await siguiente(usuario);
 
@@ -354,7 +361,7 @@ describe('Operaciones: alta guiada', () => {
           actividadId: 8,
           baseId: 1,
           tanqueId: null,
-          fechaLimite: '2027-02-15',
+          fechaLimite: null,
           partidas: [],
         },
       ],

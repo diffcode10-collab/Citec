@@ -589,5 +589,49 @@ describe('Operaciones: alta guiada del servicio', () => {
     expect(version.estado).toBe('BORRADOR');
     expect(version.lineas).toHaveLength(0);
     expect(version.sugerencias).toHaveLength(0);
+
+    // Un acta de «Otros» pegada a mano sin fecha límite (REQ-054: es opcional).
+    const sinFecha = await request(app.getHttpServer())
+      .post('/api/operaciones/fichas')
+      .set(coordinacion.auth)
+      .send({
+        instalacionId: instalacion.id,
+        fichas: [
+          {
+            codigoActa: acta('60000001', 'OTS', 'INT', 'CTL'),
+            actividadId: actividad.id,
+            baseId: bases.CTL,
+            partidas: [],
+          },
+        ],
+      })
+      .expect(201);
+    const pegado = await prisma.servicio.findUniqueOrThrow({
+      where: { id: sinFecha.body[0].servicioId },
+    });
+    expect(pegado.fechaLimite).toBeNull();
+  });
+
+  it('lista al final las actas sin fecha límite', async () => {
+    const instalacion = await crearInstalacion();
+    const { actividad } = await crearActividad();
+    const sinFecha = await crearServicio({
+      instalacionId: instalacion.id,
+      actividadId: actividad.id,
+    });
+    await prisma.servicio.update({ where: { id: sinFecha.id }, data: { fechaLimite: null } });
+    const conFecha = await crearServicio({
+      instalacionId: instalacion.id,
+      actividadId: actividad.id,
+    });
+    const respuesta = await request(app.getHttpServer())
+      .get(`/api/operaciones/instalaciones/${instalacion.id}/actas-sin-ficha`)
+      .set(coordinacion.auth)
+      .expect(200);
+    const [grupo] = respuesta.body as {
+      actas: { servicioId: number; fechaLimite: string | null }[];
+    }[];
+    expect(grupo!.actas.map((a) => a.servicioId)).toEqual([conFecha.id, sinFecha.id]);
+    expect(grupo!.actas[1]!.fechaLimite).toBeNull();
   });
 });
