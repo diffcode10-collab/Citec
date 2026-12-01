@@ -59,6 +59,7 @@ import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { puedeOperar, puedeVerMontos, ROLES_HOMOLOGACION } from '@/lib/permisos';
 import { HomologacionListaBadge } from '@/components/homologacion-badge';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
+import { DiasDeTrabajo } from './dias-servicio';
 import { PestanaEjecucion } from './detalle/ejecucion';
 import { PestanaValorizacion } from './detalle/valorizacion';
 import { DialogoServicio } from './formulario-servicio';
@@ -288,12 +289,23 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
 function Resumen({
   servicio,
   verHomologacion,
+  operar,
 }: {
   servicio: ServicioDetalle;
   /** El rol puede abrir el módulo de Homologación (REQ-056). */
   verHomologacion: boolean;
+  /** El rol puede cambiar la programación (días de trabajo, REQ-057). */
+  operar: boolean;
 }) {
   const escalar = textoEscalamiento(servicio.reprogramaciones);
+  // Por qué no se pueden cambiar los días: servicio cerrado o anulado, u homologación pendiente.
+  const bloqueoDias = !esActionable(servicio)
+    ? servicio.anuladoEn
+      ? 'El servicio está anulado'
+      : `No se puede cambiar un servicio ${ETIQUETA_ESTADO[servicio.estado].toLowerCase()}`
+    : bloqueadoPorHomologacion(servicio)
+      ? MENSAJE_HOMOLOGACION_PENDIENTE
+      : null;
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
       <div className="flex flex-col gap-4">
@@ -355,9 +367,19 @@ function Resumen({
                 ? 'Por asignar'
                 : null}
           </Dato>
-          <Dato etiqueta="Día">
+          <Dato etiqueta="Próximo día">
             {servicio.fechaProgramada ? (
               <span className="cifras">{formatearFecha(servicio.fechaProgramada)}</span>
+            ) : null}
+          </Dato>
+          <Dato etiqueta="Días y último día">
+            {servicio.diasRequeridos ? (
+              <span className="cifras">
+                {servicio.diasRequeridos} día(s)
+                {servicio.fechaFinProgramada
+                  ? ` · hasta el ${formatearFecha(servicio.fechaFinProgramada)}`
+                  : ''}
+              </span>
             ) : null}
           </Dato>
           <Dato etiqueta="Hora">
@@ -368,7 +390,7 @@ function Resumen({
               <span className="block text-xs text-muted-foreground">Coordinado con el cliente</span>
             ) : null}
           </Dato>
-          <Dato etiqueta="Duración y prioridad">
+          <Dato etiqueta="Horas estimadas y prioridad">
             {servicio.duracionHoras || servicio.prioridad ? (
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {servicio.duracionHoras ? (
@@ -390,6 +412,8 @@ function Resumen({
             ) : null}
           </Dato>
         </Bloque>
+
+        <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
 
         {servicio.lote || servicio.servicioSolgas || servicio.clasificacion || servicio.alcance ? (
           <Bloque titulo="Datos de Solgas">
@@ -747,6 +771,8 @@ export function PaginaFichaServicio({
     id: servicio.id,
     baseId: servicio.baseId,
     codigoActa: servicio.codigoActa,
+    fechaAsignacion: servicio.fechaAsignacion,
+    fechaLimite: servicio.fechaLimite,
     cuadrillaId: servicio.cuadrillaId,
     fechaProgramada: servicio.fechaProgramada,
     horaProgramada: servicio.horaProgramada ?? null,
@@ -813,7 +839,7 @@ export function PaginaFichaServicio({
             </TabsTrigger>
           </TabsList>
           <TabsContent value="resumen">
-            <Resumen servicio={servicio} verHomologacion={verHomologacion} />
+            <Resumen servicio={servicio} verHomologacion={verHomologacion} operar={operar} />
           </TabsContent>
           <TabsContent value="ejecucion">
             <PestanaEjecucion servicioId={servicio.id} />
@@ -823,7 +849,7 @@ export function PaginaFichaServicio({
           </TabsContent>
         </Tabs>
       ) : (
-        <Resumen servicio={servicio} verHomologacion={verHomologacion} />
+        <Resumen servicio={servicio} verHomologacion={verHomologacion} operar={operar} />
       )}
 
       {editar ? (

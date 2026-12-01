@@ -697,12 +697,20 @@ async function main() {
     hora: string,
     extra = {},
   ) =>
+    // REQ-057: un día de 4 h; el plan por días admite más días no seguidos.
     post(s, `/servicios/${id}/programar`, {
       cuadrillaId: ctx.cuadrillas[cuadrilla],
-      fechaProgramada: fecha,
-      horaProgramada: hora,
-      duracionHoras: 4,
-      prioridad: 2,
+      inicioTentativo: `${fecha}T${hora}`,
+      finTentativo: `${fecha}T${String(Number(hora.slice(0, 2)) + 4).padStart(2, '0')}${hora.slice(2)}`,
+      diasRequeridos: 1,
+      dias: [
+        {
+          fecha,
+          horaInicio: hora,
+          horaFin: `${String(Number(hora.slice(0, 2)) + 4).padStart(2, '0')}${hora.slice(2)}`,
+        },
+      ],
+      prioridad: 'MEDIA',
       ...extra,
     });
 

@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
@@ -75,7 +75,44 @@ const SERVICIO_PENDIENTE = {
   historial: [],
 };
 
+/** REQ-057: dos días de trabajo no seguidos; el primero ya se ejecutó. */
+function dia(id: number, numero: number, fecha: string, estado: string, extra = {}) {
+  return {
+    id,
+    servicioId: 10,
+    numero,
+    fecha: `${fecha}T00:00:00.000Z`,
+    horaInicio: '08:00',
+    horaFin: '12:00',
+    horasEstimadas: '4.00',
+    estado,
+    inicioReal: null,
+    finReal: null,
+    reprogramadoDeId: null,
+    anuladoEn: null,
+    motivoAnulacion: null,
+    creadoEn: '2026-03-01T15:00:00.000Z',
+    motivo: null,
+    creadoPor: { id: 1, nombre: 'Ana Lista Demo' },
+    cerradoPor: null,
+    reprogramadoA: null,
+    ...extra,
+  };
+}
+const DIAS = [
+  dia(1, 1, '2099-03-10', 'EJECUTADO', {
+    inicioReal: '2099-03-10T13:00:00.000Z',
+    finReal: '2099-03-10T17:00:00.000Z',
+  }),
+  dia(3, 0, '2099-03-12', 'REPROGRAMADO', {
+    motivo: { id: 40, codigo: 'CLI', nombre: 'Cliente no disponible' },
+    reprogramadoA: { id: 2, fecha: '2099-03-15T00:00:00.000Z' },
+  }),
+  dia(2, 2, '2099-03-15', 'PROGRAMADO', { reprogramadoDeId: 3 }),
+];
+
 let parches: Record<string, unknown>[] = [];
+let accionesDia: { ruta: string; cuerpo: unknown }[] = [];
 let desprogramaciones: unknown[] = [];
 let marcas: { ruta: string; cuerpo: unknown }[] = [];
 
@@ -85,11 +122,34 @@ function abrir(
   servicio: Record<string, unknown> = SERVICIO,
 ) {
   parches = [];
+  accionesDia = [];
   desprogramaciones = [];
   marcas = [];
   const simulacion = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /servicios/10': { status: 200, cuerpo: servicio },
+    'GET /servicios/10/dias': {
+      status: 200,
+      cuerpo: servicio.cuadrillaId === null ? [] : DIAS,
+    },
+    'POST /servicios/10/dias/2/reprogramar': ({ cuerpo }) => {
+      accionesDia.push({ ruta: 'reprogramar', cuerpo });
+      return {
+        status: 201,
+        cuerpo: {
+          dia: DIAS[2],
+          advertencias: ['El día 05/01 pasa la fecha límite (31/12/2099)'],
+        },
+      };
+    },
+    'POST /servicios/10/dias/2/anular': ({ cuerpo }) => {
+      accionesDia.push({ ruta: 'anular', cuerpo });
+      return { status: 201, cuerpo: { ...DIAS[2], estado: 'ANULADO' } };
+    },
+    'POST /servicios/10/dias': ({ cuerpo }) => {
+      accionesDia.push({ ruta: 'agregar', cuerpo });
+      return { status: 201, cuerpo: { dia: DIAS[2], advertencias: [] } };
+    },
     'POST /servicios/10/desprogramar': ({ cuerpo }) => {
       desprogramaciones.push(cuerpo);
       return { status: 201, cuerpo: { ...servicio, estado: 'PENDIENTE' } };
@@ -327,7 +387,12 @@ describe('Ficha del servicio', () => {
     expect(screen.queryByRole('button', { name: 'Quitar programación' })).not.toBeInTheDocument();
     const dialogo = within(await screen.findByRole('dialog', { name: 'Programar servicio' }));
     expect(dialogo.getByRole('combobox', { name: 'Cuadrilla' })).toBeInTheDocument();
-    expect(dialogo.getByLabelText('Día')).toHaveValue('');
+    expect(dialogo.getByLabelText('Inicio tentativo')).toHaveValue('');
+    expect(dialogo.getByLabelText('Cantidad de días')).toHaveValue('1');
+    // El calendario solo deja marcar días del plazo (aquí, desde hoy hasta la fecha límite).
+    expect(dialogo.getByRole('group', { name: /\d{4}/ })).toBeInTheDocument();
+    // Sin días programados no aparece la lista de días.
+    expect(screen.queryByRole('heading', { name: 'Días de trabajo' })).not.toBeInTheDocument();
   });
 
   it('quita la programación de un servicio programado, con motivo opcional', async () => {
@@ -427,5 +492,95 @@ describe('Ficha del servicio', () => {
       await screen.findByRole('tab', { name: 'Ejecución', selected: true }),
     ).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'Inicio y culminación' })).toBeInTheDocument();
+  });
+
+  it('REQ-057: muestra los días de trabajo con su estado y aparte los reprogramados', async () => {
+    abrir();
+    const seccion = within(
+      (await screen.findByRole('heading', { name: 'Días de trabajo' })).closest('section')!,
+    );
+    const plan = within(await seccion.findByRole('table', { name: 'Días del plan' }));
+    const filas = plan.getAllByRole('row').slice(1);
+    expect(filas).toHaveLength(2);
+    expect(filas[0]).toHaveTextContent('1/2');
+    expect(filas[0]).toHaveTextContent('Ejecutado');
+    expect(filas[1]).toHaveTextContent('2/2');
+    expect(filas[1]).toHaveTextContent('08:00–12:00');
+    expect(filas[1]).toHaveTextContent('Programado');
+    // Solo el día pendiente se puede reprogramar o anular.
+    expect(within(filas[0]!).queryByRole('button')).not.toBeInTheDocument();
+    expect(seccion.getByText('Días reprogramados o anulados (1)')).toBeInTheDocument();
+    expect(
+      seccion.getByText(/Se movió al 15\/03\/2099 · Cliente no disponible/),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-057: reprograma un día con motivo del catálogo y muestra la advertencia de la API', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+    await usuario.click(
+      await screen.findByRole('button', { name: /^Reprogramar el domingo, 15 de marzo de 2099/ }),
+    );
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Reprogramar día' }));
+    expect(dialogo.getByLabelText('Hora de inicio')).toHaveValue('08:00');
+    fireEvent.change(dialogo.getByLabelText('Nueva fecha'), { target: { value: '2100-01-05' } });
+    // Pasar la fecha límite se permite, con aviso.
+    expect(dialogo.getByRole('status')).toHaveTextContent('Pasa la fecha límite (31/12/2099)');
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Cliente no disponible' }));
+    await usuario.type(dialogo.getByLabelText('Comentario'), 'Falta el repuesto');
+    await usuario.click(dialogo.getByRole('button', { name: 'Reprogramar día' }));
+
+    expect(
+      await screen.findByText('El día 05/01 pasa la fecha límite (31/12/2099)'),
+    ).toBeInTheDocument();
+    expect(accionesDia).toEqual([
+      {
+        ruta: 'reprogramar',
+        cuerpo: {
+          fecha: '2100-01-05',
+          horaInicio: '08:00',
+          horaFin: '12:00',
+          motivoId: 40,
+          comentario: 'Falta el repuesto',
+        },
+      },
+    ]);
+  });
+
+  it('REQ-057: anula un día con motivo y agrega un día', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+    await usuario.click(
+      await screen.findByRole('button', { name: /^Anular el domingo, 15 de marzo de 2099/ }),
+    );
+    const anular = within(await screen.findByRole('dialog', { name: 'Anular día' }));
+    await usuario.type(anular.getByLabelText('Motivo de la anulación'), 'Ya no se necesita');
+    await usuario.click(anular.getByRole('button', { name: 'Anular día' }));
+    await vi.waitFor(() =>
+      expect(accionesDia).toEqual([{ ruta: 'anular', cuerpo: { motivo: 'Ya no se necesita' } }]),
+    );
+
+    await usuario.click(screen.getByRole('button', { name: 'Agregar día' }));
+    const agregar = within(await screen.findByRole('dialog', { name: 'Agregar día' }));
+    fireEvent.change(agregar.getByLabelText('Fecha'), { target: { value: '2099-03-20' } });
+    fireEvent.change(agregar.getByLabelText('Hora de fin'), { target: { value: '07:00' } });
+    await usuario.type(agregar.getByLabelText('Motivo'), 'Falta terminar el pintado');
+    await usuario.click(agregar.getByRole('button', { name: 'Agregar día' }));
+    expect(
+      await agregar.findByText('La hora de fin debe ser posterior a la de inicio'),
+    ).toBeInTheDocument();
+    fireEvent.change(agregar.getByLabelText('Hora de fin'), { target: { value: '16:00' } });
+    await usuario.click(agregar.getByRole('button', { name: 'Agregar día' }));
+    await vi.waitFor(() => expect(accionesDia).toHaveLength(2));
+    expect(accionesDia[1]).toEqual({
+      ruta: 'agregar',
+      cuerpo: {
+        fecha: '2099-03-20',
+        horaInicio: '08:00',
+        horaFin: '16:00',
+        motivo: 'Falta terminar el pintado',
+      },
+    });
   });
 });

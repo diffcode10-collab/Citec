@@ -1,9 +1,10 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { crearQueryClient } from '@/lib/query';
 import { simularApi } from '@/test/api-simulada';
+import { completarProgramacion } from '@/test/programar';
 import { DialogoProgramar } from './acciones-servicio';
 import type { ServicioRef } from './servicio-comun';
 
@@ -23,7 +24,13 @@ function abrir(servicio: Partial<ServicioRef> = {}) {
   render(
     <QueryClientProvider client={crearQueryClient()}>
       <DialogoProgramar
-        servicio={{ id: 10, baseId: 1, codigoActa: 'ACTA-CTL-12345678', ...servicio }}
+        servicio={{
+          id: 10,
+          baseId: 1,
+          codigoActa: 'ACTA-CTL-12345678',
+          fechaLimite: '2099-12-31T00:00:00.000Z',
+          ...servicio,
+        }}
         onCerrar={onCerrar}
       />
     </QueryClientProvider>,
@@ -32,14 +39,7 @@ function abrir(servicio: Partial<ServicioRef> = {}) {
   return { dialogo, enviados, onCerrar, usuario: userEvent.setup() };
 }
 
-async function completarObligatorios(
-  dialogo: ReturnType<typeof within>,
-  usuario: ReturnType<typeof userEvent.setup>,
-) {
-  await usuario.click(dialogo.getByRole('combobox', { name: 'Cuadrilla' }));
-  await usuario.click(await screen.findByRole('option', { name: 'CTL-01 · Alfa' }));
-  fireEvent.change(dialogo.getByLabelText('Día'), { target: { value: '2099-01-20' } });
-}
+const completarObligatorios = completarProgramacion;
 
 afterEach(() => {
   vi.restoreAllMocks();

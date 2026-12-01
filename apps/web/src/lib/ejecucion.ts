@@ -37,12 +37,17 @@ export interface ServicioEjecucion {
   culminadoPor: { id: number; nombre: string } | null;
 }
 
-/** `POST /servicios/:id/culminar` añade el plazo de valorización. */
+/**
+ * `POST /servicios/:id/culminar` cierra el día en curso (REQ-057). Si era el último, el servicio
+ * se culmina y llega el plazo de valorización; si quedan días, el plazo es `null`.
+ */
 export interface ResultadoCulminar extends ServicioEjecucion {
   /** Decimal como texto (por defecto «12»). */
   horasValorizacion: string;
-  /** ISO. */
-  plazoValorizacion: string;
+  /** ISO, o null si aún quedan días por trabajar. */
+  plazoValorizacion: string | null;
+  diaCerrado?: { numero: number; total: number } | null;
+  diasPorTrabajar?: number;
 }
 
 /** Documento de sustento, de `GET /servicios/:id/archivos`. */
@@ -115,8 +120,10 @@ export interface ServicioRequerimiento {
   /** Nombre de la instalación (razón social). */
   razonSocial: string;
   base: string;
-  /** `AAAA-MM-DD` o null. */
+  /** `AAAA-MM-DD` o null: primer día programado del servicio dentro del rango. */
   fechaProgramada: string | null;
+  /** Días programados del servicio dentro del rango (`AAAA-MM-DD`, REQ-057). */
+  dias?: string[];
   versionNumero: number;
   /** Decimal como texto. */
   cantidad: string;

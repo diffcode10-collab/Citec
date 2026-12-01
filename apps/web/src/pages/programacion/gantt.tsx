@@ -2,6 +2,7 @@ import {
   AlarmClockIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CalendarDaysIcon,
   CircleAlertIcon,
   FileDownIcon,
   LoaderCircleIcon,
@@ -14,6 +15,7 @@ import {
   etiquetaPrioridad,
   homologacionLista,
   NOMBRE_ESTADO_HOMOLOGACION,
+  textoNumeroDia,
 } from '@citec/shared';
 import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
@@ -142,9 +144,26 @@ function nombreCompleto(persona: PersonaCuadrilla): string {
  * fecha límite (REQ-054) nunca se marca vencido.
  */
 function esVencido(servicio: ServicioAgendaReal): boolean {
-  if (servicio.estado === 'EJECUTADO' || servicio.estado === 'CANCELADO') return false;
+  if (estadoDeBarra(servicio) === 'EJECUTADO' || servicio.estado === 'CANCELADO') return false;
   if (!servicio.fechaLimite) return false;
   return servicio.fechaLimite.slice(0, 10) < hoyISO();
+}
+
+/**
+ * Estado con que se dibuja la barra de un día (REQ-057): un día ya trabajado se ve ejecutado
+ * aunque el servicio siga en ejecución por sus otros días.
+ */
+function estadoDeBarra(servicio: ServicioAgendaReal) {
+  return servicio.dia?.estado === 'EJECUTADO' ? 'EJECUTADO' : servicio.estado;
+}
+
+/** Clave de la barra: el día (un servicio de varios días tiene una barra por día). */
+const claveDeBarra = (servicio: ServicioAgendaReal) => servicio.dia?.id ?? servicio.id;
+
+/** «Día 2/4» si el servicio dura varios días; `null` si es de un solo día. */
+function textoDia(servicio: ServicioAgendaReal): string | null {
+  const dia = servicio.dia;
+  return dia && dia.total > 1 ? `Día ${textoNumeroDia(dia.numero, dia.total)}` : null;
 }
 
 // ───────────── Ubicación de cada servicio en la grilla (columnas y carriles) ─────────────
@@ -211,7 +230,7 @@ function ubicarEnCarriles(
       (a.servicio.horaProgramada ?? '99:99').localeCompare(b.servicio.horaProgramada ?? '99:99') ||
       compararPrioridad(a.servicio.prioridad, b.servicio.prioridad) ||
       a.fin - b.fin ||
-      a.servicio.id - b.servicio.id,
+      claveDeBarra(a.servicio) - claveDeBarra(b.servicio),
   );
   const finDeCarril: number[] = [];
   for (const item of items) {
@@ -232,8 +251,12 @@ function BarraServicio({
   servicio: ServicioAgendaReal;
   ejecucion: EjecucionServicio;
 }) {
-  const { icono: Icono, clases, etiqueta } = PRESENTACION_ESTADO[servicio.estado];
+  const { icono: Icono, clases, etiqueta } = PRESENTACION_ESTADO[estadoDeBarra(servicio)];
   const vencido = esVencido(servicio);
+  const dia = textoDia(servicio);
+  const horario = servicio.horaProgramada
+    ? `${servicio.horaProgramada}${servicio.horaFin ? `–${servicio.horaFin}` : ''}`
+    : 'Sin hora';
   const retraso = ejecucion.retrasado ? textoRetraso(ejecucion.horasRetraso) : null;
   const duracion = servicio.duracionHoras ? `${Number(servicio.duracionHoras)} h` : null;
   const prioridad = etiquetaPrioridad(servicio.prioridad);
@@ -247,8 +270,9 @@ function BarraServicio({
   // Detalle completo en el `title` (al pasar el mouse) y en el texto para lectores de pantalla.
   const detalle = [
     `Acta ${servicio.codigoActa}`,
+    dia,
     etiqueta,
-    servicio.horaProgramada ?? 'Sin hora',
+    horario,
     duracion,
     prioridad ? `Prioridad ${prioridad.toLowerCase()}` : null,
     `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
@@ -260,7 +284,8 @@ function BarraServicio({
   ]
     .filter(Boolean)
     .join(' · ');
-  const distintivos = vencido || retraso || servicio.prioridad || servicio.requiereHomologacion;
+  const distintivos =
+    dia || vencido || retraso || servicio.prioridad || servicio.requiereHomologacion;
   // Etiqueta en líneas cortas para que se lea completa aun en la vista semanal (REQ-049):
   // la hora (y la duración), el N.° y el nombre de la instalación y, debajo, los distintivos con texto
   // (vencido, retraso, prioridad y homologación), no solo con un ícono. El detalle completo va en el `title`.
@@ -276,9 +301,7 @@ function BarraServicio({
     >
       <span aria-hidden="true" className="flex min-w-0 items-center gap-1">
         <Icono className="size-3.5 shrink-0" />
-        <span className="cifras shrink-0 text-[0.8125rem] font-semibold">
-          {servicio.horaProgramada ?? 'Sin hora'}
-        </span>
+        <span className="cifras shrink-0 text-[0.8125rem] font-semibold">{horario}</span>
         {duracion ? <span className="cifras truncate">· {duracion}</span> : null}
       </span>
       <span aria-hidden="true" className="cifras block truncate font-semibold">
@@ -289,6 +312,11 @@ function BarraServicio({
       </span>
       {distintivos ? (
         <span aria-hidden="true" className="mt-0.5 flex flex-wrap gap-1">
+          {dia ? (
+            <Distintivo icono={CalendarDaysIcon} className="cifras bg-background text-foreground">
+              {dia}
+            </Distintivo>
+          ) : null}
           {vencido ? (
             <Distintivo icono={CircleAlertIcon} className="bg-alerta-vencido text-white">
               Vencido
@@ -521,7 +549,7 @@ function FilaGantt({
           ) : (
             items.map((item) => (
               <div
-                key={item.servicio.id}
+                key={claveDeBarra(item.servicio)}
                 className="grid grid-cols-subgrid content-start gap-y-1 py-1"
                 style={{
                   gridColumn: `${item.inicio + 1} / ${item.fin + 2}`,

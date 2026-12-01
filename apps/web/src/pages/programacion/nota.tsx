@@ -11,6 +11,7 @@ import {
   ETIQUETA_HOMOLOGACION_LISTA,
   etiquetaPrioridad,
   homologacionLista,
+  textoNumeroDia,
 } from '@citec/shared';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/page-header';
@@ -137,9 +138,16 @@ export function construirNota(
       `👥 ${nombreCuadrilla} — ${contar(grupo.servicios.length, 'servicio', 'servicios')}`,
     );
     for (const servicio of grupo.servicios) {
-      const hora = servicio.horaProgramada ?? 'Sin hora';
+      const hora = servicio.horaProgramada
+        ? `${servicio.horaProgramada}${servicio.horaFin ? `–${servicio.horaFin}` : ''}`
+        : 'Sin hora';
+      // REQ-057: un servicio de varios días dice qué día del plan es («día 2/4»).
+      const dia =
+        servicio.dia && servicio.dia.total > 1
+          ? ` · Día ${textoNumeroDia(servicio.dia.numero, servicio.dia.total)}`
+          : '';
       lineas.push(
-        `• ${hora} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
+        `• ${hora}${dia} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
       );
       lineas.push(`   ${servicio.actividad.nombre} · Acta ${servicio.codigoActa}`);
       const marcas: string[] = [];
