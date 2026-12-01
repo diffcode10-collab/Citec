@@ -11,7 +11,13 @@ import {
 } from '@nestjs/common';
 import { ArchivosModule } from '../archivos/archivos.module.js';
 import { TIPO_XLSX } from '../comun/excel.js';
-import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  Roles,
+  ROLES_CON_MONTOS,
+  ROLES_OPERACION,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import { TarifarioModule } from '../tarifario/tarifario.module.js';
@@ -70,6 +76,7 @@ export class EjecucionController {
   // ───────────── Adicionales (REQ-028) ─────────────
 
   @Get('servicios/:id/adicionales')
+  @Roles(...ROLES_CON_MONTOS) // el SOMA no ve montos (REQ-056)
   listarAdicionales(
     @Param('id', ParseIntPipe) id: number,
     @Query(new ZodPipe(consultaAdicionales)) consulta: ConsultaAdicionales,
@@ -119,7 +126,9 @@ export class EjecucionController {
   }
 }
 
+// El SOMA no ve montos (REQ-056).
 @Controller('requerimiento-materiales')
+@Roles(...ROLES_CON_MONTOS)
 export class RequerimientoMaterialesController {
   constructor(private readonly requerimiento: RequerimientoMaterialesService) {}
 

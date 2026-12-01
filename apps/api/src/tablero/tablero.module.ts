@@ -12,7 +12,15 @@ import {
   tendenciaMensual,
 } from '@citec/shared';
 import { z } from 'zod';
-import { esGlobal, exigirBase, filtroBase, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  esGlobal,
+  exigirBase,
+  filtroBase,
+  Roles,
+  ROLES_CON_MONTOS,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { ParametrosModule, ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -179,7 +187,9 @@ export class TableroService {
   }
 }
 
+// El SOMA no ve montos (REQ-056).
 @Controller('tablero')
+@Roles(...ROLES_CON_MONTOS)
 export class TableroController {
   constructor(private readonly tablero: TableroService) {}
 

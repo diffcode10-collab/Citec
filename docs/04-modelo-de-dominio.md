@@ -30,7 +30,8 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  ├─ instalación, base (sugerida por el acta; si viene de una importación queda «por confirmar»), tanque, fecha asignación, fecha límite (opcional: la completa el analista, REQ-054), inicio/fin (programado y real)
  ├─ datos de Solgas (REQ-050): servicio de Solgas, clasificación (AFI/GASTO), alcance, lote que lo creó; marca «por revisar» si un lote posterior cambió esos datos
  ├─ actividad, escenario, condición horaria (normal / nocturno / domingo-feriado)
- ├─ ingeniero Solgas, requiere homologación sí/no
+ ├─ ingeniero Solgas, requiere homologación sí/no + estado de homologación (REQ-056: Elaborado → Pendiente → Observado → Levantamiento → Concluido)
+ ├─ RequisitoHomologacion (descripción, observación, sustento = Archivo, subsanado por/en, anulación con motivo) — REQ-056
  ├─ HistorialFechas (reprogramación / cancelación / reasignación + motivo + responsable)
  ├─ Valorizacion
  │     └─ VersionValorizacion (v1 PRELIMINAR, v2…, estado, montos, usuario, fecha)
@@ -47,7 +48,7 @@ Programación (Fase 2, ahora priorizada)
  ├─ NotaDiaria (texto WhatsApp por base y fecha)
  └─ Semáforo / Alerta / Escalamiento
 
-Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración) ── Base(s)
+Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración, SOMA) ── Base(s)
 Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
 Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla, recargos 20 %/50 %, factor de rentabilidad)
 Catálogos que se alimentan solos con la importación de Solgas (REQ-050): servicio de Solgas (mapeado a la actividad principal), alcance, rubro (de la instalación) y clasificación
@@ -85,7 +86,8 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | HES | Hoja de entrada de servicio emitida por Solgas. |
 | AFI / Solped | Códigos de gasto y solicitud de pedido de Solgas (control de pago). |
 | FO-OP-07 / FO-OP-08 | Formatos de programación semanal y diaria. |
-| Homologación | Documentación de acceso que exige la instalación/cliente antes de ingresar. |
+| Homologación | Documentación de acceso que exige la instalación/cliente antes de ingresar. Se gestiona en su módulo (REQ-056): el analista registra los requisitos y el SOMA los subsana; sin homologación concluida el servicio no se programa. Concluida, el servicio muestra «Homologación lista». |
+| SOMA | Seguridad, salud ocupacional y medio ambiente. Rol que gestiona la homologación (REQ-056); no ve montos. |
 | DC / SI / CA | Tipo de instalación: Doméstico Comercial / Servicio Industrial / Canalizado. |
 | Usuario líder | Coordinadora de Operaciones de Mantenimiento e Inspecciones (Cinthia). |
 | Lote de importación | Cada carga del Excel de asignados de Solgas (REQ-050), con código L-AAAAMMDD-NN. Crea los servicios nuevos (pendientes, sin ficha y con la base por confirmar), actualiza los datos de Solgas de los existentes y los marca «por revisar»; STAND_BY y lo que no cambió se omiten. |

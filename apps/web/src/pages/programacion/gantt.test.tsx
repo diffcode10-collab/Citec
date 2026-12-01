@@ -53,7 +53,7 @@ const AGENDA = [
     prioridad: 1,
     coordinadoConCliente: false,
     requiereHomologacion: true,
-    estadoHomologacion: 'EN_TRAMITE',
+    estadoHomologacion: 'PENDIENTE_HOMOLOGACION',
     cuadrillaId: 20,
     instalacion: { id: 3, numero: '000777', razonSocial: 'Cliente Ficticio S.A.' },
     base: { codigo: 'CTL', nombre: 'Lima' },
@@ -185,6 +185,13 @@ describe('Gantt de programación', () => {
     // La barra del servicio homologado lleva su distintivo con texto visible, no solo un ícono.
     const barra = await screen.findByTitle(/ACTA-CTL-12345678.*Requiere homologación/);
     expect(within(barra).getByText('Homolog.')).toBeInTheDocument();
+  });
+
+  it('REQ-056: con la homologación concluida muestra «Homologación lista»', async () => {
+    abrir(USUARIO_DE_PRUEBA, [{ ...AGENDA[0], estadoHomologacion: 'CONCLUIDO' }]);
+
+    const barra = await screen.findByTitle(/ACTA-CTL-12345678.*Homologación lista/);
+    expect(within(barra).getByText('Homolog. lista')).toBeInTheDocument();
   });
 
   it('muestra el personal de la cuadrilla al pulsarla', async () => {

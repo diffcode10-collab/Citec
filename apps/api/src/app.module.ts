@@ -12,6 +12,7 @@ import { PrismaErrorFilter } from './comun/prisma-error.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { DocumentosModule } from './documentos/documentos.module.js';
 import { EjecucionModule } from './ejecucion/ejecucion.module.js';
+import { HomologacionModule } from './homologacion/homologacion.module.js';
 import { ImportacionAsignadosModule } from './importacion-asignados/importacion-asignados.module.js';
 import { InstalacionesModule } from './instalaciones/instalaciones.module.js';
 import { MaterialesModule } from './materiales/materiales.module.js';
@@ -60,6 +61,7 @@ import { UsuariosModule } from './usuarios/usuarios.module.js';
     EjecucionModule,
     DocumentosModule,
     ReportesModule,
+    HomologacionModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaErrorFilter }],

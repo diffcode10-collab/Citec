@@ -24,7 +24,7 @@ const AGENDA = [
     prioridad: 1,
     coordinadoConCliente: false,
     requiereHomologacion: true,
-    estadoHomologacion: 'EN_TRAMITE',
+    estadoHomologacion: 'PENDIENTE_HOMOLOGACION',
     cuadrillaId: 20,
     instalacion: { id: 3, numero: '000777', razonSocial: 'Cliente Ficticio S.A.' },
     base: { codigo: 'CTL', nombre: 'Lima' },

@@ -7,6 +7,7 @@ import {
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { exigirHomologacionConcluida } from '../homologacion/regla-programacion.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { aDia } from '../tarifario/utiles.js';
@@ -74,6 +75,8 @@ export class ProgramacionService {
           'No se puede programar sin la prevalorización cerrada (versión PRELIMINAR)',
         );
       }
+      // REQ-056: si requiere homologación, debe estar concluida.
+      await exigirHomologacionConcluida(tx, servicioId);
 
       const cuadrilla = await tx.cuadrilla.findFirst({
         where: { id: datos.cuadrillaId, activo: true },

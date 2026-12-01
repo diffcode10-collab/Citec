@@ -25,6 +25,7 @@ enum Rol {
   PRACTICANTE
   ALMACEN
   ADMINISTRACION
+  SOMA // seguridad, salud ocupacional y medio ambiente: gestiona la homologación (REQ-056)
 }
 
 enum Moneda {
@@ -64,10 +65,13 @@ enum EstadoServicio {
   CANCELADO
 }
 
+/// Flujo de la homologación (REQ-056); las transiciones válidas están en `@citec/shared`.
 enum EstadoHomologacion {
-  PENDIENTE
-  EN_TRAMITE
-  APROBADA
+  ELABORADO
+  PENDIENTE_HOMOLOGACION
+  OBSERVADO
+  LEVANTAMIENTO_OBSERVACIONES
+  CONCLUIDO
 }
 
 enum TipoHistorial {
@@ -81,6 +85,7 @@ enum TipoHistorial {
   CULMINACION
   ANULACION
   IMPORTACION // datos de Solgas actualizados por un lote (REQ-050)
+  HOMOLOGACION // requisitos, estado y comentarios de la homologación (REQ-056)
 }
 
 enum EstadoValorizacion {
@@ -171,17 +176,19 @@ model Usuario {
   creadoEn         DateTime  @default(now())
   actualizadoEn    DateTime  @updatedAt
 
-  bases         UsuarioBase[]
-  sesiones      Sesion[]
-  bitacora      Bitacora[]
-  historial     HistorialServicio[]
-  lotes         LoteImportacion[]
-  versiones     VersionValorizacion[] @relation("VersionCreadaPor")
-  validaciones  VersionValorizacion[] @relation("VersionValidadaPor")
-  archivos      Archivo[]
-  tiposDeCambio TipoCambio[]
-  culminaciones Servicio[]            @relation("ServicioCulminadoPor")
-  sugerencias   SugerenciaPartida[]
+  bases                UsuarioBase[]
+  sesiones             Sesion[]
+  bitacora             Bitacora[]
+  historial            HistorialServicio[]
+  lotes                LoteImportacion[]
+  versiones            VersionValorizacion[]   @relation("VersionCreadaPor")
+  validaciones         VersionValorizacion[]   @relation("VersionValidadaPor")
+  archivos             Archivo[]
+  tiposDeCambio        TipoCambio[]
+  culminaciones        Servicio[]              @relation("ServicioCulminadoPor")
+  sugerencias          SugerenciaPartida[]
+  requisitosCreados    RequisitoHomologacion[] @relation("RequisitoCreadoPor")
+  requisitosSubsanados RequisitoHomologacion[] @relation("RequisitoSubsanadoPor")
 
   @@map("usuario")
 }
@@ -633,11 +640,12 @@ model Servicio {
 
   culminadoPor Usuario? @relation("ServicioCulminadoPor", fields: [culminadoPorId], references: [id])
 
-  historial   HistorialServicio[]
-  versiones   VersionValorizacion[]
-  adicionales Adicional[]
-  archivos    Archivo[]
-  diferencias Diferencia[]
+  historial              HistorialServicio[]
+  versiones              VersionValorizacion[]
+  adicionales            Adicional[]
+  archivos               Archivo[]
+  diferencias            Diferencia[]
+  requisitosHomologacion RequisitoHomologacion[]
 
   @@index([instalacionId])
   @@index([instalacionId, actividadId])
@@ -803,6 +811,33 @@ model Adicional {
   @@map("adicional")
 }
 
+/// Requisito que pide la homologación del servicio (REQ-056). El analista lo registra y el SOMA
+/// lo subsana (con observación y archivo de sustento). No se borra: se anula con motivo.
+model RequisitoHomologacion {
+  id              Int       @id @default(autoincrement())
+  servicioId      Int
+  descripcion     String    @db.VarChar(300)
+  observacion     String?   @db.VarChar(1000)
+  /// Archivo de sustento (módulo de archivos del servicio).
+  sustentoId      Int?      @unique
+  subsanado       Boolean   @default(false)
+  subsanadoEn     DateTime?
+  subsanadoPorId  Int?
+  creadoPorId     Int?
+  creadoEn        DateTime  @default(now())
+  actualizadoEn   DateTime  @updatedAt
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  servicio     Servicio @relation(fields: [servicioId], references: [id])
+  sustento     Archivo? @relation("RequisitoSustento", fields: [sustentoId], references: [id])
+  creadoPor    Usuario? @relation("RequisitoCreadoPor", fields: [creadoPorId], references: [id])
+  subsanadoPor Usuario? @relation("RequisitoSubsanadoPor", fields: [subsanadoPorId], references: [id])
+
+  @@index([servicioId])
+  @@map("requisito_homologacion")
+}
+
 model Diferencia {
   id         Int            @id @default(autoincrement())
   servicioId Int
@@ -836,8 +871,9 @@ model Archivo {
   tipoDocumento CatalogoItem? @relation(fields: [tipoDocumentoId], references: [id])
   subidoPor     Usuario?      @relation(fields: [subidoPorId], references: [id])
 
-  adicionalSustento     Adicional? @relation("AdicionalSustento")
-  adicionalAutorizacion Adicional? @relation("AdicionalAutorizacion")
+  adicionalSustento     Adicional?             @relation("AdicionalSustento")
+  adicionalAutorizacion Adicional?             @relation("AdicionalAutorizacion")
+  requisitoHomologacion RequisitoHomologacion? @relation("RequisitoSustento")
 
   @@index([servicioId])
   @@map("archivo")

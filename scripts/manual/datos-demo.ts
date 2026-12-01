@@ -758,7 +758,7 @@ async function main() {
     '2026-12-05',
     {
       requiereHomologacion: true,
-      estadoHomologacion: 'APROBADA',
+      estadoHomologacion: 'CONCLUIDO',
       indicaciones: 'Instalación con homologación: presentar SCTR y charla de inducción.',
     },
   );

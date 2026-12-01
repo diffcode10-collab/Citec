@@ -16,7 +16,7 @@ const SERVICIO = {
   fechaAsignacion: '2026-03-01T00:00:00.000Z',
   fechaLimite: '2099-12-31T00:00:00.000Z',
   requiereHomologacion: true,
-  estadoHomologacion: 'EN_TRAMITE',
+  estadoHomologacion: 'CONCLUIDO',
   reprogramaciones: 1,
   cuadrillaId: 5,
   fechaProgramada: '2026-03-15T00:00:00.000Z',
@@ -209,9 +209,10 @@ describe('Ficha del servicio', () => {
       fechaLimite: '2099-12-31',
       ingenieroSolgas: 'Ing. Nuevo',
       requiereHomologacion: true,
-      estadoHomologacion: 'EN_TRAMITE',
     });
     expect(parches[0]).not.toHaveProperty('ot');
+    // REQ-056: el estado de la homologación lo mueve su módulo, no la ficha.
+    expect(parches[0]).not.toHaveProperty('estadoHomologacion');
   });
 
   it('marca «Sin fecha límite» y el analista la completa al editar (REQ-054)', async () => {
@@ -293,6 +294,29 @@ describe('Ficha del servicio', () => {
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reprogramar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-056: muestra «Homologación lista» y al SOMA no le muestra ejecución ni valorización', async () => {
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'SOMA' }, '/servicios/10?pestana=valorizacion');
+
+    await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' });
+    expect(screen.getAllByText('Homologación lista').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('tab', { name: 'Valorización' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Ejecución' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver requisitos' })).toBeInTheDocument();
+  });
+
+  it('REQ-056: sin homologación concluida no ofrece programar, reprogramar ni reasignar', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO_PENDIENTE,
+      estadoHomologacion: 'ELABORADO',
+    });
+
+    await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' });
+    expect(screen.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reprogramar' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reasignar' })).toBeDisabled();
+    expect(screen.getByText('Elaborado')).toBeInTheDocument();
   });
 
   it('a un servicio sin cuadrilla le ofrece «Programar» (y no «Quitar programación»)', async () => {

@@ -15,7 +15,13 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import { ArchivoSubido, MAX_BYTES_IMPORTACION, TIPO_XLSX } from '../comun/excel.js';
-import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  Roles,
+  ROLES_ADMIN,
+  ROLES_CON_MONTOS,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import {
   ConsultaMateriales,
@@ -40,7 +46,9 @@ type ConsultaImportar = z.infer<typeof consultaImportar>;
 
 const cambioEstado = z.object({ motivo: z.string().trim().min(3, 'Indica el motivo').max(300) });
 
+// El SOMA no ve montos (REQ-056).
 @Controller('materiales')
+@Roles(...ROLES_CON_MONTOS)
 export class MaterialesController {
   constructor(private readonly materiales: MaterialesService) {}
 

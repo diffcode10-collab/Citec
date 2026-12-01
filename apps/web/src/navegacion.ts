@@ -15,12 +15,14 @@ import {
   MessageSquareShareIcon,
   PackageIcon,
   PackageOpenIcon,
+  ShieldCheckIcon,
   SlidersHorizontalIcon,
   UserCogIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react';
-import type { Rol } from '@/lib/sesion';
+import { ROLES_HOMOLOGACION } from '@/lib/permisos';
+import { ROLES, type Rol } from '@/lib/sesion';
 
 export interface EntradaMenu {
   titulo: string;
@@ -52,15 +54,28 @@ const SOLO_ADMIN: readonly Rol[] = ['GERENCIA', 'COORDINACION'];
 const OPERACION: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'SUPERVISOR', 'ANALISTA'];
 
 /**
- * Menú lateral. Los maestros, parámetros y reportes los puede leer cualquier rol (la API solo
- * restringe la edición), así que no llevan `roles`; la pantalla oculta lo que no puede editar.
+ * Todos menos el SOMA: pantallas con montos (tablero, reportes, tarifas, costos) o que no
+ * necesita. El SOMA gestiona la homologación (REQ-056); la API le niega los montos igual.
+ */
+const SIN_SOMA: readonly Rol[] = ROLES.filter((rol) => rol !== 'SOMA');
+
+/**
+ * Menú lateral. Los maestros, parámetros y reportes los puede leer cualquier rol salvo el SOMA
+ * (la API solo restringe la edición, y al SOMA los montos), así que solo llevan `roles` para
+ * excluirlo; la pantalla oculta lo que no puede editar.
  * Para agregar una pantalla: declara la ruta en `router.tsx` y súmala aquí.
  */
 export const MENU: GrupoMenu[] = [
   {
     entradas: [
-      { titulo: 'Inicio', ruta: '/', icono: HouseIcon, exacta: true },
+      { titulo: 'Inicio', ruta: '/', icono: HouseIcon, exacta: true, roles: SIN_SOMA },
       { titulo: 'Servicios', ruta: '/servicios', icono: ClipboardListIcon },
+      {
+        titulo: 'Homologación',
+        ruta: '/homologacion',
+        icono: ShieldCheckIcon,
+        roles: ROLES_HOMOLOGACION,
+      },
       { titulo: 'Operaciones', ruta: '/operaciones', icono: ClipboardPlusIcon, roles: OPERACION },
       {
         titulo: 'Importar de Solgas',
@@ -81,8 +96,9 @@ export const MENU: GrupoMenu[] = [
         titulo: 'Requerimiento de materiales',
         ruta: '/programacion/requerimiento',
         icono: PackageOpenIcon,
+        roles: SIN_SOMA,
       },
-      { titulo: 'Reportes', ruta: '/reportes', icono: FileSpreadsheetIcon },
+      { titulo: 'Reportes', ruta: '/reportes', icono: FileSpreadsheetIcon, roles: SIN_SOMA },
     ],
   },
   {
@@ -90,11 +106,26 @@ export const MENU: GrupoMenu[] = [
     entradas: [
       { titulo: 'Instalaciones', ruta: '/maestros/instalaciones', icono: Building2Icon },
       { titulo: 'Cuadrillas y personal', ruta: '/maestros/cuadrillas', icono: UsersIcon },
-      { titulo: 'Actividades y partidas', ruta: '/maestros/actividades', icono: ListChecksIcon },
-      { titulo: 'Materiales', ruta: '/maestros/materiales', icono: PackageIcon },
-      { titulo: 'Catálogos', ruta: '/maestros/catalogos', icono: BookOpenIcon },
-      { titulo: 'Parámetros', ruta: '/maestros/parametros', icono: SlidersHorizontalIcon },
-      { titulo: 'Tipo de cambio', ruta: '/maestros/tipo-de-cambio', icono: ArrowLeftRightIcon },
+      {
+        titulo: 'Actividades y partidas',
+        ruta: '/maestros/actividades',
+        icono: ListChecksIcon,
+        roles: SIN_SOMA,
+      },
+      { titulo: 'Materiales', ruta: '/maestros/materiales', icono: PackageIcon, roles: SIN_SOMA },
+      { titulo: 'Catálogos', ruta: '/maestros/catalogos', icono: BookOpenIcon, roles: SIN_SOMA },
+      {
+        titulo: 'Parámetros',
+        ruta: '/maestros/parametros',
+        icono: SlidersHorizontalIcon,
+        roles: SIN_SOMA,
+      },
+      {
+        titulo: 'Tipo de cambio',
+        ruta: '/maestros/tipo-de-cambio',
+        icono: ArrowLeftRightIcon,
+        roles: SIN_SOMA,
+      },
     ],
   },
   {

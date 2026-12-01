@@ -534,6 +534,23 @@ export async function subirArchivoServicio(
   return (await respuesta.json()) as ArchivoServicio;
 }
 
+/**
+ * Sube el archivo de sustento de un requisito de homologación (REQ-056). Queda en los archivos
+ * del servicio, con las mismas validaciones. Devuelve el requisito actualizado.
+ */
+export async function subirSustentoRequisito<T>(requisitoId: number, archivo: File): Promise<T> {
+  const error = validarArchivoCliente(archivo);
+  if (error) throw new ApiError(400, error);
+  const cuerpo = new FormData();
+  cuerpo.append('archivo', archivo);
+  const respuesta = await enviarCrudo(`/homologacion/requisitos/${requisitoId}/sustento`, {
+    method: 'POST',
+    body: cuerpo,
+  });
+  if (!respuesta.ok) throw await errorDe(respuesta);
+  return (await respuesta.json()) as T;
+}
+
 /** Nombre del archivo según `Content-Disposition` (prefiere `filename*` en UTF-8). */
 function nombreDeDisposicion(cabecera: string | null): string | null {
   if (!cabecera) return null;

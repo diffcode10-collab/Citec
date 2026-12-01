@@ -34,7 +34,7 @@ const BOLSA = {
       fechaAsignacion: '2026-03-01T00:00:00.000Z',
       fechaLimite: '2026-12-31T00:00:00.000Z',
       requiereHomologacion: true,
-      estadoHomologacion: 'EN_TRAMITE',
+      estadoHomologacion: 'CONCLUIDO',
       reprogramaciones: 0,
       cuadrillaId: null,
       fechaProgramada: null,
@@ -94,7 +94,8 @@ describe('Bolsa de servicios', () => {
     expect(screen.queryByRole('columnheader', { name: 'OT' })).not.toBeInTheDocument();
     expect(screen.getByText('Cliente Ficticio S.A.')).toBeInTheDocument();
     expect(screen.getByText('Pendiente', { selector: 'span[data-estado]' })).toBeInTheDocument();
-    expect(screen.getByText('En trámite')).toBeInTheDocument();
+    // REQ-056: concluida, el servicio muestra la etiqueta «Homologación lista».
+    expect(screen.getByText('Homologación lista')).toBeInTheDocument();
   });
 
   it('muestra el nombre de la actividad, no su código', async () => {
@@ -138,6 +139,58 @@ describe('Bolsa de servicios', () => {
         simulacion.mock.calls.some(([url]) => String(url).includes('sinFechaLimite=true')),
       ).toBe(true),
     );
+  });
+
+  it('filtra por «requiere homologación» y por su estado (REQ-056)', async () => {
+    const simulacion = abrir(USUARIO_DE_PRUEBA);
+    const usuario = userEvent.setup();
+    await screen.findByText('ACTA-CTL-12345678');
+
+    await usuario.click(screen.getByRole('combobox', { name: 'Homologación' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Requiere homologación' }));
+    await vi.waitFor(() =>
+      expect(
+        simulacion.mock.calls.some(([url]) => String(url).includes('requiereHomologacion=true')),
+      ).toBe(true),
+    );
+
+    await usuario.click(screen.getByRole('combobox', { name: 'Homologación' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Observado' }));
+    await vi.waitFor(() =>
+      expect(
+        simulacion.mock.calls.some(([url]) => String(url).includes('estadoHomologacion=OBSERVADO')),
+      ).toBe(true),
+    );
+  });
+
+  it('no ofrece «Programar» mientras la homologación no esté concluida (REQ-056)', async () => {
+    abrir(USUARIO_DE_PRUEBA, {
+      'GET /servicios': {
+        status: 200,
+        cuerpo: {
+          ...BOLSA,
+          datos: [{ ...BOLSA.datos[0]!, estadoHomologacion: 'OBSERVADO' }],
+        },
+      },
+    });
+    const usuario = userEvent.setup();
+    const fila = (await screen.findByText('ACTA-CTL-12345678')).closest('tr')!;
+    // Muestra el estado, no la etiqueta de lista.
+    expect(within(fila).getByText('Observado')).toBeInTheDocument();
+    expect(within(fila).queryByText('Homologación lista')).not.toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Listos para programar' }));
+    expect(
+      screen.queryByRole('button', { name: 'Programar el servicio ACTA-CTL-12345678' }),
+    ).not.toBeInTheDocument();
+    await usuario.click(
+      screen.getByRole('button', { name: 'Acciones del servicio ACTA-CTL-12345678' }),
+    );
+    expect(await screen.findByRole('menuitem', { name: 'Programar' })).toHaveAttribute(
+      'data-disabled',
+    );
+    expect(screen.getByRole('menuitem', { name: 'Reprogramar' })).toHaveAttribute('data-disabled');
+    expect(screen.getByText(/se programa cuando esté concluida/)).toBeInTheDocument();
   });
 
   it('muestra «Nuevo servicio» a un rol de operación', async () => {
