@@ -59,7 +59,7 @@ import { useAuth } from '@/lib/auth';
 import { useBases, useCatalogoItems, type Base, type RefCatalogo } from '@/lib/datos';
 import { puedeAdministrar, puedeOperar } from '@/lib/permisos';
 
-interface Tanque {
+export interface Tanque {
   id: number;
   instalacionId: number;
   serie: string;
@@ -70,7 +70,7 @@ interface Tanque {
   tipo: RefCatalogo | null;
 }
 
-interface InstalacionBase {
+export interface InstalacionBase {
   id: number;
   numero: string;
   razonSocial: string;
@@ -147,13 +147,14 @@ const esquemaInstalacion = z.object({
 });
 type ValoresInstalacion = z.infer<typeof esquemaInstalacion>;
 
-function DialogoInstalacion({
+export function DialogoInstalacion({
   instalacion,
   bases,
   tipos,
   baseSugerida,
   abierto,
   onAbiertoChange,
+  onGuardada,
 }: {
   instalacion: InstalacionBase | null;
   bases: Base[];
@@ -161,6 +162,8 @@ function DialogoInstalacion({
   baseSugerida: number | null;
   abierto: boolean;
   onAbiertoChange: (abierto: boolean) => void;
+  /** Recibe la instalación guardada (p. ej. para elegirla en el alta guiada de Operaciones). */
+  onGuardada?: (instalacion: InstalacionBase) => void;
 }) {
   const queryClient = useQueryClient();
   const editando = instalacion !== null;
@@ -223,15 +226,17 @@ function DialogoInstalacion({
       observaciones: valores.observaciones || null,
     };
     try {
+      let guardada: InstalacionBase;
       if (editando) {
-        await api.patch(`/instalaciones/${instalacion.id}`, cuerpo);
+        guardada = await api.patch<InstalacionBase>(`/instalaciones/${instalacion.id}`, cuerpo);
         toast.success('Instalación actualizada');
       } else {
-        await api.post('/instalaciones', cuerpo);
+        guardada = await api.post<InstalacionBase>('/instalaciones', cuerpo);
         toast.success('Instalación creada');
       }
       await queryClient.invalidateQueries({ queryKey: ['instalaciones'] });
       onAbiertoChange(false);
+      onGuardada?.(guardada);
     } catch (error) {
       toast.error(mensajeDeError(error));
     }
@@ -528,16 +533,22 @@ const esquemaTanque = z.object({
 });
 type ValoresTanque = z.infer<typeof esquemaTanque>;
 
-function DialogoTanque({
+export function DialogoTanque({
   instalacionId,
   tanque,
   tiposTanque,
   onCerrar,
+  serieInicial = '',
+  onGuardado,
 }: {
   instalacionId: number;
   tanque: Tanque | null;
   tiposTanque: RefCatalogo[];
   onCerrar: () => void;
+  /** Serie propuesta al agregar (p. ej. la leída del código de acta). */
+  serieInicial?: string;
+  /** Recibe el tanque guardado (p. ej. para elegirlo en el alta guiada de Operaciones). */
+  onGuardado?: (tanque: Tanque) => void;
 }) {
   const queryClient = useQueryClient();
   const editando = tanque !== null;
@@ -548,12 +559,12 @@ function DialogoTanque({
 
   useEffect(() => {
     form.reset({
-      serie: tanque?.serie ?? '',
+      serie: tanque?.serie ?? serieInicial,
       capacidadGal: tanque?.capacidadGal ?? '',
       tipoId: tanque?.tipoId ? String(tanque.tipoId) : SIN_TIPO,
       anioFabricacion: tanque?.anioFabricacion ? String(tanque.anioFabricacion) : '',
     });
-  }, [tanque, form]);
+  }, [tanque, serieInicial, form]);
 
   async function enviar(valores: ValoresTanque) {
     const cuerpo = {
@@ -563,16 +574,18 @@ function DialogoTanque({
       anioFabricacion: valores.anioFabricacion === '' ? null : Number(valores.anioFabricacion),
     };
     try {
+      let guardado: Tanque;
       if (editando) {
-        await api.patch(`/instalaciones/tanques/${tanque.id}`, cuerpo);
+        guardado = await api.patch<Tanque>(`/instalaciones/tanques/${tanque.id}`, cuerpo);
         toast.success('Tanque actualizado');
       } else {
-        await api.post(`/instalaciones/${instalacionId}/tanques`, cuerpo);
+        guardado = await api.post<Tanque>(`/instalaciones/${instalacionId}/tanques`, cuerpo);
         toast.success('Tanque agregado');
       }
       await queryClient.invalidateQueries({ queryKey: ['instalacion', instalacionId] });
       await queryClient.invalidateQueries({ queryKey: ['instalaciones'] });
       onCerrar();
+      onGuardado?.(guardado);
     } catch (error) {
       toast.error(mensajeDeError(error));
     }

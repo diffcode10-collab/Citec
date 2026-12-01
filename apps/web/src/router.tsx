@@ -24,6 +24,7 @@ import { PaginaMateriales } from '@/pages/maestros/materiales';
 import { PaginaParametros } from '@/pages/maestros/parametros';
 import { PaginaTipoCambio } from '@/pages/maestros/tipo-de-cambio';
 import { PaginaInicio } from '@/pages/inicio';
+import { PaginaAltaGuiada } from '@/pages/operaciones/alta-guiada';
 import { NoEncontrada } from '@/pages/no-encontrada';
 import { PaginaImportarAsignados } from '@/pages/operaciones/importar-asignados';
 import { PaginaProgramacion } from '@/pages/programacion/gantt';
@@ -153,6 +154,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
     pantalla('/', PaginaInicio),
     rutaCuenta,
     pantalla('/servicios', PaginaBolsa),
+    pantalla('/operaciones', PaginaAltaGuiada),
     // Parte del flujo de servicios: no tienen entrada propia en el menú.
     rutaFichaServicio,
     rutaPrevalorizacion,
