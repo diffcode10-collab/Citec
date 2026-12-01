@@ -25,7 +25,7 @@ Material (familia: válvulas, tanques, mangueras, manómetros, accesorios…) �
 TipoCambio (fecha, compra/venta, fuente oficial)
 
 Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
- ├─ instalación, base (sugerida por el acta), tanque, fecha asignación, fecha límite, inicio/fin (programado y real)
+ ├─ instalación, base (sugerida por el acta), tanque, fecha asignación, fecha límite (opcional: la completa el analista, REQ-054), inicio/fin (programado y real)
  ├─ actividad, escenario, condición horaria (normal / nocturno / domingo-feriado)
  ├─ ingeniero Solgas, requiere homologación sí/no
  ├─ HistorialFechas (reprogramación / cancelación / reasignación + motivo + responsable)

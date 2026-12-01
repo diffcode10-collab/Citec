@@ -54,7 +54,7 @@ describe('Tablero de inicio (indicadores del día)', () => {
   async function crearServicio(opciones: {
     baseId: number;
     estado?: EstadoServicio;
-    fechaLimite?: Date;
+    fechaLimite?: Date | null;
     fechaProgramada?: Date | null;
     fechaAsignacion?: Date;
     montoPreliminar?: string;
@@ -76,7 +76,7 @@ describe('Tablero de inicio (indicadores del día)', () => {
         fechaAsignacion: opciones.fechaAsignacion ?? diaRelativo(-30),
         montoPreliminar: opciones.montoPreliminar ?? null,
         montoPresentado: opciones.montoPresentado ?? null,
-        fechaLimite: opciones.fechaLimite ?? diaRelativo(40),
+        fechaLimite: opciones.fechaLimite === undefined ? diaRelativo(40) : opciones.fechaLimite,
         fechaProgramada: opciones.fechaProgramada ?? null,
       },
     });
@@ -89,6 +89,8 @@ describe('Tablero de inicio (indicadores del día)', () => {
     await crearServicio({ baseId: base, estado: 'PENDIENTE', fechaLimite: diaRelativo(-2) }); // vencido
     await crearServicio({ baseId: base, estado: 'PENDIENTE', fechaLimite: diaRelativo(3) }); // por vencer
     await crearServicio({ baseId: base, estado: 'EJECUTADO' }); // no cuenta como alerta
+    // Sin fecha límite (REQ-054): no es vencido ni por vencer; se cuenta aparte.
+    await crearServicio({ baseId: base, estado: 'REPROGRAMADO', fechaLimite: null });
     // Del día: ejecutado hoy (cuenta en el día, ya no por ejecutar) y cancelado (no cuenta).
     await crearServicio({ baseId: base, estado: 'EJECUTADO', fechaProgramada: diaRelativo(0) });
     await crearServicio({ baseId: base, estado: 'CANCELADO', fechaProgramada: diaRelativo(0) });
@@ -105,11 +107,11 @@ describe('Tablero de inicio (indicadores del día)', () => {
     expect(porEstado.PENDIENTE).toBe(2);
     expect(porEstado.EJECUTADO).toBe(2);
     expect(porEstado.CANCELADO).toBe(1);
-    expect(total).toBe(7);
+    expect(porEstado.REPROGRAMADO).toBe(1);
+    expect(total).toBe(8);
     expect(serviciosHoy).toBe(2);
     expect(programadosHoy).toBe(1);
-    expect(alertas.vencidos).toBe(1);
-    expect(alertas.porVencer).toBe(1);
+    expect(alertas).toEqual({ vencidos: 1, porVencer: 1, sinFechaLimite: 1 });
   });
 
   it('filtra por mes de asignación, resume la producción por base y arma la tendencia', async () => {

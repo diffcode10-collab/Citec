@@ -54,7 +54,11 @@ export const crearServicio = z.object({
   codigoServicioId: id.nullish(),
   activoActaId: id.nullish(),
   fechaAsignacion: fecha.optional(),
-  fechaLimite: fecha,
+  /**
+   * Opcional (REQ-054): Solgas asigna muchos servicios sin fecha límite y el analista la completa
+   * después. Sin ella el servicio queda marcado «Sin fecha límite» y no cuenta para vencidos.
+   */
+  fechaLimite: fecha.nullish(),
   condicionHorariaId: id.nullish(),
   ingenieroSolgas: textoOpcional(120),
   requiereHomologacion: z.boolean().default(false),
@@ -65,6 +69,10 @@ export const crearServicio = z.object({
 export type CrearServicio = z.infer<typeof crearServicio>;
 
 export const editarServicio = z.object({
+  /**
+   * Completa la fecha límite que faltaba o la cambia (queda en el historial). Una fecha límite
+   * registrada no se puede dejar vacía.
+   */
   fechaLimite: fecha.optional(),
   codigoActa: codigoActa.optional(),
   condicionHorariaId: id.nullish(),
@@ -109,6 +117,8 @@ export const filtroBolsa = z.object({
   hasta: fecha.optional(),
   /** Solo los servicios listos para programar (pendientes y sin cuadrilla). */
   listos: booleanoConsulta,
+  /** `true`: solo los que no tienen fecha límite (REQ-054); `false`: solo los que la tienen. */
+  sinFechaLimite: booleanoConsulta,
   incluirAnulados: booleanoConsulta,
   /** Busca por código de acta o número de instalación. */
   q: z.string().trim().max(100).optional(),

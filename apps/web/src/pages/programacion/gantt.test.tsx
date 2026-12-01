@@ -139,6 +139,13 @@ describe('Gantt de programación', () => {
     expect(within(barra).getByText('· 2 h')).toBeInTheDocument();
   });
 
+  it('un servicio sin fecha límite se dibuja y no se marca vencido (REQ-054)', async () => {
+    abrir(USUARIO_DE_PRUEBA, [{ ...AGENDA[0], fechaLimite: null }]);
+
+    const barra = await screen.findByTitle(/^Acta ACTA-CTL-12345678 · /);
+    expect(barra).not.toHaveAttribute('title', expect.stringContaining('Vencido'));
+  });
+
   it('arranca en la base del analista y solo ofrece las bases que puede ver', async () => {
     const fetchSimulado = abrir({ ...USUARIO_DE_PRUEBA, bases: ['CTS'] }, [], TRES_BASES);
 

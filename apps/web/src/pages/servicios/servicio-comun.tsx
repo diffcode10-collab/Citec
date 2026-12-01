@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { EstadoServicio } from '@citec/shared';
 import { CircleAlertIcon, ShieldCheckIcon } from 'lucide-react';
-import { VencidoBadge } from '@/components/estado-badge';
+import { SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
 import { Badge } from '@/components/ui/badge';
 import { api } from '@/lib/api';
 import type { EstadoHomologacion } from '@/lib/datos';
@@ -23,7 +23,8 @@ export interface ServicioLista {
   codigoActa: string;
   estado: EstadoServicio;
   fechaAsignacion: string;
-  fechaLimite: string;
+  /** `null` si Solgas no la indicó y el analista aún no la registra (REQ-054). */
+  fechaLimite: string | null;
   requiereHomologacion: boolean;
   estadoHomologacion: EstadoHomologacion | null;
   reprogramaciones: number;
@@ -161,8 +162,12 @@ export function puedeDesprogramar(servicio: {
   );
 }
 
-/** Días calendario entre hoy (Lima) y la fecha límite. Negativo si ya venció. */
-export function diasHastaLimite(fechaLimite: string): number {
+/**
+ * Días calendario entre hoy (Lima) y la fecha límite. Negativo si ya venció. `NaN` si no hay
+ * fecha límite (REQ-054): así no cuenta como vencido ni por vencer.
+ */
+export function diasHastaLimite(fechaLimite: string | null): number {
+  if (!fechaLimite) return Number.NaN;
   const limite = Date.parse(`${fechaLimite.slice(0, 10)}T00:00:00.000Z`);
   const hoy = Date.parse(`${hoyISO()}T00:00:00.000Z`);
   if (Number.isNaN(limite) || Number.isNaN(hoy)) return Number.NaN;
@@ -188,8 +193,12 @@ const ESPACIO_FIJO = String.fromCharCode(160);
 
 // ───────────── Componentes pequeños ─────────────
 
-/** Fecha límite con su alerta: vencido (rojo) o por vencer en ≤ 3 días (advertencia). */
+/**
+ * Fecha límite con su alerta: vencido (rojo) o por vencer en ≤ 3 días (advertencia). Sin fecha
+ * límite muestra la marca «Sin fecha límite» (REQ-054), sin semáforo.
+ */
 export function SemaforoLimite({ servicio }: { servicio: ServicioLista }) {
+  if (!servicio.fechaLimite) return <SinFechaLimiteBadge />;
   const dias = diasHastaLimite(servicio.fechaLimite);
   const vigente = esActionable(servicio);
   return (

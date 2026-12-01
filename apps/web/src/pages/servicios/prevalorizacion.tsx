@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { TEXTO_SIN_FECHA_LIMITE } from '@citec/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { LoaderCircleIcon, PlusIcon, SendIcon, SparklesIcon } from 'lucide-react';
@@ -103,7 +104,7 @@ interface Servicio {
   baseId: number;
   codigoActa: string;
   estado: string;
-  fechaLimite: string;
+  fechaLimite: string | null;
   anuladoEn: string | null;
   instalacion: { id: number; numero: string; razonSocial: string };
   base: RefCorta;
@@ -1597,7 +1598,12 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
                   datos.tanque ? `${datos.tanque.serie} · ${datos.tanque.capacidadGal} gal` : null
                 }
               />
-              <Dato etiqueta="Fecha límite" valor={formatearFecha(datos.fechaLimite)} />
+              <Dato
+                etiqueta="Fecha límite"
+                valor={
+                  datos.fechaLimite ? formatearFecha(datos.fechaLimite) : TEXTO_SIN_FECHA_LIMITE
+                }
+              />
             </CardContent>
           </Card>
 

@@ -129,9 +129,13 @@ function nombreCompleto(persona: PersonaCuadrilla): string {
   return `${persona.apellidos}, ${persona.nombres}`;
 }
 
-/** Un servicio vence si su fecha límite ya pasó y todavía no está ejecutado ni cancelado. */
+/**
+ * Un servicio vence si su fecha límite ya pasó y todavía no está ejecutado ni cancelado. Sin
+ * fecha límite (REQ-054) nunca se marca vencido.
+ */
 function esVencido(servicio: ServicioAgendaReal): boolean {
   if (servicio.estado === 'EJECUTADO' || servicio.estado === 'CANCELADO') return false;
+  if (!servicio.fechaLimite) return false;
   return servicio.fechaLimite.slice(0, 10) < hoyISO();
 }
 

@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ESTADOS_SERVICIO } from '@citec/shared';
-import { CalendarPlusIcon, MoreHorizontalIcon, PlusIcon } from 'lucide-react';
+import { CalendarOffIcon, CalendarPlusIcon, MoreHorizontalIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { EstadoBadge } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
@@ -181,13 +181,18 @@ export function PaginaBolsa() {
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [listos, setListos] = useState(false);
+  // REQ-054: servicios que Solgas asignó sin fecha límite, para que el analista la complete.
+  const [sinFechaLimite, setSinFechaLimite] = useState(false);
   const [pagina, setPagina] = useState(1);
 
   const [nuevo, setNuevo] = useState(false);
   const [accion, setAccion] = useState<AccionPendiente | null>(null);
 
   const consulta = useQuery({
-    queryKey: ['servicios', { base, actividad, estado, desde, hasta, q: busqueda, listos, pagina }],
+    queryKey: [
+      'servicios',
+      { base, actividad, estado, desde, hasta, q: busqueda, listos, sinFechaLimite, pagina },
+    ],
     queryFn: () =>
       api.get<PaginaBolsa>('/servicios', {
         query: {
@@ -198,6 +203,7 @@ export function PaginaBolsa() {
           hasta: hasta || undefined,
           q: busqueda || undefined,
           listos: listos ? true : undefined,
+          sinFechaLimite: sinFechaLimite ? true : undefined,
           pagina,
           porPagina: POR_PAGINA,
         },
@@ -225,7 +231,8 @@ export function PaginaBolsa() {
     desde !== '' ||
     hasta !== '' ||
     busqueda !== '' ||
-    listos;
+    listos ||
+    sinFechaLimite;
 
   return (
     <>
@@ -323,6 +330,7 @@ export function PaginaBolsa() {
             type="date"
             value={desde}
             max={hasta || undefined}
+            disabled={sinFechaLimite}
             onChange={(evento) => aplicarFiltro(() => setDesde(evento.target.value))}
             className="w-40"
           />
@@ -334,6 +342,7 @@ export function PaginaBolsa() {
             type="date"
             value={hasta}
             min={desde || undefined}
+            disabled={sinFechaLimite}
             onChange={(evento) => aplicarFiltro(() => setHasta(evento.target.value))}
             className="w-40"
           />
@@ -352,6 +361,25 @@ export function PaginaBolsa() {
         >
           Listos para programar
         </Button>
+        <Button
+          type="button"
+          variant={sinFechaLimite ? 'default' : 'outline'}
+          aria-pressed={sinFechaLimite}
+          onClick={() =>
+            aplicarFiltro(() => {
+              const nuevo = !sinFechaLimite;
+              setSinFechaLimite(nuevo);
+              // El rango de fechas límite no aplica a quien no la tiene.
+              if (nuevo) {
+                setDesde('');
+                setHasta('');
+              }
+            })
+          }
+        >
+          <CalendarOffIcon aria-hidden="true" />
+          Sin fecha límite
+        </Button>
         <Button type="submit" variant="outline">
           Buscar
         </Button>
@@ -369,6 +397,7 @@ export function PaginaBolsa() {
                 setDesde('');
                 setHasta('');
                 setListos(false);
+                setSinFechaLimite(false);
               })
             }
           >

@@ -44,7 +44,7 @@ const TABLERO_TODAS = {
   },
   pendientes: 7,
   programadosHoy: 9,
-  alertas: { vencidos: 6, porVencer: 8 },
+  alertas: { vencidos: 6, porVencer: 8, sinFechaLimite: 4 },
   produccion: {
     porBase: [
       {
@@ -100,7 +100,7 @@ const TABLERO_ANALISTA = {
   },
   pendientes: 5,
   programadosHoy: 4,
-  alertas: { vencidos: 1, porVencer: 2 },
+  alertas: { vencidos: 1, porVencer: 2, sinFechaLimite: 0 },
   produccion: {
     porBase: [{ base: LIMA, ...resumen({ servicios: 31, ejecutados: 9 }) }],
     total: resumen({ servicios: 31, ejecutados: 9 }),
@@ -137,6 +137,8 @@ describe('Panel de inicio', () => {
     expect(valorDe('Programados para hoy')).toContain('9');
     expect(valorDe('Vencidos')).toContain('6');
     expect(valorDe('Por vencer')).toContain('8');
+    // Los que no tienen fecha límite no cuentan; se informa cuántos faltan (REQ-054).
+    expect(valorDe('Por vencer')).toContain('4 sin fecha límite');
     // Ya no están las tarjetas redundantes.
     expect(indicadores.queryByText('Servicios del día')).not.toBeInTheDocument();
     expect(indicadores.queryByText('Por ejecutar hoy')).not.toBeInTheDocument();

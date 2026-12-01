@@ -34,7 +34,7 @@ describe('Alertas de fecha límite (semáforo)', () => {
     await app.close();
   });
 
-  async function crearServicio(fechaLimite: Date, baseId = bases.CTL) {
+  async function crearServicio(fechaLimite: Date | null, baseId = bases.CTL) {
     const instalacion = await prisma.instalacion.create({
       data: { numero: unico('INS'), razonSocial: 'Cliente', baseId },
     });
@@ -87,6 +87,19 @@ describe('Alertas de fecha límite (semáforo)', () => {
 
     const fila = respuesta.body.find((s: { id: number }) => s.id === enVerde);
     expect(fila?.semaforo.nivel).toBe('NORMAL');
+  });
+
+  it('un servicio sin fecha límite no genera alerta, ni siquiera con ?todos=true (REQ-054)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const sinFecha = await crearServicio(null);
+
+    for (const consulta of ['', '&todos=true']) {
+      const respuesta = await request(app.getHttpServer())
+        .get(`/api/alertas?baseId=${bases.CTL}${consulta}`)
+        .set(coordinacion.auth)
+        .expect(200);
+      expect(respuesta.body.map((s: { id: number }) => s.id)).not.toContain(sinFecha);
+    }
   });
 
   it('respeta las bases del usuario', async () => {
