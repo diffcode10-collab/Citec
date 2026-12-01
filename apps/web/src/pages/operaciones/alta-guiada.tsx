@@ -1268,7 +1268,11 @@ export function PaginaAltaGuiada() {
   function validar(): Record<string, string> {
     const nuevos: Record<string, string> = {};
     if (paso === 0 && !instalacion) {
-      nuevos.paso = 'Busca y elige la instalación, o crea una nueva.';
+      // Elegida pero aún cargando sus datos: no es un error del usuario.
+      nuevos.paso =
+        instalacionId !== null && !instalacionConsulta.isError
+          ? 'Cargando los datos de la instalación elegida. Inténtalo de nuevo en un momento.'
+          : 'Busca y elige la instalación, o crea una nueva.';
     }
     if (paso === 1 && actividadesMarcadas.size === 0) {
       nuevos.paso = 'Marca al menos una actividad principal.';
