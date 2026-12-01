@@ -15,6 +15,7 @@ import { EjecucionModule } from './ejecucion/ejecucion.module.js';
 import { InstalacionesModule } from './instalaciones/instalaciones.module.js';
 import { MaterialesModule } from './materiales/materiales.module.js';
 import { NotificacionesModule } from './notificaciones/notificaciones.module.js';
+import { OperacionesModule } from './operaciones/operaciones.module.js';
 import { ParametrosModule } from './parametros/parametros.module.js';
 import { PersonalModule } from './personal/personal.module.js';
 import { ProgramacionModule } from './programacion/programacion.module.js';
@@ -47,6 +48,7 @@ import { UsuariosModule } from './usuarios/usuarios.module.js';
     MaterialesModule,
     ServiciosModule,
     ValorizacionModule,
+    OperacionesModule,
     ProgramacionModule,
     AlertasModule,
     TableroModule,
