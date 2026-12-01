@@ -1,0 +1,587 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { BitacoraService } from '../bitacora/bitacora.service.js';
+import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
+import { MENSAJE_R1, tienePreliminar } from '../ejecucion/ejecucion.service.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
+import { PrismaService, Tx } from '../prisma/prisma.service.js';
+import { aDia, hoy } from '../tarifario/utiles.js';
+import {
+  Anular,
+  Cancelar,
+  CrearServicio,
+  EditarServicio,
+  FiltroBolsa,
+  Reasignar,
+  Reprogramar,
+} from './esquemas.js';
+
+const catalogo = { select: { id: true, codigo: true, nombre: true } } as const;
+
+const seleccionLista = {
+  id: true,
+  ot: true,
+  baseId: true,
+  codigoActa: true,
+  estado: true,
+  fechaAsignacion: true,
+  fechaLimite: true,
+  requiereHomologacion: true,
+  estadoHomologacion: true,
+  reprogramaciones: true,
+  cuadrillaId: true,
+  fechaProgramada: true,
+  // La bolsa no ofrece «Quitar programación» a un servicio ya iniciado.
+  inicioReal: true,
+  anuladoEn: true,
+  instalacion: { select: { id: true, numero: true, razonSocial: true } },
+  base: catalogo,
+  actividad: catalogo,
+} as const satisfies Prisma.ServicioSelect;
+
+const seleccionDetalle = {
+  ...seleccionLista,
+  tanqueId: true,
+  codigoServicioId: true,
+  activoActaId: true,
+  condicionHorariaId: true,
+  ingenieroSolgas: true,
+  indicaciones: true,
+  observaciones: true,
+  motivoAnulacion: true,
+  horaProgramada: true,
+  duracionHoras: true,
+  prioridad: true,
+  coordinadoConCliente: true,
+  culminadoEn: true,
+  valorizadoEn: true,
+  fueraDePlazo: true,
+  creadoEn: true,
+  actualizadoEn: true,
+  tanque: { select: { id: true, serie: true, capacidadGal: true } },
+  codigoServicio: catalogo,
+  activoActa: catalogo,
+  condicionHoraria: { select: { id: true, codigo: true, nombre: true, recargoPorcentaje: true } },
+  cuadrilla: { select: { id: true, codigo: true, nombre: true } },
+  culminadoPor: { select: { id: true, nombre: true } },
+} as const satisfies Prisma.ServicioSelect;
+
+/** Estados en los que el servicio ya no admite cambios de programación. */
+const ESTADOS_CERRADOS: EstadoServicio[] = [EstadoServicio.EJECUTADO, EstadoServicio.CANCELADO];
+
+/** Arma el código de acta: referencia + código de servicio + activo + base + OT. */
+export function construirCodigoActa(partes: {
+  referencia: string;
+  codigoServicio?: string | null;
+  activo?: string | null;
+  base: string;
+  ot: string;
+}): string {
+  return [partes.referencia, partes.codigoServicio, partes.activo, partes.base, partes.ot]
+    .filter((p): p is string => Boolean(p))
+    .join('-')
+    .slice(0, 80);
+}
+
+@Injectable()
+export class ServiciosService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly bitacora: BitacoraService,
+  ) {}
+
+  // ───────────── Registro ─────────────
+
+  async crear(datos: CrearServicio, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const instalacion = await tx.instalacion.findUnique({
+        where: { id: datos.instalacionId },
+        select: {
+          id: true,
+          baseId: true,
+          numero: true,
+          activo: true,
+          base: { select: { codigo: true } },
+        },
+      });
+      if (!instalacion) throw new BadRequestException('La instalación indicada no existe');
+      if (!instalacion.activo) {
+        throw new BadRequestException(
+          'La instalación está inactiva: actívala antes de registrar servicios',
+        );
+      }
+      exigirBase(autor, instalacion.baseId);
+
+      const actividad = await tx.actividadPrincipal.findUnique({
+        where: { id: datos.actividadId },
+        select: {
+          id: true,
+          activo: true,
+          usaSerieTanque: true,
+          codigoServicioId: true,
+          activoActaId: true,
+        },
+      });
+      if (!actividad || !actividad.activo) {
+        throw new BadRequestException('La actividad indicada no existe o está inactiva');
+      }
+
+      let tanque: { id: number; serie: string } | null = null;
+      if (datos.tanqueId != null) {
+        const encontrado = await tx.tanque.findUnique({
+          where: { id: datos.tanqueId },
+          select: { id: true, serie: true, instalacionId: true },
+        });
+        if (!encontrado || encontrado.instalacionId !== instalacion.id) {
+          throw new BadRequestException('El tanque indicado no pertenece a la instalación');
+        }
+        tanque = { id: encontrado.id, serie: encontrado.serie };
+      } else if (actividad.usaSerieTanque) {
+        throw new BadRequestException(
+          'Esta actividad usa la serie del tanque en el código de acta: indica el tanque',
+        );
+      }
+
+      const codigoServicioId = datos.codigoServicioId ?? actividad.codigoServicioId;
+      const activoActaId = datos.activoActaId ?? actividad.activoActaId;
+      const [codServ, actActa] = await Promise.all([
+        this.codigoCatalogo(tx, codigoServicioId, 'CODIGO_SERVICIO'),
+        this.codigoCatalogo(tx, activoActaId, 'ACTIVO_ACTA'),
+      ]);
+      if (datos.condicionHorariaId != null) {
+        const condicion = await tx.condicionHoraria.findFirst({
+          where: { id: datos.condicionHorariaId, activo: true },
+        });
+        if (!condicion) {
+          throw new BadRequestException('La condición horaria indicada no existe o está inactiva');
+        }
+      }
+
+      const repetido = await tx.servicio.findUnique({
+        where: { ot_instalacionId: { ot: datos.ot, instalacionId: instalacion.id } },
+        select: { id: true },
+      });
+      if (repetido) {
+        throw new ConflictException(
+          `Ya existe un servicio con la OT ${datos.ot} para esta instalación`,
+        );
+      }
+
+      const codigoActa =
+        datos.codigoActa ??
+        construirCodigoActa({
+          referencia: actividad.usaSerieTanque && tanque ? tanque.serie : instalacion.numero,
+          codigoServicio: codServ,
+          activo: actActa,
+          base: instalacion.base.codigo,
+          ot: datos.ot,
+        });
+
+      const creado = await tx.servicio.create({
+        data: {
+          ot: datos.ot,
+          instalacionId: instalacion.id,
+          baseId: instalacion.baseId,
+          actividadId: actividad.id,
+          tanqueId: tanque?.id ?? null,
+          codigoServicioId: codigoServicioId ?? null,
+          activoActaId: activoActaId ?? null,
+          codigoActa,
+          fechaAsignacion: datos.fechaAsignacion ?? hoy(),
+          fechaLimite: datos.fechaLimite,
+          condicionHorariaId: datos.condicionHorariaId ?? null,
+          ingenieroSolgas: datos.ingenieroSolgas ?? null,
+          requiereHomologacion: datos.requiereHomologacion,
+          estadoHomologacion: datos.requiereHomologacion
+            ? (datos.estadoHomologacion ?? 'PENDIENTE')
+            : null,
+          indicaciones: datos.indicaciones ?? null,
+          observaciones: datos.observaciones ?? null,
+        },
+        select: seleccionDetalle,
+      });
+      await tx.historialServicio.create({
+        data: {
+          servicioId: creado.id,
+          tipo: 'CREACION',
+          despues: { estado: creado.estado, codigoActa: creado.codigoActa },
+          usuarioId: autor.id,
+        },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: creado.id,
+          accion: 'CREAR',
+          despues: creado,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return creado;
+    });
+  }
+
+  async editar(id: number, datos: EditarServicio, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const antes = await tx.servicio.findUnique({ where: { id }, select: seleccionDetalle });
+      if (!antes) throw new NotFoundException('No se encontró el servicio');
+      exigirBase(autor, antes.baseId);
+      if (antes.anuladoEn) throw new ConflictException('El servicio está anulado');
+      if (datos.condicionHorariaId != null) {
+        const condicion = await tx.condicionHoraria.findFirst({
+          where: { id: datos.condicionHorariaId, activo: true },
+        });
+        if (!condicion) {
+          throw new BadRequestException('La condición horaria indicada no existe o está inactiva');
+        }
+      }
+      const requiereHomologacion = datos.requiereHomologacion ?? antes.requiereHomologacion;
+      const despues = await tx.servicio.update({
+        where: { id },
+        data: {
+          fechaLimite: datos.fechaLimite,
+          codigoActa: datos.codigoActa,
+          ingenieroSolgas: datos.ingenieroSolgas,
+          indicaciones: datos.indicaciones,
+          observaciones: datos.observaciones,
+          ...(datos.condicionHorariaId !== undefined && {
+            condicionHorariaId: datos.condicionHorariaId ?? null,
+          }),
+          ...(datos.requiereHomologacion !== undefined && { requiereHomologacion }),
+          ...((datos.estadoHomologacion !== undefined ||
+            datos.requiereHomologacion !== undefined) && {
+            estadoHomologacion: requiereHomologacion
+              ? (datos.estadoHomologacion ?? antes.estadoHomologacion ?? 'PENDIENTE')
+              : null,
+          }),
+        },
+        select: seleccionDetalle,
+      });
+      // Solo los campos que cambiaron quedan en el historial de la ficha.
+      const camposEditables = [
+        'fechaLimite',
+        'codigoActa',
+        'ingenieroSolgas',
+        'indicaciones',
+        'observaciones',
+        'condicionHorariaId',
+        'requiereHomologacion',
+        'estadoHomologacion',
+      ] as const;
+      const valor = (v: unknown) => (v instanceof Date ? v.toISOString() : (v ?? null));
+      const cambiados = camposEditables.filter(
+        (campo) => JSON.stringify(valor(antes[campo])) !== JSON.stringify(valor(despues[campo])),
+      );
+      if (cambiados.length > 0) {
+        await tx.historialServicio.create({
+          data: {
+            servicioId: id,
+            tipo: 'EDICION',
+            antes: Object.fromEntries(cambiados.map((c) => [c, valor(antes[c])])),
+            despues: Object.fromEntries(cambiados.map((c) => [c, valor(despues[c])])),
+            usuarioId: autor.id,
+          },
+        });
+      }
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'EDITAR',
+          antes,
+          despues,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return despues;
+    });
+  }
+
+  // ───────────── Cambios de estado (con motivo del catálogo e historial) ─────────────
+
+  async reprogramar(id: number, datos: Reprogramar, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await this.paraCambio(tx, id, autor, 'reprogramar');
+      await this.exigirPreliminar(tx, id);
+      await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REPROGRAMACION');
+      const despues = await tx.servicio.update({
+        where: { id },
+        data: {
+          fechaProgramada: datos.fechaProgramada,
+          estado: 'REPROGRAMADO',
+          reprogramaciones: { increment: 1 },
+        },
+        select: seleccionDetalle,
+      });
+      await this.registrarHistorial(tx, {
+        servicioId: id,
+        tipo: 'REPROGRAMACION',
+        motivoId: datos.motivoId,
+        comentario: datos.comentario,
+        antes: {
+          fechaProgramada: servicio.fechaProgramada ? aDia(servicio.fechaProgramada) : null,
+        },
+        despues: { fechaProgramada: aDia(datos.fechaProgramada) },
+        autor,
+      });
+      return despues;
+    });
+  }
+
+  async cancelar(id: number, datos: Cancelar, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await this.paraCambio(tx, id, autor, 'cancelar');
+      await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_CANCELACION');
+      const despues = await tx.servicio.update({
+        where: { id },
+        data: { estado: 'CANCELADO' },
+        select: seleccionDetalle,
+      });
+      await this.registrarHistorial(tx, {
+        servicioId: id,
+        tipo: 'CANCELACION',
+        motivoId: datos.motivoId,
+        comentario: datos.comentario,
+        antes: { estado: servicio.estado },
+        despues: { estado: 'CANCELADO' },
+        autor,
+      });
+      return despues;
+    });
+  }
+
+  async reasignar(id: number, datos: Reasignar, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await this.paraCambio(tx, id, autor, 'reasignar');
+      await this.exigirPreliminar(tx, id);
+      await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REASIGNACION');
+      const cuadrilla = await tx.cuadrilla.findFirst({
+        where: { id: datos.cuadrillaId, activo: true },
+        select: { id: true, baseId: true },
+      });
+      if (!cuadrilla)
+        throw new BadRequestException('La cuadrilla indicada no existe o está inactiva');
+      if (cuadrilla.baseId !== servicio.baseId) {
+        throw new BadRequestException('La cuadrilla pertenece a otra base');
+      }
+      const despues = await tx.servicio.update({
+        where: { id },
+        data: { cuadrillaId: datos.cuadrillaId },
+        select: seleccionDetalle,
+      });
+      await this.registrarHistorial(tx, {
+        servicioId: id,
+        tipo: 'REASIGNACION',
+        motivoId: datos.motivoId,
+        comentario: datos.comentario,
+        antes: { cuadrillaId: servicio.cuadrillaId },
+        despues: { cuadrillaId: datos.cuadrillaId },
+        autor,
+      });
+      return despues;
+    });
+  }
+
+  /** Anulación lógica: el servicio no se borra, queda consultable con su motivo. */
+  async anular(id: number, datos: Anular, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await tx.servicio.findUnique({
+        where: { id },
+        select: { id: true, baseId: true, anuladoEn: true },
+      });
+      if (!servicio) throw new NotFoundException('No se encontró el servicio');
+      exigirBase(autor, servicio.baseId);
+      if (servicio.anuladoEn) throw new ConflictException('El servicio ya está anulado');
+      const despues = await tx.servicio.update({
+        where: { id },
+        data: { anuladoEn: new Date(), motivoAnulacion: datos.motivo },
+        select: seleccionDetalle,
+      });
+      await this.registrarHistorial(tx, {
+        servicioId: id,
+        tipo: 'ANULACION',
+        comentario: datos.motivo,
+        despues: { anuladoEn: despues.anuladoEn },
+        autor,
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'ANULAR',
+          motivo: datos.motivo,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return despues;
+    });
+  }
+
+  // ───────────── Bolsa de servicios ─────────────
+
+  async listar(filtro: FiltroBolsa, usuario: UsuarioSesion) {
+    const where: Prisma.ServicioWhereInput = {
+      AND: [
+        filtroBase(usuario),
+        { baseId: filtro.baseId, actividadId: filtro.actividadId, estado: filtro.estado },
+        filtro.incluirAnulados ? {} : { anuladoEn: null },
+        filtro.listos ? { estado: 'PENDIENTE', cuadrillaId: null } : {},
+        filtro.desde || filtro.hasta
+          ? { fechaLimite: { gte: filtro.desde, lte: filtro.hasta } }
+          : {},
+        filtro.q
+          ? {
+              OR: [
+                { ot: { contains: filtro.q } },
+                { instalacion: { numero: { contains: filtro.q, mode: 'insensitive' } } },
+              ],
+            }
+          : {},
+      ],
+    };
+    const [total, datos] = await Promise.all([
+      this.prisma.servicio.count({ where }),
+      this.prisma.servicio.findMany({
+        where,
+        select: seleccionLista,
+        orderBy: [{ fechaLimite: 'asc' }, { id: 'asc' }],
+        skip: (filtro.pagina - 1) * filtro.porPagina,
+        take: filtro.porPagina,
+      }),
+    ]);
+    return { total, pagina: filtro.pagina, porPagina: filtro.porPagina, datos };
+  }
+
+  async obtener(id: number, usuario: UsuarioSesion) {
+    const servicio = await this.prisma.servicio.findFirst({
+      where: { id, ...filtroBase(usuario) },
+      select: {
+        ...seleccionDetalle,
+        historial: {
+          orderBy: { fecha: 'desc' },
+          select: {
+            id: true,
+            tipo: true,
+            comentario: true,
+            antes: true,
+            despues: true,
+            fecha: true,
+            motivo: catalogo,
+            usuario: { select: { id: true, nombre: true } },
+          },
+        },
+      },
+    });
+    if (!servicio) throw new NotFoundException('No se encontró el servicio');
+    return servicio;
+  }
+
+  // ───────────── Apoyo ─────────────
+
+  private async paraCambio(
+    tx: Tx,
+    id: number,
+    autor: UsuarioSesion,
+    accion: string,
+  ): Promise<{
+    baseId: number;
+    estado: EstadoServicio;
+    fechaProgramada: Date | null;
+    cuadrillaId: number | null;
+  }> {
+    const servicio = await tx.servicio.findUnique({
+      where: { id },
+      select: {
+        baseId: true,
+        estado: true,
+        fechaProgramada: true,
+        cuadrillaId: true,
+        anuladoEn: true,
+      },
+    });
+    if (!servicio) throw new NotFoundException('No se encontró el servicio');
+    exigirBase(autor, servicio.baseId);
+    if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+    if (ESTADOS_CERRADOS.includes(servicio.estado)) {
+      throw new ConflictException(
+        `No se puede ${accion} un servicio ${servicio.estado.toLowerCase()}`,
+      );
+    }
+    return servicio;
+  }
+
+  /**
+   * Regla R1: reprogramar o reasignar deja al servicio con fecha o cuadrilla, igual que
+   * programarlo; sin la prevalorización cerrada (versión PRELIMINAR) no se permite.
+   */
+  private async exigirPreliminar(tx: Tx, servicioId: number) {
+    if (!(await tienePreliminar(tx, servicioId))) throw new ConflictException(MENSAJE_R1);
+  }
+
+  private async exigirMotivo(tx: Tx, motivoId: number, tipo: TipoCatalogo) {
+    const motivo = await tx.catalogoItem.findFirst({ where: { id: motivoId, tipo, activo: true } });
+    if (!motivo) {
+      throw new BadRequestException('El motivo indicado no existe en el catálogo o está inactivo');
+    }
+  }
+
+  private async codigoCatalogo(
+    tx: Tx,
+    itemId: number | null | undefined,
+    tipo: TipoCatalogo,
+  ): Promise<string | null> {
+    if (itemId == null) return null;
+    const item = await tx.catalogoItem.findFirst({ where: { id: itemId, tipo, activo: true } });
+    if (!item) {
+      throw new BadRequestException(
+        `El valor indicado no existe en el catálogo ${tipo} o está inactivo`,
+      );
+    }
+    return item.codigo;
+  }
+
+  private async registrarHistorial(
+    tx: Tx,
+    entrada: {
+      servicioId: number;
+      tipo: 'REPROGRAMACION' | 'CANCELACION' | 'REASIGNACION' | 'ANULACION';
+      motivoId?: number;
+      comentario?: string | null;
+      antes?: Prisma.InputJsonValue;
+      despues?: Prisma.InputJsonValue;
+      autor: UsuarioSesion;
+    },
+  ) {
+    await tx.historialServicio.create({
+      data: {
+        servicioId: entrada.servicioId,
+        tipo: entrada.tipo,
+        motivoId: entrada.motivoId ?? null,
+        comentario: entrada.comentario ?? null,
+        antes: entrada.antes,
+        despues: entrada.despues,
+        usuarioId: entrada.autor.id,
+      },
+    });
+    await this.bitacora.registrar(
+      {
+        entidad: 'Servicio',
+        entidadId: entrada.servicioId,
+        accion: entrada.tipo,
+        antes: entrada.antes,
+        despues: entrada.despues,
+        motivo: entrada.comentario ?? null,
+        usuarioId: entrada.autor.id,
+      },
+      tx,
+    );
+  }
+}

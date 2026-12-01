@@ -43,6 +43,8 @@ Esta matriz cruza lo pedido en la reunión y en el Excel «PROYECTO OPERACIONES 
 | Integración de otras áreas (ISO 17020, certificados, cotizaciones comerciales) | **No** | Es una **nueva oportunidad**: hay que hacer una propuesta aparte. |
 | Migración del historial (511 servicios) | **No se requiere** | Gerencia dijo «no quiero data histórica». El contrato tampoco la incluía. |
 
+> **Actualización 26/11/2026:** CITEC y DIFFCODE **acordaron incluir** en las entregas de la Fase 1 las funciones de la Fase 2 de la tabla anterior: Gantt por base con cuadrillas y personal, proyectado vs. real, nota de WhatsApp y requerimiento de materiales. Falta dejarlo por escrito (cláusula 19.4). Ver [09-consultas-para-citec.md](09-consultas-para-citec.md), D1.
+
 ## 3. Recomendación para alinear sin perder margen
 
 1. **Reordenar sin cambiar el alcance:** en las semanas 2 y 3 se entrega primero lo que Gerencia necesita y ya está en el contrato (M1 mínimo, M2, M3 y lo básico de M6), como **R1 «Operaciones»** para uso piloto. Ver [05-cronograma-repriorizado.md](05-cronograma-repriorizado.md).

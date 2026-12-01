@@ -1,0 +1,1692 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { LoaderCircleIcon, PlusIcon, SendIcon, SparklesIcon } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+import { PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Form,
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
+import { api, mensajeDeError } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import {
+  formatearCantidad,
+  formatearDinero,
+  formatearFecha,
+  formatearFechaHora,
+  formatearMonto,
+} from '@/lib/formato';
+import { puedeOperar } from '@/lib/permisos';
+import { cn } from '@/lib/utils';
+import {
+  accionesValorizacion,
+  claveSugerencias,
+  claveValorizacion,
+  DECIMAL_4,
+  esCeroDecimal,
+  ESTADOS_ACTUALIZACION,
+  ESTADOS_EDITABLES,
+  ETIQUETA_ESTADO_VERSION,
+  guardarVersionEnCache,
+  refrescarValorizacion,
+  useSugerencias,
+  useValorizacion,
+  useVersionValorizacion,
+  type ItemResolucion,
+  type LineaValorizacion,
+  type Moneda,
+  type ResumenVersion,
+  type SeccionLinea,
+  type SugerenciaPartida,
+  type VersionValorizacion,
+} from '@/lib/valorizacion';
+import { DialogoEnviarValidacion } from './detalle/valorizacion/dialogos';
+import {
+  BotonesDescarga,
+  ErrorRaiz,
+  EstadoVersionBadge,
+  OrigenBadge,
+} from './detalle/valorizacion/piezas';
+
+// ───────────── Tipos (el contrato de la valorización está en `@/lib/valorizacion`) ─────────────
+
+type Seccion = SeccionLinea;
+type Linea = LineaValorizacion;
+type Version = VersionValorizacion;
+
+interface RefCorta {
+  id: number;
+  codigo: string;
+  nombre: string;
+}
+
+interface Servicio {
+  id: number;
+  ot: string;
+  baseId: number;
+  codigoActa: string;
+  estado: string;
+  fechaLimite: string;
+  anuladoEn: string | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  base: RefCorta;
+  actividad: RefCorta;
+  tanque: { id: number; serie: string; capacidadGal: string } | null;
+}
+
+interface TarifaVigente {
+  monto: string;
+  moneda: Moneda;
+}
+
+interface PartidaOpcion {
+  id: number;
+  codigo: string;
+  descripcion: string;
+  unidad: string;
+  tarifaVigente?: TarifaVigente | null;
+}
+
+interface MaterialOpcion {
+  id: number;
+  codigo: string;
+  descripcion: string;
+  unidad: string;
+  precioVigente: { costo: string; moneda: Moneda } | null;
+}
+
+/** `GET /perfiles-mano-obra`: técnico, ayudante, ingeniero de seguridad… con su costo. */
+interface PerfilOpcion {
+  id: number;
+  codigo: string;
+  nombre: string;
+  tipo: 'DIRECTA' | 'INDIRECTA';
+  unidad: string;
+  costo: string;
+  moneda: Moneda;
+}
+
+// ───────────── Constantes ─────────────
+
+const SIN = '__sin__';
+const DECIMAL = /^\d{1,10}(\.\d{1,4})?$/;
+
+const ORDEN_SECCIONES: readonly Seccion[] = [
+  'SUMINISTRO',
+  'MANO_OBRA',
+  'FACILIDAD',
+  'ACTIVIDAD_SECUNDARIA',
+  'GRUA',
+  'OTRO',
+];
+
+const SECCIONES: Record<Seccion, { titulo: string; descripcion: string }> = {
+  SUMINISTRO: {
+    titulo: 'A. Suministros',
+    descripcion: 'Materiales y repuestos que CITEC compra para el servicio.',
+  },
+  MANO_OBRA: {
+    titulo: 'B.1 Mano de obra',
+    descripcion: 'Personal propio. El recargo horario se aplica según la condición del servicio.',
+  },
+  FACILIDAD: {
+    titulo: 'B.2 Transporte y facilidades',
+    descripcion: 'Movilidad, viáticos y facilidades para ejecutar el servicio.',
+  },
+  ACTIVIDAD_SECUNDARIA: {
+    titulo: 'B.3 Actividades secundarias',
+    descripcion: 'Partidas del contrato. El precio toma la tarifa vigente del tarifario.',
+  },
+  GRUA: {
+    titulo: 'B.4 Grúa y maniobras',
+    descripcion: 'Grúa y maniobras. Registra su costo; el supervisor puede proponer un monto.',
+  },
+  OTRO: {
+    titulo: 'B.5 Otros adicionales',
+    descripcion: 'Andamios, obra civil u otros adicionales. Siempre con su costo.',
+  },
+};
+
+// ───────────── Encabezado del servicio ─────────────
+
+function Dato({ etiqueta, valor }: { etiqueta: string; valor: string | null }) {
+  return (
+    <div>
+      <p className="text-xs text-muted-foreground">{etiqueta}</p>
+      <p className="text-sm">{valor || '—'}</p>
+    </div>
+  );
+}
+
+// ───────────── Formulario de línea (alta y edición) ─────────────
+
+const esquemaLinea = z.object({
+  descripcion: z.string().trim().min(1, 'Indica la descripción').max(400, 'Máximo 400 caracteres'),
+  unidad: z.string().trim().max(20, 'Máximo 20 caracteres'),
+  cantidad: z.string().trim(),
+  moneda: z.enum(['USD', 'PEN']),
+  costoUnitario: z.string().trim(),
+  precioUnitario: z.string().trim(),
+  montoPropuesto: z.string().trim(),
+  cobrable: z.enum(['true', 'false']),
+  aplicaRecargo: z.enum(['true', 'false']),
+  materialId: z.string(),
+  partidaId: z.string(),
+  perfilId: z.string(),
+});
+type ValoresLinea = z.infer<typeof esquemaLinea>;
+
+function validarLinea(seccion: Seccion, editando: boolean) {
+  return esquemaLinea.superRefine((v, ctx) => {
+    if (!DECIMAL.test(v.cantidad) || Number(v.cantidad) <= 0) {
+      ctx.addIssue({
+        path: ['cantidad'],
+        code: 'custom',
+        message: 'Indica una cantidad mayor que cero',
+      });
+    }
+    if (!editando && seccion === 'ACTIVIDAD_SECUNDARIA' && v.partidaId === '') {
+      ctx.addIssue({ path: ['partidaId'], code: 'custom', message: 'Elige la partida' });
+    }
+    const costoManual =
+      seccion === 'MANO_OBRA' ||
+      seccion === 'FACILIDAD' ||
+      seccion === 'GRUA' ||
+      seccion === 'OTRO' ||
+      (seccion === 'SUMINISTRO' && v.materialId === SIN);
+    if (!editando && costoManual && v.costoUnitario === '') {
+      ctx.addIssue({
+        path: ['costoUnitario'],
+        code: 'custom',
+        message: 'Indica el costo unitario',
+      });
+    }
+    for (const campo of ['costoUnitario', 'precioUnitario', 'montoPropuesto'] as const) {
+      if (v[campo] !== '' && !DECIMAL.test(v[campo])) {
+        ctx.addIssue({
+          path: [campo],
+          code: 'custom',
+          message: 'Número no válido (hasta 4 decimales)',
+        });
+      }
+    }
+    if (
+      (seccion === 'GRUA' || seccion === 'OTRO') &&
+      DECIMAL.test(v.costoUnitario) &&
+      Number(v.costoUnitario) <= 0
+    ) {
+      ctx.addIssue({
+        path: ['costoUnitario'],
+        code: 'custom',
+        message: 'El costo debe ser mayor que cero',
+      });
+    }
+  });
+}
+
+function DialogoLinea({
+  versionId,
+  servicioId,
+  seccion,
+  linea,
+  partidas,
+  materiales,
+  perfiles,
+  onCerrar,
+}: {
+  versionId: number;
+  servicioId: number;
+  seccion: Seccion;
+  /** Línea existente para editar, o `null` para agregar. */
+  linea: Linea | null;
+  partidas: PartidaOpcion[];
+  materiales: MaterialOpcion[];
+  perfiles: PerfilOpcion[];
+  onCerrar: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const editando = linea !== null;
+  const resolver = useMemo(() => zodResolver(validarLinea(seccion, editando)), [seccion, editando]);
+
+  const form = useForm<ValoresLinea>({
+    resolver,
+    defaultValues: {
+      descripcion: linea?.descripcion ?? '',
+      unidad: linea?.unidad ?? '',
+      cantidad: linea?.cantidad ?? '1',
+      moneda: linea?.moneda ?? 'USD',
+      costoUnitario: linea?.costoUnitario ?? '',
+      precioUnitario: linea?.precioUnitario ?? '',
+      montoPropuesto: linea?.montoPropuesto ?? '',
+      cobrable: linea ? (linea.cobrable ? 'true' : 'false') : 'true',
+      aplicaRecargo: linea
+        ? linea.aplicaRecargo
+          ? 'true'
+          : 'false'
+        : seccion === 'MANO_OBRA'
+          ? 'true'
+          : 'false',
+      materialId: SIN,
+      partidaId: '',
+      perfilId: SIN,
+    },
+  });
+
+  function elegirMaterial(valor: string) {
+    form.setValue('materialId', valor);
+    const material = materiales.find((m) => String(m.id) === valor);
+    if (material) {
+      form.setValue('descripcion', `${material.codigo} · ${material.descripcion}`);
+      form.setValue('unidad', material.unidad);
+      if (material.precioVigente) form.setValue('moneda', material.precioVigente.moneda);
+    }
+  }
+
+  /** El perfil propone descripción, unidad, moneda y costo; todo sigue siendo editable. */
+  function elegirPerfil(valor: string) {
+    form.setValue('perfilId', valor);
+    const perfil = perfiles.find((p) => String(p.id) === valor);
+    if (perfil) {
+      const validar = { shouldValidate: form.formState.isSubmitted };
+      form.setValue('descripcion', perfil.nombre, validar);
+      form.setValue('unidad', perfil.unidad);
+      form.setValue('moneda', perfil.moneda);
+      form.setValue('costoUnitario', perfil.costo, validar);
+    }
+  }
+
+  function elegirPartida(valor: string) {
+    form.setValue('partidaId', valor, { shouldValidate: true });
+    const partida = partidas.find((p) => String(p.id) === valor);
+    if (partida) {
+      form.setValue('descripcion', `${partida.codigo} · ${partida.descripcion}`);
+      form.setValue('unidad', partida.unidad);
+      if (partida.tarifaVigente) form.setValue('moneda', partida.tarifaVigente.moneda);
+    }
+  }
+
+  async function enviar(valores: ValoresLinea) {
+    try {
+      let version: Version;
+      if (editando) {
+        version = await api.post<Version>(
+          `/valorizaciones/${versionId}/lineas/${linea.id}/editar`,
+          {
+            descripcion: valores.descripcion,
+            unidad: valores.unidad || null,
+            cantidad: valores.cantidad,
+            moneda: valores.moneda,
+            cobrable: valores.cobrable === 'true',
+            costoUnitario: valores.costoUnitario || undefined,
+            precioUnitario: valores.precioUnitario || undefined,
+            montoPropuesto: seccion === 'GRUA' ? valores.montoPropuesto || null : undefined,
+            aplicaRecargo: seccion === 'MANO_OBRA' ? valores.aplicaRecargo === 'true' : undefined,
+          },
+        );
+      } else {
+        version = await api.post<Version>(
+          `/valorizaciones/${versionId}/lineas`,
+          cuerpoAgregar(seccion, valores),
+        );
+      }
+      guardarVersionEnCache(queryClient, servicioId, version);
+      void refrescarValorizacion(queryClient, servicioId);
+      toast.success(editando ? 'Línea actualizada' : 'Línea agregada');
+      onCerrar();
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+    }
+  }
+
+  const enviando = form.formState.isSubmitting;
+  const materialId = form.watch('materialId');
+  const conMaterial = seccion === 'SUMINISTRO' && materialId !== SIN;
+  const esActividad = seccion === 'ACTIVIDAD_SECUNDARIA';
+  const muestraCosto = !esActividad && !conMaterial;
+
+  return (
+    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {editando ? 'Editar línea' : 'Agregar línea'} · {SECCIONES[seccion].titulo}
+          </DialogTitle>
+          <DialogDescription>{SECCIONES[seccion].descripcion}</DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+            noValidate
+            className="flex flex-col gap-4"
+          >
+            {!editando && esActividad ? (
+              <FormField
+                control={form.control}
+                name="partidaId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Partida del contrato</FormLabel>
+                    <Select value={field.value} onValueChange={elegirPartida} disabled={enviando}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Elige la partida" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {partidas.map((partida) => (
+                          <SelectItem key={partida.id} value={String(partida.id)}>
+                            {partida.codigo} · {partida.descripcion}
+                            {partida.tarifaVigente
+                              ? ` — ${formatearDinero(partida.tarifaVigente.monto, partida.tarifaVigente.moneda)}`
+                              : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      El precio toma la tarifa vigente del contrato.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+
+            {!editando && seccion === 'SUMINISTRO' ? (
+              <FormField
+                control={form.control}
+                name="materialId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Material del catálogo</FormLabel>
+                    <Select value={field.value} onValueChange={elegirMaterial} disabled={enviando}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value={SIN}>Sin material (costo manual)</SelectItem>
+                        {materiales.map((material) => (
+                          <SelectItem key={material.id} value={String(material.id)}>
+                            {material.codigo} · {material.descripcion}
+                            {material.precioVigente
+                              ? ` — ${formatearDinero(material.precioVigente.costo, material.precioVigente.moneda)}`
+                              : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      Al elegir un material se toma su precio vigente como costo.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+
+            {!editando && seccion === 'MANO_OBRA' ? (
+              <FormField
+                control={form.control}
+                name="perfilId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Perfil de mano de obra</FormLabel>
+                    <Select value={field.value} onValueChange={elegirPerfil} disabled={enviando}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value={SIN}>Sin perfil (costo manual)</SelectItem>
+                        {perfiles.map((perfil) => (
+                          <SelectItem key={perfil.id} value={String(perfil.id)}>
+                            {perfil.nombre} — {formatearDinero(perfil.costo, perfil.moneda)} /{' '}
+                            {perfil.unidad}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      Propone la unidad y el costo del perfil; puedes ajustarlos. El costo queda
+                      congelado en la línea.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+
+            <FormField
+              control={form.control}
+              name="descripcion"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Descripción</FormLabel>
+                  <FormControl>
+                    <Textarea
+                      rows={2}
+                      maxLength={400}
+                      autoComplete="off"
+                      disabled={enviando}
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <FormField
+                control={form.control}
+                name="cantidad"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Cantidad</FormLabel>
+                    <FormControl>
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="unidad"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Unidad</FormLabel>
+                    <FormControl>
+                      <Input
+                        autoComplete="off"
+                        placeholder="UND, HH…"
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="moneda"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Moneda</FormLabel>
+                    <Select
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      disabled={enviando || (esActividad && !editando)}
+                    >
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="USD">USD</SelectItem>
+                        <SelectItem value="PEN">PEN</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            {muestraCosto || editando ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="costoUnitario"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Costo unitario</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="precioUnitario"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Precio unitario</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          placeholder={esActividad ? 'Tarifa del contrato' : 'Costo × factor'}
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        Opcional. Si lo dejas vacío, lo calcula el servidor.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            ) : null}
+
+            {seccion === 'GRUA' ? (
+              <FormField
+                control={form.control}
+                name="montoPropuesto"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Monto propuesto</FormLabel>
+                    <FormControl>
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Opcional. Monto que propone el supervisor del cliente.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="cobrable"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>¿Cobrable al cliente?</FormLabel>
+                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="true">Sí</SelectItem>
+                        <SelectItem value="false">No</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              {seccion === 'MANO_OBRA' ? (
+                <FormField
+                  control={form.control}
+                  name="aplicaRecargo"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>¿Aplica recargo horario?</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="true">Sí</SelectItem>
+                          <SelectItem value="false">No</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ) : null}
+            </div>
+
+            <DialogFooter className="mt-1">
+              <Button type="button" variant="outline" disabled={enviando} onClick={onCerrar}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={enviando}>
+                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
+                {editando ? 'Guardar cambios' : 'Agregar línea'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Arma el cuerpo de `POST .../lineas` según la sección. */
+function cuerpoAgregar(seccion: Seccion, v: ValoresLinea): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    seccion,
+    descripcion: v.descripcion,
+    unidad: v.unidad || undefined,
+    cantidad: v.cantidad,
+    cobrable: v.cobrable === 'true',
+    precioUnitario: v.precioUnitario || undefined,
+  };
+  if (seccion === 'ACTIVIDAD_SECUNDARIA') {
+    return { ...base, partidaId: Number(v.partidaId) };
+  }
+  if (seccion === 'SUMINISTRO' && v.materialId !== SIN) {
+    return { ...base, materialId: Number(v.materialId) };
+  }
+  const cuerpo: Record<string, unknown> = {
+    ...base,
+    moneda: v.moneda,
+    costoUnitario: v.costoUnitario || undefined,
+  };
+  if (seccion === 'MANO_OBRA') {
+    cuerpo.aplicaRecargo = v.aplicaRecargo === 'true';
+    if (v.perfilId !== SIN) cuerpo.perfilId = Number(v.perfilId);
+  }
+  if (seccion === 'GRUA') cuerpo.montoPropuesto = v.montoPropuesto || undefined;
+  return cuerpo;
+}
+
+// ───────────── Cierre como PRELIMINAR ─────────────
+
+function DialogoCerrar({
+  versionId,
+  servicioId,
+  onCerrado,
+  onAbiertoChange,
+}: {
+  versionId: number;
+  servicioId: number;
+  onCerrado: () => void;
+  onAbiertoChange: (abierto: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [numero, setNumero] = useState('');
+  const [enviando, setEnviando] = useState(false);
+
+  async function confirmar() {
+    setEnviando(true);
+    try {
+      const version = await api.post<Version>(`/valorizaciones/${versionId}/cerrar`, {
+        numeroCotizacion: numero.trim() || undefined,
+      });
+      guardarVersionEnCache(queryClient, servicioId, version);
+      await refrescarValorizacion(queryClient, servicioId);
+      toast.success(
+        `Prevalorización cerrada · cotización ${version.numeroCotizacion ?? ''}`.trim(),
+      );
+      onCerrado();
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(abierto) => (enviando ? undefined : onAbiertoChange(abierto))}>
+      <DialogContent role="alertdialog" showCloseButton={false} className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Cerrar como preliminar</DialogTitle>
+          <DialogDescription>
+            La prevalorización queda en solo lectura y se le asigna el número de cotización. Para
+            cambiarla después tendrás que abrir una versión nueva.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-1.5">
+          <label htmlFor="cerrar-numero" className="text-sm font-medium">
+            Número de cotización (opcional)
+          </label>
+          <Input
+            id="cerrar-numero"
+            value={numero}
+            onChange={(evento) => setNumero(evento.target.value)}
+            placeholder="Se genera automáticamente si lo dejas vacío"
+            autoComplete="off"
+            maxLength={40}
+            disabled={enviando}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={enviando} onClick={() => onAbiertoChange(false)}>
+            Cancelar
+          </Button>
+          <Button disabled={enviando} onClick={() => void confirmar()}>
+            {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
+            Cerrar como preliminar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ───────────── Sugerencia de partidas (REQ-035) ─────────────
+
+type Decision = 'aceptar' | 'descartar';
+
+/**
+ * Propone partidas según la actividad y la capacidad de los tanques. Cada propuesta se acepta
+ * (con la cantidad corregida) o se descarta; «Aplicar» registra la decisión y vuelve líneas
+ * SUGERIDA las aceptadas. Las que quedan sin decidir siguen pendientes.
+ */
+function PanelSugerencias({ servicioId, versionId }: { servicioId: number; versionId: number }) {
+  const queryClient = useQueryClient();
+  const consulta = useSugerencias(servicioId, versionId, true);
+  const [generando, setGenerando] = useState(false);
+  const [aplicando, setAplicando] = useState(false);
+  const [generado, setGenerado] = useState(false);
+  const [decisiones, setDecisiones] = useState<Record<number, Decision>>({});
+  const [cantidades, setCantidades] = useState<Record<number, string>>({});
+  const [error, setError] = useState<string | undefined>();
+
+  const pendientes = (consulta.data ?? []).filter((s) => s.aceptada === null);
+  const cantidadDe = (s: SugerenciaPartida) => cantidades[s.id] ?? s.cantidadPropuesta;
+
+  function alternar(id: number, decision: Decision) {
+    setError(undefined);
+    setDecisiones((previas) => {
+      const nuevas = { ...previas };
+      if (nuevas[id] === decision) delete nuevas[id];
+      else nuevas[id] = decision;
+      return nuevas;
+    });
+  }
+
+  async function sugerir() {
+    setGenerando(true);
+    setError(undefined);
+    try {
+      const lista = await accionesValorizacion.generarSugerencias(versionId);
+      queryClient.setQueryData(claveSugerencias(servicioId, versionId), lista);
+      setGenerado(true);
+    } catch (fallo) {
+      toast.error(mensajeDeError(fallo));
+    } finally {
+      setGenerando(false);
+    }
+  }
+
+  async function aplicar() {
+    const items: ItemResolucion[] = [];
+    for (const sugerencia of pendientes) {
+      const decision = decisiones[sugerencia.id];
+      if (decision === 'aceptar') {
+        const cantidad = cantidadDe(sugerencia).trim();
+        if (!DECIMAL_4.test(cantidad) || esCeroDecimal(cantidad)) {
+          setError(
+            `Indica una cantidad mayor que cero (hasta 4 decimales) para ${sugerencia.partida.codigo}.`,
+          );
+          return;
+        }
+        items.push({ sugerenciaId: sugerencia.id, aceptada: true, cantidad });
+      } else if (decision === 'descartar') {
+        items.push({ sugerenciaId: sugerencia.id, aceptada: false });
+      }
+    }
+    if (items.length === 0) {
+      setError('Acepta o descarta al menos una sugerencia antes de aplicar.');
+      return;
+    }
+    setAplicando(true);
+    setError(undefined);
+    try {
+      const resultado = await accionesValorizacion.resolverSugerencias(versionId, items);
+      queryClient.setQueryData(claveSugerencias(servicioId, versionId), resultado.sugerencias);
+      guardarVersionEnCache(queryClient, servicioId, resultado.version);
+      setDecisiones({});
+      setCantidades({});
+      const aceptadas = items.filter((item) => item.aceptada).length;
+      toast.success(aceptadas === 1 ? '1 partida agregada' : `${aceptadas} partidas agregadas`);
+      await refrescarValorizacion(queryClient, servicioId);
+    } catch (fallo) {
+      setError(mensajeDeError(fallo));
+    } finally {
+      setAplicando(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-md border border-dashed p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Sugerencia de partidas</p>
+          <p className="text-xs text-muted-foreground">
+            Según la actividad y la capacidad de los tanques. Revisa la cantidad y acepta o descarta
+            cada partida.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={generando || aplicando || consulta.isLoading}
+          onClick={() => void sugerir()}
+        >
+          {generando ? (
+            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+          ) : (
+            <SparklesIcon aria-hidden="true" />
+          )}
+          Sugerir partidas
+        </Button>
+      </div>
+
+      {consulta.isError ? (
+        <p className="text-xs text-error">
+          No se pudieron cargar las sugerencias: {mensajeDeError(consulta.error)}
+        </p>
+      ) : null}
+
+      {pendientes.length === 0 ? (
+        generado ? (
+          <p className="text-sm text-muted-foreground">
+            No hay partidas por sugerir: las de la ayuda memoria ya están en la versión.
+          </p>
+        ) : null
+      ) : (
+        <>
+          <ul aria-label="Partidas sugeridas" className="flex flex-col divide-y rounded-md border">
+            {pendientes.map((sugerencia) => {
+              const decision = decisiones[sugerencia.id];
+              const codigo = sugerencia.partida.codigo;
+              return (
+                <li
+                  key={sugerencia.id}
+                  className={cn(
+                    'grid gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-center',
+                    decision === 'descartar' && 'text-muted-foreground',
+                  )}
+                >
+                  <p className={cn('min-w-0 text-sm', decision === 'descartar' && 'line-through')}>
+                    <span className="cifras font-medium">{codigo}</span> ·{' '}
+                    {sugerencia.partida.descripcion}
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      aria-label={`Cantidad de ${codigo}`}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      className="h-8"
+                      value={cantidadDe(sugerencia)}
+                      disabled={aplicando || decision === 'descartar'}
+                      onChange={(evento) =>
+                        setCantidades((previas) => ({
+                          ...previas,
+                          [sugerencia.id]: evento.target.value,
+                        }))
+                      }
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      {sugerencia.partida.unidad ?? ''}
+                    </span>
+                  </div>
+                  <div role="group" aria-label={`Decisión sobre ${codigo}`} className="flex gap-1">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={decision === 'aceptar' ? 'default' : 'outline'}
+                      aria-pressed={decision === 'aceptar'}
+                      disabled={aplicando}
+                      onClick={() => alternar(sugerencia.id, 'aceptar')}
+                    >
+                      Aceptar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={decision === 'descartar' ? 'secondary' : 'outline'}
+                      aria-pressed={decision === 'descartar'}
+                      disabled={aplicando}
+                      onClick={() => alternar(sugerencia.id, 'descartar')}
+                    >
+                      Descartar
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <ErrorRaiz mensaje={error} />
+          <div className="flex justify-end">
+            <Button type="button" size="sm" disabled={aplicando} onClick={() => void aplicar()}>
+              {aplicando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
+              Aplicar
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ───────────── Panel de una sección ─────────────
+
+function SeccionPanel({
+  seccion,
+  lineas,
+  editable,
+  conRealizada,
+  puedeMarcar,
+  marcando,
+  onMarcar,
+  onAgregar,
+  onEditar,
+  onQuitar,
+  children,
+}: {
+  seccion: Seccion;
+  lineas: Linea[];
+  editable: boolean;
+  /** Muestra la columna «Realizada» (versiones de actualización o con partidas no realizadas). */
+  conRealizada: boolean;
+  /** Se puede marcar realizada / no realizada (versión de actualización abierta). */
+  puedeMarcar: boolean;
+  marcando: number | null;
+  onMarcar: (linea: Linea, realizada: boolean) => void;
+  onAgregar: () => void;
+  onEditar: (linea: Linea) => void;
+  onQuitar: (linea: Linea) => void;
+  children?: ReactNode;
+}) {
+  const { titulo, descripcion } = SECCIONES[seccion];
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="font-semibold">{titulo}</h3>
+          <p className="text-xs text-muted-foreground">{descripcion}</p>
+        </div>
+        {editable ? (
+          <Button variant="outline" size="sm" onClick={onAgregar}>
+            <PlusIcon aria-hidden="true" />
+            Agregar línea
+          </Button>
+        ) : null}
+      </div>
+
+      {children}
+
+      {lineas.length === 0 ? (
+        <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+          Sin líneas en esta sección.
+        </p>
+      ) : (
+        <div
+          role="region"
+          aria-label={titulo}
+          tabIndex={0}
+          className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <Table>
+            <caption className="sr-only">{titulo}</caption>
+            <TableHeader className="bg-muted">
+              <TableRow className="hover:bg-transparent">
+                {conRealizada ? (
+                  <TableHead className="h-9 px-3 text-xs font-semibold">Realizada</TableHead>
+                ) : null}
+                <TableHead className="h-9 px-3 text-xs font-semibold">Descripción</TableHead>
+                <TableHead className="h-9 px-3 text-xs font-semibold">Unidad</TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Cantidad
+                </TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Costo unit.
+                </TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Precio unit.
+                </TableHead>
+                <TableHead className="h-9 px-3 text-xs font-semibold">Cobrable</TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Costo USD
+                </TableHead>
+                <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                  Ingreso USD
+                </TableHead>
+                {editable ? <TableHead className="h-9 px-3 text-xs font-semibold" /> : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {lineas.map((linea) => {
+                const noRealizada = linea.realizada === false;
+                const tachado = noRealizada ? 'text-muted-foreground line-through' : '';
+                return (
+                  <TableRow
+                    key={linea.id}
+                    data-realizada={noRealizada ? 'no' : 'si'}
+                    className="hover:bg-accent/60"
+                  >
+                    {conRealizada ? (
+                      <TableCell className="px-3">
+                        {puedeMarcar ? (
+                          <input
+                            type="checkbox"
+                            className="size-4 accent-primary"
+                            checked={!noRealizada}
+                            disabled={marcando !== null}
+                            aria-label={`Realizada: ${linea.descripcion}`}
+                            onChange={(evento) => onMarcar(linea, evento.target.checked)}
+                          />
+                        ) : noRealizada ? (
+                          <span className="text-xs text-muted-foreground">No</span>
+                        ) : (
+                          <span className="text-xs">Sí</span>
+                        )}
+                      </TableCell>
+                    ) : null}
+                    <TableCell className="px-3">
+                      <span className={tachado}>{linea.descripcion}</span>
+                      {noRealizada ? <span className="sr-only"> (no realizada)</span> : null}
+                      <OrigenBadge origen={linea.origen} />
+                    </TableCell>
+                    <TableCell className={cn('px-3 text-muted-foreground', tachado)}>
+                      {linea.unidad || '—'}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right', tachado)}>
+                      {formatearCantidad(linea.cantidad)}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
+                      {formatearDinero(linea.costoUnitario, linea.moneda)}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
+                      {formatearDinero(linea.precioUnitario, linea.moneda)}
+                    </TableCell>
+                    <TableCell className="px-3">
+                      {linea.cobrable ? (
+                        <Badge variant="outline">Sí</Badge>
+                      ) : (
+                        <Badge variant="secondary">No</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
+                      {formatearMonto(linea.costoUsd)}
+                    </TableCell>
+                    <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
+                      {formatearMonto(linea.ingresoUsd)}
+                    </TableCell>
+                    {editable ? (
+                      <TableCell className="px-3 text-right whitespace-nowrap">
+                        <Button variant="ghost" size="sm" onClick={() => onEditar(linea)}>
+                          Editar
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => onQuitar(linea)}
+                        >
+                          Quitar
+                        </Button>
+                      </TableCell>
+                    ) : null}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ───────────── Panel de totales ─────────────
+
+function FilaTotal({
+  etiqueta,
+  valor,
+  fuerte,
+}: {
+  etiqueta: string;
+  valor: string;
+  fuerte?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className={fuerte ? 'font-medium' : 'text-muted-foreground'}>{etiqueta}</span>
+      <span
+        className={cn('cifras text-right whitespace-nowrap', fuerte && 'text-base font-semibold')}
+      >
+        {formatearDinero(valor, 'USD')}
+      </span>
+    </div>
+  );
+}
+
+function PanelTotales({ version }: { version: Version }) {
+  const conNoRealizadas = version.lineas.some((l) => l.realizada === false);
+  return (
+    <Card className="gap-4 py-4">
+      <CardHeader className="px-4">
+        <CardTitle className="text-base">Totales (USD)</CardTitle>
+        <CardDescription>
+          Los calcula el servidor. No se recalculan en pantalla
+          {conNoRealizadas ? '; las partidas no realizadas no suman.' : '.'}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2 px-4 text-sm">
+        <FilaTotal etiqueta="Ingreso" valor={version.ingresoUsd} />
+        <FilaTotal etiqueta="Costo" valor={version.costoUsd} />
+        <FilaTotal etiqueta="Margen" valor={version.margenUsd} />
+        <FilaTotal etiqueta="IGV" valor={version.igvUsd} />
+        <Separator />
+        <FilaTotal etiqueta="Total" valor={version.totalUsd} fuerte />
+        <Separator />
+        <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <dt>Tipo de cambio</dt>
+          <dd className="cifras text-right text-foreground">{version.tipoCambio}</dd>
+          <dt>Factor de rentabilidad</dt>
+          <dd className="cifras text-right text-foreground">{version.factorRentabilidad}</dd>
+          <dt>Recargo</dt>
+          <dd className="cifras text-right text-foreground">{version.recargoPorcentaje}%</dd>
+          <dt>IGV</dt>
+          <dd className="cifras text-right text-foreground">{version.igvPorcentaje}%</dd>
+          <dt>Fecha del T.C.</dt>
+          <dd className="text-right text-foreground">{formatearFecha(version.fechaTipoCambio)}</dd>
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ───────────── Editor (versiones abiertas) y lectura (cerradas) ─────────────
+
+function EditorVersion({
+  servicio,
+  version,
+  editable,
+}: {
+  servicio: Servicio;
+  version: Version;
+  editable: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [alta, setAlta] = useState<Seccion | null>(null);
+  const [edicion, setEdicion] = useState<Linea | null>(null);
+  const [quitar, setQuitar] = useState<Linea | null>(null);
+  const [quitando, setQuitando] = useState(false);
+  const [cerrar, setCerrar] = useState(false);
+  const [enviar, setEnviar] = useState(false);
+  const [marcando, setMarcando] = useState<number | null>(null);
+
+  const actualizacion = ESTADOS_ACTUALIZACION.includes(version.estado);
+  const puedeMarcar = editable && actualizacion;
+  const conRealizada = actualizacion || version.lineas.some((l) => l.realizada === false);
+
+  const partidas = useQuery({
+    queryKey: ['partidas', { activo: true }],
+    queryFn: () => api.get<PartidaOpcion[]>('/partidas', { query: { activo: true } }),
+    enabled: editable,
+    staleTime: 60_000,
+  });
+
+  const materiales = useQuery({
+    queryKey: ['materiales', { activo: true }],
+    queryFn: () => api.get<MaterialOpcion[]>('/materiales', { query: { activo: true } }),
+    enabled: editable,
+    staleTime: 60_000,
+  });
+
+  const perfiles = useQuery({
+    queryKey: ['perfiles-mano-obra', { activo: true }],
+    queryFn: () => api.get<PerfilOpcion[]>('/perfiles-mano-obra', { query: { activo: true } }),
+    enabled: editable,
+    staleTime: 60_000,
+  });
+
+  async function actualizar(nueva: Version) {
+    guardarVersionEnCache(queryClient, servicio.id, nueva);
+    await refrescarValorizacion(queryClient, servicio.id);
+  }
+
+  async function confirmarQuitar() {
+    if (!quitar) return;
+    setQuitando(true);
+    try {
+      const nueva = await api.post<Version>(
+        `/valorizaciones/${version.id}/lineas/${quitar.id}/quitar`,
+      );
+      toast.success('Línea quitada');
+      setQuitar(null);
+      await actualizar(nueva);
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+    } finally {
+      setQuitando(false);
+    }
+  }
+
+  async function marcar(linea: Linea, realizada: boolean) {
+    setMarcando(linea.id);
+    try {
+      const nueva = await accionesValorizacion.marcarRealizada(version.id, linea.id, realizada);
+      toast.success(
+        realizada ? 'Partida marcada como realizada' : 'Partida marcada como no realizada',
+      );
+      await actualizar(nueva);
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+    } finally {
+      setMarcando(null);
+    }
+  }
+
+  const porSeccion = new Map<Seccion, Linea[]>();
+  for (const seccion of ORDEN_SECCIONES) porSeccion.set(seccion, []);
+  for (const linea of version.lineas) porSeccion.get(linea.seccion)?.push(linea);
+
+  // `minmax(0,1fr)`: con `1fr` la columna crece hasta el ancho de la tabla más ancha y empuja el
+  // panel de totales fuera de la pantalla; así cada tabla desplaza dentro de su propia región.
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="flex min-w-0 flex-col gap-8">
+        {ORDEN_SECCIONES.map((seccion) => (
+          <SeccionPanel
+            key={seccion}
+            seccion={seccion}
+            lineas={porSeccion.get(seccion) ?? []}
+            editable={editable}
+            conRealizada={conRealizada}
+            puedeMarcar={puedeMarcar}
+            marcando={marcando}
+            onMarcar={(linea, realizada) => void marcar(linea, realizada)}
+            onAgregar={() => setAlta(seccion)}
+            onEditar={(linea) => setEdicion(linea)}
+            onQuitar={(linea) => setQuitar(linea)}
+          >
+            {editable && seccion === 'ACTIVIDAD_SECUNDARIA' ? (
+              <PanelSugerencias servicioId={servicio.id} versionId={version.id} />
+            ) : null}
+          </SeccionPanel>
+        ))}
+      </div>
+
+      <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:self-start">
+        <PanelTotales version={version} />
+        {editable && version.estado === 'BORRADOR' ? (
+          <Button onClick={() => setCerrar(true)} disabled={version.lineas.length === 0}>
+            Cerrar como preliminar
+          </Button>
+        ) : null}
+        {editable && actualizacion ? (
+          <Button onClick={() => setEnviar(true)} disabled={version.lineas.length === 0}>
+            <SendIcon aria-hidden="true" />
+            Enviar a validación
+          </Button>
+        ) : null}
+        <BotonesDescarga version={version} ot={servicio.ot} />
+      </aside>
+
+      {alta ? (
+        <DialogoLinea
+          versionId={version.id}
+          servicioId={servicio.id}
+          seccion={alta}
+          linea={null}
+          partidas={partidas.data ?? []}
+          materiales={materiales.data ?? []}
+          perfiles={perfiles.data ?? []}
+          onCerrar={() => setAlta(null)}
+        />
+      ) : null}
+
+      {edicion ? (
+        <DialogoLinea
+          versionId={version.id}
+          servicioId={servicio.id}
+          seccion={edicion.seccion}
+          linea={edicion}
+          partidas={partidas.data ?? []}
+          materiales={materiales.data ?? []}
+          perfiles={perfiles.data ?? []}
+          onCerrar={() => setEdicion(null)}
+        />
+      ) : null}
+
+      <Dialog
+        open={quitar !== null}
+        onOpenChange={(abierto) => (abierto || quitando ? undefined : setQuitar(null))}
+      >
+        <DialogContent role="alertdialog" showCloseButton={false} className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Quitar línea</DialogTitle>
+            <DialogDescription>
+              {quitar
+                ? `Se quitará «${quitar.descripcion}» de la versión ${version.numero}. Queda en la bitácora.`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={quitando} onClick={() => setQuitar(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={quitando}
+              onClick={() => void confirmarQuitar()}
+            >
+              {quitando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
+              Quitar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {cerrar ? (
+        <DialogoCerrar
+          versionId={version.id}
+          servicioId={servicio.id}
+          onCerrado={() => setCerrar(false)}
+          onAbiertoChange={(abierto) => (abierto ? undefined : setCerrar(false))}
+        />
+      ) : null}
+
+      {enviar ? (
+        <DialogoEnviarValidacion
+          servicioId={servicio.id}
+          version={version}
+          onCerrar={() => setEnviar(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// ───────────── Selector de versión ─────────────
+
+function SelectorVersion({
+  versiones,
+  valor,
+  onCambiar,
+}: {
+  versiones: ResumenVersion[];
+  valor: number;
+  onCambiar: (id: number) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <label htmlFor="prevalorizacion-version" className="text-sm text-muted-foreground">
+        Versión
+      </label>
+      <Select value={String(valor)} onValueChange={(v) => onCambiar(Number(v))}>
+        <SelectTrigger id="prevalorizacion-version" size="sm" className="w-52">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {versiones.map((version) => (
+            <SelectItem key={version.id} value={String(version.id)}>
+              v{version.numero} · {ETIQUETA_ESTADO_VERSION[version.estado]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+// ───────────── Página ─────────────
+
+export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
+  const { usuario } = useAuth();
+  const operar = puedeOperar(usuario?.rol);
+  const queryClient = useQueryClient();
+  const [iniciando, setIniciando] = useState(false);
+  const [vista, setVista] = useState<number | null>(null);
+
+  const servicio = useQuery({
+    queryKey: ['servicio', servicioId],
+    queryFn: () => api.get<Servicio>(`/servicios/${servicioId}`),
+    enabled: Number.isFinite(servicioId),
+  });
+
+  const version = useValorizacion(servicioId);
+  const actual = version.data ?? null;
+  const verOtra = vista !== null && actual !== null && vista !== actual.id;
+  const otra = useVersionValorizacion(servicioId, verOtra ? vista : null);
+
+  async function iniciar() {
+    setIniciando(true);
+    try {
+      const nueva = await api.post<Version>(`/servicios/${servicioId}/valorizacion`, {});
+      queryClient.setQueryData(claveValorizacion(servicioId), nueva);
+      toast.success('Prevalorización iniciada');
+      await refrescarValorizacion(queryClient, servicioId);
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+    } finally {
+      setIniciando(false);
+    }
+  }
+
+  const datos = servicio.data;
+  const v: Version | null = verOtra ? (otra.data ?? null) : actual;
+  const editable =
+    operar && !verOtra && actual !== null && ESTADOS_EDITABLES.includes(actual.estado);
+  const actualizacion = v !== null && ESTADOS_ACTUALIZACION.includes(v.estado);
+  const versiones = actual?.versiones ?? [];
+
+  return (
+    <>
+      <PageHeader
+        titulo={datos ? `Prevalorización · OT ${datos.ot}` : 'Prevalorización'}
+        descripcion={
+          <>
+            Ficha de prevalorización y versiones de actualización del servicio.{' '}
+            <Link to="/servicios" className="underline underline-offset-2 hover:text-foreground">
+              Volver a la bolsa
+            </Link>
+            {actual ? (
+              <>
+                {' · '}
+                <Link
+                  to="/servicios/$servicioId"
+                  params={{ servicioId: String(servicioId) }}
+                  search={{ pestana: 'valorizacion' }}
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  Ver valorización
+                </Link>
+              </>
+            ) : null}
+          </>
+        }
+        acciones={
+          v ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {versiones.length > 1 && actual ? (
+                <SelectorVersion
+                  versiones={versiones}
+                  valor={v.id}
+                  onCambiar={(id) => setVista(id === actual.id ? null : id)}
+                />
+              ) : (
+                <span className="text-sm font-medium">Versión {v.numero}</span>
+              )}
+              <EstadoVersionBadge estado={v.estado} />
+              {v.numeroCotizacion ? (
+                <Badge variant="outline" className="cifras">
+                  {v.numeroCotizacion}
+                </Badge>
+              ) : null}
+            </div>
+          ) : null
+        }
+      />
+
+      {servicio.isLoading ? (
+        <div className="h-40 animate-pulse rounded-md bg-muted" />
+      ) : servicio.isError ? (
+        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          {mensajeDeError(servicio.error)}
+        </div>
+      ) : datos ? (
+        <div className="flex flex-col gap-6">
+          <Card className="gap-0 py-4">
+            <CardContent className="grid grid-cols-2 gap-3 px-4 sm:grid-cols-3 lg:grid-cols-4">
+              <Dato etiqueta="OT" valor={datos.ot} />
+              <Dato etiqueta="Código de acta" valor={datos.codigoActa} />
+              <Dato
+                etiqueta="Instalación"
+                valor={`${datos.instalacion.numero} · ${datos.instalacion.razonSocial}`}
+              />
+              <Dato
+                etiqueta="Actividad"
+                valor={`${datos.actividad.codigo} · ${datos.actividad.nombre}`}
+              />
+              <Dato etiqueta="Base" valor={datos.base.nombre} />
+              <Dato
+                etiqueta="Tanque"
+                valor={
+                  datos.tanque ? `${datos.tanque.serie} · ${datos.tanque.capacidadGal} gal` : null
+                }
+              />
+              <Dato etiqueta="Fecha límite" valor={formatearFecha(datos.fechaLimite)} />
+            </CardContent>
+          </Card>
+
+          {version.isLoading || (verOtra && otra.isLoading) ? (
+            <div className="h-40 animate-pulse rounded-md bg-muted" />
+          ) : version.isError ? (
+            <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+              {mensajeDeError(version.error)}
+            </div>
+          ) : verOtra && otra.isError ? (
+            <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+              {mensajeDeError(otra.error)}
+            </div>
+          ) : v === null ? (
+            <Card className="items-center gap-3 py-10 text-center">
+              <CardContent className="flex flex-col items-center gap-3">
+                <p className="font-medium">Este servicio aún no tiene prevalorización.</p>
+                <p className="max-w-[50ch] text-sm text-muted-foreground">
+                  Inicia la ficha para capturar suministros, mano de obra, actividades secundarias,
+                  grúa y otros adicionales. El servidor toma el tipo de cambio y el factor del día.
+                </p>
+                {operar ? (
+                  <Button
+                    onClick={() => void iniciar()}
+                    disabled={iniciando || datos.anuladoEn !== null}
+                  >
+                    {iniciando ? (
+                      <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <PlusIcon aria-hidden="true" />
+                    )}
+                    Iniciar prevalorización
+                  </Button>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Pide a un rol de operación que inicie la prevalorización.
+                  </p>
+                )}
+                {datos.anuladoEn !== null ? (
+                  <p className="text-sm text-error">El servicio está anulado.</p>
+                ) : null}
+              </CardContent>
+            </Card>
+          ) : (
+            <>
+              {verOtra ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted px-4 py-3 text-sm">
+                  <p>
+                    Estás viendo la versión {v.numero} («{ETIQUETA_ESTADO_VERSION[v.estado]}»). Es
+                    de solo lectura.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => setVista(null)}>
+                    Volver a la versión actual
+                  </Button>
+                </div>
+              ) : !editable && v.estado !== 'BORRADOR' ? (
+                <div className="rounded-md border bg-muted px-4 py-3 text-sm">
+                  Versión {v.numero} en «{ETIQUETA_ESTADO_VERSION[v.estado]}»
+                  {v.numeroCotizacion ? ` · cotización ${v.numeroCotizacion}` : ''}
+                  {v.cerradoEn ? ` · cerrada el ${formatearFechaHora(v.cerradoEn)}` : ''}. Es de
+                  solo lectura.
+                  {v.estado === 'PRELIMINAR' || v.estado === 'FINAL'
+                    ? ' Para cambiarla, abre una versión nueva desde la pestaña Valorización.'
+                    : ''}
+                </div>
+              ) : null}
+              {editable && actualizacion ? (
+                <div role="status" className="rounded-md bg-info-fondo px-4 py-3 text-sm text-info">
+                  Versión {v.numero} de actualización: marca cada partida como realizada o no
+                  realizada. Las no realizadas se ven tachadas y no suman. Las líneas nuevas entran
+                  como ajuste.
+                </div>
+              ) : null}
+              {v.estado === 'OBSERVADA' && v.comentario ? (
+                <div
+                  role="status"
+                  className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error"
+                >
+                  <p className="font-medium">Observación de Coordinación</p>
+                  <p className="break-words whitespace-pre-line">{v.comentario}</p>
+                </div>
+              ) : null}
+              <EditorVersion key={v.id} servicio={datos} version={v} editable={editable} />
+            </>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}

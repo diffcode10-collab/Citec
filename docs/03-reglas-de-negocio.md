@@ -50,7 +50,7 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
 - «domingo» / «feriado»: +50 %
 - otro texto: sin recargo
 
-> Hay que conciliar esto con el Informe Rev. 4, donde el «escenario» es una variante de alcance (E1, E2, E3). Propuesta: modelar dos conceptos, **escenario de alcance** y **condición horaria** (recargo).
+> **Resuelto en la segunda reunión (26/11/2026):** los escenarios de alcance (E1, E2, E3) del Informe Rev. 4 **se descartan**. El flujo es N.° de instalación → actividad principal → código de acta → actividades secundarias (de la «ayuda memoria» por actividad y capacidad). El «escenario» queda solo como **condición horaria**, con recargos **configurables** por Gerencia y Coordinación.
 
 ## 4. Prevalorización y valorización
 

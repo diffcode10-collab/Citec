@@ -1,0 +1,264 @@
+import { createMemoryHistory } from '@tanstack/react-router';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { App } from '@/App';
+import { crearQueryClient } from '@/lib/query';
+import { crearRouter } from '@/router';
+import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
+
+// Valores ficticios.
+const SERVICIO = {
+  id: 10,
+  ot: '50000001',
+  baseId: 1,
+  codigoActa: '60000001-MPV-INT-CTL-50000001',
+  estado: 'REPROGRAMADO',
+  fechaAsignacion: '2026-03-01T00:00:00.000Z',
+  fechaLimite: '2099-12-31T00:00:00.000Z',
+  requiereHomologacion: true,
+  estadoHomologacion: 'EN_TRAMITE',
+  reprogramaciones: 1,
+  cuadrillaId: 5,
+  fechaProgramada: '2026-03-15T00:00:00.000Z',
+  anuladoEn: null,
+  instalacion: { id: 3, numero: '60000001', razonSocial: 'Cliente Ficticio S.A.' },
+  base: { id: 1, codigo: 'CTL', nombre: 'Base Central' },
+  actividad: { id: 7, codigo: 'MANT', nombre: 'Mantenimiento preventivo' },
+  tanqueId: null,
+  codigoServicioId: 21,
+  activoActaId: 31,
+  condicionHorariaId: null,
+  ingenieroSolgas: 'Ing. Ficticio',
+  indicaciones: null,
+  observaciones: null,
+  motivoAnulacion: null,
+  creadoEn: '2026-03-01T15:00:00.000Z',
+  actualizadoEn: '2026-03-05T15:00:00.000Z',
+  tanque: null,
+  codigoServicio: { id: 21, codigo: 'MPV', nombre: 'Preventivo' },
+  activoActa: { id: 31, codigo: 'INT', nombre: 'Instalación' },
+  condicionHoraria: null,
+  cuadrilla: { id: 5, codigo: 'CTL-01', nombre: null },
+  historial: [
+    {
+      id: 2,
+      tipo: 'REPROGRAMACION',
+      comentario: 'El cliente pidió otra fecha',
+      antes: { fechaProgramada: '2026-03-10' },
+      despues: { fechaProgramada: '2026-03-15' },
+      fecha: '2026-03-05T15:00:00.000Z',
+      motivo: { id: 40, codigo: 'CLI', nombre: 'Cliente no disponible' },
+      usuario: { id: 1, nombre: 'Ana Lista Demo' },
+    },
+    {
+      id: 1,
+      tipo: 'CREACION',
+      comentario: null,
+      antes: null,
+      despues: { estado: 'PENDIENTE', codigoActa: '60000001-MPV-INT-CTL-50000001' },
+      fecha: '2026-03-01T15:00:00.000Z',
+      motivo: null,
+      usuario: { id: 1, nombre: 'Ana Lista Demo' },
+    },
+  ],
+};
+
+/** Servicio sin programar: sin cuadrilla ni fecha. */
+const SERVICIO_PENDIENTE = {
+  ...SERVICIO,
+  estado: 'PENDIENTE',
+  reprogramaciones: 0,
+  cuadrillaId: null,
+  cuadrilla: null,
+  fechaProgramada: null,
+  horaProgramada: null,
+  historial: [],
+};
+
+let parches: Record<string, unknown>[] = [];
+let desprogramaciones: unknown[] = [];
+
+function abrir(
+  usuario: unknown = USUARIO_DE_PRUEBA,
+  ruta = '/servicios/10',
+  servicio: Record<string, unknown> = SERVICIO,
+) {
+  parches = [];
+  desprogramaciones = [];
+  const simulacion = simularApi({
+    'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
+    'GET /servicios/10': { status: 200, cuerpo: servicio },
+    'POST /servicios/10/desprogramar': ({ cuerpo }) => {
+      desprogramaciones.push(cuerpo);
+      return { status: 201, cuerpo: { ...servicio, estado: 'PENDIENTE' } };
+    },
+    'POST /servicios/10/reasignar': {
+      status: 409,
+      cuerpo: {
+        statusCode: 409,
+        message:
+          'Regla R1: el servicio no tiene la prevalorización cerrada (versión PRELIMINAR). ' +
+          'Ciérrala antes de iniciar o culminar el servicio',
+      },
+    },
+    'GET /catalogos/MOTIVO_REASIGNACION': {
+      status: 200,
+      cuerpo: [{ id: 41, tipo: 'MOTIVO_REASIGNACION', codigo: 'CAR', nombre: 'Carga de trabajo' }],
+    },
+    'GET /cuadrillas': {
+      status: 200,
+      cuerpo: [{ id: 5, codigo: 'CTL-01', nombre: null, baseId: 1 }],
+    },
+    'GET /catalogos/MOTIVO_REPROGRAMACION': {
+      status: 200,
+      cuerpo: [
+        { id: 40, tipo: 'MOTIVO_REPROGRAMACION', codigo: 'CLI', nombre: 'Cliente no disponible' },
+      ],
+    },
+    'POST /servicios/10/reprogramar': { status: 200, cuerpo: SERVICIO },
+    'GET /actividades': { status: 200, cuerpo: [] },
+    'GET /condiciones-horarias': { status: 200, cuerpo: [] },
+    'PATCH /servicios/10': ({ cuerpo }) => {
+      parches.push(cuerpo as Record<string, unknown>);
+      return { status: 200, cuerpo: SERVICIO };
+    },
+  });
+  const router = crearRouter({ history: createMemoryHistory({ initialEntries: [ruta] }) });
+  render(<App router={router} queryClient={crearQueryClient()} />);
+  return simulacion;
+}
+
+describe('Ficha del servicio', () => {
+  it('muestra la cabecera y el historial con motivo, usuario y la fecha anterior', async () => {
+    abrir();
+
+    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(screen.getByText('Reprogramado', { selector: 'span[data-estado]' })).toBeInTheDocument();
+
+    const historial = within(screen.getByRole('region', { name: 'Historial' }));
+    expect(historial.getByText('Reprogramación')).toBeInTheDocument();
+    expect(historial.getByText('Cliente no disponible')).toBeInTheDocument();
+    expect(historial.getByText('El cliente pidió otra fecha')).toBeInTheDocument();
+    // La fecha anterior nunca se pierde.
+    expect(historial.getByText('10/03/2026')).toBeInTheDocument();
+    expect(historial.getByText('15/03/2026')).toBeInTheDocument();
+    expect(historial.getAllByText('Ana Lista Demo')).toHaveLength(2);
+    expect(historial.getByText('Registro')).toBeInTheDocument();
+  });
+
+  it('reprogramar desde la ficha exige el motivo', async () => {
+    const simulacion = abrir();
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Reprogramar' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Reprogramar servicio' }));
+    fireEvent.change(dialogo.getByLabelText('Nueva fecha programada'), {
+      target: { value: '2099-01-20' },
+    });
+    await usuario.click(dialogo.getByRole('button', { name: 'Reprogramar' }));
+
+    expect(
+      await dialogo.findByText('Elige el motivo', { selector: '[data-slot="form-message"]' }),
+    ).toBeInTheDocument();
+    expect(dialogo.getByRole('combobox', { name: 'Motivo' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(
+      simulacion.mock.calls.filter(([url]) => String(url).endsWith('/reprogramar')),
+    ).toHaveLength(0);
+  });
+
+  it('edita solo los campos que la API deja cambiar', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
+    const dialogo = within(
+      await screen.findByRole('dialog', { name: 'Editar servicio · OT 50000001' }),
+    );
+    // La OT y la instalación se muestran fijas, no como campos.
+    expect(dialogo.queryByLabelText('OT')).not.toBeInTheDocument();
+    expect(dialogo.getByLabelText('Código de acta')).toHaveValue('60000001-MPV-INT-CTL-50000001');
+    const ingeniero = dialogo.getByLabelText('Ingeniero de Solgas');
+    await usuario.clear(ingeniero);
+    await usuario.type(ingeniero, 'Ing. Nuevo');
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(await screen.findByText('Cambios guardados')).toBeInTheDocument();
+    expect(parches).toHaveLength(1);
+    expect(parches[0]).toMatchObject({
+      codigoActa: '60000001-MPV-INT-CTL-50000001',
+      fechaLimite: '2099-12-31',
+      ingenieroSolgas: 'Ing. Nuevo',
+      requiereHomologacion: true,
+      estadoHomologacion: 'EN_TRAMITE',
+    });
+    expect(parches[0]).not.toHaveProperty('ot');
+  });
+
+  it('oculta las acciones de escritura a un rol sin permiso de operación', async () => {
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'ALMACEN' });
+
+    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reprogramar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
+  });
+
+  it('a un servicio sin cuadrilla le ofrece «Programar» (y no «Quitar programación»)', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', SERVICIO_PENDIENTE);
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Programar' }));
+    expect(screen.queryByRole('button', { name: 'Quitar programación' })).not.toBeInTheDocument();
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Programar servicio' }));
+    expect(dialogo.getByRole('combobox', { name: 'Cuadrilla' })).toBeInTheDocument();
+    expect(dialogo.getByLabelText('Día')).toHaveValue('');
+  });
+
+  it('quita la programación de un servicio programado, con motivo opcional', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+
+    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Quitar programación' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Quitar programación' }));
+    await usuario.type(dialogo.getByLabelText('Motivo'), 'Lluvia');
+    await usuario.click(dialogo.getByRole('button', { name: 'Quitar programación' }));
+
+    expect(await screen.findByText('Se quitó la programación')).toBeInTheDocument();
+    expect(desprogramaciones).toEqual([{ motivo: 'Lluvia' }]);
+  });
+
+  it('si reasignar choca con la regla R1, muestra el mensaje y el enlace a la prevalorización', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Reasignar' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Reasignar cuadrilla' }));
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Cuadrilla' }));
+    await usuario.click(await screen.findByRole('option', { name: 'CTL-01' }));
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Carga de trabajo' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Reasignar' }));
+
+    const alerta = within(await dialogo.findByRole('alert'));
+    expect(alerta.getByText(/Regla R1/)).toBeInTheDocument();
+    expect(alerta.getByRole('link', { name: 'Ir a la prevalorización' })).toHaveAttribute(
+      'href',
+      '/servicios/10/prevalorizacion',
+    );
+  });
+
+  it('abre la pestaña indicada en la dirección', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10?pestana=ejecucion');
+
+    expect(
+      await screen.findByRole('tab', { name: 'Ejecución', selected: true }),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Inicio y culminación' })).toBeInTheDocument();
+  });
+});

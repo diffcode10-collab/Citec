@@ -1,0 +1,25 @@
+# Merge a `main` → despliega producción en el VPS.
+# Pasos en deploy-comun.yml. Environment de GitHub: `produccion` (se le puede exigir
+# aprobación manual en Settings → Environments → Required reviewers).
+name: Despliegue a producción
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: despliegue-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  prod:
+    uses: ./.github/workflows/deploy-comun.yml
+    with:
+      ambiente: prod
+      environment: produccion
+    secrets: inherit

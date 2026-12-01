@@ -1,0 +1,123 @@
+import type { LinkProps } from '@tanstack/react-router';
+import {
+  ArrowLeftRightIcon,
+  BookOpenIcon,
+  Building2Icon,
+  CalendarRangeIcon,
+  ClipboardListIcon,
+  FileSpreadsheetIcon,
+  HistoryIcon,
+  HouseIcon,
+  ListChecksIcon,
+  MailIcon,
+  MessageSquareShareIcon,
+  PackageIcon,
+  PackageOpenIcon,
+  SlidersHorizontalIcon,
+  UserCogIcon,
+  UsersIcon,
+  type LucideIcon,
+} from 'lucide-react';
+import type { Rol } from '@/lib/sesion';
+
+export interface EntradaMenu {
+  titulo: string;
+  /** Debe existir en `router.tsx`: el tipo lo verifica al compilar. */
+  ruta: NonNullable<LinkProps['to']>;
+  icono: LucideIcon;
+  /**
+   * Solo se marca activa con la ruta exacta. Úsalo cuando otra entrada cuelga de esta ruta
+   * («Inicio», o «Programación» frente a «Nota diaria»): si no, se resaltan las dos.
+   */
+  exacta?: boolean;
+  /**
+   * Si se indica, solo estos roles ven la entrada y la pantalla (el router muestra un aviso
+   * a los demás). Debe coincidir con los `@Roles` de lectura de la API, que valida igual.
+   */
+  roles?: readonly Rol[];
+}
+
+export interface GrupoMenu {
+  /** Sin título: entradas principales. */
+  titulo?: string;
+  entradas: EntradaMenu[];
+}
+
+/** Coincide con ROLES_ADMIN de la API: usuarios, bitácora y notificaciones solo los leen ellos. */
+const SOLO_ADMIN: readonly Rol[] = ['GERENCIA', 'COORDINACION'];
+
+/**
+ * Menú lateral. Los maestros, parámetros y reportes los puede leer cualquier rol (la API solo
+ * restringe la edición), así que no llevan `roles`; la pantalla oculta lo que no puede editar.
+ * Para agregar una pantalla: declara la ruta en `router.tsx` y súmala aquí.
+ */
+export const MENU: GrupoMenu[] = [
+  {
+    entradas: [
+      { titulo: 'Inicio', ruta: '/', icono: HouseIcon, exacta: true },
+      { titulo: 'Servicios', ruta: '/servicios', icono: ClipboardListIcon },
+      {
+        titulo: 'Programación',
+        ruta: '/programacion',
+        icono: CalendarRangeIcon,
+        // «Nota diaria» y «Requerimiento» cuelgan de /programacion.
+        exacta: true,
+      },
+      { titulo: 'Nota diaria', ruta: '/programacion/nota', icono: MessageSquareShareIcon },
+      {
+        titulo: 'Requerimiento de materiales',
+        ruta: '/programacion/requerimiento',
+        icono: PackageOpenIcon,
+      },
+      { titulo: 'Reportes', ruta: '/reportes', icono: FileSpreadsheetIcon },
+    ],
+  },
+  {
+    titulo: 'Maestros',
+    entradas: [
+      { titulo: 'Instalaciones', ruta: '/maestros/instalaciones', icono: Building2Icon },
+      { titulo: 'Cuadrillas y personal', ruta: '/maestros/cuadrillas', icono: UsersIcon },
+      { titulo: 'Actividades y partidas', ruta: '/maestros/actividades', icono: ListChecksIcon },
+      { titulo: 'Materiales', ruta: '/maestros/materiales', icono: PackageIcon },
+      { titulo: 'Catálogos', ruta: '/maestros/catalogos', icono: BookOpenIcon },
+      { titulo: 'Parámetros', ruta: '/maestros/parametros', icono: SlidersHorizontalIcon },
+      { titulo: 'Tipo de cambio', ruta: '/maestros/tipo-de-cambio', icono: ArrowLeftRightIcon },
+    ],
+  },
+  {
+    titulo: 'Administración',
+    entradas: [
+      { titulo: 'Usuarios', ruta: '/admin/usuarios', icono: UserCogIcon, roles: SOLO_ADMIN },
+      { titulo: 'Bitácora', ruta: '/admin/bitacora', icono: HistoryIcon, roles: SOLO_ADMIN },
+      {
+        titulo: 'Notificaciones',
+        ruta: '/admin/notificaciones',
+        icono: MailIcon,
+        roles: SOLO_ADMIN,
+      },
+    ],
+  },
+];
+
+/** Menú visible para un rol: quita las entradas restringidas y los grupos que quedan vacíos. */
+export function menuPara(rol: Rol): GrupoMenu[] {
+  return MENU.map((grupo) => ({
+    ...grupo,
+    entradas: grupo.entradas.filter((entrada) => !entrada.roles || entrada.roles.includes(rol)),
+  })).filter((grupo) => grupo.entradas.length > 0);
+}
+
+/** Roles que pueden abrir una ruta del menú; `undefined` si cualquier rol con sesión puede. */
+export function rolesDeRuta(ruta: string): readonly Rol[] | undefined {
+  for (const grupo of MENU) {
+    const entrada = grupo.entradas.find((e) => e.ruta === ruta);
+    if (entrada) return entrada.roles;
+  }
+  return undefined;
+}
+
+/** `true` si el rol puede abrir la ruta (según las restricciones del menú). */
+export function rolPuedeVer(rol: Rol, ruta: string): boolean {
+  const roles = rolesDeRuta(ruta);
+  return !roles || roles.includes(rol);
+}

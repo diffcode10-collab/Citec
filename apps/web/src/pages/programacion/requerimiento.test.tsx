@@ -1,0 +1,138 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+} from '@tanstack/react-router';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { App } from '@/App';
+import { crearQueryClient } from '@/lib/query';
+import type { RouterApp } from '@/router';
+import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
+import { PaginaRequerimientoMateriales } from './requerimiento';
+
+// Valores ficticios.
+const RESULTADO = {
+  desde: '2026-11-23',
+  hasta: '2026-11-29',
+  baseId: null,
+  totalServicios: 3,
+  serviciosSinValorizacion: 1,
+  items: [
+    {
+      materialId: 1,
+      codigo: 'MAT-001',
+      descripcion: 'Manguera ficticia 1/2"',
+      unidad: 'M',
+      cantidadTotal: '1250.5',
+      servicios: [
+        {
+          servicioId: 10,
+          ot: '50000001',
+          instalacion: '60000001',
+          base: 'CTL',
+          fechaProgramada: '2026-11-24',
+          versionNumero: 1,
+          cantidad: '1000',
+        },
+        {
+          servicioId: 11,
+          ot: '50000002',
+          instalacion: '60000002',
+          base: 'CTL',
+          fechaProgramada: '2026-11-25',
+          versionNumero: 2,
+          cantidad: '250.5',
+        },
+      ],
+    },
+    {
+      materialId: null,
+      codigo: null,
+      descripcion: 'Válvula ficticia',
+      unidad: 'UND',
+      cantidadTotal: '2',
+      servicios: [
+        {
+          servicioId: 11,
+          ot: '50000002',
+          instalacion: '60000002',
+          base: 'CTL',
+          fechaProgramada: '2026-11-25',
+          versionNumero: 2,
+          cantidad: '2',
+        },
+      ],
+    },
+  ],
+};
+
+/** Router mínimo: la ruta de la página aún no está en el menú. */
+function abrir() {
+  const simulacion = simularApi({
+    'POST /auth/refresh': {
+      status: 200,
+      cuerpo: { accessToken: 'token', usuario: USUARIO_DE_PRUEBA },
+    },
+    'GET /bases': { status: 200, cuerpo: [{ id: 1, codigo: 'CTL', nombre: 'Base Central' }] },
+    'GET /requerimiento-materiales': { status: 200, cuerpo: RESULTADO },
+  });
+  const raiz = createRootRoute({ component: Outlet });
+  const router = createRouter({
+    routeTree: raiz.addChildren([
+      createRoute({
+        getParentRoute: () => raiz,
+        path: '/programacion/requerimiento',
+        component: PaginaRequerimientoMateriales,
+      }),
+      createRoute({ getParentRoute: () => raiz, path: '/servicios/$servicioId' }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/programacion/requerimiento'] }),
+  });
+  render(<App router={router as unknown as RouterApp} queryClient={crearQueryClient()} />);
+  return simulacion;
+}
+
+describe('Requerimiento de materiales', () => {
+  it('muestra las cantidades agrupadas por material y el aviso de servicios sin valorizar', async () => {
+    const simulacion = abrir();
+    const usuario = userEvent.setup();
+
+    const tabla = within(
+      await screen.findByRole('table', { name: 'Materiales requeridos, agrupados por material' }),
+    );
+    expect(tabla.getByText('Manguera ficticia 1/2"')).toBeInTheDocument();
+    expect(tabla.getByText('1,250.5')).toBeInTheDocument();
+    expect(tabla.getByText('Válvula ficticia')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 servicio sin valorización');
+
+    // La consulta sale con la semana actual (lunes a domingo).
+    const url = new URL(
+      String(simulacion.mock.calls.find(([u]) => String(u).includes('/requerimiento'))?.[0]),
+      'http://x',
+    );
+    const desde = new Date(`${url.searchParams.get('desde')}T00:00:00Z`);
+    const hasta = new Date(`${url.searchParams.get('hasta')}T00:00:00Z`);
+    expect(desde.getUTCDay()).toBe(1);
+    expect((hasta.getTime() - desde.getTime()) / 86_400_000).toBe(6);
+    expect(url.searchParams.has('baseId')).toBe(false);
+
+    // El detalle por servicio se despliega en la fila.
+    const alternar = tabla.getByRole('button', { name: /servicios de Manguera/ });
+    expect(alternar).toHaveAttribute('aria-expanded', 'false');
+    await usuario.click(alternar);
+    expect(alternar).toHaveAttribute('aria-expanded', 'true');
+    const detalle = within(
+      tabla.getByRole('table', { name: 'Servicios que requieren Manguera ficticia 1/2"' }),
+    );
+    expect(detalle.getByRole('link', { name: '50000001' })).toHaveAttribute(
+      'href',
+      '/servicios/10',
+    );
+    expect(detalle.getByText('1,000')).toBeInTheDocument();
+    expect(detalle.getByText('250.5')).toBeInTheDocument();
+  });
+});

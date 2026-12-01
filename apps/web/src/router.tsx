@@ -1,0 +1,190 @@
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  redirect,
+  type RouterHistory,
+} from '@tanstack/react-router';
+import type { ReactNode } from 'react';
+import { AppShell } from '@/layouts/app-shell';
+import { useAuth } from '@/lib/auth';
+import { debeCambiarClave, obtenerSesion } from '@/lib/sesion';
+import { rolPuedeVer } from '@/navegacion';
+import { AccesoRestringido, PaginaCuenta } from '@/pages/cuenta';
+import { PaginaLogin } from '@/pages/login';
+import { PaginaBitacora } from '@/pages/admin/bitacora';
+import { PaginaNotificaciones } from '@/pages/admin/notificaciones';
+import { PaginaUsuarios } from '@/pages/admin/usuarios';
+import { PaginaActividades } from '@/pages/maestros/actividades';
+import { PaginaCatalogos } from '@/pages/maestros/catalogos';
+import { PaginaCuadrillas } from '@/pages/maestros/cuadrillas';
+import { PaginaInstalaciones } from '@/pages/maestros/instalaciones';
+import { PaginaMateriales } from '@/pages/maestros/materiales';
+import { PaginaParametros } from '@/pages/maestros/parametros';
+import { PaginaTipoCambio } from '@/pages/maestros/tipo-de-cambio';
+import { PaginaInicio } from '@/pages/inicio';
+import { NoEncontrada } from '@/pages/no-encontrada';
+import { PaginaProgramacion } from '@/pages/programacion/gantt';
+import { PaginaNotaDiaria } from '@/pages/programacion/nota';
+import { PaginaRequerimientoMateriales } from '@/pages/programacion/requerimiento';
+import { PaginaReportes } from '@/pages/reportes';
+import { PaginaBolsa } from '@/pages/servicios/bolsa';
+import { PaginaFichaServicio, PESTANAS_FICHA, type PestanaFicha } from '@/pages/servicios/ficha';
+import { PaginaPrevalorizacion } from '@/pages/servicios/prevalorizacion';
+
+const rutaRaiz = createRootRoute({ component: Outlet, notFoundComponent: NoEncontrada });
+
+const rutaLogin = createRoute({
+  getParentRoute: () => rutaRaiz,
+  path: '/login',
+  validateSearch: (busqueda: Record<string, unknown>): { redirect?: string } =>
+    typeof busqueda.redirect === 'string' ? { redirect: busqueda.redirect } : {},
+  beforeLoad: () => {
+    if (obtenerSesion().usuario) throw redirect({ to: '/' });
+  },
+  component: function RutaLogin() {
+    const { redirect: destino } = rutaLogin.useSearch();
+    return <PaginaLogin destino={destino} />;
+  },
+});
+
+/**
+ * Todo lo que cuelga de aquí exige sesión: sin ella se va a `/login` y luego se vuelve.
+ * Si el usuario debe cambiar su clave (nuevo, restablecida o admin inicial), solo puede
+ * estar en `/cuenta`; cualquier otra ruta lo lleva allí y, tras cambiarla, vuelve.
+ */
+const rutaApp = createRoute({
+  getParentRoute: () => rutaRaiz,
+  id: 'app',
+  beforeLoad: ({ location }) => {
+    const { usuario } = obtenerSesion();
+    if (!usuario) {
+      throw redirect({
+        to: '/login',
+        search: location.href === '/' ? {} : { redirect: location.href },
+      });
+    }
+    if (debeCambiarClave(usuario) && location.pathname !== '/cuenta') {
+      throw redirect({
+        to: '/cuenta',
+        search: location.href === '/' ? {} : { redirect: location.href },
+      });
+    }
+  },
+  component: AppShell,
+});
+
+/**
+ * Ruta con una pantalla real. Si el menú la restringe a ciertos roles (`roles` en
+ * `navegacion.ts`), quien entre por URL sin permiso ve un aviso en vez del 403 de la API.
+ */
+function pantalla<TRuta extends string>(path: TRuta, Componente: () => ReactNode) {
+  return createRoute({
+    getParentRoute: () => rutaApp,
+    path,
+    component: function PantallaConPermiso() {
+      const { usuario } = useAuth();
+      if (usuario && !rolPuedeVer(usuario.rol, path)) return <AccesoRestringido />;
+      return <Componente />;
+    },
+  });
+}
+
+/** «Mi cuenta»: datos del usuario y cambio de contraseña (obligatorio si `debeCambiarClave`). */
+const rutaCuenta = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/cuenta',
+  validateSearch: (busqueda: Record<string, unknown>): { redirect?: string } =>
+    typeof busqueda.redirect === 'string' ? { redirect: busqueda.redirect } : {},
+  component: function RutaCuenta() {
+    const { redirect: destino } = rutaCuenta.useSearch();
+    return <PaginaCuenta destino={destino} />;
+  },
+});
+
+/**
+ * Ficha de prevalorización de un servicio concreto. El id viaja en la ruta
+ * (`/servicios/123/prevalorizacion`); se llega desde la bolsa, no desde el menú.
+ */
+const rutaPrevalorizacion = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/servicios/$servicioId/prevalorizacion',
+  component: function RutaPrevalorizacion() {
+    const { servicioId } = rutaPrevalorizacion.useParams();
+    return <PaginaPrevalorizacion servicioId={Number(servicioId)} />;
+  },
+});
+
+/**
+ * Ficha de un servicio (`/servicios/123`). La pestaña viaja en la búsqueda
+ * (`?pestana=ejecucion`) para poder enlazarla; sin ella se abre «Resumen».
+ */
+const rutaFichaServicio = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/servicios/$servicioId',
+  validateSearch: (busqueda: Record<string, unknown>): { pestana?: PestanaFicha } =>
+    PESTANAS_FICHA.includes(busqueda.pestana as PestanaFicha) && busqueda.pestana !== 'resumen'
+      ? { pestana: busqueda.pestana as PestanaFicha }
+      : {},
+  component: function RutaFichaServicio() {
+    const { servicioId } = rutaFichaServicio.useParams();
+    const { pestana } = rutaFichaServicio.useSearch();
+    const navigate = rutaFichaServicio.useNavigate();
+    return (
+      <PaginaFichaServicio
+        servicioId={Number(servicioId)}
+        pestana={pestana ?? 'resumen'}
+        onPestana={(nueva) =>
+          void navigate({
+            search: nueva === 'resumen' ? {} : { pestana: nueva },
+            replace: true,
+          })
+        }
+      />
+    );
+  },
+});
+
+const arbolDeRutas = rutaRaiz.addChildren([
+  rutaLogin,
+  rutaApp.addChildren([
+    pantalla('/', PaginaInicio),
+    rutaCuenta,
+    pantalla('/servicios', PaginaBolsa),
+    // Parte del flujo de servicios: no tienen entrada propia en el menú.
+    rutaFichaServicio,
+    rutaPrevalorizacion,
+    pantalla('/programacion', PaginaProgramacion),
+    pantalla('/programacion/nota', PaginaNotaDiaria),
+    pantalla('/programacion/requerimiento', PaginaRequerimientoMateriales),
+    pantalla('/reportes', PaginaReportes),
+    pantalla('/maestros/instalaciones', PaginaInstalaciones),
+    pantalla('/maestros/cuadrillas', PaginaCuadrillas),
+    pantalla('/maestros/actividades', PaginaActividades),
+    pantalla('/maestros/materiales', PaginaMateriales),
+    pantalla('/maestros/catalogos', PaginaCatalogos),
+    pantalla('/maestros/parametros', PaginaParametros),
+    pantalla('/maestros/tipo-de-cambio', PaginaTipoCambio),
+    pantalla('/admin/usuarios', PaginaUsuarios),
+    pantalla('/admin/bitacora', PaginaBitacora),
+    pantalla('/admin/notificaciones', PaginaNotificaciones),
+  ]),
+]);
+
+export function crearRouter(opciones: { history?: RouterHistory } = {}) {
+  return createRouter({
+    routeTree: arbolDeRutas,
+    history: opciones.history,
+    defaultPreload: 'intent',
+    scrollRestoration: true,
+  });
+}
+
+export type RouterApp = ReturnType<typeof crearRouter>;
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: RouterApp;
+  }
+}

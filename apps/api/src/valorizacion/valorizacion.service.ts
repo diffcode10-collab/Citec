@@ -1,0 +1,1447 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  calcularDiferencias,
+  calcularValorizacion,
+  precioDesdeCosto,
+  superaTolerancia,
+  type LineaEntrada,
+} from '@citec/shared';
+import { ActividadesService } from '../actividades/actividades.service.js';
+import { BitacoraService } from '../bitacora/bitacora.service.js';
+import { exigirBase, UsuarioSesion } from '../comun/sesion.js';
+import { Prisma } from '../generated/prisma/client.js';
+import {
+  EstadoValorizacion,
+  Moneda,
+  OrigenLinea,
+  SeccionLinea,
+  TipoDiferencia,
+} from '../generated/prisma/enums.js';
+import { MaterialesService } from '../materiales/materiales.service.js';
+import { ParametrosService } from '../parametros/parametros.module.js';
+import { PrismaService, Tx } from '../prisma/prisma.service.js';
+import { TarifarioService } from '../tarifario/tarifario.service.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
+import { TipoCambioService } from '../tipo-cambio/tipo-cambio.module.js';
+import {
+  AgregarLinea,
+  CerrarVersion,
+  CompararVersiones,
+  CrearVersion,
+  EditarLinea,
+  ObservarVersion,
+  RegistrarMonto,
+  ResolverSugerencias,
+  ValidarVersion,
+} from './esquemas.js';
+
+/** Normaliza cualquier decimal (Prisma, decimal.js o texto) a `Prisma.Decimal`. */
+const D = (valor: { toString(): string }) => new Prisma.Decimal(valor.toString());
+
+/** Estados en los que se pueden cambiar las líneas. */
+const ESTADOS_EDITABLES: EstadoValorizacion[] = ['BORRADOR', 'EN_ACTUALIZACION', 'OBSERVADA'];
+/** Versiones posteriores a la PRELIMINAR que aún se están trabajando. */
+const ESTADOS_ACTUALIZACION: EstadoValorizacion[] = ['EN_ACTUALIZACION', 'OBSERVADA'];
+/** Una versión «abierta» impide abrir otra. PRELIMINAR y FINAL son las cerradas. */
+const ESTADOS_ABIERTOS: EstadoValorizacion[] = [
+  'BORRADOR',
+  'EN_ACTUALIZACION',
+  'POR_VALIDAR',
+  'OBSERVADA',
+];
+const ESTADOS_CERRADOS: EstadoValorizacion[] = ['PRELIMINAR', 'FINAL'];
+
+/**
+ * Enlace trazable entre un adicional y su línea (sin cambiar el esquema): la línea con
+ * `origen = ADICIONAL` lleva la descripción «Adicional #<id>: <descripción>». Un adicional se
+ * considera incluido si alguna versión del servicio tiene una línea ADICIONAL con ese prefijo.
+ */
+const prefijoAdicional = (id: number) => `Adicional #${id}: `;
+const PATRON_ADICIONAL = /^Adicional #(\d+): /;
+
+const ETIQUETA_DIFERENCIA: Record<TipoDiferencia, string> = {
+  D1: 'Δ1 (final − preliminar)',
+  D2: 'Δ2 (presentado − final)',
+  D3: 'Δ3 (aprobado − presentado)',
+};
+
+const seleccionLinea = {
+  id: true,
+  seccion: true,
+  origen: true,
+  orden: true,
+  partidaId: true,
+  materialId: true,
+  perfilId: true,
+  tipoOtroId: true,
+  descripcion: true,
+  unidad: true,
+  cantidad: true,
+  moneda: true,
+  costoUnitario: true,
+  precioUnitario: true,
+  montoPropuesto: true,
+  cobrable: true,
+  aplicaRecargo: true,
+  realizada: true,
+  costoUsd: true,
+  ingresoUsd: true,
+} as const satisfies Prisma.LineaValorizacionSelect;
+
+type LineaLeida = Prisma.LineaValorizacionGetPayload<{ select: typeof seleccionLinea }>;
+
+const seleccionVersion = {
+  id: true,
+  servicioId: true,
+  numero: true,
+  estado: true,
+  numeroCotizacion: true,
+  tipoCambio: true,
+  fechaTipoCambio: true,
+  factorRentabilidad: true,
+  recargoPorcentaje: true,
+  igvPorcentaje: true,
+  ingresoUsd: true,
+  costoUsd: true,
+  margenUsd: true,
+  igvUsd: true,
+  totalUsd: true,
+  comentario: true,
+  creadoEn: true,
+  cerradoEn: true,
+  validadoEn: true,
+  validadoPor: { select: { id: true, nombre: true } },
+  lineas: { select: seleccionLinea, orderBy: [{ orden: 'asc' }, { id: 'asc' }] },
+} as const satisfies Prisma.VersionValorizacionSelect;
+
+const seleccionDiferencia = {
+  id: true,
+  tipo: true,
+  montoUsd: true,
+  comentario: true,
+  creadoEn: true,
+  motivo: { select: { id: true, codigo: true, nombre: true } },
+} as const satisfies Prisma.DiferenciaSelect;
+
+const seleccionSugerencia = {
+  id: true,
+  partidaId: true,
+  cantidadPropuesta: true,
+  aceptada: true,
+  cantidadAceptada: true,
+  usuarioId: true,
+  creadoEn: true,
+  resueltoEn: true,
+  partida: { select: { codigo: true, descripcion: true, unidad: true } },
+} as const satisfies Prisma.SugerenciaPartidaSelect;
+
+@Injectable()
+export class ValorizacionService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly bitacora: BitacoraService,
+    private readonly tarifario: TarifarioService,
+    private readonly materiales: MaterialesService,
+    private readonly parametros: ParametrosService,
+    private readonly tipoCambio: TipoCambioService,
+    private readonly actividades: ActividadesService,
+  ) {}
+
+  // ───────────── Consulta ─────────────
+
+  /**
+   * Última versión del servicio con el resumen de control: montos del servicio, diferencias
+   * registradas, `paraRevision` y el estado de cada versión. `null` si aún no hay versiones.
+   */
+  async actual(servicioId: number, usuario: UsuarioSesion) {
+    const servicio = await this.servicioConPermiso(this.prisma, servicioId, usuario);
+    const version = await this.prisma.versionValorizacion.findFirst({
+      where: { servicioId: servicio.id },
+      orderBy: { numero: 'desc' },
+      select: seleccionVersion,
+    });
+    if (!version) return null;
+    const [versiones, control] = await Promise.all([
+      this.prisma.versionValorizacion.findMany({
+        where: { servicioId: servicio.id },
+        orderBy: { numero: 'asc' },
+        select: {
+          id: true,
+          numero: true,
+          estado: true,
+          ingresoUsd: true,
+          totalUsd: true,
+          comentario: true,
+          creadoEn: true,
+          cerradoEn: true,
+          validadoEn: true,
+          validadoPor: { select: { id: true, nombre: true } },
+        },
+      }),
+      this.montosYDiferencias(this.prisma, servicio.id),
+    ]);
+    const { diferencias, ...montos } = control;
+    return { ...version, servicio: montos, diferencias, versiones };
+  }
+
+  async obtenerVersion(versionId: number, usuario: UsuarioSesion) {
+    const version = await this.prisma.versionValorizacion.findUnique({
+      where: { id: versionId },
+      select: { ...seleccionVersion, servicio: { select: { baseId: true } } },
+    });
+    if (!version) throw new NotFoundException('No se encontró la valorización');
+    const { servicio, ...resto } = version;
+    exigirBase(usuario, servicio.baseId);
+    return resto;
+  }
+
+  async diferencias(servicioId: number, usuario: UsuarioSesion) {
+    await this.servicioConPermiso(this.prisma, servicioId, usuario);
+    return this.prisma.diferencia.findMany({
+      where: { servicioId },
+      orderBy: { tipo: 'asc' },
+      select: seleccionDiferencia,
+    });
+  }
+
+  // ───────────── Versión (prevalorización) ─────────────
+
+  /** Abre la prevalorización (v1) en BORRADOR con el snapshot de tipo de cambio, factor, recargo e IGV. */
+  async crearVersion(servicioId: number, datos: CrearVersion, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await this.servicioConPermiso(tx, servicioId, autor);
+      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+      const previa = await tx.versionValorizacion.findFirst({
+        where: { servicioId },
+        orderBy: { numero: 'desc' },
+        select: { estado: true },
+      });
+      if (previa?.estado === 'BORRADOR') {
+        throw new ConflictException('Ya hay una versión en borrador; ciérrala antes de abrir otra');
+      }
+      if (previa) {
+        throw new ConflictException(
+          'La prevalorización ya se cerró; usa «nueva versión» para actualizar la valorización',
+        );
+      }
+
+      const fecha = datos.fechaCalculo ?? servicio.fechaAsignacion;
+      const tc = await this.tipoCambio.vigente(fecha, tx);
+      const factorRentabilidad = await this.parametros.numero('FACTOR_RENTABILIDAD', tx);
+      const igvPorcentaje = await this.parametros.numero('IGV', tx);
+      const recargoPorcentaje =
+        servicio.condicionHoraria?.recargoPorcentaje ?? new Prisma.Decimal(0);
+
+      const version = await tx.versionValorizacion.create({
+        data: {
+          servicioId,
+          numero: 1,
+          estado: 'BORRADOR',
+          tipoCambio: tc.venta,
+          fechaTipoCambio: new Date(`${tc.fechaUsada}T00:00:00.000Z`),
+          factorRentabilidad,
+          recargoPorcentaje,
+          igvPorcentaje,
+          creadoPorId: autor.id,
+        },
+        select: { id: true },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: version.id,
+          accion: 'CREAR',
+          despues: { servicioId, numero: 1, estado: 'BORRADOR' },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, version.id);
+    });
+  }
+
+  async agregarLinea(versionId: number, datos: AgregarLinea, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+      const { moneda, costoUnitario, precioUnitario, unidad } = await this.resolverPrecio(
+        tx,
+        version,
+        datos,
+      );
+      const orden = await this.siguienteOrden(tx, versionId);
+      // En la prevalorización la línea es PREVALORIZADA; en una actualización, un AJUSTE.
+      const origen: OrigenLinea =
+        version.estado === 'BORRADOR' ? OrigenLinea.PREVALORIZADA : OrigenLinea.AJUSTE;
+      const creada = await tx.lineaValorizacion.create({
+        data: {
+          versionId,
+          seccion: datos.seccion,
+          origen,
+          orden,
+          partidaId: datos.partidaId ?? null,
+          materialId: datos.materialId ?? null,
+          perfilId: datos.perfilId ?? null,
+          tipoOtroId: datos.tipoOtroId ?? null,
+          descripcion: datos.descripcion,
+          unidad,
+          cantidad: datos.cantidad,
+          moneda,
+          costoUnitario,
+          precioUnitario,
+          montoPropuesto: datos.montoPropuesto ?? null,
+          cobrable: datos.cobrable ?? true,
+          aplicaRecargo: datos.aplicaRecargo ?? datos.seccion === SeccionLinea.MANO_OBRA,
+        },
+        select: seleccionLinea,
+      });
+      await this.recalcular(tx, versionId);
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'LINEA_AGREGADA',
+          despues: creada,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, versionId);
+    });
+  }
+
+  async editarLinea(versionId: number, lineaId: number, datos: EditarLinea, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+      const antes = await this.lineaDeVersion(tx, versionId, lineaId);
+      if (antes.origen === OrigenLinea.ADICIONAL && datos.descripcion !== undefined) {
+        const prefijo = PATRON_ADICIONAL.exec(antes.descripcion)?.[0];
+        if (prefijo && !datos.descripcion.startsWith(prefijo)) {
+          throw new BadRequestException(
+            `La descripción de una línea de adicional debe conservar el prefijo «${prefijo.trim()}»`,
+          );
+        }
+      }
+      await tx.lineaValorizacion.update({
+        where: { id: lineaId },
+        data: {
+          descripcion: datos.descripcion,
+          unidad: datos.unidad,
+          cantidad: datos.cantidad,
+          costoUnitario: datos.costoUnitario,
+          precioUnitario: datos.precioUnitario,
+          moneda: datos.moneda,
+          cobrable: datos.cobrable,
+          aplicaRecargo: datos.aplicaRecargo,
+          montoPropuesto: datos.montoPropuesto,
+        },
+      });
+      await this.recalcular(tx, versionId);
+      const despues = await this.lineaDeVersion(tx, versionId, lineaId);
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'LINEA_EDITADA',
+          antes,
+          despues,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, versionId);
+    });
+  }
+
+  /**
+   * Mientras la versión está abierta (borrador o actualización), una línea aún se puede quitar:
+   * no es un registro cerrado y la versión anterior conserva su copia. Queda en la bitácora.
+   */
+  async quitarLinea(versionId: number, lineaId: number, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+      const antes = await this.lineaDeVersion(tx, versionId, lineaId);
+      await tx.lineaValorizacion.delete({ where: { id: lineaId } });
+      await this.recalcular(tx, versionId);
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'LINEA_QUITADA',
+          antes,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, versionId);
+    });
+  }
+
+  /** Cierra la prevalorización como PRELIMINAR (solo lectura) y le asigna el número de cotización. */
+  async cerrar(versionId: number, datos: CerrarVersion, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const version = await this.versionEnEstado(tx, versionId, autor, ['BORRADOR']);
+      const lineas = await tx.lineaValorizacion.count({ where: { versionId } });
+      if (lineas === 0) {
+        throw new BadRequestException('No se puede cerrar una valorización sin líneas');
+      }
+      const totales = await this.recalcular(tx, versionId);
+      const numeroCotizacion =
+        datos.numeroCotizacion ?? (await this.siguienteCotizacion(tx, version.baseCodigo));
+      await tx.versionValorizacion.update({
+        where: { id: versionId },
+        data: { estado: 'PRELIMINAR', numeroCotizacion, cerradoEn: new Date() },
+      });
+      // Monto preliminar de control del servicio (ingreso en USD sin IGV).
+      await tx.servicio.update({
+        where: { id: version.servicioId },
+        data: { montoPreliminar: totales.ingresoUsd },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'CERRAR_PRELIMINAR',
+          antes: { estado: 'BORRADOR' },
+          despues: { estado: 'PRELIMINAR', numeroCotizacion, ingresoUsd: totales.ingresoUsd },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, versionId);
+    });
+  }
+
+  // ───────────── Valorización final (REQ-031) ─────────────
+
+  /**
+   * Abre la versión siguiente en EN_ACTUALIZACION copiando las líneas (con sus valores congelados)
+   * y el snapshot de parámetros de la última versión cerrada, y agrega como líneas ADICIONAL los
+   * adicionales AUTORIZADOS y no anulados que aún no están en ninguna versión.
+   * La versión cerrada no se toca: la PRELIMINAR nunca se modifica.
+   */
+  async nuevaVersion(servicioId: number, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await this.servicioConPermiso(tx, servicioId, autor);
+      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+      const versiones = await tx.versionValorizacion.findMany({
+        where: { servicioId },
+        orderBy: { numero: 'desc' },
+        select: { id: true, numero: true, estado: true },
+      });
+      if (!versiones.some((v) => v.estado === 'PRELIMINAR')) {
+        throw new ConflictException(
+          'Primero cierra la prevalorización como PRELIMINAR; luego se abre la versión nueva',
+        );
+      }
+      const abierta = versiones.find((v) => ESTADOS_ABIERTOS.includes(v.estado));
+      if (abierta) {
+        throw new ConflictException(
+          `Ya hay una versión abierta (v${abierta.numero}, ${abierta.estado}); termínala antes de abrir otra`,
+        );
+      }
+      if (servicio.montoPresentado !== null) {
+        throw new ConflictException(
+          'El servicio ya tiene monto presentado; la valorización final no se puede reabrir',
+        );
+      }
+      const base = versiones.find((v) => ESTADOS_CERRADOS.includes(v.estado))!;
+      const origen = await tx.versionValorizacion.findUniqueOrThrow({
+        where: { id: base.id },
+        select: {
+          numeroCotizacion: true,
+          tipoCambio: true,
+          fechaTipoCambio: true,
+          factorRentabilidad: true,
+          recargoPorcentaje: true,
+          igvPorcentaje: true,
+          lineas: { select: seleccionLinea, orderBy: [{ orden: 'asc' }, { id: 'asc' }] },
+        },
+      });
+      const numero = versiones[0]!.numero + 1;
+      const version = await tx.versionValorizacion.create({
+        data: {
+          servicioId,
+          numero,
+          estado: 'EN_ACTUALIZACION',
+          numeroCotizacion: origen.numeroCotizacion,
+          tipoCambio: origen.tipoCambio,
+          fechaTipoCambio: origen.fechaTipoCambio,
+          factorRentabilidad: origen.factorRentabilidad,
+          recargoPorcentaje: origen.recargoPorcentaje,
+          igvPorcentaje: origen.igvPorcentaje,
+          creadoPorId: autor.id,
+        },
+        select: { id: true },
+      });
+
+      // Copia fiel de las líneas: mismos precios, costos y moneda (valores congelados).
+      if (origen.lineas.length > 0) {
+        await tx.lineaValorizacion.createMany({
+          data: origen.lineas.map((l, i) => ({
+            versionId: version.id,
+            seccion: l.seccion,
+            origen: l.origen,
+            orden: i,
+            partidaId: l.partidaId,
+            materialId: l.materialId,
+            perfilId: l.perfilId,
+            tipoOtroId: l.tipoOtroId,
+            descripcion: l.descripcion,
+            unidad: l.unidad,
+            cantidad: l.cantidad,
+            moneda: l.moneda,
+            costoUnitario: l.costoUnitario,
+            precioUnitario: l.precioUnitario,
+            montoPropuesto: l.montoPropuesto,
+            cobrable: l.cobrable,
+            aplicaRecargo: l.aplicaRecargo,
+            realizada: l.realizada,
+            costoUsd: l.costoUsd,
+            ingresoUsd: l.ingresoUsd,
+          })),
+        });
+      }
+
+      const incluidos = await this.adicionalesIncluidos(tx, servicioId);
+      const adicionales = (
+        await tx.adicional.findMany({
+          where: { servicioId, estado: 'AUTORIZADO', anuladoEn: null },
+          orderBy: { id: 'asc' },
+          select: {
+            id: true,
+            partidaId: true,
+            descripcion: true,
+            cantidad: true,
+            montoUsd: true,
+            partida: { select: { unidad: true } },
+          },
+        })
+      ).filter((a) => !incluidos.has(a.id));
+      if (adicionales.length > 0) {
+        await tx.lineaValorizacion.createMany({
+          data: adicionales.map((a, i) => {
+            // `montoUsd` es el monto total autorizado: precio unitario = monto / cantidad.
+            const cantidad = D(a.cantidad).gt(0) ? D(a.cantidad) : new Prisma.Decimal(1);
+            return {
+              versionId: version.id,
+              seccion: a.partidaId ? SeccionLinea.ACTIVIDAD_SECUNDARIA : SeccionLinea.OTRO,
+              origen: OrigenLinea.ADICIONAL,
+              orden: origen.lineas.length + i,
+              partidaId: a.partidaId,
+              descripcion: `${prefijoAdicional(a.id)}${a.descripcion}`.slice(0, 400),
+              unidad: a.partida?.unidad ?? null,
+              cantidad,
+              moneda: Moneda.USD,
+              costoUnitario: new Prisma.Decimal(0),
+              precioUnitario: D(a.montoUsd)
+                .div(cantidad)
+                .toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP),
+              cobrable: true,
+              aplicaRecargo: false,
+            };
+          }),
+        });
+      }
+
+      const totales = await this.recalcular(tx, version.id);
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: version.id,
+          accion: 'CREAR',
+          despues: {
+            servicioId,
+            numero,
+            estado: 'EN_ACTUALIZACION',
+            copiaDeVersionId: base.id,
+            lineasCopiadas: origen.lineas.length,
+            adicionalesIncluidos: adicionales.map((a) => a.id),
+            ingresoUsd: totales.ingresoUsd,
+          },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, version.id);
+    });
+  }
+
+  /**
+   * Marca si una partida se realizó. Una línea con `realizada = false` conserva su cantidad
+   * registrada pero queda fuera del cálculo (sus subtotales pasan a 0 y no suma a los totales).
+   */
+  async marcarRealizada(
+    versionId: number,
+    lineaId: number,
+    realizada: boolean,
+    autor: UsuarioSesion,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.versionEnEstado(tx, versionId, autor, ESTADOS_ACTUALIZACION);
+      const antes = await this.lineaDeVersion(tx, versionId, lineaId);
+      await tx.lineaValorizacion.update({ where: { id: lineaId }, data: { realizada } });
+      await this.recalcular(tx, versionId);
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'LINEA_REALIZADA',
+          antes: { lineaId, realizada: antes.realizada },
+          despues: { lineaId, realizada },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, versionId);
+    });
+  }
+
+  /**
+   * Envía la versión a validación (POR_VALIDAR). Si el servicio está culminado y aún no tiene
+   * `valorizadoEn`, este es el momento que mide la regla de las 12 h (R3).
+   */
+  async enviarValidacion(versionId: number, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_ACTUALIZACION);
+      const lineas = await tx.lineaValorizacion.findMany({
+        where: { versionId },
+        select: { descripcion: true, seccion: true, costoUnitario: true, realizada: true },
+      });
+      if (lineas.length === 0) {
+        throw new BadRequestException(
+          'No se puede enviar a validación una valorización sin líneas',
+        );
+      }
+      const sinCosto = lineas.find(
+        (l) =>
+          (l.seccion === SeccionLinea.OTRO || l.seccion === SeccionLinea.GRUA) &&
+          l.realizada !== false &&
+          D(l.costoUnitario).lte(0),
+      );
+      if (sinCosto) {
+        throw new BadRequestException(
+          `La línea «${sinCosto.descripcion}» (grúa u otros) debe registrar su costo antes de enviarla a validación`,
+        );
+      }
+      const totales = await this.recalcular(tx, versionId);
+      await tx.versionValorizacion.update({
+        where: { id: versionId },
+        data: { estado: 'POR_VALIDAR' },
+      });
+
+      const servicio = await tx.servicio.findUniqueOrThrow({
+        where: { id: version.servicioId },
+        select: { culminadoEn: true, valorizadoEn: true, fueraDePlazo: true },
+      });
+      if (servicio.culminadoEn && !servicio.valorizadoEn) {
+        const ahora = new Date();
+        const horas = await this.parametros.numero('HORAS_VALORIZACION', tx);
+        const transcurridoMs = new Prisma.Decimal(ahora.getTime() - servicio.culminadoEn.getTime());
+        const fueraDePlazo = transcurridoMs.gt(horas.times(3_600_000));
+        await tx.servicio.update({
+          where: { id: version.servicioId },
+          data: { valorizadoEn: ahora, fueraDePlazo },
+        });
+        await this.bitacora.registrar(
+          {
+            entidad: 'Servicio',
+            entidadId: version.servicioId,
+            accion: 'VALORIZADO',
+            antes: { valorizadoEn: null, fueraDePlazo: servicio.fueraDePlazo },
+            despues: { valorizadoEn: ahora, fueraDePlazo, horasPlazo: horas },
+            usuarioId: autor.id,
+          },
+          tx,
+        );
+      }
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'ENVIAR_VALIDACION',
+          antes: { estado: version.estado },
+          despues: { estado: 'POR_VALIDAR', ingresoUsd: totales.ingresoUsd },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, versionId);
+    });
+  }
+
+  /**
+   * Regla R4: Coordinación pasa la versión a FINAL. Fija el monto final del servicio, registra
+   * Δ1 = final − preliminar (con motivo y comentario si no es cero) y marca `paraRevision` si la
+   * variación supera la tolerancia.
+   */
+  async validar(versionId: number, datos: ValidarVersion, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const version = await this.versionEnEstado(tx, versionId, autor, ['POR_VALIDAR']);
+      const servicio = await tx.servicio.findUniqueOrThrow({
+        where: { id: version.servicioId },
+        select: { montoPreliminar: true, montoFinal: true, paraRevision: true },
+      });
+      if (servicio.montoPreliminar === null) {
+        throw new ConflictException('El servicio no tiene monto preliminar');
+      }
+      const final = D(version.ingresoUsd);
+      const d1 = D(calcularDiferencias({ preliminar: servicio.montoPreliminar, final }).d1!);
+      if (!d1.isZero()) await this.exigirSustento(tx, datos, 'D1', d1);
+      const tolerancia = await this.parametros.numero('TOLERANCIA', tx);
+      const paraRevision = superaTolerancia(servicio.montoPreliminar, final, tolerancia);
+      const ahora = new Date();
+
+      await tx.versionValorizacion.update({
+        where: { id: versionId },
+        data: { estado: 'FINAL', validadoPorId: autor.id, validadoEn: ahora, cerradoEn: ahora },
+      });
+      await tx.servicio.update({
+        where: { id: version.servicioId },
+        data: { montoFinal: final, paraRevision },
+      });
+      await this.guardarDiferencia(tx, version.servicioId, 'D1', d1, datos);
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'VALIDAR',
+          antes: { estado: 'POR_VALIDAR' },
+          despues: { estado: 'FINAL', validadoEn: ahora },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: version.servicioId,
+          accion: 'MONTO_FINAL',
+          antes: { montoFinal: servicio.montoFinal, paraRevision: servicio.paraRevision },
+          despues: { montoFinal: final, paraRevision, d1, tolerancia },
+          motivo: datos.comentario ?? null,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, versionId);
+    });
+  }
+
+  /** Coordinación observa la versión (comentario obligatorio); desde OBSERVADA se edita y reenvía. */
+  async observar(versionId: number, datos: ObservarVersion, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.versionEnEstado(tx, versionId, autor, ['POR_VALIDAR']);
+      await tx.versionValorizacion.update({
+        where: { id: versionId },
+        data: { estado: 'OBSERVADA', comentario: datos.comentario },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'OBSERVAR',
+          antes: { estado: 'POR_VALIDAR' },
+          despues: { estado: 'OBSERVADA', comentario: datos.comentario },
+          motivo: datos.comentario,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerVersion(tx, versionId);
+    });
+  }
+
+  /**
+   * Compara dos versiones del servicio. Las líneas se emparejan por sección, partida, material,
+   * perfil, tipo de otro y descripción (en orden si hay repetidas).
+   */
+  async comparar(servicioId: number, consulta: CompararVersiones, usuario: UsuarioSesion) {
+    await this.servicioConPermiso(this.prisma, servicioId, usuario);
+    const [desde, hasta] = await Promise.all(
+      [consulta.desde, consulta.hasta].map((id) =>
+        this.prisma.versionValorizacion.findFirst({
+          where: { id, servicioId },
+          select: seleccionVersion,
+        }),
+      ),
+    );
+    if (!desde || !hasta) {
+      throw new NotFoundException('Alguna de las versiones no existe o no es de este servicio');
+    }
+
+    const clave = (l: LineaLeida) =>
+      [
+        l.seccion,
+        l.partidaId ?? '',
+        l.materialId ?? '',
+        l.perfilId ?? '',
+        l.tipoOtroId ?? '',
+        l.descripcion.trim().toLowerCase(),
+      ].join('|');
+    const pendientes = new Map<string, LineaLeida[]>();
+    for (const l of desde.lineas)
+      pendientes.set(clave(l), [...(pendientes.get(clave(l)) ?? []), l]);
+
+    const presentar = (l: LineaLeida) => ({
+      id: l.id,
+      seccion: l.seccion,
+      origen: l.origen,
+      descripcion: l.descripcion,
+      unidad: l.unidad,
+      cantidad: l.cantidad,
+      moneda: l.moneda,
+      costoUnitario: l.costoUnitario,
+      precioUnitario: l.precioUnitario,
+      cobrable: l.cobrable,
+      realizada: l.realizada,
+      costoUsd: l.costoUsd,
+      ingresoUsd: l.ingresoUsd,
+    });
+    const camposDecimales = ['cantidad', 'costoUnitario', 'precioUnitario'] as const;
+    const camposSimples = ['moneda', 'cobrable', 'realizada'] as const;
+
+    const agregadas: ReturnType<typeof presentar>[] = [];
+    const cambiadas: {
+      seccion: SeccionLinea;
+      descripcion: string;
+      cambios: string[];
+      antes: ReturnType<typeof presentar>;
+      despues: ReturnType<typeof presentar>;
+      diferenciaIngresoUsd: Prisma.Decimal;
+    }[] = [];
+    for (const nueva of hasta.lineas) {
+      const anterior = pendientes.get(clave(nueva))?.shift();
+      if (!anterior) {
+        agregadas.push(presentar(nueva));
+        continue;
+      }
+      const cambios = [
+        ...camposDecimales.filter((c) => !D(anterior[c]).equals(D(nueva[c]))),
+        ...camposSimples.filter((c) => anterior[c] !== nueva[c]),
+      ];
+      if (cambios.length > 0) {
+        cambiadas.push({
+          seccion: nueva.seccion,
+          descripcion: nueva.descripcion,
+          cambios,
+          antes: presentar(anterior),
+          despues: presentar(nueva),
+          diferenciaIngresoUsd: D(nueva.ingresoUsd).minus(D(anterior.ingresoUsd)),
+        });
+      }
+    }
+    const quitadas = [...pendientes.values()].flat().map(presentar);
+
+    const totales = Object.fromEntries(
+      (['ingresoUsd', 'costoUsd', 'margenUsd', 'igvUsd', 'totalUsd'] as const).map((campo) => [
+        campo,
+        {
+          desde: desde[campo],
+          hasta: hasta[campo],
+          diferencia: D(hasta[campo]).minus(D(desde[campo])),
+        },
+      ]),
+    );
+    const resumen = (v: typeof desde) => ({ id: v.id, numero: v.numero, estado: v.estado });
+    return {
+      desde: resumen(desde),
+      hasta: resumen(hasta),
+      lineas: { agregadas, quitadas, cambiadas },
+      totales,
+    };
+  }
+
+  // ───────────── Diferencias y tolerancia (REQ-032) ─────────────
+
+  /** Monto presentado al cliente. Regla R4: sin versión FINAL no se registra (409). */
+  async registrarPresentado(servicioId: number, datos: RegistrarMonto, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await this.servicioConPermiso(tx, servicioId, autor);
+      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+      const final = await tx.versionValorizacion.findFirst({
+        where: { servicioId, estado: 'FINAL' },
+        select: { id: true },
+      });
+      if (!final || servicio.montoFinal === null) {
+        throw new ConflictException(
+          'Sin valorización FINAL no se registra el monto presentado; Coordinación debe validarla primero',
+        );
+      }
+      if (servicio.montoAprobado !== null) {
+        throw new ConflictException(
+          'El servicio ya tiene monto aprobado; el monto presentado ya no se puede cambiar',
+        );
+      }
+      const d2 = D(
+        calcularDiferencias({ final: servicio.montoFinal, presentado: datos.monto }).d2!,
+      );
+      if (!d2.isZero()) await this.exigirSustento(tx, datos, 'D2', d2);
+      await tx.servicio.update({
+        where: { id: servicioId },
+        data: { montoPresentado: datos.monto },
+      });
+      await this.guardarDiferencia(tx, servicioId, 'D2', d2, datos);
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: servicioId,
+          accion: 'MONTO_PRESENTADO',
+          antes: { montoPresentado: servicio.montoPresentado },
+          despues: { montoPresentado: datos.monto, d2 },
+          motivo: datos.comentario ?? null,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.montosYDiferencias(tx, servicioId);
+    });
+  }
+
+  /** Monto aprobado por el cliente. Requiere el monto presentado. */
+  async registrarAprobado(servicioId: number, datos: RegistrarMonto, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await this.servicioConPermiso(tx, servicioId, autor);
+      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+      if (servicio.montoPresentado === null) {
+        throw new ConflictException('Primero registra el monto presentado');
+      }
+      const d3 = D(
+        calcularDiferencias({ presentado: servicio.montoPresentado, aprobado: datos.monto }).d3!,
+      );
+      if (!d3.isZero()) await this.exigirSustento(tx, datos, 'D3', d3);
+      await tx.servicio.update({
+        where: { id: servicioId },
+        data: { montoAprobado: datos.monto },
+      });
+      await this.guardarDiferencia(tx, servicioId, 'D3', d3, datos);
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: servicioId,
+          accion: 'MONTO_APROBADO',
+          antes: { montoAprobado: servicio.montoAprobado },
+          despues: { montoAprobado: datos.monto, d3 },
+          motivo: datos.comentario ?? null,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.montosYDiferencias(tx, servicioId);
+    });
+  }
+
+  // ───────────── Sugerencia de partidas (REQ-035) ─────────────
+
+  async listarSugerencias(versionId: number, usuario: UsuarioSesion) {
+    await this.obtenerVersion(versionId, usuario);
+    return this.leerSugerencias(this.prisma, versionId);
+  }
+
+  /**
+   * Genera y registra la sugerencia de partidas de la versión con la «ayuda memoria» de la
+   * actividad (`ActividadesService.sugerencias`) por capacidad del tanque:
+   * - Tanques: el del servicio si lo indica; si no, los tanques activos de la instalación.
+   * - Por cada capacidad distinta se piden las partidas; si `porTanque`, la cantidad sugerida se
+   *   multiplica por el número de tanques de esa capacidad; si no, va una sola vez.
+   * - Se omiten las partidas que ya están como línea de la versión.
+   * Si la versión ya tiene sugerencias sin resolver, las devuelve sin generar otras.
+   */
+  async generarSugerencias(versionId: number, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+      const pendientes = await tx.sugerenciaPartida.count({
+        where: { versionId, aceptada: null },
+      });
+      if (pendientes > 0) return this.leerSugerencias(tx, versionId);
+
+      const servicio = await tx.servicio.findUniqueOrThrow({
+        where: { id: version.servicioId },
+        select: {
+          actividadId: true,
+          instalacionId: true,
+          tanque: { select: { capacidadGal: true } },
+        },
+      });
+      const tanques = servicio.tanque
+        ? [servicio.tanque]
+        : await tx.tanque.findMany({
+            where: { instalacionId: servicio.instalacionId, activo: true },
+            select: { capacidadGal: true },
+          });
+      const porCapacidad = new Map<string, number>();
+      for (const t of tanques) {
+        const clave = D(t.capacidadGal).toString();
+        porCapacidad.set(clave, (porCapacidad.get(clave) ?? 0) + 1);
+      }
+      const grupos: { capacidad?: Prisma.Decimal; tanques: number }[] =
+        porCapacidad.size > 0
+          ? [...porCapacidad].map(([c, n]) => ({ capacidad: D(c), tanques: n }))
+          : [{ tanques: 1 }];
+
+      const propuestas = new Map<number, Prisma.Decimal>();
+      for (const grupo of grupos) {
+        const vinculos = await this.actividades.sugerencias(servicio.actividadId, grupo.capacidad);
+        for (const v of vinculos) {
+          const sugerida = D(v.cantidadSugerida);
+          const previa = propuestas.get(v.partidaId) ?? new Prisma.Decimal(0);
+          propuestas.set(
+            v.partidaId,
+            v.porTanque
+              ? previa.plus(sugerida.times(grupo.tanques))
+              : Prisma.Decimal.max(previa, sugerida),
+          );
+        }
+      }
+      const enLineas = new Set(
+        (
+          await tx.lineaValorizacion.findMany({
+            where: { versionId, partidaId: { not: null } },
+            select: { partidaId: true },
+          })
+        ).map((l) => l.partidaId),
+      );
+      const nuevas = [...propuestas]
+        .filter(([partidaId]) => !enLineas.has(partidaId))
+        .map(([partidaId, cantidadPropuesta]) => ({ versionId, partidaId, cantidadPropuesta }));
+      if (nuevas.length > 0) await tx.sugerenciaPartida.createMany({ data: nuevas });
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'SUGERENCIAS_GENERADAS',
+          despues: { actividadId: servicio.actividadId, grupos, propuestas: nuevas },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerSugerencias(tx, versionId);
+    });
+  }
+
+  /** Registra qué sugerencias se aceptaron (con la cantidad corregida) y las vuelve líneas SUGERIDA. */
+  async resolverSugerencias(versionId: number, datos: ResolverSugerencias, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+      const sugerencias = await tx.sugerenciaPartida.findMany({
+        where: { versionId, id: { in: datos.items.map((i) => i.sugerenciaId) } },
+        select: seleccionSugerencia,
+      });
+      if (sugerencias.length !== datos.items.length) {
+        throw new NotFoundException('Alguna sugerencia no existe o no es de esta valorización');
+      }
+      const resuelta = sugerencias.find((s) => s.aceptada !== null);
+      if (resuelta) {
+        throw new ConflictException(
+          `La sugerencia de «${resuelta.partida.descripcion}» ya se resolvió`,
+        );
+      }
+      const porId = new Map(sugerencias.map((s) => [s.id, s]));
+      let orden = await this.siguienteOrden(tx, versionId);
+      const ahora = new Date();
+      for (const item of datos.items) {
+        const sugerencia = porId.get(item.sugerenciaId)!;
+        const cantidad = item.aceptada ? (item.cantidad ?? sugerencia.cantidadPropuesta) : null;
+        if (item.aceptada && cantidad) {
+          const linea: AgregarLinea = {
+            seccion: SeccionLinea.ACTIVIDAD_SECUNDARIA,
+            descripcion: sugerencia.partida.descripcion,
+            unidad: sugerencia.partida.unidad,
+            cantidad: D(cantidad),
+            partidaId: sugerencia.partidaId,
+          };
+          const precio = await this.resolverPrecio(tx, version, linea);
+          await tx.lineaValorizacion.create({
+            data: {
+              versionId,
+              seccion: linea.seccion,
+              origen: OrigenLinea.SUGERIDA,
+              orden: orden++,
+              partidaId: sugerencia.partidaId,
+              descripcion: linea.descripcion,
+              cantidad: linea.cantidad,
+              ...precio,
+              cobrable: true,
+              aplicaRecargo: false,
+            },
+          });
+        }
+        await tx.sugerenciaPartida.update({
+          where: { id: sugerencia.id },
+          data: {
+            aceptada: item.aceptada,
+            cantidadAceptada: cantidad,
+            usuarioId: autor.id,
+            resueltoEn: ahora,
+          },
+        });
+      }
+      await this.recalcular(tx, versionId);
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'SUGERENCIAS_RESUELTAS',
+          antes: sugerencias.map((s) => ({
+            sugerenciaId: s.id,
+            partidaId: s.partidaId,
+            cantidadPropuesta: s.cantidadPropuesta,
+          })),
+          despues: datos.items,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return {
+        version: await this.leerVersion(tx, versionId),
+        sugerencias: await this.leerSugerencias(tx, versionId),
+      };
+    });
+  }
+
+  // ───────────── Cálculo ─────────────
+
+  /**
+   * Reproduce el motor compartido sobre todas las líneas y persiste subtotales y totales.
+   * Las líneas marcadas como no realizadas entran con cantidad 0 (equivale a excluirlas):
+   * sus subtotales quedan en 0 y no suman, pero se conserva la cantidad registrada.
+   */
+  private async recalcular(tx: Tx, versionId: number) {
+    const version = await tx.versionValorizacion.findUniqueOrThrow({
+      where: { id: versionId },
+      select: { tipoCambio: true, recargoPorcentaje: true, igvPorcentaje: true },
+    });
+    const lineas = await tx.lineaValorizacion.findMany({
+      where: { versionId },
+      orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        seccion: true,
+        cantidad: true,
+        costoUnitario: true,
+        precioUnitario: true,
+        moneda: true,
+        cobrable: true,
+        aplicaRecargo: true,
+        montoPropuesto: true,
+        realizada: true,
+      },
+    });
+    const entradas: LineaEntrada[] = lineas.map((l) => ({
+      seccion: l.seccion,
+      cantidad: l.realizada === false ? '0' : l.cantidad.toString(),
+      costoUnitario: l.costoUnitario.toString(),
+      precioUnitario: l.precioUnitario.toString(),
+      moneda: l.moneda,
+      cobrable: l.cobrable,
+      aplicaRecargo: l.aplicaRecargo,
+      montoPropuesto: l.montoPropuesto?.toString() ?? null,
+    }));
+    const resultado = calcularValorizacion(entradas, {
+      tipoCambio: version.tipoCambio.toString(),
+      recargoPorcentaje: version.recargoPorcentaje.toString(),
+      igvPorcentaje: version.igvPorcentaje.toString(),
+    });
+
+    await Promise.all(
+      lineas.map((l, i) =>
+        tx.lineaValorizacion.update({
+          where: { id: l.id },
+          data: {
+            costoUsd: D(resultado.lineas[i]!.costoUsd),
+            ingresoUsd: D(resultado.lineas[i]!.ingresoUsd),
+          },
+        }),
+      ),
+    );
+    const totales = {
+      ingresoUsd: D(resultado.ingresoUsd),
+      costoUsd: D(resultado.costoUsd),
+      margenUsd: D(resultado.margenUsd),
+      igvUsd: D(resultado.igvUsd),
+      totalUsd: D(resultado.totalUsd),
+    };
+    await tx.versionValorizacion.update({ where: { id: versionId }, data: totales });
+    return totales;
+  }
+
+  /**
+   * Precio y costo unitarios de una línea nueva:
+   * - Actividad secundaria con partida: precio = tarifa del contrato (no se recalcula con factor).
+   * - Lo demás: costo (de material/perfil o indicado) y precio = costo × factor si no se indica.
+   */
+  private async resolverPrecio(
+    tx: Tx,
+    version: { factorRentabilidad: Prisma.Decimal; fechaTipoCambio: Date },
+    datos: AgregarLinea,
+  ): Promise<{
+    moneda: Moneda;
+    costoUnitario: Prisma.Decimal;
+    precioUnitario: Prisma.Decimal;
+    unidad: string | null;
+  }> {
+    let moneda = datos.moneda;
+    let costo = datos.costoUnitario;
+    let precio = datos.precioUnitario;
+    let unidad = datos.unidad || null;
+
+    if (datos.seccion === SeccionLinea.ACTIVIDAD_SECUNDARIA && datos.partidaId) {
+      const tarifa = await this.tarifario.tarifaVigente(
+        datos.partidaId,
+        version.fechaTipoCambio,
+        tx,
+      );
+      if (!tarifa) {
+        throw new BadRequestException(
+          'La partida no tiene una tarifa vigente en la fecha de cálculo',
+        );
+      }
+      precio = precio ?? tarifa.monto;
+      moneda = moneda ?? tarifa.moneda;
+      costo = costo ?? new Prisma.Decimal(0);
+    } else {
+      if (datos.materialId && costo == null) {
+        const p = await this.materiales.precioVigente(
+          datos.materialId,
+          version.fechaTipoCambio,
+          tx,
+        );
+        if (!p) throw new BadRequestException('El material no tiene un precio vigente');
+        costo = p.costo;
+        moneda = moneda ?? p.moneda;
+      }
+      if (datos.perfilId) {
+        // El perfil propone costo, moneda y unidad; lo que se indica en la línea manda. El
+        // costo queda congelado en la línea: cambiar el perfil después no altera lo valorizado.
+        const perfil = await tx.perfilManoObra.findFirst({
+          where: { id: datos.perfilId, activo: true },
+          select: { costo: true, moneda: true, unidad: true },
+        });
+        if (!perfil)
+          throw new BadRequestException('El perfil de mano de obra no existe o está inactivo');
+        if (costo == null) {
+          costo = perfil.costo;
+          moneda = moneda ?? perfil.moneda;
+        }
+        unidad = unidad ?? perfil.unidad;
+      }
+      if (costo == null) throw new BadRequestException('Indica el costo unitario de la línea');
+      moneda = moneda ?? Moneda.USD;
+      precio =
+        precio ?? D(precioDesdeCosto(costo.toString(), version.factorRentabilidad.toString()));
+    }
+
+    // «Ningún otro se guarda sin costo»: grúa y otros exigen costo mayor que cero.
+    if (
+      (datos.seccion === SeccionLinea.OTRO || datos.seccion === SeccionLinea.GRUA) &&
+      D(costo).lte(0)
+    ) {
+      throw new BadRequestException('La grúa y los otros adicionales deben registrar su costo');
+    }
+    return { moneda, costoUnitario: D(costo), precioUnitario: D(precio), unidad };
+  }
+
+  // ───────────── Apoyo ─────────────
+
+  private async servicioConPermiso(
+    db: Tx | PrismaService,
+    servicioId: number,
+    usuario: UsuarioSesion,
+  ) {
+    const servicio = await db.servicio.findUnique({
+      where: { id: servicioId },
+      select: {
+        id: true,
+        baseId: true,
+        anuladoEn: true,
+        fechaAsignacion: true,
+        montoFinal: true,
+        montoPresentado: true,
+        montoAprobado: true,
+        base: { select: { codigo: true } },
+        condicionHoraria: { select: { recargoPorcentaje: true } },
+      },
+    });
+    if (!servicio) throw new NotFoundException('No se encontró el servicio');
+    exigirBase(usuario, servicio.baseId);
+    return servicio;
+  }
+
+  /** Lee la versión, exige la base y que esté en uno de los estados permitidos. */
+  private async versionEnEstado(
+    tx: Tx,
+    versionId: number,
+    usuario: UsuarioSesion,
+    estados: EstadoValorizacion[],
+  ) {
+    const version = await tx.versionValorizacion.findUnique({
+      where: { id: versionId },
+      select: {
+        id: true,
+        servicioId: true,
+        numero: true,
+        estado: true,
+        ingresoUsd: true,
+        factorRentabilidad: true,
+        fechaTipoCambio: true,
+        servicio: { select: { baseId: true, base: { select: { codigo: true } } } },
+      },
+    });
+    if (!version) throw new NotFoundException('No se encontró la valorización');
+    exigirBase(usuario, version.servicio.baseId);
+    if (!estados.includes(version.estado)) {
+      throw new ConflictException(this.mensajeEstado(version.estado, estados));
+    }
+    return {
+      id: version.id,
+      servicioId: version.servicioId,
+      numero: version.numero,
+      estado: version.estado,
+      ingresoUsd: version.ingresoUsd,
+      factorRentabilidad: version.factorRentabilidad,
+      fechaTipoCambio: version.fechaTipoCambio,
+      baseCodigo: version.servicio.base.codigo,
+    };
+  }
+
+  private mensajeEstado(estado: EstadoValorizacion, permitidos: EstadoValorizacion[]): string {
+    if (ESTADOS_CERRADOS.includes(estado)) {
+      return 'La valorización ya está cerrada; abre una versión nueva para cambiarla';
+    }
+    if (estado === 'POR_VALIDAR') {
+      return 'La valorización está por validar; Coordinación debe validarla u observarla';
+    }
+    return `La valorización está en estado ${estado}; esta acción requiere ${permitidos.join(' u ')}`;
+  }
+
+  private async lineaDeVersion(tx: Tx, versionId: number, lineaId: number) {
+    const linea = await tx.lineaValorizacion.findFirst({
+      where: { id: lineaId, versionId },
+      select: seleccionLinea,
+    });
+    if (!linea) throw new NotFoundException('No se encontró la línea en esta valorización');
+    return linea;
+  }
+
+  private async siguienteOrden(tx: Tx, versionId: number) {
+    const max = await tx.lineaValorizacion.aggregate({
+      where: { versionId },
+      _max: { orden: true },
+    });
+    return (max._max.orden ?? -1) + 1;
+  }
+
+  private async leerVersion(tx: Tx, versionId: number) {
+    return tx.versionValorizacion.findUniqueOrThrow({
+      where: { id: versionId },
+      select: seleccionVersion,
+    });
+  }
+
+  private async leerSugerencias(db: Tx | PrismaService, versionId: number) {
+    return db.sugerenciaPartida.findMany({
+      where: { versionId },
+      orderBy: { id: 'asc' },
+      select: seleccionSugerencia,
+    });
+  }
+
+  /** Ids de los adicionales que ya tienen línea en alguna versión del servicio. */
+  private async adicionalesIncluidos(tx: Tx, servicioId: number): Promise<Set<number>> {
+    const lineas = await tx.lineaValorizacion.findMany({
+      where: { origen: OrigenLinea.ADICIONAL, version: { servicioId } },
+      select: { descripcion: true },
+    });
+    const ids = new Set<number>();
+    for (const l of lineas) {
+      const coincidencia = PATRON_ADICIONAL.exec(l.descripcion);
+      if (coincidencia) ids.add(Number(coincidencia[1]));
+    }
+    return ids;
+  }
+
+  private async montosYDiferencias(db: Tx | PrismaService, servicioId: number) {
+    const servicio = await db.servicio.findUniqueOrThrow({
+      where: { id: servicioId },
+      select: {
+        id: true,
+        montoPreliminar: true,
+        montoFinal: true,
+        montoPresentado: true,
+        montoAprobado: true,
+        paraRevision: true,
+        culminadoEn: true,
+        valorizadoEn: true,
+        fueraDePlazo: true,
+        diferencias: { select: seleccionDiferencia, orderBy: { tipo: 'asc' } },
+      },
+    });
+    const { id, ...resto } = servicio;
+    return { servicioId: id, ...resto };
+  }
+
+  /** Regla R5: una diferencia distinta de cero exige motivo (MOTIVO_DIFERENCIA) y comentario. */
+  private async exigirSustento(
+    tx: Tx,
+    datos: { motivoId?: number; comentario?: string },
+    tipo: TipoDiferencia,
+    delta: Prisma.Decimal,
+  ) {
+    if (!datos.motivoId || !datos.comentario) {
+      throw new BadRequestException(
+        `La diferencia ${ETIQUETA_DIFERENCIA[tipo]} es de ${delta.toFixed(2)} USD: indica el motivo (motivoId) y un comentario`,
+      );
+    }
+    const motivo = await tx.catalogoItem.findFirst({
+      where: { id: datos.motivoId, tipo: 'MOTIVO_DIFERENCIA', activo: true },
+      select: { id: true },
+    });
+    if (!motivo) {
+      throw new BadRequestException(
+        'El motivo indicado no existe en el catálogo de motivos de diferencia o está inactivo',
+      );
+    }
+  }
+
+  private async guardarDiferencia(
+    tx: Tx,
+    servicioId: number,
+    tipo: TipoDiferencia,
+    montoUsd: Prisma.Decimal,
+    datos: { motivoId?: number; comentario?: string },
+  ) {
+    const valores = {
+      montoUsd,
+      motivoId: datos.motivoId ?? null,
+      comentario: datos.comentario ?? null,
+    };
+    await tx.diferencia.upsert({
+      where: { servicioId_tipo: { servicioId, tipo } },
+      create: { servicioId, tipo, ...valores },
+      update: valores,
+    });
+  }
+
+  /** Correlativo de cotización con el formato configurable de parámetros. */
+  private async siguienteCotizacion(tx: Tx, baseCodigo: string): Promise<string> {
+    const formato = await this.parametros.texto('FORMATO_COTIZACION', tx);
+    const [anio, mes] = hoyEnLima().split('-');
+    const clave = `COTIZACION:${baseCodigo}:${anio}`;
+    const correlativo = await tx.correlativo.upsert({
+      where: { clave },
+      create: { clave, ultimo: 1 },
+      update: { ultimo: { increment: 1 } },
+      select: { ultimo: true },
+    });
+    return formato
+      .replace(/\{BASE\}/g, baseCodigo)
+      .replace(/\{AAAA\}/g, anio!)
+      .replace(/\{AA\}/g, anio!.slice(2))
+      .replace(/\{MM\}/g, mes!)
+      .replace(/\{NNN\}/g, String(correlativo.ultimo).padStart(3, '0'));
+  }
+}

@@ -1,0 +1,114 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Module,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { ZodPipe } from '../comun/zod.pipe.js';
+import {
+  Anular,
+  anular,
+  Cancelar,
+  cancelar,
+  CrearServicio,
+  crearServicio,
+  EditarServicio,
+  editarServicio,
+  FiltroBolsa,
+  filtroBolsa,
+  Reasignar,
+  reasignar,
+  Reprogramar,
+  reprogramar,
+} from './esquemas.js';
+import { ServiciosService } from './servicios.service.js';
+
+@Controller('servicios')
+export class ServiciosController {
+  constructor(private readonly servicios: ServiciosService) {}
+
+  @Get()
+  listar(
+    @Query(new ZodPipe(filtroBolsa)) filtro: FiltroBolsa,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.servicios.listar(filtro, usuario);
+  }
+
+  @Get(':id')
+  obtener(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.servicios.obtener(id, usuario);
+  }
+
+  @Post()
+  @Roles(...ROLES_OPERACION)
+  crear(
+    @Body(new ZodPipe(crearServicio)) datos: CrearServicio,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.servicios.crear(datos, autor);
+  }
+
+  @Patch(':id')
+  @Roles(...ROLES_OPERACION)
+  editar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(editarServicio)) datos: EditarServicio,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.servicios.editar(id, datos, autor);
+  }
+
+  @Post(':id/reprogramar')
+  @Roles(...ROLES_OPERACION)
+  reprogramar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(reprogramar)) datos: Reprogramar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.servicios.reprogramar(id, datos, autor);
+  }
+
+  @Post(':id/cancelar')
+  @Roles(...ROLES_OPERACION)
+  cancelar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(cancelar)) datos: Cancelar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.servicios.cancelar(id, datos, autor);
+  }
+
+  @Post(':id/reasignar')
+  @Roles(...ROLES_OPERACION)
+  reasignar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(reasignar)) datos: Reasignar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.servicios.reasignar(id, datos, autor);
+  }
+
+  @Post(':id/anular')
+  @Roles(...ROLES_OPERACION)
+  anular(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(anular)) datos: Anular,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.servicios.anular(id, datos, autor);
+  }
+}
+
+@Module({
+  controllers: [ServiciosController],
+  providers: [ServiciosService],
+  exports: [ServiciosService],
+})
+export class ServiciosModule {}

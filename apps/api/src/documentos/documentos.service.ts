@@ -1,0 +1,221 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { D } from './formato.js';
+import { PdfService } from './pdf.service.js';
+import {
+  CuadrillaFormato,
+  FO_OP_07,
+  FO_OP_08,
+  htmlDiaria,
+  htmlSemanal,
+  ServicioFormato,
+} from './plantillas/programacion.html.js';
+import { htmlPrevalorizacion } from './plantillas/prevalorizacion.html.js';
+import { excelPrevalorizacion } from './prevalorizacion.excel.js';
+import { armarFicha, FichaPrevalorizacion, seleccionFicha } from './prevalorizacion.js';
+
+const UN_DIA_MS = 24 * 60 * 60 * 1000;
+
+/** Lunes de la semana (lunes a domingo) que contiene el día indicado. */
+export function lunesDeLaSemana(fecha: Date): Date {
+  const dow = fecha.getUTCDay();
+  const desplazamiento = dow === 0 ? -6 : 1 - dow;
+  return new Date(fecha.getTime() + desplazamiento * UN_DIA_MS);
+}
+
+const seleccionServicioFormato = {
+  id: true,
+  ot: true,
+  fechaProgramada: true,
+  horaProgramada: true,
+  prioridad: true,
+  duracionHoras: true,
+  codigoActa: true,
+  indicaciones: true,
+  requiereHomologacion: true,
+  estadoHomologacion: true,
+  coordinadoConCliente: true,
+  cuadrillaId: true,
+  actividad: { select: { nombre: true } },
+  codigoServicio: { select: { codigo: true, nombre: true } },
+  tanque: { select: { serie: true, capacidadGal: true } },
+  instalacion: {
+    select: {
+      numero: true,
+      razonSocial: true,
+      direccion: true,
+      distrito: true,
+      ubigeo: true,
+      contactoNombre: true,
+      contactoTelefono: true,
+    },
+  },
+} as const satisfies Prisma.ServicioSelect;
+
+type RegistroServicioFormato = Prisma.ServicioGetPayload<{
+  select: typeof seleccionServicioFormato;
+}>;
+
+function aServicioFormato(s: RegistroServicioFormato): ServicioFormato {
+  return {
+    id: s.id,
+    ot: s.ot,
+    fecha: s.fechaProgramada!,
+    hora: s.horaProgramada,
+    prioridad: s.prioridad,
+    duracionHoras: s.duracionHoras ? D(s.duracionHoras) : null,
+    codigoActa: s.codigoActa,
+    numeroInstalacion: s.instalacion.numero,
+    razonSocial: s.instalacion.razonSocial,
+    direccion: s.instalacion.direccion,
+    distrito: s.instalacion.distrito,
+    ubigeo: s.instalacion.ubigeo,
+    contactoNombre: s.instalacion.contactoNombre,
+    contactoTelefono: s.instalacion.contactoTelefono,
+    serieTanque: s.tanque?.serie ?? null,
+    capacidadTanqueGal: s.tanque ? D(s.tanque.capacidadGal) : null,
+    actividad: s.actividad.nombre,
+    alcance: s.codigoServicio ? `${s.codigoServicio.codigo} · ${s.codigoServicio.nombre}` : null,
+    indicaciones: s.indicaciones,
+    requiereHomologacion: s.requiereHomologacion,
+    estadoHomologacion: s.estadoHomologacion,
+    coordinadoConCliente: s.coordinadoConCliente,
+  };
+}
+
+@Injectable()
+export class DocumentosService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly pdf: PdfService,
+  ) {}
+
+  // ───────────── REQ-021: prevalorización ─────────────
+
+  /** Ficha de la versión (exige permiso sobre la base del servicio). */
+  async ficha(versionId: number, usuario: UsuarioSesion): Promise<FichaPrevalorizacion> {
+    const registro = await this.prisma.versionValorizacion.findUnique({
+      where: { id: versionId },
+      select: seleccionFicha,
+    });
+    if (!registro) throw new NotFoundException('No se encontró la valorización');
+    exigirBase(usuario, registro.servicio.baseId);
+    return armarFicha(registro);
+  }
+
+  async pdfPrevalorizacion(versionId: number, usuario: UsuarioSesion) {
+    const ficha = await this.ficha(versionId, usuario);
+    const archivo = await this.pdf.generar(htmlPrevalorizacion(ficha), {
+      pie: `Ficha de control operativo · OT ${ficha.cabecera.ot} · ${ficha.numeroCotizacion ?? `versión ${ficha.numeroVersion}`}`,
+    });
+    return { ficha, archivo };
+  }
+
+  async excelPrevalorizacion(versionId: number, usuario: UsuarioSesion) {
+    const ficha = await this.ficha(versionId, usuario);
+    return { ficha, archivo: await excelPrevalorizacion(ficha) };
+  }
+
+  // ───────────── REQ-041: formatos de programación ─────────────
+
+  /** FO-OP-07: grilla de lunes a sábado por cuadrilla. */
+  async pdfSemanal(baseId: number, semana: Date, usuario: UsuarioSesion) {
+    const base = await this.baseConPermiso(baseId, usuario);
+    const lunes = lunesDeLaSemana(semana);
+    const dias = Array.from({ length: 6 }, (_, i) => new Date(lunes.getTime() + i * UN_DIA_MS));
+    const cuadrillas = await this.cuadrillasConServicios(baseId, dias[0]!, dias[5]!, usuario, true);
+    const html = htmlSemanal({ base: base.etiqueta, dias, cuadrillas, generadoEn: new Date() });
+    const archivo = await this.pdf.generar(html, {
+      horizontal: true,
+      pie: `${FO_OP_07} · Programación semanal · Base ${base.etiqueta}`,
+    });
+    return { archivo, nombre: `${FO_OP_07}-${base.codigo}-${lunes.toISOString().slice(0, 10)}` };
+  }
+
+  /** FO-OP-08: detalle del día por cuadrilla (equipo y servicios). */
+  async pdfDiaria(baseId: number, fecha: Date, usuario: UsuarioSesion) {
+    const base = await this.baseConPermiso(baseId, usuario);
+    const cuadrillas = await this.cuadrillasConServicios(baseId, fecha, fecha, usuario, false);
+    const html = htmlDiaria({ base: base.etiqueta, fecha, cuadrillas, generadoEn: new Date() });
+    const archivo = await this.pdf.generar(html, {
+      horizontal: true,
+      pie: `${FO_OP_08} · Programación diaria · Base ${base.etiqueta}`,
+    });
+    return { archivo, nombre: `${FO_OP_08}-${base.codigo}-${fecha.toISOString().slice(0, 10)}` };
+  }
+
+  private async baseConPermiso(baseId: number, usuario: UsuarioSesion) {
+    const base = await this.prisma.base.findUnique({ where: { id: baseId } });
+    if (!base) throw new NotFoundException('No se encontró la base');
+    exigirBase(usuario, base.id);
+    return { codigo: base.codigo, etiqueta: `${base.codigo} · ${base.nombre}` };
+  }
+
+  /**
+   * Servicios programados de la base en el rango, agrupados por cuadrilla (misma consulta que la
+   * agenda: no anulados, con cuadrilla; además se omiten los cancelados).
+   */
+  private async cuadrillasConServicios(
+    baseId: number,
+    desde: Date,
+    hasta: Date,
+    usuario: UsuarioSesion,
+    incluirVacias: boolean,
+  ): Promise<CuadrillaFormato[]> {
+    const servicios = await this.prisma.servicio.findMany({
+      where: {
+        AND: [
+          filtroBase(usuario),
+          { baseId, cuadrillaId: { not: null } },
+          { anuladoEn: null, estado: { not: 'CANCELADO' } },
+          { fechaProgramada: { gte: desde, lte: hasta } },
+        ],
+      },
+      select: seleccionServicioFormato,
+      orderBy: [{ fechaProgramada: 'asc' }, { horaProgramada: 'asc' }, { prioridad: 'asc' }],
+    });
+    const ids = [...new Set(servicios.map((s) => s.cuadrillaId!))];
+    const cuadrillas = await this.prisma.cuadrilla.findMany({
+      where: {
+        baseId,
+        OR: incluirVacias ? [{ activo: true }, { id: { in: ids } }] : [{ id: { in: ids } }],
+      },
+      select: {
+        id: true,
+        codigo: true,
+        nombre: true,
+        placaUnidad: true,
+        lider: { select: { nombres: true, apellidos: true } },
+        integrantes: {
+          select: {
+            persona: {
+              select: {
+                nombres: true,
+                apellidos: true,
+                activo: true,
+                cargo: { select: { nombre: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { codigo: 'asc' },
+    });
+    return cuadrillas.map((c) => ({
+      id: c.id,
+      codigo: c.codigo,
+      nombre: c.nombre,
+      placa: c.placaUnidad,
+      lider: c.lider ? `${c.lider.nombres} ${c.lider.apellidos}` : null,
+      integrantes: c.integrantes
+        .filter((i) => i.persona.activo)
+        .map((i) => ({
+          nombre: `${i.persona.nombres} ${i.persona.apellidos}`,
+          cargo: i.persona.cargo?.nombre ?? null,
+        })),
+      servicios: servicios.filter((s) => s.cuadrillaId === c.id).map(aServicioFormato),
+    }));
+  }
+}

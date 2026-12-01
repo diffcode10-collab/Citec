@@ -20,11 +20,11 @@ La propuesta comercial (Anexo 1 del contrato, sección 4) ya compromete **NestJS
 |---|---|---|
 | Lenguaje | **TypeScript** en todo el monorepo | Tipos compartidos entre la API y la web (DTOs, enums de estados, cálculos) |
 | Monorepo | **pnpm workspaces + Turborepo** | `apps/api`, `apps/web` y `packages/shared` (tipos, validaciones Zod y motor de cálculo puro) |
-| Backend | **NestJS 11** (REST + OpenAPI/Swagger) | Comprometido. Módulos por dominio, guards para RBAC, interceptores para la bitácora |
+| Backend | **NestJS 12** (REST + OpenAPI/Swagger), en módulos ES | Comprometido. Versión estable al iniciar el desarrollo (27/11/2026); exige TypeScript 6 e imports con extensión `.js`. Módulos por dominio, guards para RBAC, interceptores para la bitácora |
 | ORM / BD | **PostgreSQL 16 + Prisma** | Migraciones versionadas. `numeric(14,4)` para montos, `daterange` para vigencias, JSONB para los snapshots de versión |
 | Auditoría | Interceptor de Nest + tabla `bitacora` y anulación lógica | Regla «ningún registro se elimina» |
 | Permisos | **CASL** (RBAC + alcance por base) | La matriz de permisos depende del rol y de la base («Sí, su base») |
-| Autenticación | JWT de acceso + refresh en cookie httpOnly, contraseñas con **argon2** | Sin proveedor externo ni costo |
+| Autenticación | **Usuario y contraseña propios** (decidido el 27/11/2026, sin Firebase): JWT de acceso + refresh en cookie httpOnly, contraseñas con **argon2** | Sin proveedor externo ni costo; los datos de acceso quedan en el servidor de CITEC |
 | Tareas programadas | **pg-boss** (cola sobre PostgreSQL) | Reloj de 12 h, alertas diarias, semáforo y tipo de cambio, sin agregar Redis |
 | Correo | **Nodemailer** por SMTP del correo corporativo de CITEC | Comprometido; sin costo |
 | Tipo de cambio | API oficial del **BCRP** (serie diaria de compra y venta), con respaldo manual | Fuente oficial pública y gratuita, con historial por fecha |

@@ -1,0 +1,761 @@
+{
+  "version": 1,
+  "requerimientos": [
+    {
+      "codigo": "REQ-001",
+      "nombre": "Monorepo y entorno local",
+      "descripcion": "Estructura del monorepo (apps/api, apps/web, packages/shared) con pnpm y Turborepo, PostgreSQL en Docker para desarrollo local e integración continua.",
+      "prioridad": "alta",
+      "categoria": "infraestructura",
+      "modulo": "Base",
+      "criterios_aceptacion": [
+        "Un solo comando levanta la API, la web y PostgreSQL en local",
+        "Lint, pruebas y build corren en GitHub Actions en cada pull request",
+        "El archivo .env no se versiona y existe un .env.example sin secretos"
+      ],
+      "inicio": "2026-11-27",
+      "fin": "2026-12-01"
+    },
+    {
+      "codigo": "REQ-002",
+      "nombre": "Modelo de datos y migraciones",
+      "descripcion": "Esquema Prisma inicial del dominio (bases, instalaciones, servicios, valorización, programación) con migraciones versionadas.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Base",
+      "criterios_aceptacion": [
+        "Las migraciones se aplican desde cero sin errores",
+        "Todo monto se guarda como numeric, nunca como float",
+        "Ninguna entidad de negocio permite borrado físico"
+      ],
+      "inicio": "2026-11-27",
+      "fin": "2026-12-01"
+    },
+    {
+      "codigo": "REQ-003",
+      "nombre": "Sistema de diseño y navegación",
+      "descripcion": "Tokens de la paleta de CITEC, tipografías y estructura de navegación de la aplicación con Tailwind y shadcn/ui.",
+      "prioridad": "alta",
+      "categoria": "diseño",
+      "modulo": "Base",
+      "criterios_aceptacion": [
+        "Los colores y estados usan los tokens de docs/12-paleta-de-colores.md",
+        "Las fuentes Poppins e Inter se sirven desde la propia aplicación",
+        "El menú y el contenido son usables en computadora, tablet y celular"
+      ],
+      "inicio": "2026-11-27",
+      "fin": "2026-12-01"
+    },
+    {
+      "codigo": "REQ-004",
+      "nombre": "Inicio de sesión con usuario y contraseña",
+      "descripcion": "Autenticación propia, sin proveedor externo: acceso con usuario y contraseña, sesión renovable y pantalla de inicio con la marca de CITEC.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acceso",
+      "criterios_aceptacion": [
+        "Las contraseñas se guardan con argon2",
+        "La sesión se renueva con un refresh token en cookie httpOnly",
+        "La cuenta se bloquea temporalmente tras varios intentos fallidos",
+        "La pantalla de inicio de sesión muestra el logo de CITEC",
+        "Cerrar sesión invalida el refresh token"
+      ],
+      "inicio": "2026-11-27",
+      "fin": "2026-12-01"
+    },
+    {
+      "codigo": "REQ-005",
+      "nombre": "Usuarios, roles y permisos por base",
+      "descripcion": "Gestión de usuarios y matriz de permisos por rol y por base (Norte, Lima, Sur).",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acceso",
+      "criterios_aceptacion": [
+        "Coordinación crea, edita e inactiva usuarios",
+        "Un analista solo ve y edita los servicios de su base",
+        "Gerencia y Coordinación ven las tres bases",
+        "La API rechaza una acción sin permiso aunque la interfaz la oculte"
+      ],
+      "inicio": "2026-11-27",
+      "fin": "2026-12-01"
+    },
+    {
+      "codigo": "REQ-006",
+      "nombre": "Bitácora y anulación con motivo",
+      "descripcion": "Registro transversal de cambios y anulación lógica: ningún registro se elimina.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acceso",
+      "criterios_aceptacion": [
+        "Cada creación, cambio y anulación guarda usuario, fecha, valor anterior y valor nuevo",
+        "Anular un registro exige un motivo",
+        "Lo anulado sigue consultable en el historial"
+      ],
+      "inicio": "2026-11-27",
+      "fin": "2026-12-01"
+    },
+    {
+      "codigo": "REQ-007",
+      "nombre": "Cuadrillas y personal por base",
+      "descripcion": "Maestro de cuadrillas con su líder e integrantes. La cantidad de cuadrillas por base y de personas por cuadrilla es variable.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Se crean, editan e inactivan cuadrillas y personas",
+        "Cada cuadrilla pertenece a una base y tiene un líder",
+        "Una cuadrilla admite cualquier número de integrantes",
+        "Una cuadrilla inactiva no aparece al programar, pero se conserva en el historial"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-008",
+      "nombre": "Instalaciones y tanques",
+      "descripcion": "Maestro de instalaciones con sus tanques e importación desde Excel.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Se crean y editan instalaciones con tipo de instalación, ubicación y contacto",
+        "Cada instalación registra sus tanques con serie y capacidad",
+        "La importación desde Excel reporta filas con error y duplicados sin cargar datos a medias",
+        "El número de instalación es único"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-009",
+      "nombre": "Actividades, partidas y tarifas con vigencia",
+      "descripcion": "Actividades principales, actividades secundarias por actividad y capacidad, y partidas con tarifa por vigencia.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Cada actividad principal tiene sus actividades secundarias sugeridas según la capacidad del tanque",
+        "Cambiar una tarifa crea una vigencia nueva y no sobrescribe la anterior",
+        "Lo ya valorizado conserva la tarifa con la que se calculó",
+        "Una partida inactiva no aparece en servicios nuevos"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-010",
+      "nombre": "Catálogos del código de acta y motivos",
+      "descripcion": "Catálogos editables que alimentan el código de acta y los motivos del sistema. CITEC los completa conforme usa el sistema.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Son editables los catálogos de código de servicio, activo, base y tipo de instalación",
+        "Son editables los catálogos de motivos de reprogramación, cancelación, anulación, adicional y diferencia",
+        "Un valor nuevo queda disponible de inmediato sin cambios de programación",
+        "Un valor en uso se inactiva, no se elimina"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-011",
+      "nombre": "Materiales por familia con precio vigente",
+      "descripcion": "Catálogo de materiales agrupado por familia, con precio por vigencia y carga progresiva.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Se crean, editan e inactivan materiales por familia",
+        "El precio se registra con vigencia",
+        "Se pueden cargar materiales desde Excel con validación"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-012",
+      "nombre": "Parámetros configurables",
+      "descripcion": "Pantalla de parámetros del cálculo y de las alertas, editable por Gerencia y Coordinación.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Son editables los recargos por condición horaria",
+        "Es editable el factor de rentabilidad, con 1.3 como valor inicial",
+        "Son editables los perfiles de mano de obra y sus costos",
+        "Son editables la tolerancia y los días de anticipación de las alertas",
+        "Cada cambio de parámetro queda en la bitácora y no altera lo ya valorizado"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-013",
+      "nombre": "Tipo de cambio diario",
+      "descripcion": "Tipo de cambio por fecha, obtenido de la fuente oficial y con respaldo manual.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "El tipo de cambio del día se obtiene automáticamente",
+        "Un usuario autorizado puede registrarlo o corregirlo a mano",
+        "Cada cálculo usa el tipo de cambio de su fecha"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-014",
+      "nombre": "Registro de servicio",
+      "descripcion": "Alta del servicio como unidad de control: OT e instalación, código de acta, fechas y homologación.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Servicios",
+      "criterios_aceptacion": [
+        "La OT acepta exactamente 8 dígitos",
+        "No se permite repetir la combinación de OT e instalación",
+        "La fecha límite es obligatoria",
+        "El código de acta se arma con los catálogos y admite edición manual",
+        "Se registra si requiere homologación y su estado: pendiente, en trámite o aprobada"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-015",
+      "nombre": "Estados y cambios de fecha con motivo",
+      "descripcion": "Ciclo de vida del servicio y control de reprogramaciones, cancelaciones y reasignaciones.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Servicios",
+      "criterios_aceptacion": [
+        "El servicio maneja los estados Ejecutado, Programado, Pendiente, Reprogramado, Cancelado y Observado",
+        "Reprogramar, cancelar y reasignar exigen un motivo del catálogo",
+        "La fecha anterior queda en el historial",
+        "El contador de reprogramaciones aumenta en cada reprogramación"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-016",
+      "nombre": "Bolsa de servicios",
+      "descripcion": "Listado de servicios con filtros y la vista de listos para programar.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Servicios",
+      "criterios_aceptacion": [
+        "Filtra por base, actividad, estado y rango de fechas",
+        "Muestra aparte los servicios listos para programar",
+        "El usuario solo ve los servicios de las bases que tiene permitidas"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-017",
+      "nombre": "Motor de cálculo de la valorización",
+      "descripcion": "Cálculo puro y compartido de ingreso, costo y margen, usado por la API y reutilizable en fases futuras.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Prevalorización",
+      "criterios_aceptacion": [
+        "Calcula ingreso, costo y margen en dólares y en soles",
+        "Calcula el total sin IGV, el IGV y el total con IGV",
+        "Aplica el recargo horario y el factor de rentabilidad configurados",
+        "Usa aritmética decimal exacta",
+        "Los casos de cálculo están cubiertos con pruebas automatizadas"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-018",
+      "nombre": "Ficha de prevalorización",
+      "descripcion": "Panel 1: pantalla de prevalorización del servicio con el flujo acordado con Gerencia.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Prevalorización",
+      "criterios_aceptacion": [
+        "El flujo sigue el orden instalación, actividad principal, código de acta y actividades secundarias",
+        "Incluye las secciones de suministros, mano de obra, facilidades, actividades secundarias y totales",
+        "Las actividades secundarias se proponen según la actividad y la capacidad",
+        "Los totales se recalculan al cambiar cantidades"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-019",
+      "nombre": "Grúa y otros no contractuales",
+      "descripcion": "Bloque de servicios fuera del contrato: grúa, maniobras y otros adicionales.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Prevalorización",
+      "criterios_aceptacion": [
+        "Ningún otro se guarda sin costo",
+        "La grúa registra el monto propuesto por el supervisor, el costo de compra y la rentabilidad",
+        "Cada otro se marca como cobrable o no cobrable",
+        "Lo cobrable suma al ingreso y lo no cobrable solo al costo"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-020",
+      "nombre": "Versión PRELIMINAR y número de cotización",
+      "descripcion": "Cierre de la prevalorización como versión 1 y numeración de la cotización.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Prevalorización",
+      "criterios_aceptacion": [
+        "La versión PRELIMINAR queda de solo lectura",
+        "Un servicio sin versión PRELIMINAR no se puede programar ni iniciar",
+        "El formato del número de cotización es configurable",
+        "El sistema sugiere el siguiente correlativo y permite editarlo"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-021",
+      "nombre": "PDF y Excel de la prevalorización",
+      "descripcion": "Exportación de la prevalorización en los formatos de CITEC.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Prevalorización",
+      "criterios_aceptacion": [
+        "Se genera el PDF de la prevalorización con el logo de CITEC",
+        "Se genera el Excel de la prevalorización",
+        "Los totales del PDF y del Excel coinciden con los de la pantalla"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-022",
+      "nombre": "Asignación a cuadrilla y día",
+      "descripcion": "Programación del servicio: cuadrilla, día y hora.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Se asigna el servicio a una cuadrilla, un día y una hora",
+        "El sistema avisa cuando la cuadrilla supera su capacidad diaria",
+        "Un servicio con fecha y sin cuadrilla queda como por asignar",
+        "Un horario fuera del contractual se marca como coordinado con el cliente"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-023",
+      "nombre": "Gantt de seguimiento por base",
+      "descripcion": "Panel 2: vista Gantt de los servicios por base, con cuadrillas y estados.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Hay una vista por base: Norte, Lima y Sur",
+        "Muestra los servicios por día y por semana, agrupados por cuadrilla",
+        "Cada barra usa el color de su estado",
+        "Al hacer clic en una cuadrilla se ve su personal",
+        "Se distingue el servicio que requiere homologación"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-024",
+      "nombre": "Semáforo y alertas de fecha límite",
+      "descripcion": "Avisos de cercanía y vencimiento de la fecha límite del servicio.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Se alerta a 14, 7, 3 y 1 días de la fecha límite",
+        "Vencido se muestra como alerta y no como estado",
+        "Los días de anticipación salen de los parámetros"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-025",
+      "nombre": "Nota diaria para WhatsApp",
+      "descripcion": "Texto de programación diaria por base, listo para copiar y compartir.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Genera el texto de la programación diaria por base y fecha",
+        "Incluye el resumen por cuadrilla y el detalle de cada servicio",
+        "Tiene un botón para copiar y un enlace para compartir"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-026",
+      "nombre": "Panel de inicio gerencial",
+      "descripcion": "Pantalla de inicio con los indicadores del día para Gerencia y Coordinación.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Muestra los indicadores del día y las alertas",
+        "Gerencia y Coordinación ven las tres bases juntas o filtran por una",
+        "Incluye el gráfico de servicios por estado",
+        "Un analista ve solo los indicadores de su base"
+      ],
+      "inicio": "2026-12-02",
+      "fin": "2026-12-10"
+    },
+    {
+      "codigo": "REQ-027",
+      "nombre": "Culminación y partidas realizadas",
+      "descripcion": "Registro del fin del servicio y de lo realmente ejecutado.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ejecución",
+      "criterios_aceptacion": [
+        "Registrar la culminación inicia el reloj de 12 horas",
+        "Se marcan las partidas realizadas frente a las prevalorizadas",
+        "Pasadas las 12 horas sin valorización el servicio queda marcado como fuera de plazo"
+      ],
+      "inicio": "2026-12-14",
+      "fin": "2026-12-28"
+    },
+    {
+      "codigo": "REQ-028",
+      "nombre": "Adicionales con sustento y autorización",
+      "descripcion": "Trabajos no previstos en la prevalorización, con su sustento y su flujo de autorización.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ejecución",
+      "criterios_aceptacion": [
+        "Un adicional no se guarda sin adjunto de sustento",
+        "Si requiere autorización del cliente queda pendiente hasta adjuntarla",
+        "Un adicional pendiente o rechazado no suma al monto final"
+      ],
+      "inicio": "2026-12-14",
+      "fin": "2026-12-28"
+    },
+    {
+      "codigo": "REQ-029",
+      "nombre": "Documentos de sustento",
+      "descripcion": "Adjuntos del servicio según los tipos de documento de CITEC.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Ejecución",
+      "criterios_aceptacion": [
+        "Se adjuntan archivos por servicio y por tipo de documento",
+        "Los tipos de documento son configurables",
+        "Solo descarga un archivo quien tiene permiso sobre el servicio"
+      ],
+      "inicio": "2026-12-14",
+      "fin": "2026-12-28"
+    },
+    {
+      "codigo": "REQ-030",
+      "nombre": "Requerimiento de materiales",
+      "descripcion": "Lista de materiales a pedir, generada desde los suministros de la prevalorización.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Ejecución",
+      "criterios_aceptacion": [
+        "La lista se genera desde los suministros de los servicios seleccionados",
+        "Se filtra por base y por rango de fechas",
+        "Se exporta a Excel"
+      ],
+      "inicio": "2026-12-14",
+      "fin": "2026-12-28"
+    },
+    {
+      "codigo": "REQ-031",
+      "nombre": "Valorización final y validación",
+      "descripcion": "Versiones de la valorización, estados y validación de Coordinación.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Valorización",
+      "criterios_aceptacion": [
+        "Cada cambio posterior a la PRELIMINAR crea una versión nueva",
+        "Solo el rol Coordinación pasa una valorización a FINAL",
+        "Observar una valorización exige un comentario",
+        "Se pueden comparar dos versiones lado a lado"
+      ],
+      "inicio": "2026-12-14",
+      "fin": "2026-12-28"
+    },
+    {
+      "codigo": "REQ-032",
+      "nombre": "Diferencias y tolerancia",
+      "descripcion": "Montos presentado y aprobado, diferencias entre etapas y control de tolerancia.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Valorización",
+      "criterios_aceptacion": [
+        "Sin valorización FINAL no se registra el monto presentado",
+        "Se calculan las tres diferencias: final menos preliminar, presentado menos final y aprobado menos presentado",
+        "Una diferencia distinta de cero exige motivo y comentario",
+        "Superar la tolerancia marca el servicio para revisión"
+      ],
+      "inicio": "2026-12-14",
+      "fin": "2026-12-28"
+    },
+    {
+      "codigo": "REQ-033",
+      "nombre": "Alertas por correo",
+      "descripcion": "Envío de alertas por el correo corporativo de CITEC.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Control",
+      "criterios_aceptacion": [
+        "Al cumplirse 12 horas sin valorización se avisa al analista y a Coordinación",
+        "Se avisa de los adicionales pendientes de autorización",
+        "Se avisa de las fechas límite próximas",
+        "Un fallo de envío queda registrado y se reintenta"
+      ],
+      "inicio": "2026-12-28",
+      "fin": "2027-01-06"
+    },
+    {
+      "codigo": "REQ-034",
+      "nombre": "Reportes en Excel",
+      "descripcion": "Reportes operativos y económicos exportables.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Control",
+      "criterios_aceptacion": [
+        "Hay reportes de servicios, valorizaciones y diferencias",
+        "Hay un reporte de cumplimiento de las 12 horas por analista",
+        "Todos se filtran por base y por rango de fechas",
+        "El reporte respeta los permisos por base del usuario"
+      ],
+      "inicio": "2026-12-28",
+      "fin": "2027-01-06"
+    },
+    {
+      "codigo": "REQ-035",
+      "nombre": "Sugerencia de partidas por reglas",
+      "descripcion": "Sugerencia de partidas según la actividad y la capacidad, sin inteligencia artificial de pago.",
+      "prioridad": "baja",
+      "categoria": "backend",
+      "modulo": "Control",
+      "criterios_aceptacion": [
+        "Sugiere partidas según la actividad y la capacidad del tanque",
+        "El usuario acepta o descarta cada sugerencia",
+        "Se registra qué se propuso y qué se aceptó"
+      ],
+      "inicio": "2026-12-28",
+      "fin": "2027-01-06"
+    },
+    {
+      "codigo": "REQ-036",
+      "nombre": "Gantt proyectado vs. real",
+      "descripcion": "Comparación en el Gantt entre lo programado y lo ejecutado.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Control",
+      "criterios_aceptacion": [
+        "Muestra superpuestas las fechas programadas y las reales",
+        "Resalta los servicios con retraso",
+        "Funciona en las tres vistas por base"
+      ],
+      "inicio": "2026-12-28",
+      "fin": "2027-01-06"
+    },
+    {
+      "codigo": "REQ-037",
+      "nombre": "Ambientes de pruebas y producción en el VPS",
+      "descripcion": "Despliegue con Docker Compose y Caddy en el VPS de CITEC, con entrega continua.",
+      "prioridad": "alta",
+      "categoria": "infraestructura",
+      "modulo": "Infraestructura",
+      "criterios_aceptacion": [
+        "Ambos ambientes responden por HTTPS con certificado automático",
+        "Un merge a test despliega el ambiente de pruebas",
+        "Un merge a main despliega producción",
+        "Pruebas y producción usan bases de datos separadas"
+      ],
+      "inicio": "2027-01-07",
+      "fin": "2027-01-20"
+    },
+    {
+      "codigo": "REQ-038",
+      "nombre": "Respaldos diarios",
+      "descripcion": "Respaldo propio de la base de datos y de los adjuntos.",
+      "prioridad": "alta",
+      "categoria": "infraestructura",
+      "modulo": "Infraestructura",
+      "criterios_aceptacion": [
+        "Se respalda a diario la base de datos y los adjuntos",
+        "Se conservan 14 días de respaldos",
+        "Existe una copia fuera del VPS",
+        "Se probó y documentó una restauración completa"
+      ],
+      "inicio": "2027-01-07",
+      "fin": "2027-01-20"
+    },
+    {
+      "codigo": "REQ-039",
+      "nombre": "Pruebas de extremo a extremo de las 5 reglas",
+      "descripcion": "Pruebas automatizadas que verifican las cinco reglas obligatorias del contrato.",
+      "prioridad": "alta",
+      "categoria": "otro",
+      "modulo": "Calidad",
+      "criterios_aceptacion": [
+        "Hay al menos una prueba automatizada por cada regla obligatoria",
+        "Las pruebas corren en la integración continua",
+        "Un fallo en estas pruebas impide el despliegue"
+      ],
+      "inicio": "2027-01-07",
+      "fin": "2027-01-20"
+    },
+    {
+      "codigo": "REQ-040",
+      "nombre": "Manual de usuario y documentación técnica",
+      "descripcion": "Entregables de cierre del contrato.",
+      "prioridad": "media",
+      "categoria": "otro",
+      "modulo": "Calidad",
+      "criterios_aceptacion": [
+        "Existe el manual de usuario en PDF, organizado por rol",
+        "Existe la documentación técnica de instalación, despliegue y respaldo",
+        "Ambos documentos quedan entregados a CITEC"
+      ],
+      "inicio": "2027-01-07",
+      "fin": "2027-01-20"
+    },
+    {
+      "codigo": "REQ-041",
+      "nombre": "Formatos de programación semanal y diaria",
+      "descripcion": "Formatos FO-OP-07 (programación semanal) y FO-OP-08 (programación diaria) en PDF, generados desde la programación registrada.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Se genera el PDF de la programación semanal por base",
+        "Se genera el PDF de la programación diaria por base y fecha",
+        "El contenido coincide con lo programado en el Gantt"
+      ],
+      "inicio": "2026-12-28",
+      "fin": "2027-01-06"
+    },
+    {
+      "codigo": "REQ-042",
+      "nombre": "Filtro por mes en el panel de inicio",
+      "descripcion": "Observación de la primera presentación (28/11/2026): CITEC recibe el programa del cliente mes a mes, así que el panel de inicio debe poder verse por mes y no solo con todo el histórico. El mes se toma por la fecha de asignación del servicio.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel tiene un selector de mes que por defecto muestra el mes actual",
+        "Se puede elegir «Todos los meses» para ver el histórico",
+        "Los servicios por estado y la producción por base respetan el mes elegido",
+        "Vencidos y Por vencer siguen contando todos los servicios abiertos, sin importar el mes"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-043",
+      "nombre": "Tarjetas del día: pendientes, programados, vencidos y por vencer",
+      "descripcion": "Observación de la primera presentación (28/11/2026): «Servicios del día» y «Por ejecutar hoy» se leen redundantes. Las tarjetas pasan a ser Pendientes, Programados para hoy, Vencidos y Por vencer.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel muestra las tarjetas Pendientes, Programados para hoy, Vencidos y Por vencer",
+        "Pendientes cuenta los servicios en estado Pendiente del mes elegido",
+        "Programados para hoy cuenta lo programado para la fecha de hoy que aún no se ejecuta"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-044",
+      "nombre": "Indicador de servicios valorizados",
+      "descripcion": "Observación de la primera presentación (28/11/2026): CITEC llama «valorizado» al servicio cuya acta e informe ya se cargaron en el sistema del cliente. Se toma como valorizado el servicio con monto presentado registrado (decisión a confirmar con CITEC; el estado «certificado» quedó sin definir).",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel muestra la cantidad de servicios ejecutados y valorizados del mes",
+        "Un servicio cuenta como valorizado cuando tiene registrado el monto presentado",
+        "El cálculo vive en el servidor y tiene pruebas"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-045",
+      "nombre": "Comparativa de producción por base",
+      "descripcion": "Observación de la primera presentación (28/11/2026): una columna por base (Lima, Norte y Sur) con la cantidad de servicios ejecutados y su ingreso, para comparar la producción de las tres bases en el mes.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel muestra una columna por base y una de total",
+        "Cada columna muestra servicios del mes, ejecutados, valorizados, monto prevalorizado y monto valorizado en USD sin IGV",
+        "Un analista ve solo las bases que tiene asignadas"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-046",
+      "nombre": "Tendencia de prevalorizado frente a valorizado",
+      "descripcion": "Observación de la primera presentación (28/11/2026): ver como indicador visible el monto prevalorizado frente al valorizado y su tendencia mes a mes, con la diferencia porcentual frente a la tolerancia configurada.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El panel muestra un gráfico de los últimos 6 meses con el monto prevalorizado y el valorizado",
+        "Se muestra la diferencia porcentual entre valorizado y prevalorizado de los servicios que tienen ambos montos",
+        "La diferencia se resalta cuando supera la tolerancia entre preliminar y final de Parámetros"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-047",
+      "nombre": "Horas trabajadas por actividad",
+      "descripcion": "Observación de la primera presentación (28/11/2026): medir las horas trabajadas y la duración real de cada actividad frente a la estimada al programar. Pendiente de definir con CITEC si se mide la duración del servicio (inicio real a culminación) o las horas-hombre.",
+      "prioridad": "baja",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "CITEC confirma qué se mide: duración del servicio u horas-hombre",
+        "Se muestra el promedio real frente al estimado por actividad"
+      ]
+    },
+    {
+      "codigo": "REQ-048",
+      "nombre": "Buscar la instalación por razón social al registrar un servicio",
+      "descripcion": "Observación de la primera presentación (28/11/2026): al registrar un servicio, poder buscar la instalación también por su razón social, no solo por el número.",
+      "prioridad": "baja",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El formulario de nuevo servicio encuentra la instalación por número o por razón social"
+      ]
+    },
+    {
+      "codigo": "REQ-049",
+      "nombre": "Etiquetas del Gantt más visibles",
+      "descripcion": "Observación de la primera presentación (28/11/2026): las etiquetas de los servicios en el Gantt deben leerse mejor (hora, instalación, retraso y homologación).",
+      "prioridad": "media",
+      "categoria": "diseño",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Cada servicio del Gantt muestra su hora y su instalación sin quedar cortado en la vista semanal",
+        "El retraso y la homologación se distinguen a simple vista",
+        "Al pasar el cursor se ve el detalle completo del servicio"
+      ],
+      "inicio": "2026-12-01",
+      "fin": "2026-12-04"
+    }
+  ]
+}
