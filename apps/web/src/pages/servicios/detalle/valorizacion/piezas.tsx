@@ -44,10 +44,14 @@ export function EstadoVersionBadge({
   );
 }
 
-/** Marca del origen de una línea (solo los que no son de la prevalorización original). */
-export function OrigenBadge({ origen }: { origen: string }) {
-  const etiqueta = ETIQUETA_ORIGEN[origen];
-  if (!etiqueta) return null;
+/**
+ * Marca del origen de una línea (solo los que no son de la prevalorización original). Las del
+ * registro diario dicen de qué día vienen: «Registro diario · Día 2» (REQ-058).
+ */
+export function OrigenBadge({ origen, dia }: { origen: string; dia?: number | null }) {
+  const base = ETIQUETA_ORIGEN[origen];
+  if (!base) return null;
+  const etiqueta = origen === 'REGISTRO_DIARIO' && dia ? `${base} · Día ${dia}` : base;
   return (
     <span
       data-origen={origen}

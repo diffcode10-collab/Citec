@@ -2,7 +2,7 @@
  * REQ-059 · Migración al personal por día.
  *
  * Aplica las migraciones anteriores en una base temporal, carga servicios con cuadrilla y días en
- * distintos estados y comprueba que `20261206090000_personal_por_dia` asigna a cada día vigente
+ * distintos estados y comprueba que `20261206110000_personal_por_dia` asigna a cada día vigente
  * el líder y los integrantes de la cuadrilla del servicio (sin repetir al líder), con la base de
  * la persona, y deja sin personal los días reprogramados o anulados y los servicios sin cuadrilla.
  */
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-const MIGRACION = '20261206090000_personal_por_dia';
+const MIGRACION = '20261206110000_personal_por_dia';
 const CARPETA = join(import.meta.dirname, '..', 'prisma', 'migrations');
 
 /** Ejecuta un archivo de migración sentencia por sentencia (como Prisma), respetando `$$`. */

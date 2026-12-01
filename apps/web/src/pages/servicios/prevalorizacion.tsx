@@ -1168,7 +1168,7 @@ function SeccionPanel({
                     <TableCell className="px-3">
                       <span className={tachado}>{linea.descripcion}</span>
                       {noRealizada ? <span className="sr-only"> (no realizada)</span> : null}
-                      <OrigenBadge origen={linea.origen} />
+                      <OrigenBadge origen={linea.origen} dia={linea.gastoDia?.dia.numero} />
                     </TableCell>
                     <TableCell className={cn('px-3 text-muted-foreground', tachado)}>
                       {linea.unidad || '—'}
@@ -1200,14 +1200,17 @@ function SeccionPanel({
                         <Button variant="ghost" size="sm" onClick={() => onEditar(linea)}>
                           Editar
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
-                          onClick={() => onQuitar(linea)}
-                        >
-                          Quitar
-                        </Button>
+                        {/* REQ-058: lo del registro diario se anula en su día, no se quita. */}
+                        {linea.gastoDiaId ? null : (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => onQuitar(linea)}
+                          >
+                            Quitar
+                          </Button>
+                        )}
                       </TableCell>
                     ) : null}
                   </TableRow>

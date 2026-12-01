@@ -20,7 +20,15 @@ export type EstadoVersion =
 export type Moneda = 'USD' | 'PEN';
 
 /** `PREVALORIZADA` en la v1; `AJUSTE`, `ADICIONAL` o `SUGERIDA` en las versiones posteriores. */
-export type OrigenLinea = 'PREVALORIZADA' | 'ADICIONAL' | 'SUGERIDA' | 'AJUSTE' | (string & {});
+export type OrigenLinea =
+  'PREVALORIZADA' | 'ADICIONAL' | 'SUGERIDA' | 'AJUSTE' | 'REGISTRO_DIARIO' | (string & {});
+
+/** Día del registro diario del que sale una línea (REQ-058). */
+export interface GastoDiaDeLinea {
+  id: number;
+  anuladoEn: string | null;
+  dia: { id: number; numero: number; fecha: string };
+}
 
 export interface LineaValorizacion {
   id: number;
@@ -42,6 +50,9 @@ export interface LineaValorizacion {
   aplicaRecargo: boolean;
   /** `false`: la partida no se realizó; conserva la cantidad pero no suma. */
   realizada?: boolean | null;
+  /** REQ-058: gasto del registro diario del que sale la línea. */
+  gastoDiaId?: number | null;
+  gastoDia?: GastoDiaDeLinea | null;
   costoUsd: string;
   ingresoUsd: string;
 }
@@ -128,6 +139,7 @@ export interface LineaComparada {
   precioUnitario: string;
   cobrable: boolean;
   realizada: boolean | null;
+  gastoDia?: GastoDiaDeLinea | null;
   costoUsd: string;
   ingresoUsd: string;
 }
@@ -189,6 +201,7 @@ export const ETIQUETA_ORIGEN: Record<string, string> = {
   ADICIONAL: 'Adicional',
   SUGERIDA: 'Sugerida',
   AJUSTE: 'Ajuste',
+  REGISTRO_DIARIO: 'Registro diario',
 };
 
 export const ETIQUETA_SECCION: Record<SeccionLinea, string> = {

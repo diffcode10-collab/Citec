@@ -102,6 +102,43 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
 - **Documentos de sustento** (16 tipos marcables): O/S de Solgas, presupuesto, informe técnico, memoria fotográfica, acta de entrega operativa, acta de hermeticidad, guía de remisión, pantalla Osinergmin, etc.
 - **Control Solgas:** N.° AFI / gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES).
 
+### 4.1 Registro diario que alimenta la valorización (REQ-058)
+
+Cambio de alcance acordado con CITEC (reunión del 28/11/2026, revisado por la jefatura). **La valorización se arma con lo registrado en los días trabajados**, para cobrarle a Solgas.
+
+- **Por cada día trabajado** (pestaña Ejecución, «Registro diario») se registran:
+  - **lo realizado**, al cerrar el día (obligatorio en la interfaz), y las **horas ejecutadas** (si no se indican, las que hay entre el inicio y el cierre reales, hasta 24);
+  - **lo gastado**: horas-hombre (persona y perfil de mano de obra; la persona propone su perfil), movilización, repuestos (material), grúa y otros, con archivo de sustento opcional.
+- Un gasto se registra solo en un día **en curso o cerrado**. Guarda la **foto del costo**: el del perfil o el precio del material **vigente en la fecha del día** (o el costo que se indique). Nunca se borra: se **anula con motivo**.
+- Cada gasto va a una sección de la ficha y **se cobra con precio = costo × factor de la versión**, como toda línea no contractual:
+
+  | Gasto | Sección | Se cobra por defecto |
+  |---|---|---|
+  | Horas-hombre | B.1 mano de obra (cantidad = horas, con recargo horario) | Sí |
+  | Movilización | B.2 facilidades | Sí |
+  | Repuesto | A. suministros | Si el material es facturable |
+  | Grúa | B.4 grúa y maniobras | No (requiere aprobación de Solgas, sección 5) |
+  | Otros | B.5 otros adicionales | No (ídem) |
+
+  «Se cobra» se puede cambiar en cada gasto. La grúa y los otros exigen un costo mayor que cero.
+- **Al cerrar cada día**, sus gastos entran como líneas «Registro diario» («Día 2 (21/11): …») a la **versión abierta** de la valorización (en actualización u observada). Si la última versión es la PRELIMINAR, se abre la siguiente (copia las líneas y los adicionales autorizados, igual que «Nueva versión»). La **PRELIMINAR nunca se toca**; a una versión **por validar o final no se le incorpora nada**: lo pendiente entra en la versión siguiente. Un gasto registrado o anulado en un día ya cerrado se refleja de inmediato en la versión abierta.
+- La incorporación es **idempotente**: agrega solo lo que no está en ninguna versión (como los adicionales). Un gasto anulado deja su línea como **no realizada** (no se borra y no suma). Una línea del registro diario no se quita de la versión: se anula el gasto en su día.
+- Cuando entran las primeras horas-hombre o movilización reales, las líneas **estimadas** de B.1 y B.2 que venían de la prevalorización quedan **no realizadas** (se conservan; la diferencia Δ1 lo refleja). Si el analista vuelve a marcar alguna como realizada, no se toca de nuevo.
+- **No se envía a validación** una versión mientras queden días programados o en curso (409).
+- **El plazo de 12 h para valorizar empieza al cerrar el último día** (REQ-057, R3).
+- El SOMA no ve el registro diario (lleva costos).
+
+Ejemplo de dos días (valores ficticios; factor 1.3, tipo de cambio 3.8). PRELIMINAR: técnico estimado 8 H-H × 20 USD, movilización estimada 100 USD y un material.
+
+| Día | Gasto | Línea en la versión 2 | Precio unitario |
+|---|---|---|---|
+| 1 | 9.5 H-H de técnico (20 USD) | B.1 «Día 1 (20/11): Técnico» | 26 USD, con recargo horario |
+| 1 | Movilización S/ 380 | B.2 «Día 1 (20/11): Camioneta…» | S/ 494 |
+| 1 | 2 válvulas (precio vigente el 20/11: 50 USD) | A «Día 1 (20/11): …» | 65 USD |
+| 2 | Grúa S/ 900, no cobrable | B.4 «Día 2 (21/11): Grúa…» | solo costo |
+
+Al cerrar el día 1 se abre la versión 2 con las tres primeras líneas, y el técnico y la movilización estimados pasan a no realizados; al cerrar el día 2 la grúa entra en la misma versión 2 y empieza el reloj de 12 h.
+
 ## 5. Otros (no contractual)
 
 - Ningún «otro» se registra sin costo.
@@ -123,7 +160,7 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
   - Siguen valiendo R1 (sin PRELIMINAR no se programa), la homologación concluida (REQ-056), la prioridad (REQ-055), el aviso de capacidad de la cuadrilla (por cada día) y el horario contractual (si un día empieza antes o termina después, se marca «coordinado con el cliente»).
   - **Reprogramar un día** que aún no empieza (por ejemplo, falta un repuesto) **cuenta como reprogramación del servicio**: motivo del catálogo MOTIVO_REPROGRAMACION, el contador sube en +1, el servicio pasa a «Reprogramado» y aplica el mismo escalamiento. El día no se edita: queda «Reprogramado» y se crea otro que apunta a él. Al reprogramar **se permite pasar la fecha límite** con una advertencia que queda en el historial; nunca antes de la asignación ni en un día que el plan ya tiene. «Reprogramar» del servicio (sin elegir el día) mueve el primer día que aún no empieza.
   - **Agregar un día** lleva motivo y no cuenta como reprogramación (también puede pasar la fecha límite con advertencia). **Anular un día** pendiente lleva motivo; no se anula el único día del plan (para eso se quita la programación). Si al anular ya no quedan días por trabajar y hay días ejecutados, el servicio se culmina con el cierre del último día.
-  - **Ejecución por días:** «Registrar inicio» inicia el primer día por trabajar (queda «En curso») y «Registrar culminación» cierra el día en curso. Mientras queden días programados o en curso, el servicio sigue en ejecución; al **cerrar el último día** pasa a «Ejecutado» y **empieza el reloj de 12 h** de la valorización (R3). El registro diario de lo realizado y gastado es REQ-058.
+  - **Ejecución por días:** «Registrar inicio» inicia el primer día por trabajar (queda «En curso») y «Registrar culminación» cierra el día en curso. Mientras queden días programados o en curso, el servicio sigue en ejecución; al **cerrar el último día** pasa a «Ejecutado» y **empieza el reloj de 12 h** de la valorización (R3). Desde REQ-058 cada día se inicia y se cierra en el registro diario, con lo realizado y lo gastado (sección 4.1).
   - Quitar la programación, cancelar o anular el servicio anulan sus días pendientes (con el motivo). Nada se borra.
   - El Gantt, la nota diaria y los formatos FO-OP-07/08 muestran **cada día** («Día 2/4» con su horario); «Programados para hoy» cuenta el servicio el día que le toca, y el requerimiento de materiales toma los servicios con algún día en el rango (una vez por servicio).
 - **Armado de la cuadrilla con el personal disponible (REQ-059, reunión del 28/11/2026, revisado por la jefatura):**

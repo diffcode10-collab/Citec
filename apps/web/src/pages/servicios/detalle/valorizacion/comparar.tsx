@@ -145,7 +145,7 @@ function FilasSimples({ lineas }: { lineas: LineaComparada[] }) {
       </TableCell>
       <TableCell className="px-3">
         {linea.descripcion}
-        <OrigenBadge origen={linea.origen} />
+        <OrigenBadge origen={linea.origen} dia={linea.gastoDia?.dia.numero} />
       </TableCell>
       <TableCell className="cifras px-3 text-right">
         {formatearCantidad(linea.cantidad)} {linea.unidad ?? ''}
