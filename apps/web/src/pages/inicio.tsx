@@ -125,7 +125,11 @@ function Indicadores({ tablero }: { tablero: Tablero }) {
       valor: tablero.alertas.porVencer,
       icono: ClockIcon,
       acento: 'text-advertencia',
-      nota: 'Abiertos, de todos los meses',
+      // Los que no tienen fecha límite (REQ-054) no cuentan: se avisa cuántos faltan completar.
+      nota:
+        tablero.alertas.sinFechaLimite > 0
+          ? `Abiertos, de todos los meses. ${tablero.alertas.sinFechaLimite} sin fecha límite`
+          : 'Abiertos, de todos los meses',
     },
   ];
   return (

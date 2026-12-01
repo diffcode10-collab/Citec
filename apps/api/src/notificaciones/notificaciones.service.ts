@@ -380,18 +380,23 @@ export class NotificacionesService {
   async avisarFechasLimite(hoy: string = hoyEnLima()) {
     const umbrales = await this.parametros.listaNumeros('DIAS_ALERTA_FECHA_LIMITE');
     const servicios = await this.prisma.servicio.findMany({
-      where: { anuladoEn: null, estado: { in: [...ESTADOS_ABIERTOS] } },
+      // Sin fecha límite no hay aviso (REQ-054): empieza cuando el analista la registra.
+      where: { anuladoEn: null, estado: { in: [...ESTADOS_ABIERTOS] }, fechaLimite: { not: null } },
       select: seleccionServicio,
       orderBy: { fechaLimite: 'asc' },
     });
 
     const candidatos = servicios.flatMap((servicio) => {
-      const semaforo = semaforoFechaLimite(servicio.fechaLimite, hoy, umbrales);
+      const fechaLimite = servicio.fechaLimite;
+      if (!fechaLimite) return [];
+      const semaforo = semaforoFechaLimite(fechaLimite, hoy, umbrales);
       if (semaforo.nivel === 'NORMAL') return [];
       if (semaforo.nivel === 'VENCIDO' && -semaforo.dias > VENTANA_AVISO_VENCIDO_DIAS) return [];
       const marca = semaforo.nivel === 'VENCIDO' ? 'VENCIDO' : String(semaforo.umbral);
-      const fecha = servicio.fechaLimite.toISOString().slice(0, 10);
-      return [{ servicio, semaforo, clave: `FECHA_LIMITE:${servicio.id}:${fecha}:${marca}` }];
+      const fecha = fechaLimite.toISOString().slice(0, 10);
+      return [
+        { servicio, fechaLimite, semaforo, clave: `FECHA_LIMITE:${servicio.id}:${fecha}:${marca}` },
+      ];
     });
 
     // Una sola consulta para descartar los avisos ya dados.
@@ -405,14 +410,14 @@ export class NotificacionesService {
     );
 
     const resumen = resumenVacio();
-    for (const { servicio, semaforo, clave } of candidatos) {
+    for (const { servicio, fechaLimite, semaforo, clave } of candidatos) {
       if (existentes.has(clave)) continue;
       const vencido = semaforo.nivel === 'VENCIDO';
       const situacion = vencido
-        ? `venció el ${formatoDia(servicio.fechaLimite)}`
+        ? `venció el ${formatoDia(fechaLimite)}`
         : semaforo.dias === 0
-          ? `vence hoy (${formatoDia(servicio.fechaLimite)})`
-          : `vence en ${semaforo.dias} día(s), el ${formatoDia(servicio.fechaLimite)}`;
+          ? `vence hoy (${formatoDia(fechaLimite)})`
+          : `vence en ${semaforo.dias} día(s), el ${formatoDia(fechaLimite)}`;
       contar(
         resumen,
         await this.notificar({

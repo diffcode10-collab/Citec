@@ -57,16 +57,18 @@ export class AlertasService {
         AND: [
           filtroBase(usuario),
           { baseId: filtro.baseId, anuladoEn: null, estado: { in: [...ESTADOS_ABIERTOS] } },
+          // Sin fecha límite no hay semáforo (REQ-054): esos servicios no generan alertas.
+          { fechaLimite: { not: null } },
         ],
       },
       select: seleccion,
       orderBy: { fechaLimite: 'asc' },
     });
 
-    const conSemaforo = servicios.map((servicio) => ({
-      ...servicio,
-      semaforo: semaforoFechaLimite(servicio.fechaLimite, hoy, umbrales),
-    }));
+    const conSemaforo = servicios.flatMap((servicio) => {
+      const semaforo = semaforoFechaLimite(servicio.fechaLimite, hoy, umbrales);
+      return semaforo ? [{ ...servicio, semaforo }] : [];
+    });
     const resultado = filtro.todos
       ? conSemaforo
       : conSemaforo.filter((s) => s.semaforo.nivel !== 'NORMAL');

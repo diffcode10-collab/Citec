@@ -10,8 +10,9 @@ import {
   ShuffleIcon,
   XCircleIcon,
 } from 'lucide-react';
+import { TEXTO_SIN_FECHA_LIMITE } from '@citec/shared';
 import { useId, useState, type ReactNode } from 'react';
-import { EstadoBadge, VencidoBadge } from '@/components/estado-badge';
+import { EstadoBadge, SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -79,9 +80,13 @@ function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
   );
 }
 
-/** Alerta de fecha límite: vencido, vence hoy o pronto. Solo en servicios abiertos. */
+/**
+ * Alerta de fecha límite: vencido, vence hoy o pronto. Solo en servicios abiertos. Sin fecha
+ * límite muestra la marca para que el analista la complete (REQ-054).
+ */
 function AlertaLimite({ servicio }: { servicio: ServicioDetalle }) {
   if (!esActionable(servicio)) return null;
+  if (!servicio.fechaLimite) return <SinFechaLimiteBadge />;
   const dias = diasHastaLimite(servicio.fechaLimite);
   if (Number.isNaN(dias)) return null;
   if (dias < 0) return <VencidoBadge dias={Math.abs(dias)} />;
@@ -117,7 +122,10 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
   const despues = leerObjeto(entrada.despues);
   const cambios: Cambio[] = [];
   const texto = (clave: string, valor: unknown): string | null => {
-    if (valor === null || valor === undefined || valor === '') return null;
+    if (valor === null || valor === undefined || valor === '') {
+      // Una fecha límite completada después (REQ-054) se lee «Sin fecha límite → dd/mm/aaaa».
+      return clave === 'fechaLimite' ? TEXTO_SIN_FECHA_LIMITE : null;
+    }
     if (clave === 'fechaProgramada' || clave === 'fechaLimite')
       return formatearFecha(String(valor));
     if (typeof valor === 'boolean') return valor ? 'Sí' : 'No';
@@ -263,7 +271,11 @@ function Resumen({ servicio }: { servicio: ServicioDetalle }) {
             <span className="cifras">{formatearFecha(servicio.fechaAsignacion)}</span>
           </Dato>
           <Dato etiqueta="Fecha límite">
-            <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
+            {servicio.fechaLimite ? (
+              <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
+            ) : (
+              <SinFechaLimiteBadge />
+            )}
           </Dato>
           <Dato etiqueta="Registrado">
             <span className="cifras">{formatearFechaHora(servicio.creadoEn)}</span>

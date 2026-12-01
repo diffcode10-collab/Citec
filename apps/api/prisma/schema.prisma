@@ -548,7 +548,9 @@ model Servicio {
   codigoActa           String              @unique @db.VarChar(80)
   estado               EstadoServicio      @default(PENDIENTE)
   fechaAsignacion      DateTime            @db.Date
-  fechaLimite          DateTime            @db.Date
+  /// Opcional (REQ-054): Solgas a veces la asigna sin fecha límite y el analista la completa
+  /// después. Sin fecha límite no cuenta para vencidos ni alertas.
+  fechaLimite          DateTime?           @db.Date
   condicionHorariaId   Int?
   ingenieroSolgas      String?             @db.VarChar(120)
   requiereHomologacion Boolean             @default(false)

@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
@@ -103,6 +103,41 @@ describe('Bolsa de servicios', () => {
     const tabla = within(await screen.findByRole('table', { name: 'Bolsa de servicios' }));
     expect(await tabla.findByText('Mantenimiento')).toBeInTheDocument();
     expect(tabla.queryByText('MANT')).not.toBeInTheDocument();
+  });
+
+  it('marca «Sin fecha límite» y la filtra (REQ-054)', async () => {
+    const sinFecha = {
+      ...BOLSA.datos[0]!,
+      id: 11,
+      codigoActa: 'ACTA-CTL-SIN-FECHA',
+      fechaLimite: null,
+    };
+    const simulacion = abrir(USUARIO_DE_PRUEBA, {
+      'GET /servicios': {
+        status: 200,
+        cuerpo: { ...BOLSA, total: 2, datos: [...BOLSA.datos, sinFecha] },
+      },
+    });
+
+    const tabla = within(await screen.findByRole('table', { name: 'Bolsa de servicios' }));
+    const fila = (await tabla.findByText('ACTA-CTL-SIN-FECHA')).closest('tr')!;
+    expect(within(fila).getByText('Sin fecha límite')).toBeInTheDocument();
+    // El servicio con fecha muestra su fecha, sin la marca.
+    const conFecha = tabla.getByText('ACTA-CTL-12345678').closest('tr')!;
+    expect(within(conFecha).queryByText('Sin fecha límite')).not.toBeInTheDocument();
+
+    const filtro = screen.getByRole('button', { name: 'Sin fecha límite' });
+    expect(filtro).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(filtro);
+    expect(filtro).toHaveAttribute('aria-pressed', 'true');
+    // El rango de fecha límite no aplica a quien no la tiene.
+    expect(screen.getByLabelText('Límite desde')).toBeDisabled();
+    expect(screen.getByLabelText('Límite hasta')).toBeDisabled();
+    await vi.waitFor(() =>
+      expect(
+        simulacion.mock.calls.some(([url]) => String(url).includes('sinFechaLimite=true')),
+      ).toBe(true),
+    );
   });
 
   it('muestra «Nuevo servicio» a un rol de operación', async () => {

@@ -182,7 +182,7 @@ export class ServiciosService {
         activoActaId,
         codigoActa: datos.codigoActa,
         fechaAsignacion: datos.fechaAsignacion ?? hoy(),
-        fechaLimite: datos.fechaLimite,
+        fechaLimite: datos.fechaLimite ?? null,
         condicionHorariaId: datos.condicionHorariaId ?? null,
         ingenieroSolgas: datos.ingenieroSolgas ?? null,
         requiereHomologacion: datos.requiereHomologacion,
@@ -425,6 +425,9 @@ export class ServiciosService {
         { baseId: filtro.baseId, actividadId: filtro.actividadId, estado: filtro.estado },
         filtro.incluirAnulados ? {} : { anuladoEn: null },
         filtro.listos ? { estado: 'PENDIENTE', cuadrillaId: null } : {},
+        filtro.sinFechaLimite === undefined
+          ? {}
+          : { fechaLimite: filtro.sinFechaLimite ? null : { not: null } },
         filtro.desde || filtro.hasta
           ? { fechaLimite: { gte: filtro.desde, lte: filtro.hasta } }
           : {},
@@ -443,7 +446,8 @@ export class ServiciosService {
       this.prisma.servicio.findMany({
         where,
         select: seleccionLista,
-        orderBy: [{ fechaLimite: 'asc' }, { id: 'asc' }],
+        // Los que no tienen fecha límite van al final (REQ-054).
+        orderBy: [{ fechaLimite: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
         skip: (filtro.pagina - 1) * filtro.porPagina,
         take: filtro.porPagina,
       }),
