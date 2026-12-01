@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { LoaderCircleIcon, PlusIcon, SendIcon, SparklesIcon } from 'lucide-react';
+import { InfoIcon, LoaderCircleIcon, PlusIcon, SendIcon, SparklesIcon } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -827,10 +827,25 @@ type Decision = 'aceptar' | 'descartar';
  * Propone partidas según la actividad y la capacidad de los tanques. Cada propuesta se acepta
  * (con la cantidad corregida) o se descarta; «Aplicar» registra la decisión y vuelve líneas
  * SUGERIDA las aceptadas. Las que quedan sin decidir siguen pendientes.
+ * Si la actividad no tiene ayuda memoria (p. ej. «Otros», REQ-053), no hay nada que sugerir:
+ * se avisa que las líneas se agregan a mano.
  */
-function PanelSugerencias({ servicioId, versionId }: { servicioId: number; versionId: number }) {
+function PanelSugerencias({
+  servicioId,
+  versionId,
+  actividadId,
+}: {
+  servicioId: number;
+  versionId: number;
+  actividadId: number;
+}) {
   const queryClient = useQueryClient();
   const consulta = useSugerencias(servicioId, versionId, true);
+  // Ayuda memoria completa de la actividad (sin filtrar por capacidad): solo importa si está vacía.
+  const ayudaMemoria = useQuery({
+    queryKey: ['actividad', actividadId, 'ayuda-memoria'],
+    queryFn: () => api.get<unknown[]>(`/actividades/${actividadId}/sugerencias`),
+  });
   const [generando, setGenerando] = useState(false);
   const [aplicando, setAplicando] = useState(false);
   const [generado, setGenerado] = useState(false);
@@ -839,6 +854,7 @@ function PanelSugerencias({ servicioId, versionId }: { servicioId: number; versi
   const [error, setError] = useState<string | undefined>();
 
   const pendientes = (consulta.data ?? []).filter((s) => s.aceptada === null);
+  const sinAyudaMemoria = ayudaMemoria.data?.length === 0 && pendientes.length === 0;
   const cantidadDe = (s: SugerenciaPartida) => cantidades[s.id] ?? s.cantidadPropuesta;
 
   function alternar(id: number, decision: Decision) {
@@ -914,21 +930,36 @@ function PanelSugerencias({ servicioId, versionId }: { servicioId: number; versi
             cada partida.
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={generando || aplicando || consulta.isLoading}
-          onClick={() => void sugerir()}
-        >
-          {generando ? (
-            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-          ) : (
-            <SparklesIcon aria-hidden="true" />
-          )}
-          Sugerir partidas
-        </Button>
+        {sinAyudaMemoria ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={generando || aplicando || consulta.isLoading || ayudaMemoria.isLoading}
+            onClick={() => void sugerir()}
+          >
+            {generando ? (
+              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+            ) : (
+              <SparklesIcon aria-hidden="true" />
+            )}
+            Sugerir partidas
+          </Button>
+        )}
       </div>
+
+      {sinAyudaMemoria ? (
+        <p
+          role="status"
+          className="flex gap-1.5 rounded-md bg-info-fondo px-3 py-2 text-sm text-info"
+        >
+          <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            Esta actividad no tiene actividades secundarias predeterminadas: agrégalas manualmente
+            con «Agregar línea».
+          </span>
+        </p>
+      ) : null}
 
       {consulta.isError ? (
         <p className="text-xs text-error">
@@ -939,7 +970,8 @@ function PanelSugerencias({ servicioId, versionId }: { servicioId: number; versi
       {pendientes.length === 0 ? (
         generado ? (
           <p className="text-sm text-muted-foreground">
-            No hay partidas por sugerir: las de la ayuda memoria ya están en la versión.
+            No hay partidas por sugerir: las de la ayuda memoria ya están en la versión o no aplican
+            a la capacidad de los tanques.
           </p>
         ) : null
       ) : (
@@ -1353,7 +1385,11 @@ function EditorVersion({
             onQuitar={(linea) => setQuitar(linea)}
           >
             {editable && seccion === 'ACTIVIDAD_SECUNDARIA' ? (
-              <PanelSugerencias servicioId={servicio.id} versionId={version.id} />
+              <PanelSugerencias
+                servicioId={servicio.id}
+                versionId={version.id}
+                actividadId={servicio.actividad.id}
+              />
             ) : null}
           </SeccionPanel>
         ))}

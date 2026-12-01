@@ -147,6 +147,50 @@ describe('Servicios (registro, estados y bolsa)', () => {
     expect(libre.body.codigoServicioId).toBe(actividad.codigoServicioId);
   });
 
+  it('«Otros»: acepta un acta con un código de servicio desconocido y usa el de la actividad', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario(bases.CTL);
+    const ots = await itemFijo('CODIGO_SERVICIO', 'OTS');
+    const int = await itemFijo('ACTIVO_ACTA', 'INT');
+    // Como la «Otros» del seed: código de servicio OTS, sin activo fijo ni serie de tanque.
+    const otros = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('OTROS').toUpperCase(), nombre: 'Otros', codigoServicioId: ots },
+    });
+    const datos = { instalacionId: e.instalacionId, actividadId: otros.id };
+    // `QZX` no existe en el catálogo de códigos de servicio (ficticio).
+    expect(
+      await prisma.catalogoItem.findFirst({ where: { tipo: 'CODIGO_SERVICIO', codigo: 'QZX' } }),
+    ).toBeNull();
+
+    const creado = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        ...datos,
+        codigoActa: `${e.numero}QZXINTCTL${ochoDigitos()}`,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(201);
+    expect(creado.body.codigoServicioId).toBe(ots);
+    // El activo sí se lee del acta; el tanque no se exige.
+    expect(creado.body.activoActaId).toBe(int);
+    expect(creado.body.tanqueId).toBeNull();
+    expect(creado.body.actividad).toMatchObject({ id: otros.id, nombre: 'Otros' });
+
+    // Si el acta trae un código conocido, manda el del acta.
+    const mpv = await itemFijo('CODIGO_SERVICIO', 'MPV');
+    const conocido = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        ...datos,
+        codigoActa: `${e.numero}MPVINTCTL${ochoDigitos()}`,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(201);
+    expect(conocido.body.codigoServicioId).toBe(mpv);
+  });
+
   it('exige el código de acta (sin espacios, máx. 80) y la fecha límite', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const e = await escenario();
