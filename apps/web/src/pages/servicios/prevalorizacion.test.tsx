@@ -71,7 +71,8 @@ function abrir(rutas: Parameters<typeof simularApi>[0], usuario: unknown = USUAR
     'GET /servicios/10': { status: 200, cuerpo: SERVICIO },
     'GET /partidas': { status: 200, cuerpo: [] },
     'GET /materiales': { status: 200, cuerpo: [] },
-    'GET /actividades/7/sugerencias': { status: 200, cuerpo: [] },
+    // Ayuda memoria de la actividad: con al menos una partida se ofrece «Sugerir partidas».
+    'GET /actividades/7/sugerencias': { status: 200, cuerpo: [{ id: 1, partidaId: 101 }] },
     'GET /valorizaciones/50/sugerencias': { status: 200, cuerpo: [] },
     ...rutas,
   });
@@ -252,6 +253,58 @@ describe('Ficha de prevalorización', () => {
     ]);
     expect(items).toContainEqual({ sugerenciaId: 2, aceptada: false });
     expect(items.some((item) => item.sugerenciaId === 3)).toBe(false);
+  });
+
+  it('«Otros» (sin ayuda memoria): avisa que las líneas se agregan a mano y deja agregarlas', async () => {
+    let cuerpo: Record<string, unknown> | undefined;
+    abrir({
+      'GET /servicios/10': {
+        status: 200,
+        cuerpo: { ...SERVICIO, actividad: { id: 8, codigo: 'OTROS', nombre: 'Otros' } },
+      },
+      'GET /actividades/8/sugerencias': { status: 200, cuerpo: [] },
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+      'GET /partidas': {
+        status: 200,
+        cuerpo: [
+          {
+            id: 31,
+            codigo: 'P-031',
+            descripcion: 'Partida ficticia de otros',
+            unidad: 'GLB',
+            tarifaVigente: { monto: '40', moneda: 'USD' },
+          },
+        ],
+      },
+      'POST /valorizaciones/50/lineas': ({ cuerpo: recibido }) => {
+        cuerpo = recibido as Record<string, unknown>;
+        return { status: 201, cuerpo: versionBase('BORRADOR', null) };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const seccion = within(
+      (await screen.findByRole('heading', { name: 'B.3 Actividades secundarias' })).closest(
+        'section',
+      )!,
+    );
+    expect(await seccion.findByRole('status')).toHaveTextContent(
+      'Esta actividad no tiene actividades secundarias predeterminadas: agrégalas manualmente',
+    );
+    // No hay nada que sugerir: no se ofrece el botón.
+    expect(seccion.queryByRole('button', { name: /Sugerir partidas/ })).not.toBeInTheDocument();
+
+    await usuario.click(seccion.getByRole('button', { name: /Agregar línea/ }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Partida del contrato' }));
+    await usuario.click(await screen.findByRole('option', { name: /P-031/ }));
+    const cantidad = dialogo.getByLabelText('Cantidad');
+    await usuario.clear(cantidad);
+    await usuario.type(cantidad, '2');
+    await usuario.click(dialogo.getByRole('button', { name: 'Agregar línea' }));
+
+    expect(await screen.findByText('Línea agregada')).toBeInTheDocument();
+    expect(cuerpo).toMatchObject({ seccion: 'ACTIVIDAD_SECUNDARIA', partidaId: 31, cantidad: '2' });
   });
 
   it('muestra los montos de las líneas con 2 decimales y separador de miles', async () => {
