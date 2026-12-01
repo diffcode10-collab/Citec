@@ -124,6 +124,12 @@ const diaCorto = (fecha: Date) => {
   return `${texto.slice(8, 10)}/${texto.slice(5, 7)}`;
 };
 
+/**
+ * Las transacciones que asignan personal esperan el bloqueo de cada persona (REQ-059): con varias
+ * programaciones a la vez, el tope de 5 s por defecto se queda corto.
+ */
+const OPCIONES_PERSONAL = { timeout: 20_000, maxWait: 10_000 };
+
 function errorDeValidacion(errores: string[], campo = 'dias'): BadRequestException {
   return new BadRequestException({
     statusCode: 400,
@@ -288,7 +294,7 @@ export class ProgramacionService {
         this.diasDelServicio(tx, servicioId),
       ]);
       return { servicio: actualizado, dias: creados, advertencias };
-    });
+    }, OPCIONES_PERSONAL);
   }
 
   /**
@@ -476,7 +482,7 @@ export class ProgramacionService {
         ),
         advertencias,
       };
-    });
+    }, OPCIONES_PERSONAL);
   }
 
   /**
@@ -491,8 +497,9 @@ export class ProgramacionService {
     datos: ReprogramarDia,
     autor: UsuarioSesion,
   ) {
-    return this.prisma.$transaction((tx) =>
-      this.reprogramarDiaEnTx(tx, servicioId, diaId, datos, autor),
+    return this.prisma.$transaction(
+      (tx) => this.reprogramarDiaEnTx(tx, servicioId, diaId, datos, autor),
+      OPCIONES_PERSONAL,
     );
   }
 
@@ -850,7 +857,7 @@ export class ProgramacionService {
         tx,
       );
       return { dia: resultado, advertencias };
-    });
+    }, OPCIONES_PERSONAL);
   }
 
   /**
