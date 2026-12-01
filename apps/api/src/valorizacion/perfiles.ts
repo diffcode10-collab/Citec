@@ -13,7 +13,13 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
-import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  Roles,
+  ROLES_ADMIN,
+  ROLES_CON_MONTOS,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { TipoManoObra } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -173,7 +179,9 @@ export class PerfilesManoObraService {
   }
 }
 
+// El SOMA no ve montos (REQ-056).
 @Controller('perfiles-mano-obra')
+@Roles(...ROLES_CON_MONTOS)
 export class PerfilesManoObraController {
   constructor(private readonly perfiles: PerfilesManoObraService) {}
 

@@ -1,15 +1,17 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
+import { ESTADO_INICIAL_HOMOLOGACION, leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
-import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
+import { exigirBase, filtroBase, ROLES_ADMIN, UsuarioSesion } from '../comun/sesion.js';
 import { MENSAJE_R1, tienePreliminar } from '../ejecucion/ejecucion.service.js';
+import { exigirHomologacionConcluida } from '../homologacion/regla-programacion.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
+import { EstadoHomologacion, EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import {
@@ -194,9 +196,7 @@ export class ServiciosService {
         condicionHorariaId: datos.condicionHorariaId ?? null,
         ingenieroSolgas: datos.ingenieroSolgas ?? null,
         requiereHomologacion: datos.requiereHomologacion,
-        estadoHomologacion: datos.requiereHomologacion
-          ? (datos.estadoHomologacion ?? 'PENDIENTE')
-          : null,
+        estadoHomologacion: datos.requiereHomologacion ? ESTADO_INICIAL_HOMOLOGACION : null,
         indicaciones: datos.indicaciones ?? null,
         observaciones: datos.observaciones ?? null,
       },
@@ -241,6 +241,25 @@ export class ServiciosService {
         }
       }
       const requiereHomologacion = datos.requiereHomologacion ?? antes.requiereHomologacion;
+      const cambiaHomologacion = requiereHomologacion !== antes.requiereHomologacion;
+      // REQ-056: con la homologación ya en curso, solo Gerencia o Coordinación quitan la marca
+      // (si no, bastaría desmarcarla para saltarse el bloqueo de programación).
+      if (
+        cambiaHomologacion &&
+        !requiereHomologacion &&
+        antes.estadoHomologacion !== null &&
+        antes.estadoHomologacion !== ESTADO_INICIAL_HOMOLOGACION &&
+        !ROLES_ADMIN.includes(autor.rol)
+      ) {
+        throw new ForbiddenException(
+          'La homologación ya está en curso: solo Gerencia o Coordinación pueden quitar la marca «requiere homologación»',
+        );
+      }
+      const estadoHomologacion: EstadoHomologacion | null = !requiereHomologacion
+        ? null
+        : cambiaHomologacion
+          ? ESTADO_INICIAL_HOMOLOGACION
+          : antes.estadoHomologacion;
       const despues = await tx.servicio.update({
         where: { id },
         data: {
@@ -252,13 +271,7 @@ export class ServiciosService {
           ...(datos.condicionHorariaId !== undefined && {
             condicionHorariaId: datos.condicionHorariaId ?? null,
           }),
-          ...(datos.requiereHomologacion !== undefined && { requiereHomologacion }),
-          ...((datos.estadoHomologacion !== undefined ||
-            datos.requiereHomologacion !== undefined) && {
-            estadoHomologacion: requiereHomologacion
-              ? (datos.estadoHomologacion ?? antes.estadoHomologacion ?? 'PENDIENTE')
-              : null,
-          }),
+          ...(cambiaHomologacion && { requiereHomologacion, estadoHomologacion }),
         },
         select: seleccionDetalle,
       });
@@ -309,6 +322,7 @@ export class ServiciosService {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraCambio(tx, id, autor, 'reprogramar');
       await this.exigirPreliminar(tx, id);
+      await exigirHomologacionConcluida(tx, id);
       await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REPROGRAMACION');
       const despues = await tx.servicio.update({
         where: { id },
@@ -360,6 +374,7 @@ export class ServiciosService {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraCambio(tx, id, autor, 'reasignar');
       await this.exigirPreliminar(tx, id);
+      await exigirHomologacionConcluida(tx, id);
       await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REASIGNACION');
       const cuadrilla = await tx.cuadrilla.findFirst({
         where: { id: datos.cuadrillaId, activo: true },
@@ -549,6 +564,13 @@ export class ServiciosService {
         filtro.sinFicha === undefined
           ? {}
           : { versiones: filtro.sinFicha ? { none: {} } : { some: {} } },
+        // REQ-056: «requiere homologación» y su estado.
+        filtro.requiereHomologacion === undefined
+          ? {}
+          : { requiereHomologacion: filtro.requiereHomologacion },
+        filtro.estadoHomologacion
+          ? { requiereHomologacion: true, estadoHomologacion: filtro.estadoHomologacion }
+          : {},
         filtro.desde || filtro.hasta
           ? { fechaLimite: { gte: filtro.desde, lte: filtro.hasta } }
           : {},

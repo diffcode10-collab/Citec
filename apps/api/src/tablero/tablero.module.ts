@@ -22,7 +22,15 @@ import {
   tendenciaMensual,
 } from '@citec/shared';
 import { z } from 'zod';
-import { esGlobal, exigirBase, filtroBase, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  esGlobal,
+  exigirBase,
+  filtroBase,
+  Roles,
+  ROLES_CON_MONTOS,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ParametrosModule, ParametrosService } from '../parametros/parametros.module.js';
@@ -203,7 +211,9 @@ export class TableroService {
 
 const parametroTarjeta = z.enum(TARJETAS_PANEL, 'La tarjeta no existe');
 
+// El SOMA no ve montos ni el panel (REQ-056): aplica a `GET /tablero` y a sus tarjetas.
 @Controller('tablero')
+@Roles(...ROLES_CON_MONTOS)
 export class TableroController {
   constructor(private readonly tablero: TableroService) {}
 

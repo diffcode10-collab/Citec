@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import {
   ETIQUETAS_CAMPO_IMPORTACION,
+  homologacionLista,
+  MENSAJE_HOMOLOGACION_PENDIENTE,
   TEXTO_SIN_FECHA_LIMITE,
   type CampoImportacion,
 } from '@citec/shared';
@@ -54,17 +56,20 @@ import { api, ApiError, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBases, useCuadrillas } from '@/lib/datos';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
-import { puedeOperar } from '@/lib/permisos';
+import { puedeOperar, puedeVerMontos, ROLES_HOMOLOGACION } from '@/lib/permisos';
+import { HomologacionListaBadge } from '@/components/homologacion-badge';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { PestanaEjecucion } from './detalle/ejecucion';
 import { PestanaValorizacion } from './detalle/valorizacion';
 import { DialogoServicio } from './formulario-servicio';
 import {
+  bloqueadoPorHomologacion,
   diasHastaLimite,
   esActionable,
   ETIQUETA_ESTADO,
   ETIQUETA_HISTORIAL,
   ETIQUETA_HOMOLOGACION,
+  HomologacionCelda,
   porcentajeLegible,
   puedeDesprogramar,
   puedeProgramar,
@@ -180,6 +185,8 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
     if (clave === 'cuadrillaId') return typeof valor === 'number' ? cuadrilla(valor) : null;
     if (clave === 'estado')
       return ETIQUETA_ESTADO[valor as keyof typeof ETIQUETA_ESTADO] ?? String(valor);
+    if (clave === 'estadoHomologacion')
+      return ETIQUETA_HOMOLOGACION[valor as keyof typeof ETIQUETA_HOMOLOGACION] ?? String(valor);
     return String(valor);
   };
   const campos: [string, string][] = [
@@ -278,7 +285,14 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
 
 // ───────────── Resumen ─────────────
 
-function Resumen({ servicio }: { servicio: ServicioDetalle }) {
+function Resumen({
+  servicio,
+  verHomologacion,
+}: {
+  servicio: ServicioDetalle;
+  /** El rol puede abrir el módulo de Homologación (REQ-056). */
+  verHomologacion: boolean;
+}) {
   const escalar = textoEscalamiento(servicio.reprogramaciones);
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
@@ -393,9 +407,22 @@ function Resumen({ servicio }: { servicio: ServicioDetalle }) {
         <Bloque titulo="Cliente y homologación">
           <Dato etiqueta="Ingeniero de Solgas">{servicio.ingenieroSolgas}</Dato>
           <Dato etiqueta="Homologación">
-            {servicio.requiereHomologacion
-              ? `Requerida · ${servicio.estadoHomologacion ? ETIQUETA_HOMOLOGACION[servicio.estadoHomologacion] : 'Pendiente'}`
-              : 'No requiere'}
+            {servicio.requiereHomologacion ? (
+              <span className="flex flex-wrap items-center gap-2">
+                <HomologacionCelda servicio={servicio} />
+                {verHomologacion ? (
+                  <Link
+                    to="/homologacion/$servicioId"
+                    params={{ servicioId: String(servicio.id) }}
+                    className="text-sm text-primary underline-offset-2 hover:underline focus-visible:underline"
+                  >
+                    Ver requisitos
+                  </Link>
+                ) : null}
+              </span>
+            ) : (
+              'No requiere'
+            )}
           </Dato>
           <Dato etiqueta="Indicaciones" ancho>
             {servicio.indicaciones}
@@ -573,6 +600,13 @@ function BarraAcciones({
   const motivoCerrado = anulado
     ? 'El servicio está anulado'
     : `No se puede cambiar un servicio ${ETIQUETA_ESTADO[servicio.estado].toLowerCase()}`;
+  // REQ-056: sin homologación concluida no se programa, reprograma ni reasigna.
+  const homologacionPendiente = bloqueadoPorHomologacion(servicio);
+  const motivoProgramacion = !abierto
+    ? motivoCerrado
+    : homologacionPendiente
+      ? MENSAJE_HOMOLOGACION_PENDIENTE
+      : undefined;
 
   return (
     <div role="toolbar" aria-label="Acciones del servicio" className="flex flex-wrap gap-2">
@@ -611,8 +645,8 @@ function BarraAcciones({
       <Button
         variant="outline"
         size="sm"
-        disabled={!abierto}
-        title={abierto ? undefined : motivoCerrado}
+        disabled={!abierto || homologacionPendiente}
+        title={motivoProgramacion}
         onClick={() => onAccion('reprogramar')}
       >
         <CalendarClockIcon aria-hidden="true" />
@@ -621,8 +655,8 @@ function BarraAcciones({
       <Button
         variant="outline"
         size="sm"
-        disabled={!abierto}
-        title={abierto ? undefined : motivoCerrado}
+        disabled={!abierto || homologacionPendiente}
+        title={motivoProgramacion}
         onClick={() => onAccion('reasignar')}
       >
         <ShuffleIcon aria-hidden="true" />
@@ -665,6 +699,10 @@ export function PaginaFichaServicio({
 }) {
   const { usuario } = useAuth();
   const operar = puedeOperar(usuario?.rol);
+  // REQ-056: el SOMA no ve ejecución (adicionales con montos) ni valorización.
+  const verMontos = puedeVerMontos(usuario?.rol);
+  const verHomologacion = usuario ? ROLES_HOMOLOGACION.includes(usuario.rol) : false;
+  const pestanaVisible: PestanaFicha = verMontos ? pestana : 'resumen';
   const idValido = Number.isInteger(servicioId) && servicioId > 0;
   const consulta = useServicio(idValido ? servicioId : null);
   const servicio = consulta.data;
@@ -742,6 +780,7 @@ export function PaginaFichaServicio({
         <EstadoBadge estado={servicio.estado} />
         <AlertaLimite servicio={servicio} />
         {servicio.revisarImportacion ? <RevisarImportacionBadge /> : null}
+        {homologacionLista(servicio) ? <HomologacionListaBadge /> : null}
         <Badge variant="outline">{servicio.base.nombre}</Badge>
         {servicio.baseConfirmada === false ? <BaseSinConfirmarBadge /> : null}
         <span className="text-sm text-muted-foreground">
@@ -760,28 +799,32 @@ export function PaginaFichaServicio({
         </div>
       ) : null}
 
-      <Tabs value={pestana} onValueChange={(valor) => onPestana(valor as PestanaFicha)}>
-        <TabsList variant="line" className="mb-4 w-full justify-start border-b">
-          <TabsTrigger value="resumen" className="flex-none">
-            Resumen
-          </TabsTrigger>
-          <TabsTrigger value="ejecucion" className="flex-none">
-            Ejecución
-          </TabsTrigger>
-          <TabsTrigger value="valorizacion" className="flex-none">
-            Valorización
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="resumen">
-          <Resumen servicio={servicio} />
-        </TabsContent>
-        <TabsContent value="ejecucion">
-          <PestanaEjecucion servicioId={servicio.id} />
-        </TabsContent>
-        <TabsContent value="valorizacion">
-          <PestanaValorizacion servicioId={servicio.id} />
-        </TabsContent>
-      </Tabs>
+      {verMontos ? (
+        <Tabs value={pestanaVisible} onValueChange={(valor) => onPestana(valor as PestanaFicha)}>
+          <TabsList variant="line" className="mb-4 w-full justify-start border-b">
+            <TabsTrigger value="resumen" className="flex-none">
+              Resumen
+            </TabsTrigger>
+            <TabsTrigger value="ejecucion" className="flex-none">
+              Ejecución
+            </TabsTrigger>
+            <TabsTrigger value="valorizacion" className="flex-none">
+              Valorización
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="resumen">
+            <Resumen servicio={servicio} verHomologacion={verHomologacion} />
+          </TabsContent>
+          <TabsContent value="ejecucion">
+            <PestanaEjecucion servicioId={servicio.id} />
+          </TabsContent>
+          <TabsContent value="valorizacion">
+            <PestanaValorizacion servicioId={servicio.id} />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <Resumen servicio={servicio} verHomologacion={verHomologacion} />
+      )}
 
       {editar ? (
         <DialogoServicio modo="editar" servicio={servicio} onCerrar={() => setEditar(false)} />

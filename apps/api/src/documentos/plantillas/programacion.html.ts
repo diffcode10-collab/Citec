@@ -1,4 +1,10 @@
-import { etiquetaPrioridad } from '@citec/shared';
+import {
+  ESTADO_INICIAL_HOMOLOGACION,
+  ETIQUETA_HOMOLOGACION_LISTA,
+  etiquetaPrioridad,
+  homologacionLista,
+  NOMBRE_ESTADO_HOMOLOGACION,
+} from '@citec/shared';
 import { Prisma } from '../../generated/prisma/client.js';
 import { EstadoHomologacion, Prioridad } from '../../generated/prisma/enums.js';
 import { cantidad, dia, esc, escONada, fechaHoraLima, numero } from '../formato.js';
@@ -45,15 +51,10 @@ const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', '
 
 const nombreDia = (fecha: Date) => `${DIAS[fecha.getUTCDay()]} ${dia(fecha).slice(0, 5)}`;
 
-const ESTADO_HOMOLOGACION: Record<EstadoHomologacion, string> = {
-  PENDIENTE: 'Pendiente',
-  EN_TRAMITE: 'En trámite',
-  APROBADA: 'Aprobada',
-};
-
 function homologacion(s: ServicioFormato): string {
   if (!s.requiereHomologacion) return 'No';
-  return `Sí · ${ESTADO_HOMOLOGACION[s.estadoHomologacion ?? 'PENDIENTE']}`;
+  if (homologacionLista(s)) return ETIQUETA_HOMOLOGACION_LISTA;
+  return `Sí · ${NOMBRE_ESTADO_HOMOLOGACION[s.estadoHomologacion ?? ESTADO_INICIAL_HOMOLOGACION]}`;
 }
 
 const nombreCuadrilla = (c: CuadrillaFormato) => `${c.codigo}${c.nombre ? ` · ${c.nombre}` : ''}`;

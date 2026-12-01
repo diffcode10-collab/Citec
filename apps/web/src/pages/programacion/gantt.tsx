@@ -8,7 +8,13 @@ import {
   ShieldCheckIcon,
   UsersIcon,
 } from 'lucide-react';
-import { compararPrioridad, etiquetaPrioridad } from '@citec/shared';
+import {
+  compararPrioridad,
+  ETIQUETA_HOMOLOGACION_LISTA,
+  etiquetaPrioridad,
+  homologacionLista,
+  NOMBRE_ESTADO_HOMOLOGACION,
+} from '@citec/shared';
 import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
@@ -231,6 +237,13 @@ function BarraServicio({
   const retraso = ejecucion.retrasado ? textoRetraso(ejecucion.horasRetraso) : null;
   const duracion = servicio.duracionHoras ? `${Number(servicio.duracionHoras)} h` : null;
   const prioridad = etiquetaPrioridad(servicio.prioridad);
+  // REQ-056: concluida, el servicio lleva la etiqueta «Homologación lista».
+  const lista = homologacionLista(servicio);
+  const homologacion = !servicio.requiereHomologacion
+    ? null
+    : lista
+      ? ETIQUETA_HOMOLOGACION_LISTA
+      : `Requiere homologación (${NOMBRE_ESTADO_HOMOLOGACION[servicio.estadoHomologacion ?? 'ELABORADO']})`;
   // Detalle completo en el `title` (al pasar el mouse) y en el texto para lectores de pantalla.
   const detalle = [
     `Acta ${servicio.codigoActa}`,
@@ -241,7 +254,7 @@ function BarraServicio({
     `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
     servicio.actividad.nombre,
     servicio.coordinadoConCliente ? 'Coordinado con el cliente' : null,
-    servicio.requiereHomologacion ? 'Requiere homologación' : null,
+    homologacion,
     vencido ? 'Vencido' : null,
     retraso ? `Retraso de ${retraso}` : null,
   ]
@@ -298,8 +311,11 @@ function BarraServicio({
             </Distintivo>
           ) : null}
           {servicio.requiereHomologacion ? (
-            <Distintivo icono={ShieldCheckIcon} className="bg-background text-foreground">
-              Homolog.
+            <Distintivo
+              icono={ShieldCheckIcon}
+              className={lista ? 'bg-exito-fondo text-exito' : 'bg-background text-foreground'}
+            >
+              {lista ? 'Homolog. lista' : 'Homolog.'}
             </Distintivo>
           ) : null}
         </span>
@@ -553,7 +569,7 @@ function Leyenda({ mostrarReal }: { mostrarReal: boolean }) {
       </span>
       <span className="inline-flex items-center gap-1">
         <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
-        Requiere homologación
+        Requiere homologación («lista» si está concluida)
       </span>
       <span className="inline-flex items-center gap-1">
         <span

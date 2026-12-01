@@ -136,7 +136,7 @@ describe(
           cuadrillaId: cuadrilla.id,
           indicaciones: `Llevar EPP ${XSS}`,
           requiereHomologacion: true,
-          estadoHomologacion: 'EN_TRAMITE',
+          estadoHomologacion: 'PENDIENTE_HOMOLOGACION',
         },
       });
       return {
@@ -401,7 +401,7 @@ describe(
         alcance: null,
         indicaciones: `Llevar EPP ${XSS}`,
         requiereHomologacion: true,
-        estadoHomologacion: 'EN_TRAMITE' as const,
+        estadoHomologacion: 'PENDIENTE_HOMOLOGACION' as const,
         coordinadoConCliente: false,
       };
       const cuadrilla = {
@@ -441,7 +441,7 @@ describe(
         'Av. Ficticia 123',
         '150101',
         'Contacto Demo · 999000111',
-        'Sí · En trámite',
+        'Sí · Pendiente de homologación',
         'Alta / —',
       ]) {
         expect(htmlDia).toContain(texto);

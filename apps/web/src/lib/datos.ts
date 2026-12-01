@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { EstadoServicio, Prioridad } from '@citec/shared';
+import type { EstadoHomologacion, EstadoServicio, Prioridad } from '@citec/shared';
 import { api } from './api';
 
 /** Base operativa, tal como la devuelve `GET /api/bases`. */
@@ -135,8 +135,8 @@ export function useCondicionesHorarias(soloActivas = true) {
   });
 }
 
-/** Estado del trámite de homologación de un servicio. */
-export type EstadoHomologacion = 'PENDIENTE' | 'EN_TRAMITE' | 'APROBADA';
+/** Estado de la homologación de un servicio (REQ-056; flujo en `@citec/shared`). */
+export type { EstadoHomologacion };
 
 /**
  * Servicio programado tal como lo devuelve `GET /api/programacion`: solo los que tienen

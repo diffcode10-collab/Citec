@@ -12,6 +12,30 @@ Fuentes: Informe Rev. 4 (secciones 3, 7, 10, 11 y 13), Contrato N.° 351 Solgas�
 | R4 | Coordinación valida antes de facturar | Solo el rol Coordinación (usuario líder) pasa a FINAL. Sin FINAL no hay monto presentado. | Bloqueo |
 | R5 | Toda diferencia se identifica y justifica | Δ1 = final − preliminar, Δ2 = presentado − final, Δ3 = aprobado − presentado. Si Δ ≠ 0, se exigen un motivo del catálogo y un comentario. | Bloqueo |
 
+### Regla del sistema: homologación antes de programar (REQ-056)
+
+Cambio de alcance acordado con CITEC (reunión del 28/11/2026). **Un servicio que requiere homologación no se programa, reprograma ni reasigna a cuadrilla o día hasta que su homologación esté «Concluida».** Igual que R1, se valida en el servidor (`programar`, `reprogramar` y `reasignar` responden 409 con el mensaje «El servicio requiere homologación y aún no está concluida…»); la interfaz además desactiva esas acciones. Si R1 tampoco se cumple, se informa primero R1.
+
+## 1.1 Homologación (REQ-056)
+
+- Algunas instalaciones exigen documentación de acceso. En el servicio se marca «requiere homologación»; al marcarlo queda en **Elaborado**.
+- El **analista** (y el supervisor, Gerencia o Coordinación) registra los **requisitos** que pide la homologación: descripción y, si hace falta, observación y archivo de sustento (el archivo queda también en los documentos del servicio). Un requisito no se borra: se **anula con motivo** y deja de contar.
+- El **SOMA** (seguridad, salud ocupacional y medio ambiente; rol propio, por base) subsana los requisitos y mueve el estado. Gerencia y Coordinación pueden hacer todo.
+- Estados y transiciones válidas (función compartida `errorCambioHomologacion`, con pruebas):
+
+  | Desde | Puede pasar a |
+  |---|---|
+  | Elaborado | Pendiente de homologación (exige al menos un requisito) |
+  | Pendiente de homologación | Observado (con comentario obligatorio) · Concluido |
+  | Observado | Levantamiento de observaciones |
+  | Levantamiento de observaciones | Pendiente de homologación · Concluido |
+  | Concluido | — (ya no admite cambios) |
+
+- Para **concluir**, todos los requisitos vigentes deben estar subsanados. Concluida, el servicio muestra la etiqueta **«Homologación lista»** (bolsa, ficha, Gantt, nota diaria y formatos de programación).
+- Cada requisito, subsanación, cambio de estado y comentario queda en el **historial del servicio** y en la **bitácora**.
+- Con la homologación ya en curso (después de «Elaborado»), solo Gerencia o Coordinación pueden quitar la marca «requiere homologación».
+- El SOMA no ve montos: ni valorizaciones, adicionales, tarifas, materiales, reportes ni el tablero (la API responde 403). Ve la bolsa, la ficha (solo el resumen), la programación, instalaciones y cuadrillas.
+
 ## 2. Maestros
 
 - **Tarifa con vigencia:** una tarifa nunca se sobrescribe. Un cambio crea una nueva vigencia (desde–hasta, con la adenda de referencia). Lo ya valorizado conserva su tarifa.

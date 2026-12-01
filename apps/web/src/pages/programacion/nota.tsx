@@ -6,7 +6,12 @@ import {
   LoaderCircleIcon,
   Share2Icon,
 } from 'lucide-react';
-import { compararPrioridad, etiquetaPrioridad } from '@citec/shared';
+import {
+  compararPrioridad,
+  ETIQUETA_HOMOLOGACION_LISTA,
+  etiquetaPrioridad,
+  homologacionLista,
+} from '@citec/shared';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -141,7 +146,13 @@ export function construirNota(
       const prioridad = etiquetaPrioridad(servicio.prioridad);
       if (prioridad) marcas.push(`Prioridad ${prioridad.toLowerCase()}`);
       if (servicio.coordinadoConCliente) marcas.push('🤝 Coordinado con cliente');
-      if (servicio.requiereHomologacion) marcas.push('🛡️ Requiere homologación');
+      if (servicio.requiereHomologacion) {
+        marcas.push(
+          homologacionLista(servicio)
+            ? `🛡️ ${ETIQUETA_HOMOLOGACION_LISTA}`
+            : '🛡️ Requiere homologación',
+        );
+      }
       if (marcas.length > 0) lineas.push(`   ${marcas.join(' · ')}`);
     }
   }

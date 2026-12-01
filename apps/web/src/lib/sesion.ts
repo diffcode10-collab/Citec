@@ -8,6 +8,7 @@ export const ROLES = [
   'PRACTICANTE',
   'ALMACEN',
   'ADMINISTRACION',
+  'SOMA',
 ] as const;
 
 export type Rol = (typeof ROLES)[number];
@@ -20,6 +21,7 @@ export const NOMBRE_ROL: Record<Rol, string> = {
   PRACTICANTE: 'Practicante',
   ALMACEN: 'Almacén',
   ADMINISTRACION: 'Administración',
+  SOMA: 'SOMA',
 };
 
 export interface Usuario {

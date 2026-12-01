@@ -44,7 +44,12 @@ import { api, ApiError, mensajeDeError } from '@/lib/api';
 import { useActividades, useBases, useCondicionesHorarias } from '@/lib/datos';
 import { formatearFecha, hoyISO } from '@/lib/formato';
 import { cn } from '@/lib/utils';
-import { porcentajeLegible, type RefCorta, type ServicioDetalle } from './servicio-comun';
+import {
+  ETIQUETA_HOMOLOGACION,
+  porcentajeLegible,
+  type RefCorta,
+  type ServicioDetalle,
+} from './servicio-comun';
 
 /**
  * Alta y edición de un servicio (REQ-014). Sigue el orden del Excel de Operaciones:
@@ -106,7 +111,6 @@ const esquema = z
     condicionHorariaId: z.string(),
     ingenieroSolgas: z.string().trim().max(120, 'Máximo 120 caracteres'),
     requiereHomologacion: z.enum(['true', 'false']),
-    estadoHomologacion: z.enum(['PENDIENTE', 'EN_TRAMITE', 'APROBADA']),
     indicaciones: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
     observaciones: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
   })
@@ -164,7 +168,6 @@ const CAMPOS: readonly CampoFormulario[] = [
   'condicionHorariaId',
   'ingenieroSolgas',
   'requiereHomologacion',
-  'estadoHomologacion',
   'indicaciones',
   'observaciones',
 ];
@@ -327,7 +330,6 @@ export function DialogoServicio(props: PropsDialogoServicio) {
             servicio.condicionHorariaId === null ? SIN : String(servicio.condicionHorariaId),
           ingenieroSolgas: servicio.ingenieroSolgas ?? '',
           requiereHomologacion: servicio.requiereHomologacion ? 'true' : 'false',
-          estadoHomologacion: servicio.estadoHomologacion ?? 'PENDIENTE',
           indicaciones: servicio.indicaciones ?? '',
           observaciones: servicio.observaciones ?? '',
         }
@@ -345,7 +347,6 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           condicionHorariaId: SIN,
           ingenieroSolgas: '',
           requiereHomologacion: 'false',
-          estadoHomologacion: 'PENDIENTE',
           indicaciones: '',
           observaciones: '',
         },
@@ -451,7 +452,6 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           condicionHorariaId,
           ingenieroSolgas: valores.ingenieroSolgas || null,
           requiereHomologacion: homologa,
-          estadoHomologacion: homologa ? valores.estadoHomologacion : null,
           indicaciones: valores.indicaciones || null,
           observaciones: valores.observaciones || null,
         });
@@ -474,7 +474,6 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           condicionHorariaId,
           ingenieroSolgas: valores.ingenieroSolgas || undefined,
           requiereHomologacion: homologa,
-          estadoHomologacion: homologa ? valores.estadoHomologacion : undefined,
           indicaciones: valores.indicaciones || undefined,
           observaciones: valores.observaciones || undefined,
         });
@@ -898,24 +897,14 @@ export function DialogoServicio(props: PropsDialogoServicio) {
                   )}
                 />
                 {requiereHomologacion === 'true' ? (
-                  <FormField
-                    control={form.control}
-                    name="estadoHomologacion"
-                    render={({ field }) => (
-                      <Radios
-                        leyenda="Estado del trámite"
-                        name="estadoHomologacion"
-                        valor={field.value}
-                        onCambiar={field.onChange}
-                        disabled={enviando}
-                        opciones={[
-                          { valor: 'PENDIENTE', etiqueta: 'Pendiente' },
-                          { valor: 'EN_TRAMITE', etiqueta: 'En trámite' },
-                          { valor: 'APROBADA', etiqueta: 'Aprobada' },
-                        ]}
-                      />
-                    )}
-                  />
+                  // REQ-056: el estado lo lleva el módulo de Homologación, no este formulario.
+                  <p className="text-sm text-muted-foreground">
+                    {servicio?.requiereHomologacion && servicio.estadoHomologacion
+                      ? `Estado: ${ETIQUETA_HOMOLOGACION[servicio.estadoHomologacion]}. `
+                      : 'Queda en «Elaborado». '}
+                    El analista registra los requisitos y el SOMA los subsana en el módulo
+                    Homologación. No se programa hasta que esté concluida.
+                  </p>
                 ) : null}
               </div>
             </Grupo>
