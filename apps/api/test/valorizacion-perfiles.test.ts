@@ -57,11 +57,10 @@ describe('Perfiles de mano de obra y líneas de mano de obra con perfil', () => 
     });
     const servicio = await prisma.servicio.create({
       data: {
-        ot: String(Math.floor(70000000 + Math.random() * 9999999)),
         instalacionId: instalacion.id,
         baseId: bases.CTL,
         actividadId: actividad.id,
-        codigoActa: 'ACTA',
+        codigoActa: unico('ACTA'),
         fechaAsignacion: new Date('2026-11-01T00:00:00.000Z'),
         fechaLimite: new Date('2026-12-31T00:00:00.000Z'),
       },

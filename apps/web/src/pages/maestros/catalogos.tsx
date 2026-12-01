@@ -38,10 +38,14 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import type { CatalogoItem, TipoCatalogoResumen } from '@/lib/datos';
+import { useActividades, type CatalogoItem, type TipoCatalogoResumen } from '@/lib/datos';
 import { puedeAdministrar } from '@/lib/permisos';
 
 type Estado = 'todos' | 'activos' | 'inactivos';
+
+/** Catálogo cuyos valores se mapean a una actividad principal (REQ-050). */
+const SERVICIO_SOLGAS = 'SERVICIO_SOLGAS';
+const SIN_ACTIVIDAD = '__ninguna__';
 
 const PARAM_ACTIVO: Record<Estado, boolean | undefined> = {
   todos: undefined,
@@ -62,6 +66,7 @@ const esquemaItem = z.object({
     .string()
     .trim()
     .refine((v) => v === '' || /^\d{1,4}$/.test(v), 'El orden es un número de 0 a 9999'),
+  actividadId: z.string(),
 });
 
 type ValoresItem = z.infer<typeof esquemaItem>;
@@ -77,10 +82,18 @@ interface DialogoItemProps {
 function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: DialogoItemProps) {
   const queryClient = useQueryClient();
   const editando = item !== null;
+  const conActividad = tipo === SERVICIO_SOLGAS;
+  const actividades = useActividades(false);
 
   const form = useForm<ValoresItem>({
     resolver: zodResolver(esquemaItem),
-    defaultValues: { codigo: '', nombre: '', descripcion: '', orden: '' },
+    defaultValues: {
+      codigo: '',
+      nombre: '',
+      descripcion: '',
+      orden: '',
+      actividadId: SIN_ACTIVIDAD,
+    },
   });
 
   useEffect(() => {
@@ -90,6 +103,7 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
         nombre: item?.nombre ?? '',
         descripcion: item?.descripcion ?? '',
         orden: item ? String(item.orden) : '',
+        actividadId: item?.actividadId ? String(item.actividadId) : SIN_ACTIVIDAD,
       });
     }
   }, [abierto, item, form]);
@@ -100,6 +114,9 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
       nombre: valores.nombre,
       descripcion: valores.descripcion || null,
       orden: valores.orden === '' ? undefined : Number(valores.orden),
+      ...(conActividad && {
+        actividadId: valores.actividadId === SIN_ACTIVIDAD ? null : Number(valores.actividadId),
+      }),
     };
     try {
       if (editando) {
@@ -186,6 +203,37 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
                 </FormItem>
               )}
             />
+            {conActividad ? (
+              <FormField
+                control={form.control}
+                name="actividadId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Actividad principal</FormLabel>
+                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value={SIN_ACTIVIDAD}>Sin actividad (no se importa)</SelectItem>
+                        {(actividades.data ?? []).map((a) => (
+                          <SelectItem key={a.id} value={String(a.id)}>
+                            {a.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      La importación del Excel de asignados crea los servicios con esta actividad.
+                      Sin actividad, las filas de este servicio quedan con error.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
             <FormField
               control={form.control}
               name="orden"
@@ -291,6 +339,18 @@ export function PaginaCatalogos() {
         header: 'Descripción',
         cell: (ctx) => ctx.row.original.descripcion ?? '—',
       }),
+      ...(tipo === SERVICIO_SOLGAS
+        ? [
+            col.accessor((item) => item.actividad?.nombre ?? '', {
+              id: 'actividad',
+              header: 'Actividad principal',
+              cell: (ctx) =>
+                ctx.row.original.actividad?.nombre ?? (
+                  <span className="text-error">Sin actividad</span>
+                ),
+            }),
+          ]
+        : []),
       col.accessor('orden', {
         header: 'Orden',
         meta: { alineacion: 'derecha', className: 'w-20' },
@@ -328,7 +388,7 @@ export function PaginaCatalogos() {
         },
       }),
     ];
-  }, [admin]);
+  }, [admin, tipo]);
 
   return (
     <>

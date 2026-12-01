@@ -109,7 +109,7 @@ function FilaMaterial({
                 <thead>
                   <tr className="text-xs text-muted-foreground">
                     <th scope="col" className="px-2 py-1 text-left font-medium">
-                      OT
+                      Código de acta
                     </th>
                     <th scope="col" className="px-2 py-1 text-left font-medium">
                       Instalación
@@ -135,12 +135,17 @@ function FilaMaterial({
                         <Link
                           to="/servicios/$servicioId"
                           params={{ servicioId: String(servicio.servicioId) }}
-                          className="cifras underline-offset-2 hover:underline"
+                          className="cifras break-all underline-offset-2 hover:underline"
                         >
-                          {servicio.ot}
+                          {servicio.codigoActa}
                         </Link>
                       </td>
-                      <td className="cifras px-2 py-1">{servicio.instalacion}</td>
+                      <td className="px-2 py-1">
+                        <span className="block">{servicio.razonSocial}</span>
+                        <span className="cifras block text-xs text-muted-foreground">
+                          {servicio.instalacion}
+                        </span>
+                      </td>
                       <td className="px-2 py-1">{servicio.base}</td>
                       <td className="cifras px-2 py-1">
                         {formatearFecha(servicio.fechaProgramada)}

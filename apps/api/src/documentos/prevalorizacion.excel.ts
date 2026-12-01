@@ -80,21 +80,24 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
     ['Ubigeo', c.ubigeo],
     ['Codificación de acta', c.codigoActa],
     ['Alcance', c.alcance],
-    ['OT', c.ot],
     ['Fecha de asignación', dia(c.fechaAsignacion)],
     ['Fecha de inicio', dia(c.fechaInicio)],
     ['Fecha de fin', diaLima(c.fechaFin)],
     ['Líder de cuadrilla', c.liderCuadrilla],
   ];
   let filaActual = 4;
-  for (let i = 0; i < izquierda.length; i++) {
+  // Las dos columnas de datos pueden tener distinto número de filas.
+  const filasDatos = Math.max(izquierda.length, derecha.length);
+  for (let i = 0; i < filasDatos; i++) {
     const r = filaActual + i;
-    hoja.getCell(`A${r}`).value = izquierda[i]![0];
+    const [etiquetaIzq, valorIzq] = izquierda[i] ?? ['', ''];
+    const [etiquetaDer, valorDer] = derecha[i] ?? ['', ''];
+    hoja.getCell(`A${r}`).value = etiquetaIzq;
     hoja.mergeCells(`A${r}:B${r}`);
-    hoja.getCell(`C${r}`).value = izquierda[i]![1] ?? '—';
-    hoja.getCell(`D${r}`).value = derecha[i]![0];
+    hoja.getCell(`C${r}`).value = etiquetaIzq ? (valorIzq ?? '—') : '';
+    hoja.getCell(`D${r}`).value = etiquetaDer;
     hoja.mergeCells(`D${r}:F${r}`);
-    hoja.getCell(`G${r}`).value = derecha[i]![1] || '—';
+    hoja.getCell(`G${r}`).value = etiquetaDer ? valorDer || '—' : '';
     hoja.mergeCells(`G${r}:H${r}`);
     for (const col of ['A', 'D']) {
       hoja.getCell(`${col}${r}`).font = { bold: true };
@@ -102,7 +105,7 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
     }
     hoja.getCell(`C${r}`).alignment = { horizontal: 'left' };
   }
-  filaActual += izquierda.length + 1;
+  filaActual += filasDatos + 1;
 
   const cabecera = hoja.getRow(filaActual);
   cabecera.values = [

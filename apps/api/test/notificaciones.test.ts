@@ -100,7 +100,7 @@ describe('Notificaciones por correo (REQ-033) y reloj de 12 h (R3)', { timeout: 
 
   async function crearServicio(datos: {
     baseId?: number;
-    fechaLimite?: Date;
+    fechaLimite?: Date | null;
     culminadoEn?: Date;
     culminadoPorId?: number;
     valorizadoEn?: Date;
@@ -115,13 +115,13 @@ describe('Notificaciones por correo (REQ-033) y reloj de 12 h (R3)', { timeout: 
     });
     return prisma.servicio.create({
       data: {
-        ot: '80000001',
         instalacionId: instalacion.id,
         baseId,
         actividadId: actividad.id,
         codigoActa: unico('ACTA'),
         fechaAsignacion: aFecha(sumarDias(hoyEnLima(), -30)),
-        fechaLimite: datos.fechaLimite ?? aFecha(sumarDias(hoyEnLima(), 60)),
+        fechaLimite:
+          datos.fechaLimite === undefined ? aFecha(sumarDias(hoyEnLima(), 60)) : datos.fechaLimite,
         estado: datos.estado ?? 'PENDIENTE',
         culminadoEn: datos.culminadoEn,
         culminadoPorId: datos.culminadoPorId,
@@ -362,6 +362,28 @@ describe('Notificaciones por correo (REQ-033) y reloj de 12 h (R3)', { timeout: 
     ]);
     const vencido = await porClave(`FECHA_LIMITE:${abierto.id}:${fecha}:VENCIDO`);
     expect(vencido?.asunto).toContain('Fecha límite vencida');
+  });
+
+  it('fecha límite: un servicio sin ella no recibe avisos hasta que el analista la registra (REQ-054)', async () => {
+    const hoy = hoyEnLima();
+    const sinFecha = await crearServicio({ fechaLimite: null });
+    const avisos = () =>
+      prisma.notificacion.count({
+        where: { clave: { startsWith: `FECHA_LIMITE:${sinFecha.id}:` } },
+      });
+
+    await servicio.avisarFechasLimite(hoy);
+    await servicio.avisarFechasLimite(sumarDias(hoy, 30));
+    expect(await avisos()).toBe(0);
+
+    // Al completarla, entra al semáforo como cualquier otro.
+    const fecha = sumarDias(hoy, 2);
+    await prisma.servicio.update({
+      where: { id: sinFecha.id },
+      data: { fechaLimite: aFecha(fecha) },
+    });
+    await servicio.avisarFechasLimite(hoy);
+    expect(await avisos()).toBe(1);
   });
 
   it('los endpoints son solo para Gerencia y Coordinación', async () => {

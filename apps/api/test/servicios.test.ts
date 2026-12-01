@@ -77,39 +77,212 @@ describe('Servicios (registro, estados y bolsa)', () => {
     await prisma.servicio.update({ where: { id: servicioId }, data: { montoPreliminar: 100 } });
   }
 
-  it('registra un servicio, arma el código de acta y exige OT de 8 dígitos, fecha límite y unicidad', async () => {
+  /** Ítem de catálogo con un código fijo (MPV, TNQ…): lo crea si no existe. */
+  async function itemFijo(tipo: 'CODIGO_SERVICIO' | 'ACTIVO_ACTA', codigo: string) {
+    const item = await prisma.catalogoItem.upsert({
+      where: { tipo_codigo: { tipo, codigo } },
+      update: { activo: true },
+      create: { tipo, codigo, nombre: codigo },
+    });
+    return item.id;
+  }
+
+  let correlativoActa = 0;
+  /** 8 dígitos finales distintos en cada corrida (la base de pruebas se comparte). */
+  const ochoDigitos = () =>
+    String((Date.now() * 10 + correlativoActa++) % 100_000_000).padStart(8, '0');
+
+  it('registra con el código de acta de Solgas tal cual y sugiere base, tanque y código de servicio', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
-    const e = await escenario();
-    const ot = '60000001';
-    const base = { ot, instalacionId: e.instalacionId, actividadId: e.actividadId };
+    const e = await escenario(bases.CTL);
+    const serie = `T${String(Date.now()).slice(-7)}`;
+    const tanque = await prisma.tanque.create({
+      data: { instalacionId: e.instalacionId, serie, capacidadGal: 1000 },
+    });
+    const mpv = await itemFijo('CODIGO_SERVICIO', 'MPV');
+    const tnq = await itemFijo('ACTIVO_ACTA', 'TNQ');
+    // Ficticio: serie con sufijo + MPV + TNQ + base Norte + 8 dígitos (llega en minúsculas).
+    const codigoActa = `${serie}A_MPVTNQCTN${ochoDigitos()}`;
+    const datos = { instalacionId: e.instalacionId, actividadId: e.actividadId };
 
     const creado = await request(app.getHttpServer())
       .post('/api/servicios')
       .set(coordinacion.auth)
-      .send({ ...base, fechaLimite: '2026-12-31' })
+      .send({ ...datos, codigoActa: ` ${codigoActa.toLowerCase()} `, fechaLimite: '2026-12-31' })
       .expect(201);
-    expect(creado.body.codigoActa).toBe(
-      `${e.numero}-${e.codServ}-${e.activo}-${e.baseCodigo}-${ot}`,
-    );
+    // El código se guarda tal cual (solo en mayúsculas): el sistema no lo arma.
+    expect(creado.body.codigoActa).toBe(codigoActa);
+    expect(creado.body).not.toHaveProperty('ot');
     expect(creado.body.estado).toBe('PENDIENTE');
+    // La base sale del acta (Norte), aunque la instalación sea de Lima.
+    expect(creado.body.baseId).toBe(bases.CTN);
+    expect(creado.body.tanqueId).toBe(tanque.id);
+    expect(creado.body.codigoServicioId).toBe(mpv);
+    expect(creado.body.activoActaId).toBe(tnq);
 
-    await request(app.getHttpServer())
+    // La base que confirma el usuario prevalece sobre la sugerida.
+    const confirmada = await request(app.getHttpServer())
       .post('/api/servicios')
       .set(coordinacion.auth)
-      .send({ ...base, ot: '1234567', fechaLimite: '2026-12-31' })
-      .expect(400);
+      .send({
+        ...datos,
+        codigoActa: `60001234MPVINTCTN${ochoDigitos()}`,
+        baseId: bases.CTS,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(201);
+    expect(confirmada.body.baseId).toBe(bases.CTS);
 
-    await request(app.getHttpServer())
+    // Un código que no se puede leer se acepta igual (Solgas manda): base de la instalación.
+    const libre = await request(app.getHttpServer())
       .post('/api/servicios')
       .set(coordinacion.auth)
-      .send(base)
-      .expect(400);
+      .send({ ...datos, codigoActa: unico('ACTA-LIBRE'), fechaLimite: '2026-12-31' })
+      .expect(201);
+    expect(libre.body.baseId).toBe(bases.CTL);
+    expect(libre.body.tanqueId).toBeNull();
+    const actividad = await prisma.actividadPrincipal.findUniqueOrThrow({
+      where: { id: e.actividadId },
+    });
+    expect(libre.body.codigoServicioId).toBe(actividad.codigoServicioId);
+  });
 
-    await request(app.getHttpServer())
+  it('«Otros»: acepta un acta con un código de servicio desconocido y usa el de la actividad', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario(bases.CTL);
+    const ots = await itemFijo('CODIGO_SERVICIO', 'OTS');
+    const int = await itemFijo('ACTIVO_ACTA', 'INT');
+    // Como la «Otros» del seed: código de servicio OTS, sin activo fijo ni serie de tanque.
+    const otros = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('OTROS').toUpperCase(), nombre: 'Otros', codigoServicioId: ots },
+    });
+    const datos = { instalacionId: e.instalacionId, actividadId: otros.id };
+    // `QZX` no existe en el catálogo de códigos de servicio (ficticio).
+    expect(
+      await prisma.catalogoItem.findFirst({ where: { tipo: 'CODIGO_SERVICIO', codigo: 'QZX' } }),
+    ).toBeNull();
+
+    const creado = await request(app.getHttpServer())
       .post('/api/servicios')
       .set(coordinacion.auth)
-      .send({ ...base, fechaLimite: '2027-01-15' })
+      .send({
+        ...datos,
+        codigoActa: `${e.numero}QZXINTCTL${ochoDigitos()}`,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(201);
+    expect(creado.body.codigoServicioId).toBe(ots);
+    // El activo sí se lee del acta; el tanque no se exige.
+    expect(creado.body.activoActaId).toBe(int);
+    expect(creado.body.tanqueId).toBeNull();
+    expect(creado.body.actividad).toMatchObject({ id: otros.id, nombre: 'Otros' });
+
+    // Si el acta trae un código conocido, manda el del acta.
+    const mpv = await itemFijo('CODIGO_SERVICIO', 'MPV');
+    const conocido = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        ...datos,
+        codigoActa: `${e.numero}MPVINTCTL${ochoDigitos()}`,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(201);
+    expect(conocido.body.codigoServicioId).toBe(mpv);
+  });
+
+  it('exige el código de acta (sin espacios, máx. 80)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const datos = { instalacionId: e.instalacionId, actividadId: e.actividadId };
+    const registrar = (cuerpo: object) =>
+      request(app.getHttpServer()).post('/api/servicios').set(coordinacion.auth).send(cuerpo);
+
+    const sinCodigo = await registrar({ ...datos, fechaLimite: '2026-12-31' }).expect(400);
+    expect(JSON.stringify(sinCodigo.body)).toContain('código de acta');
+    await registrar({ ...datos, codigoActa: '   ', fechaLimite: '2026-12-31' }).expect(400);
+    const conEspacios = await registrar({
+      ...datos,
+      codigoActa: '60001234 MPVINTCTL50001234',
+      fechaLimite: '2026-12-31',
+    }).expect(400);
+    expect(JSON.stringify(conEspacios.body)).toContain('no lleva espacios');
+    await registrar({ ...datos, codigoActa: 'X'.repeat(81), fechaLimite: '2026-12-31' }).expect(
+      400,
+    );
+    await registrar({ ...datos, codigoActa: unico('ACTA'), fechaLimite: '2026-02-30' }).expect(400);
+    // La OT ya no existe: si alguien la envía, se ignora.
+    const sinOt = await registrar({
+      ...datos,
+      codigoActa: unico('ACTA'),
+      ot: '12345678',
+      fechaLimite: '2026-12-31',
+    }).expect(201);
+    expect(sinOt.body).not.toHaveProperty('ot');
+  });
+
+  it('el código de acta es único: repetido al registrar o al editar → 409', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const datos = { instalacionId: e.instalacionId, actividadId: e.actividadId };
+    const codigoActa = `60009999MCPINTCTL${ochoDigitos()}`;
+    const primero = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({ ...datos, codigoActa, fechaLimite: '2026-12-31' })
+      .expect(201);
+
+    // El mismo código (en minúsculas) se normaliza y choca, aunque sea otra instalación.
+    const otra = await escenario();
+    const repetido = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        instalacionId: otra.instalacionId,
+        actividadId: otra.actividadId,
+        codigoActa: codigoActa.toLowerCase(),
+        fechaLimite: '2027-01-15',
+      })
       .expect(409);
+    expect(repetido.body.message).toBe(`Ya existe un servicio con el código de acta ${codigoActa}`);
+
+    // Un servicio anulado conserva su código: nada se borra.
+    await request(app.getHttpServer())
+      .post(`/api/servicios/${primero.body.id}/anular`)
+      .set(coordinacion.auth)
+      .send({ motivo: 'Registrado por error' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({ ...datos, codigoActa, fechaLimite: '2026-12-31' })
+      .expect(409);
+
+    const segundo = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({ ...datos, codigoActa: unico('ACTA'), fechaLimite: '2026-12-31' })
+      .expect(201);
+    const edicion = await request(app.getHttpServer())
+      .patch(`/api/servicios/${segundo.body.id}`)
+      .set(coordinacion.auth)
+      .send({ codigoActa })
+      .expect(409);
+    expect(edicion.body.message).toMatch(/código de acta/);
+
+    // Corregir el propio código (el mismo valor u otro libre) sí se permite.
+    await request(app.getHttpServer())
+      .patch(`/api/servicios/${segundo.body.id}`)
+      .set(coordinacion.auth)
+      .send({ codigoActa: segundo.body.codigoActa })
+      .expect(200);
+    const nuevo = `60009999MCPINTCTL${ochoDigitos()}`;
+    const corregido = await request(app.getHttpServer())
+      .patch(`/api/servicios/${segundo.body.id}`)
+      .set(coordinacion.auth)
+      .send({ codigoActa: nuevo.toLowerCase() })
+      .expect(200);
+    expect(corregido.body.codigoActa).toBe(nuevo);
   });
 
   it('la edición queda en el historial solo con los campos que cambiaron', async () => {
@@ -119,7 +292,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .post('/api/servicios')
       .set(coordinacion.auth)
       .send({
-        ot: '60000091',
+        codigoActa: unico('ACTA'),
         instalacionId: e.instalacionId,
         actividadId: e.actividadId,
         fechaLimite: '2026-12-31',
@@ -142,6 +315,89 @@ describe('Servicios (registro, estados y bolsa)', () => {
     expect(detalle.body).toHaveProperty('horaProgramada');
   });
 
+  it('registra sin fecha límite y el analista la completa sin motivo; luego no se puede vaciar (REQ-054)', async () => {
+    const e = await escenario(bases.CTL);
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
+    const creado = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(analista.auth)
+      .send({
+        codigoActa: unico('ACTA'),
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+      })
+      .expect(201);
+    expect(creado.body.fechaLimite).toBeNull();
+
+    // Vacía explícita (como la envía el formulario) también se acepta.
+    const vacia = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(analista.auth)
+      .send({
+        codigoActa: unico('ACTA'),
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: null,
+      })
+      .expect(201);
+    expect(vacia.body.fechaLimite).toBeNull();
+
+    // El analista la completa con la edición normal: no se pide motivo.
+    const completado = await request(app.getHttpServer())
+      .patch(`/api/servicios/${creado.body.id}`)
+      .set(analista.auth)
+      .send({ fechaLimite: '2027-02-15' })
+      .expect(200);
+    expect(completado.body.fechaLimite).toContain('2027-02-15');
+
+    const detalle = await request(app.getHttpServer())
+      .get(`/api/servicios/${creado.body.id}`)
+      .set(analista.auth)
+      .expect(200);
+    const edicion = detalle.body.historial.find((h: { tipo: string }) => h.tipo === 'EDICION');
+    expect(edicion.antes).toEqual({ fechaLimite: null });
+    expect(edicion.despues.fechaLimite).toContain('2027-02-15');
+
+    // Una fecha límite registrada no se puede dejar vacía.
+    await request(app.getHttpServer())
+      .patch(`/api/servicios/${creado.body.id}`)
+      .set(analista.auth)
+      .send({ fechaLimite: null })
+      .expect(400);
+  });
+
+  it('la bolsa filtra los servicios sin fecha límite y los deja al final (REQ-054)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const registrar = (fechaLimite?: string) =>
+      request(app.getHttpServer())
+        .post('/api/servicios')
+        .set(coordinacion.auth)
+        .send({
+          codigoActa: unico('ACTA'),
+          instalacionId: e.instalacionId,
+          actividadId: e.actividadId,
+          fechaLimite,
+        })
+        .expect(201);
+    const sinFecha = (await registrar()).body.id;
+    const conFecha = (await registrar('2027-03-01')).body.id;
+
+    const ids = async (consulta: string) =>
+      (
+        await request(app.getHttpServer())
+          .get(`/api/servicios?actividadId=${e.actividadId}${consulta}`)
+          .set(coordinacion.auth)
+          .expect(200)
+      ).body.datos.map((s: { id: number }) => s.id);
+
+    expect(await ids('')).toEqual([conFecha, sinFecha]);
+    expect(await ids('&sinFechaLimite=true')).toEqual([sinFecha]);
+    expect(await ids('&sinFechaLimite=false')).toEqual([conFecha]);
+    // El rango de fechas límite no incluye a los que no la tienen.
+    expect(await ids('&desde=2027-01-01&hasta=2027-12-31')).toEqual([conFecha]);
+  });
+
   it('no registra servicios en una instalación inactiva', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const e = await escenario();
@@ -151,7 +407,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .post('/api/servicios')
       .set(coordinacion.auth)
       .send({
-        ot: '60000092',
+        codigoActa: unico('ACTA'),
         instalacionId: e.instalacionId,
         actividadId: e.actividadId,
         fechaLimite: '2026-12-31',
@@ -167,7 +423,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .post('/api/servicios')
       .set(analistaLima.auth)
       .send({
-        ot: '60000002',
+        codigoActa: unico('ACTA'),
         instalacionId: e.instalacionId,
         actividadId: e.actividadId,
         fechaLimite: '2026-12-31',
@@ -182,7 +438,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .post('/api/servicios')
       .set(coordinacion.auth)
       .send({
-        ot: '60000003',
+        codigoActa: unico('ACTA'),
         instalacionId: e.instalacionId,
         actividadId: e.actividadId,
         fechaLimite: '2026-12-31',
@@ -235,7 +491,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .post('/api/servicios')
       .set(coordinacion.auth)
       .send({
-        ot: '60000007',
+        codigoActa: unico('ACTA'),
         instalacionId: e.instalacionId,
         actividadId: e.actividadId,
         fechaLimite: '2026-12-31',
@@ -286,7 +542,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .post('/api/servicios')
       .set(coordinacion.auth)
       .send({
-        ot: '60000008',
+        codigoActa: unico('ACTA'),
         instalacionId: e.instalacionId,
         actividadId: e.actividadId,
         fechaLimite: '2026-12-31',
@@ -313,7 +569,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .post('/api/servicios')
       .set(coordinacion.auth)
       .send({
-        ot: '60000004',
+        codigoActa: unico('ACTA'),
         instalacionId: e.instalacionId,
         actividadId: e.actividadId,
         fechaLimite: '2026-12-31',
@@ -342,7 +598,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .post('/api/servicios')
       .set(coordinacion.auth)
       .send({
-        ot: '60000005',
+        codigoActa: unico('ACTA'),
         instalacionId: e.instalacionId,
         actividadId: e.actividadId,
         fechaLimite: '2026-12-31',
@@ -352,7 +608,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .post('/api/servicios')
       .set(coordinacion.auth)
       .send({
-        ot: '60000006',
+        codigoActa: unico('ACTA'),
         instalacionId: e.instalacionId,
         actividadId: e.actividadId,
         fechaLimite: '2026-12-31',
@@ -391,5 +647,33 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .set(coordinacion.auth)
       .expect(200);
     expect(detalle.body.motivoAnulacion).toBe('Registrado por error');
+  });
+
+  it('la bolsa busca por código de acta o número de instalación', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const codigoActa = `60007777ROTINTCTL${ochoDigitos()}`;
+    const creado = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        codigoActa,
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+        fechaLimite: '2026-12-31',
+      })
+      .expect(201);
+    const buscar = async (q: string) =>
+      (
+        await request(app.getHttpServer())
+          .get('/api/servicios')
+          .query({ q, porPagina: 200 })
+          .set(coordinacion.auth)
+          .expect(200)
+      ).body.datos.map((s: { id: number }) => s.id);
+
+    expect(await buscar(codigoActa.slice(-12).toLowerCase())).toContain(creado.body.id);
+    expect(await buscar(e.numero)).toContain(creado.body.id);
+    expect(await buscar('ACTA-QUE-NO-EXISTE')).not.toContain(creado.body.id);
   });
 });

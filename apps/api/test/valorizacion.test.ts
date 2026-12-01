@@ -48,7 +48,7 @@ describe('Valorización (prevalorización)', () => {
     await app.close();
   });
 
-  async function crearServicio(baseId = bases.CTL, ot = '60000010') {
+  async function crearServicio(baseId = bases.CTL) {
     const instalacion = await prisma.instalacion.create({
       data: { numero: unico('INS'), razonSocial: 'Cliente', baseId },
     });
@@ -57,11 +57,10 @@ describe('Valorización (prevalorización)', () => {
     });
     const servicio = await prisma.servicio.create({
       data: {
-        ot,
         instalacionId: instalacion.id,
         baseId,
         actividadId: actividad.id,
-        codigoActa: 'ACTA',
+        codigoActa: unico('ACTA').toUpperCase(),
         fechaAsignacion: new Date('2026-11-01T00:00:00.000Z'),
         fechaLimite: new Date('2026-12-31T00:00:00.000Z'),
       },
@@ -103,7 +102,7 @@ describe('Valorización (prevalorización)', () => {
         },
       },
     });
-    const servicioId = await crearServicio(bases.CTL, '60000011');
+    const servicioId = await crearServicio(bases.CTL);
     const version = await request(app.getHttpServer())
       .post(`/api/servicios/${servicioId}/valorizacion`)
       .set(coordinacion.auth)
@@ -150,7 +149,7 @@ describe('Valorización (prevalorización)', () => {
 
   it('cierra la versión como PRELIMINAR, asigna la cotización y la deja inmutable', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
-    const servicioId = await crearServicio(bases.CTL, '60000012');
+    const servicioId = await crearServicio(bases.CTL);
     const version = await request(app.getHttpServer())
       .post(`/api/servicios/${servicioId}/valorizacion`)
       .set(coordinacion.auth)
@@ -192,7 +191,7 @@ describe('Valorización (prevalorización)', () => {
 
   it('respeta el permiso de base al abrir una versión', async () => {
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
-    const servicioId = await crearServicio(bases.CTS, '60000013');
+    const servicioId = await crearServicio(bases.CTS);
     await request(app.getHttpServer())
       .post(`/api/servicios/${servicioId}/valorizacion`)
       .set(analistaLima.auth)

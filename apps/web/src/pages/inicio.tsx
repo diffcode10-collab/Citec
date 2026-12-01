@@ -125,7 +125,11 @@ function Indicadores({ tablero }: { tablero: Tablero }) {
       valor: tablero.alertas.porVencer,
       icono: ClockIcon,
       acento: 'text-advertencia',
-      nota: 'Abiertos, de todos los meses',
+      // Los que no tienen fecha límite (REQ-054) no cuentan: se avisa cuántos faltan completar.
+      nota:
+        tablero.alertas.sinFechaLimite > 0
+          ? `Abiertos, de todos los meses. ${tablero.alertas.sinFechaLimite} sin fecha límite`
+          : 'Abiertos, de todos los meses',
     },
   ];
   return (
@@ -252,7 +256,7 @@ function PanelAlertas({
           {lista.map((alerta) => (
             <li key={alerta.id} className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="cifras text-sm font-medium">OT {alerta.ot}</span>
+                <span className="cifras text-sm font-medium break-all">{alerta.codigoActa}</span>
                 <EstadoBadge estado={alerta.estado} />
                 <span className="ml-auto">
                   <ChipSemaforo semaforo={alerta.semaforo} />

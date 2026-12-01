@@ -70,7 +70,8 @@ describe('Reportes en Excel (REQ-034)', { timeout: 60_000 }, () => {
   const descargar = (ruta: string, auth: Record<string, string>, query: object = {}) =>
     request(app.getHttpServer()).get(`/api${ruta}`).query(query).set(auth).responseType('blob');
 
-  async function crearServicio(baseId: number, ot: string, extra: object = {}) {
+  /** `etiqueta` encabeza el código de acta (único por corrida): `ACTA<etiqueta>-…`. */
+  async function crearServicio(baseId: number, etiqueta: string, extra: object = {}) {
     const instalacion = await prisma.instalacion.create({
       data: { numero: unico('INS'), razonSocial: 'Cliente ficticio', baseId },
     });
@@ -79,11 +80,10 @@ describe('Reportes en Excel (REQ-034)', { timeout: 60_000 }, () => {
     });
     const servicio = await prisma.servicio.create({
       data: {
-        ot,
         instalacionId: instalacion.id,
         baseId,
         actividadId: actividad.id,
-        codigoActa: 'ACTA',
+        codigoActa: unico(`ACTA${etiqueta}`).toUpperCase(),
         fechaAsignacion: new Date('2026-10-15T00:00:00.000Z'),
         fechaLimite: new Date('2026-12-31T00:00:00.000Z'),
         montoPreliminar: '1234.5',
@@ -120,12 +120,19 @@ describe('Reportes en Excel (REQ-034)', { timeout: 60_000 }, () => {
     expect(respuesta.headers['content-type']).toContain('spreadsheetml');
     const { hoja, cabecera, filas } = await leerTabla(respuesta.body as Buffer);
     expect(cabecera).toEqual(
-      expect.arrayContaining(['OT', 'N.° instalación', 'Base', 'Estado', 'Monto preliminar USD']),
+      expect.arrayContaining([
+        'Código de acta',
+        'N.° instalación',
+        'Base',
+        'Estado',
+        'Monto preliminar USD',
+      ]),
     );
     expect(hoja.autoFilter).toBeTruthy();
     const fila = filas.find((f) => f['N.° instalación'] === lima.numero);
     expect(fila).toBeDefined();
-    expect(fila!['OT']).toBe('62000001');
+    expect(fila!['Código de acta']).toBe(lima.servicio.codigoActa);
+    expect(cabecera).not.toContain('OT');
     expect(fila!['Monto preliminar USD']).toBe(1234.5);
     expect(filas.every((f) => f['Base'] === 'CTL')).toBe(true);
     const columnaMonto = cabecera.indexOf('Monto preliminar USD') + 1;
@@ -156,6 +163,20 @@ describe('Reportes en Excel (REQ-034)', { timeout: 60_000 }, () => {
       .query({ desde: '2026-10-20', hasta: '2026-10-01' })
       .set(coordinacion.auth)
       .expect(400);
+  });
+
+  it('servicios.xlsx: un servicio sin fecha límite dice «Sin fecha límite» (REQ-054)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const sinFecha = await crearServicio(bases.CTL, '62000054', { fechaLimite: null });
+
+    const respuesta = await descargar('/reportes/servicios.xlsx', coordinacion.auth, {
+      baseId: bases.CTL,
+      desde: '2026-10-15',
+      hasta: '2026-10-15',
+    }).expect(200);
+    const { filas } = await leerTabla(respuesta.body as Buffer);
+    const fila = filas.find((f) => f['N.° instalación'] === sinFecha.numero);
+    expect(fila?.['Fecha límite']).toBe('Sin fecha límite');
   });
 
   it('valorizaciones.xlsx y diferencias.xlsx: filas esperadas y base del usuario', async () => {
@@ -210,7 +231,7 @@ describe('Reportes en Excel (REQ-034)', { timeout: 60_000 }, () => {
     }).expect(200);
     const tablaD = await leerTabla(diferencias.body as Buffer);
     expect(tablaD.cabecera).toEqual([
-      'OT',
+      'Código de acta',
       'N.° instalación',
       'Razón social',
       'Base',
@@ -282,11 +303,13 @@ describe('Reportes en Excel (REQ-034)', { timeout: 60_000 }, () => {
     expect(fila!['% de cumplimiento']).toBe(50);
 
     const detalle = await leerTabla(respuesta.body as Buffer, 1);
-    const ots = detalle.filas
+    const actas = detalle.filas
       .filter((f) => f['Analista'] === `Prueba ANALISTA`)
-      .map((f) => f['OT']);
-    expect(ots).toEqual(expect.arrayContaining(['62000010', '62000011', '62000012', '62000013']));
-    expect(ots).not.toContain('62000014');
+      .map((f) => String(f['Código de acta']).split('-')[0]);
+    expect(actas).toEqual(
+      expect.arrayContaining(['ACTA62000010', 'ACTA62000011', 'ACTA62000012', 'ACTA62000013']),
+    );
+    expect(actas).not.toContain('ACTA62000014');
 
     // El analista del Sur no ve los servicios de Lima.
     const sur = await descargar('/reportes/cumplimiento-12h.xlsx', analistaSur.auth).expect(200);

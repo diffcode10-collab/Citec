@@ -1,12 +1,15 @@
-import type { EstadoServicio } from '@citec/shared';
+import { type EstadoServicio, TEXTO_SIN_FECHA_LIMITE } from '@citec/shared';
 import {
   BanIcon,
   CalendarCheckIcon,
   CalendarClockIcon,
+  CalendarOffIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   ClockIcon,
   EyeIcon,
+  FileDiffIcon,
+  MapPinIcon,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -83,6 +86,58 @@ export function VencidoBadge({ dias, className }: { dias?: number; className?: s
     <span className={cn(BASE_INSIGNIA, 'bg-alerta-vencido text-white', className)}>
       <CircleAlertIcon aria-hidden="true" />
       {dias === undefined ? 'Vencido' : `Vencido · ${dias} ${dias === 1 ? 'día' : 'días'}`}
+    </span>
+  );
+}
+
+/**
+ * Marca de un servicio al que un lote de importación de Solgas le cambió datos (REQ-050): el
+ * analista revisa el detalle en el historial de la ficha y lo marca como revisado.
+ */
+export function RevisarImportacionBadge({ className }: { className?: string }) {
+  return (
+    <span
+      data-revisar-importacion=""
+      className={cn(BASE_INSIGNIA, 'bg-advertencia-fondo text-advertencia', className)}
+    >
+      <FileDiffIcon aria-hidden="true" />
+      Por revisar
+    </span>
+  );
+}
+
+/**
+ * Marca de un servicio importado cuya base se sugirió desde el código de acta y falta
+ * confirmar (REQ-050). Neutra, con borde punteado, como «Sin fecha límite».
+ */
+export function BaseSinConfirmarBadge({ className }: { className?: string }) {
+  return (
+    <span
+      data-base-sin-confirmar=""
+      className={cn(BASE_INSIGNIA, 'border border-dashed border-info/60 text-info', className)}
+    >
+      <MapPinIcon aria-hidden="true" />
+      Base por confirmar
+    </span>
+  );
+}
+
+/**
+ * Marca de un servicio que Solgas asignó sin fecha límite (REQ-054): el analista debe completarla.
+ * No es una alerta de vencimiento: se ve neutra, con borde punteado, texto e ícono.
+ */
+export function SinFechaLimiteBadge({ className }: { className?: string }) {
+  return (
+    <span
+      data-sin-fecha-limite=""
+      className={cn(
+        BASE_INSIGNIA,
+        'border border-dashed border-muted-foreground/60 text-muted-foreground',
+        className,
+      )}
+    >
+      <CalendarOffIcon aria-hidden="true" />
+      {TEXTO_SIN_FECHA_LIMITE}
     </span>
   );
 }

@@ -1,9 +1,21 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ESTADOS_SERVICIO } from '@citec/shared';
-import { CalendarPlusIcon, MoreHorizontalIcon, PlusIcon } from 'lucide-react';
+import {
+  CalendarOffIcon,
+  CalendarPlusIcon,
+  FileDiffIcon,
+  FilePlus2Icon,
+  MapPinIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+} from 'lucide-react';
 import { useState } from 'react';
-import { EstadoBadge } from '@/components/estado-badge';
+import {
+  BaseSinConfirmarBadge,
+  EstadoBadge,
+  RevisarImportacionBadge,
+} from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,8 +45,8 @@ import {
 } from '@/components/ui/table';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useActividades, useBases } from '@/lib/datos';
-import { puedeOperar } from '@/lib/permisos';
+import { useActividades, useBases, useLotesImportacion } from '@/lib/datos';
+import { esRolGlobal, puedeOperar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { DialogoServicio } from './formulario-servicio';
@@ -59,9 +71,9 @@ interface PaginaBolsa {
 const TODAS = '__todas__';
 const TODOS = '__todos__';
 const POR_PAGINA = 25;
-const COLUMNAS = 10;
-/** Índices de las columnas que solo se muestran desde 1536 px (acta, base y reprogramaciones). */
-const COLUMNAS_SECUNDARIAS = new Set([1, 4, 7]);
+const COLUMNAS = 9;
+/** Índices de las columnas que solo se muestran desde 1536 px (base y reprogramaciones). */
+const COLUMNAS_SECUNDARIAS = new Set([3, 6]);
 
 // ───────────── Acciones por fila ─────────────
 
@@ -81,7 +93,7 @@ function AccionesFila({
   const ref: ServicioRef = {
     id: servicio.id,
     baseId: servicio.baseId,
-    ot: servicio.ot,
+    codigoActa: servicio.codigoActa,
     cuadrillaId: servicio.cuadrillaId,
     fechaProgramada: servicio.fechaProgramada,
   };
@@ -94,7 +106,7 @@ function AccionesFila({
         <Button
           variant="outline"
           size="sm"
-          aria-label={`Programar la OT ${servicio.ot}`}
+          aria-label={`Programar el servicio ${servicio.codigoActa}`}
           onClick={() => onAccion('programar', ref)}
         >
           <CalendarPlusIcon aria-hidden="true" />
@@ -103,7 +115,11 @@ function AccionesFila({
       ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" aria-label={`Acciones de la OT ${servicio.ot}`}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Acciones del servicio ${servicio.codigoActa}`}
+          >
             <MoreHorizontalIcon aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
@@ -168,6 +184,9 @@ export function PaginaBolsa() {
 
   const bases = useBases();
   const actividades = useActividades();
+  // Los lotes de importación solo los leen los roles globales (REQ-050).
+  const verLotes = esRolGlobal(usuario?.rol);
+  const lotes = useLotesImportacion(verLotes);
 
   const [q, setQ] = useState('');
   const [busqueda, setBusqueda] = useState('');
@@ -177,13 +196,37 @@ export function PaginaBolsa() {
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [listos, setListos] = useState(false);
+  // REQ-054: servicios que Solgas asignó sin fecha límite, para que el analista la complete.
+  const [sinFechaLimite, setSinFechaLimite] = useState(false);
+  // REQ-050: marcas de la importación de Solgas.
+  const [lote, setLote] = useState<string>(TODOS);
+  const [porRevisar, setPorRevisar] = useState(false);
+  const [baseSinConfirmar, setBaseSinConfirmar] = useState(false);
+  const [sinFicha, setSinFicha] = useState(false);
   const [pagina, setPagina] = useState(1);
 
   const [nuevo, setNuevo] = useState(false);
   const [accion, setAccion] = useState<AccionPendiente | null>(null);
 
   const consulta = useQuery({
-    queryKey: ['servicios', { base, actividad, estado, desde, hasta, q: busqueda, listos, pagina }],
+    queryKey: [
+      'servicios',
+      {
+        base,
+        actividad,
+        estado,
+        desde,
+        hasta,
+        q: busqueda,
+        listos,
+        sinFechaLimite,
+        lote,
+        porRevisar,
+        baseSinConfirmar,
+        sinFicha,
+        pagina,
+      },
+    ],
     queryFn: () =>
       api.get<PaginaBolsa>('/servicios', {
         query: {
@@ -194,6 +237,11 @@ export function PaginaBolsa() {
           hasta: hasta || undefined,
           q: busqueda || undefined,
           listos: listos ? true : undefined,
+          sinFechaLimite: sinFechaLimite ? true : undefined,
+          loteId: lote === TODOS ? undefined : Number(lote),
+          revisarImportacion: porRevisar ? true : undefined,
+          baseSinConfirmar: baseSinConfirmar ? true : undefined,
+          sinFicha: sinFicha ? true : undefined,
           pagina,
           porPagina: POR_PAGINA,
         },
@@ -221,13 +269,18 @@ export function PaginaBolsa() {
     desde !== '' ||
     hasta !== '' ||
     busqueda !== '' ||
-    listos;
+    listos ||
+    sinFechaLimite ||
+    lote !== TODOS ||
+    porRevisar ||
+    baseSinConfirmar ||
+    sinFicha;
 
   return (
     <>
       <PageHeader
         titulo="Servicios"
-        descripcion="Bolsa de servicios: OT por instalación con su estado, fecha límite y acciones."
+        descripcion="Bolsa de servicios: cada código de acta con su instalación, estado, fecha límite y acciones."
         acciones={
           operar ? (
             <Button onClick={() => setNuevo(true)}>
@@ -252,7 +305,7 @@ export function PaginaBolsa() {
             type="search"
             value={q}
             onChange={(evento) => setQ(evento.target.value)}
-            placeholder="OT o N° de instalación"
+            placeholder="Código de acta o N.° de instalación"
             autoComplete="off"
             className="w-56"
           />
@@ -319,6 +372,7 @@ export function PaginaBolsa() {
             type="date"
             value={desde}
             max={hasta || undefined}
+            disabled={sinFechaLimite}
             onChange={(evento) => aplicarFiltro(() => setDesde(evento.target.value))}
             className="w-40"
           />
@@ -330,6 +384,7 @@ export function PaginaBolsa() {
             type="date"
             value={hasta}
             min={desde || undefined}
+            disabled={sinFechaLimite}
             onChange={(evento) => aplicarFiltro(() => setHasta(evento.target.value))}
             className="w-40"
           />
@@ -348,6 +403,70 @@ export function PaginaBolsa() {
         >
           Listos para programar
         </Button>
+        <Button
+          type="button"
+          variant={sinFechaLimite ? 'default' : 'outline'}
+          aria-pressed={sinFechaLimite}
+          onClick={() =>
+            aplicarFiltro(() => {
+              const nuevo = !sinFechaLimite;
+              setSinFechaLimite(nuevo);
+              // El rango de fechas límite no aplica a quien no la tiene.
+              if (nuevo) {
+                setDesde('');
+                setHasta('');
+              }
+            })
+          }
+        >
+          <CalendarOffIcon aria-hidden="true" />
+          Sin fecha límite
+        </Button>
+        {verLotes ? (
+          <div className="grid gap-1.5">
+            <Label htmlFor="serv-lote">Lote de Solgas</Label>
+            <Select value={lote} onValueChange={(valor) => aplicarFiltro(() => setLote(valor))}>
+              <SelectTrigger id="serv-lote" className="w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={TODOS}>Todos los lotes</SelectItem>
+                {(lotes.data?.datos ?? []).map((l) => (
+                  <SelectItem key={l.id} value={String(l.id)}>
+                    {l.codigo}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+        <Button
+          type="button"
+          variant={porRevisar ? 'default' : 'outline'}
+          aria-pressed={porRevisar}
+          onClick={() => aplicarFiltro(() => setPorRevisar(!porRevisar))}
+        >
+          <FileDiffIcon aria-hidden="true" />
+          Por revisar (importación)
+        </Button>
+        <Button
+          type="button"
+          variant={baseSinConfirmar ? 'default' : 'outline'}
+          aria-pressed={baseSinConfirmar}
+          onClick={() => aplicarFiltro(() => setBaseSinConfirmar(!baseSinConfirmar))}
+        >
+          <MapPinIcon aria-hidden="true" />
+          Base por confirmar
+        </Button>
+        <Button
+          type="button"
+          variant={sinFicha ? 'default' : 'outline'}
+          aria-pressed={sinFicha}
+          onClick={() => aplicarFiltro(() => setSinFicha(!sinFicha))}
+        >
+          <FilePlus2Icon aria-hidden="true" />
+          Sin ficha
+        </Button>
         <Button type="submit" variant="outline">
           Buscar
         </Button>
@@ -365,6 +484,11 @@ export function PaginaBolsa() {
                 setDesde('');
                 setHasta('');
                 setListos(false);
+                setSinFechaLimite(false);
+                setLote(TODOS);
+                setPorRevisar(false);
+                setBaseSinConfirmar(false);
+                setSinFicha(false);
               })
             }
           >
@@ -389,12 +513,9 @@ export function PaginaBolsa() {
               <caption className="sr-only">Bolsa de servicios</caption>
               <TableHeader className="bg-muted">
                 <TableRow className="hover:bg-transparent">
-                  {/* Bajo 1536 px, el código de acta, la base y las reprogramaciones se muestran
-                      dentro de otra celda (OT, instalación y estado) para que la tabla quepa. */}
-                  <TableHead className="h-9 px-3 text-xs font-semibold">OT</TableHead>
-                  <TableHead className="hidden h-9 px-3 text-xs font-semibold 2xl:table-cell">
-                    Código de acta
-                  </TableHead>
+                  {/* Bajo 1536 px, la base y las reprogramaciones se muestran dentro de otra
+                      celda (instalación y estado) para que la tabla quepa. */}
+                  <TableHead className="h-9 px-3 text-xs font-semibold">Código de acta</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Instalación</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Actividad</TableHead>
                   <TableHead className="hidden h-9 px-3 text-xs font-semibold 2xl:table-cell">
@@ -445,22 +566,21 @@ export function PaginaBolsa() {
                       key={servicio.id}
                       className={cn('hover:bg-accent/60', servicio.anuladoEn && 'opacity-60')}
                     >
-                      <TableCell className="px-3 align-top">
+                      <TableCell className="max-w-44 px-3 align-top whitespace-normal">
                         <Link
                           to="/servicios/$servicioId"
                           params={{ servicioId: String(servicio.id) }}
-                          className="cifras font-medium text-primary underline-offset-2 hover:underline focus-visible:underline"
-                          aria-label={`Ver ficha de la OT ${servicio.ot}`}
+                          className="cifras font-medium break-all text-primary underline-offset-2 hover:underline focus-visible:underline"
+                          aria-label={`Ver ficha del servicio ${servicio.codigoActa}`}
                         >
-                          {servicio.ot}
-                        </Link>
-                        <span className="cifras block max-w-36 text-xs whitespace-normal text-muted-foreground 2xl:hidden">
-                          <span className="sr-only">Código de acta: </span>
                           {servicio.codigoActa}
-                        </span>
-                      </TableCell>
-                      <TableCell className="cifras hidden px-3 align-top text-xs 2xl:table-cell">
-                        {servicio.codigoActa}
+                        </Link>
+                        {servicio.revisarImportacion || servicio.baseConfirmada === false ? (
+                          <span className="mt-1 flex flex-wrap gap-1">
+                            {servicio.revisarImportacion ? <RevisarImportacionBadge /> : null}
+                            {servicio.baseConfirmada === false ? <BaseSinConfirmarBadge /> : null}
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell className="min-w-36 px-3 align-top whitespace-normal">
                         <span className="cifras font-medium">{servicio.instalacion.numero}</span>

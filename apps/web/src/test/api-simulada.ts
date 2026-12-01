@@ -4,6 +4,8 @@ type Respuesta = { status: number; cuerpo?: unknown };
 type Manejador = (peticion: {
   cuerpo: unknown;
   cabeceras: Headers;
+  /** Parámetros de consulta de la petición (la clave del manejador no los incluye). */
+  consulta: URLSearchParams;
 }) => Respuesta | Promise<Respuesta>;
 
 /**
@@ -26,6 +28,7 @@ export function simularApi(manejadores: Record<string, Manejador | Respuesta>) {
         ? await manejador({
             cuerpo: typeof opciones.body === 'string' ? JSON.parse(opciones.body) : undefined,
             cabeceras: new Headers(opciones.headers),
+            consulta: new URLSearchParams(String(entrada).split('?')[1] ?? ''),
           })
         : manejador;
     return new Response(respuesta.cuerpo === undefined ? null : JSON.stringify(respuesta.cuerpo), {

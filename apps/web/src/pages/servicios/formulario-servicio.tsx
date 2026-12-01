@@ -1,8 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { armarCodigoActa } from '@citec/shared';
-import { LoaderCircleIcon, SearchIcon, Undo2Icon } from 'lucide-react';
+import {
+  errorCodigoActa,
+  leerCodigoActa,
+  normalizarCodigoActa,
+  tanquePorIdentificador,
+} from '@citec/shared';
+import { LoaderCircleIcon, SearchIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -36,7 +41,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { api, ApiError, mensajeDeError } from '@/lib/api';
-import { useActividades, useCondicionesHorarias, type ActividadRef } from '@/lib/datos';
+import { useActividades, useBases, useCondicionesHorarias } from '@/lib/datos';
 import { formatearFecha, hoyISO } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import { porcentajeLegible, type RefCorta, type ServicioDetalle } from './servicio-comun';
@@ -44,6 +49,10 @@ import { porcentajeLegible, type RefCorta, type ServicioDetalle } from './servic
 /**
  * Alta y edición de un servicio (REQ-014). Sigue el orden del Excel de Operaciones:
  * N.° de instalación → actividad principal → código de acta.
+ *
+ * El código de acta lo asigna Solgas y se copia tal cual (REQ-051): el sistema no lo arma.
+ * Al escribirlo se sugieren la base y, si el identificador es la serie de un tanque de la
+ * instalación, el tanque. El usuario confirma o cambia ambos.
  *
  * Al editar, la API solo deja cambiar fecha límite, código de acta, condición horaria,
  * ingeniero, homologación, indicaciones y observaciones: lo demás se muestra fijo.
@@ -80,17 +89,20 @@ const esquema = z
     /** Copia de `usaSerieTanque` de la actividad elegida, para validar el tanque. */
     usaSerieTanque: z.boolean(),
     tanqueId: z.string(),
-    ot: z
-      .string()
-      .trim()
-      .regex(/^\d{8}$/, 'La OT debe tener exactamente 8 dígitos'),
-    codigoActa: z
-      .string()
-      .trim()
-      .min(1, 'Completa instalación, actividad y OT para armarlo, o escríbelo a mano')
-      .max(80, 'Máximo 80 caracteres'),
+    /** Solo al crear: base del servicio (sugerida por el código de acta). */
+    baseId: z.string(),
+    codigoActa: z.string().superRefine((valor, ctx) => {
+      const error = errorCodigoActa(normalizarCodigoActa(valor));
+      if (error) ctx.addIssue({ code: 'custom', message: error });
+    }),
     fechaAsignacion: z.string().min(1, 'Indica la fecha de asignación'),
-    fechaLimite: z.string().min(1, 'La fecha límite es obligatoria'),
+    /**
+     * Opcional (REQ-054): Solgas asigna muchos servicios sin fecha límite y el analista la
+     * completa después. Una vez registrada ya no se puede dejar vacía.
+     */
+    fechaLimite: z.string(),
+    /** Al editar: el servicio ya tenía fecha límite. */
+    fechaLimiteRegistrada: z.boolean(),
     condicionHorariaId: z.string(),
     ingenieroSolgas: z.string().trim().max(120, 'Máximo 120 caracteres'),
     requiereHomologacion: z.enum(['true', 'false']),
@@ -112,7 +124,17 @@ const esquema = z
       ctx.addIssue({
         code: 'custom',
         path: ['tanqueId'],
-        message: 'Esta actividad usa la serie del tanque: elige el tanque',
+        message: 'Esta actividad se hace sobre un tanque: elígelo',
+      });
+    }
+    if (valores.instalacionId && !valores.baseId) {
+      ctx.addIssue({ code: 'custom', path: ['baseId'], message: 'Elige la base del servicio' });
+    }
+    if (valores.fechaLimiteRegistrada && !valores.fechaLimite) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fechaLimite'],
+        message: 'La fecha límite ya está registrada: puedes cambiarla, pero no dejarla vacía',
       });
     }
     if (
@@ -135,7 +157,7 @@ const CAMPOS: readonly CampoFormulario[] = [
   'numeroInstalacion',
   'actividadId',
   'tanqueId',
-  'ot',
+  'baseId',
   'codigoActa',
   'fechaAsignacion',
   'fechaLimite',
@@ -148,14 +170,14 @@ const CAMPOS: readonly CampoFormulario[] = [
 ];
 
 /** Lleva un error de la API al campo que corresponde; si no hay uno claro, al formulario. */
-function aplicarErrorApi(form: UseFormReturn<Valores>, error: unknown, creando: boolean) {
+function aplicarErrorApi(form: UseFormReturn<Valores>, error: unknown) {
   const mensaje = mensajeDeError(error);
   const estado = error instanceof ApiError ? error.statusCode : 0;
 
   let campo: CampoFormulario | null = null;
   let texto = mensaje;
-  if (estado === 409 && creando && /\bOT\b/.test(mensaje)) {
-    campo = 'ot';
+  if (estado === 409 && /código de acta/i.test(mensaje)) {
+    campo = 'codigoActa';
   } else if (estado === 400) {
     // El ZodPipe responde «campo: mensaje».
     const conCampo = /^([\w.]+): (.+)$/.exec(mensaje);
@@ -164,6 +186,7 @@ function aplicarErrorApi(form: UseFormReturn<Valores>, error: unknown, creando: 
       campo = nombre as CampoFormulario;
       texto = conCampo[2] ?? mensaje;
     } else if (/tanque/i.test(mensaje)) campo = 'tanqueId';
+    else if (/base/i.test(mensaje)) campo = 'baseId';
     else if (/instalación/i.test(mensaje)) campo = 'numeroInstalacion';
     else if (/actividad/i.test(mensaje)) campo = 'actividadId';
     else if (/condición horaria/i.test(mensaje)) campo = 'condicionHorariaId';
@@ -171,25 +194,6 @@ function aplicarErrorApi(form: UseFormReturn<Valores>, error: unknown, creando: 
 
   if (campo) form.setError(campo, { message: texto }, { shouldFocus: true });
   else form.setError('root', { message: mensaje });
-}
-
-/** Sugerencia del código de acta con la regla de `@citec/shared` (se puede corregir a mano). */
-function sugerirCodigoActa(partes: {
-  instalacion: { numero: string; base: string } | null;
-  actividad: Pick<ActividadRef, 'usaSerieTanque' | 'codigoServicio' | 'activoActa'> | null;
-  serieTanque: string | null;
-  ot: string;
-}): string {
-  const { instalacion, actividad, serieTanque, ot } = partes;
-  if (!instalacion || !actividad || !/^\d{8}$/.test(ot)) return '';
-  if (actividad.usaSerieTanque && !serieTanque) return '';
-  return armarCodigoActa({
-    identificador: actividad.usaSerieTanque && serieTanque ? serieTanque : instalacion.numero,
-    codigoServicio: actividad.codigoServicio?.codigo ?? '',
-    activo: actividad.activoActa?.codigo ?? '',
-    base: instalacion.base,
-    ot,
-  }).slice(0, 80);
 }
 
 function aFecha(valor: string | null | undefined): string {
@@ -301,6 +305,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
   const navigate = useNavigate();
   const actividades = useActividades();
   const condiciones = useCondicionesHorarias();
+  const bases = useBases();
 
   const form = useForm<Valores>({
     resolver: zodResolver(esquema),
@@ -313,10 +318,11 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           actividadId: String(servicio.actividad.id),
           usaSerieTanque: false,
           tanqueId: servicio.tanqueId === null ? SIN : String(servicio.tanqueId),
-          ot: servicio.ot,
+          baseId: String(servicio.baseId),
           codigoActa: servicio.codigoActa,
           fechaAsignacion: aFecha(servicio.fechaAsignacion),
           fechaLimite: aFecha(servicio.fechaLimite),
+          fechaLimiteRegistrada: servicio.fechaLimite !== null,
           condicionHorariaId:
             servicio.condicionHorariaId === null ? SIN : String(servicio.condicionHorariaId),
           ingenieroSolgas: servicio.ingenieroSolgas ?? '',
@@ -331,10 +337,11 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           actividadId: '',
           usaSerieTanque: false,
           tanqueId: SIN,
-          ot: '',
+          baseId: '',
           codigoActa: '',
           fechaAsignacion: hoyISO(),
           fechaLimite: '',
+          fechaLimiteRegistrada: false,
           condicionHorariaId: SIN,
           ingenieroSolgas: '',
           requiereHomologacion: 'false',
@@ -382,10 +389,15 @@ export function DialogoServicio(props: PropsDialogoServicio) {
     setNumeroBuscado(numero);
   }
 
-  // ── Actividad, tanque y código de acta ──
-  const [actividadId, tanqueId, ot, codigoActa, requiereHomologacion, fechaAsignacion] = form.watch(
-    ['actividadId', 'tanqueId', 'ot', 'codigoActa', 'requiereHomologacion', 'fechaAsignacion'],
-  );
+  // ── Actividad, código de acta, base y tanque ──
+  const [actividadId, codigoActa, requiereHomologacion, fechaAsignacion] = form.watch([
+    'actividadId',
+    'codigoActa',
+    'requiereHomologacion',
+    'fechaAsignacion',
+  ]);
+  // Al editar un servicio que ya tiene fecha límite, se puede cambiar pero no vaciar (REQ-054).
+  const fechaLimiteRegistrada = Boolean(servicio?.fechaLimite);
   const listaActividades = actividades.data ?? [];
   const actividad = listaActividades.find((a) => String(a.id) === actividadId) ?? null;
   const usaSerieTanque = actividad?.usaSerieTanque === true;
@@ -395,40 +407,35 @@ export function DialogoServicio(props: PropsDialogoServicio) {
     form.setValue('usaSerieTanque', creando && usaSerieTanque);
   }, [form, creando, usaSerieTanque]);
 
-  const tanquesActivos = (instalacion?.tanques ?? []).filter((t) => t.activo);
-  const serieTanque = servicio
-    ? (servicio.tanque?.serie ?? null)
-    : (tanquesActivos.find((t) => String(t.id) === tanqueId)?.serie ?? null);
-
-  const sugerido = useMemo(
-    () =>
-      sugerirCodigoActa({
-        instalacion: servicio
-          ? { numero: servicio.instalacion.numero, base: servicio.base.codigo }
-          : instalacion
-            ? { numero: instalacion.numero, base: instalacion.base.codigo }
-            : null,
-        actividad: servicio
-          ? {
-              usaSerieTanque,
-              codigoServicio: servicio.codigoServicio,
-              activoActa: servicio.activoActa,
-            }
-          : actividad,
-        serieTanque,
-        ot: ot.trim(),
-      }),
-    [servicio, instalacion, actividad, usaSerieTanque, serieTanque, ot],
+  const tanquesActivos = useMemo(
+    () => (instalacion?.tanques ?? []).filter((t) => t.activo),
+    [instalacion],
   );
 
-  // Al editar se respeta el código guardado; al crear se arma solo hasta que se toque a mano.
-  const [actaManual, setActaManual] = useState(!creando);
+  // Lo que se lee del código sirve solo para sugerir: nunca bloquea un código de Solgas.
+  const lectura = useMemo(() => leerCodigoActa(codigoActa), [codigoActa]);
+  const listaBases = bases.data ?? [];
+  const baseDelActa = lectura
+    ? (listaBases.find((base) => base.codigo === lectura.base) ?? null)
+    : null;
+  const baseSugerida = baseDelActa ?? instalacion?.base ?? null;
+  const tanqueDelActa =
+    creando && lectura ? tanquePorIdentificador(lectura.identificador, tanquesActivos) : null;
+
+  // La base y el tanque siguen a la sugerencia hasta que el usuario los cambie a mano.
+  const [baseManual, setBaseManual] = useState(false);
+  const [tanqueManual, setTanqueManual] = useState(false);
+  const idBaseSugerida = baseSugerida ? String(baseSugerida.id) : '';
   useEffect(() => {
-    if (actaManual) return;
-    form.setValue('codigoActa', sugerido, {
-      shouldValidate: form.formState.isSubmitted,
-    });
-  }, [actaManual, sugerido, form]);
+    if (!creando || baseManual) return;
+    if (form.getValues('baseId') === idBaseSugerida) return;
+    form.setValue('baseId', idBaseSugerida, { shouldValidate: form.formState.isSubmitted });
+  }, [creando, baseManual, idBaseSugerida, form]);
+  const idTanqueDelActa = tanqueDelActa ? String(tanqueDelActa.id) : null;
+  useEffect(() => {
+    if (!creando || tanqueManual || idTanqueDelActa === null) return;
+    form.setValue('tanqueId', idTanqueDelActa, { shouldValidate: form.formState.isSubmitted });
+  }, [creando, tanqueManual, idTanqueDelActa, form]);
 
   // ── Envío ──
   async function enviar(valores: Valores) {
@@ -438,8 +445,9 @@ export function DialogoServicio(props: PropsDialogoServicio) {
     try {
       if (servicio) {
         await api.patch(`/servicios/${servicio.id}`, {
-          fechaLimite: valores.fechaLimite,
-          codigoActa: valores.codigoActa,
+          // Vacía solo puede quedar si nunca se registró: entonces no se envía.
+          fechaLimite: valores.fechaLimite || undefined,
+          codigoActa: normalizarCodigoActa(valores.codigoActa),
           condicionHorariaId,
           ingenieroSolgas: valores.ingenieroSolgas || null,
           requiereHomologacion: homologa,
@@ -454,15 +462,15 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           queryClient.invalidateQueries({ queryKey: ['alertas'] }),
         ]);
       } else {
-        const creado = await api.post<{ id: number; ot: string }>('/servicios', {
-          ot: valores.ot,
+        const creado = await api.post<{ id: number; codigoActa: string }>('/servicios', {
+          codigoActa: normalizarCodigoActa(valores.codigoActa),
           instalacionId: Number(valores.instalacionId),
+          baseId: Number(valores.baseId),
           actividadId: Number(valores.actividadId),
           tanqueId:
             valores.tanqueId === SIN || valores.tanqueId === '' ? null : Number(valores.tanqueId),
-          codigoActa: valores.codigoActa,
           fechaAsignacion: valores.fechaAsignacion,
-          fechaLimite: valores.fechaLimite,
+          fechaLimite: valores.fechaLimite || null,
           condicionHorariaId,
           ingenieroSolgas: valores.ingenieroSolgas || undefined,
           requiereHomologacion: homologa,
@@ -470,7 +478,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           indicaciones: valores.indicaciones || undefined,
           observaciones: valores.observaciones || undefined,
         });
-        toast.success(`Servicio registrado · OT ${creado.ot}`, {
+        toast.success(`Servicio registrado · Acta ${creado.codigoActa}`, {
           action: {
             label: 'Ver ficha',
             onClick: () =>
@@ -488,7 +496,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
       }
       onCerrar();
     } catch (error) {
-      aplicarErrorApi(form, error, creando);
+      aplicarErrorApi(form, error);
     }
   }
 
@@ -506,13 +514,11 @@ export function DialogoServicio(props: PropsDialogoServicio) {
         }}
       >
         <DialogHeader>
-          <DialogTitle>
-            {servicio ? `Editar servicio · OT ${servicio.ot}` : 'Nuevo servicio'}
-          </DialogTitle>
+          <DialogTitle>{servicio ? 'Editar servicio' : 'Nuevo servicio'}</DialogTitle>
           <DialogDescription>
             {creando
-              ? 'Busca la instalación, elige la actividad principal y la OT: el código de acta se arma solo.'
-              : 'La OT, la instalación, la actividad y el tanque no cambian. Para corregirlos, anula el servicio y regístralo de nuevo.'}
+              ? 'Busca la instalación, elige la actividad principal y copia el código de acta de Solgas: la base y el tanque se sugieren solos.'
+              : 'La instalación, la base, la actividad y el tanque no cambian. Para corregirlos, anula el servicio y regístralo de nuevo.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -526,9 +532,6 @@ export function DialogoServicio(props: PropsDialogoServicio) {
             <Grupo titulo="Instalación y actividad">
               {servicio ? (
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border bg-muted px-3 py-2.5 sm:grid-cols-3">
-                  <DatoFijo etiqueta="OT">
-                    <span className="cifras">{servicio.ot}</span>
-                  </DatoFijo>
                   <DatoFijo etiqueta="Instalación">
                     <span className="cifras">{servicio.instalacion.numero}</span> ·{' '}
                     {servicio.instalacion.razonSocial}
@@ -612,38 +615,115 @@ export function DialogoServicio(props: PropsDialogoServicio) {
               )}
 
               {creando ? (
+                <FormField
+                  control={form.control}
+                  name="actividadId"
+                  render={({ field }) => (
+                    <FormItem className="sm:max-w-[calc(50%-0.5rem)]">
+                      <FormLabel>Actividad principal</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={(valor) => {
+                          field.onChange(valor);
+                          field.onBlur();
+                        }}
+                        disabled={enviando || actividades.isLoading}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue
+                              placeholder={
+                                actividades.isLoading ? 'Cargando…' : 'Elige la actividad'
+                              }
+                            />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {listaActividades.map((a) => (
+                            <SelectItem key={a.id} value={String(a.id)}>
+                              {a.codigo} · {a.nombre}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ) : null}
+
+              <FormField
+                control={form.control}
+                name="codigoActa"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Código de acta</FormLabel>
+                    <FormControl>
+                      <Input
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        enterKeyHint="next"
+                        maxLength={80}
+                        required
+                        placeholder={creando ? 'Cópialo del acta o del Excel de Solgas' : ''}
+                        disabled={enviando}
+                        className="cifras"
+                        {...field}
+                        onChange={(evento) => field.onChange(evento.target.value.toUpperCase())}
+                      />
+                    </FormControl>
+                    <FormDescription aria-live="polite">
+                      {lectura ? (
+                        <>
+                          Se lee: identificador{' '}
+                          <span className="cifras">{lectura.identificador}</span> · servicio{' '}
+                          <span className="cifras">{lectura.codigoServicio}</span> · activo{' '}
+                          <span className="cifras">{lectura.activo}</span> · base{' '}
+                          <span className="cifras">{lectura.base}</span>.
+                        </>
+                      ) : codigoActa.trim() ? (
+                        'No se reconoce la forma del código: se guarda tal cual. Elige la base y el tanque a mano.'
+                      ) : (
+                        'Lo asigna Solgas: cópialo tal cual. Identifica al servicio y no se repite.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              {creando ? (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FormField
                     control={form.control}
-                    name="actividadId"
+                    name="baseId"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Actividad principal</FormLabel>
-                        <Select
-                          value={field.value}
-                          onValueChange={(valor) => {
+                        <Radios
+                          leyenda="Base del servicio"
+                          name="baseId"
+                          valor={field.value}
+                          onCambiar={(valor) => {
+                            setBaseManual(true);
                             field.onChange(valor);
-                            field.onBlur();
                           }}
-                          disabled={enviando || actividades.isLoading}
-                        >
-                          <FormControl>
-                            <SelectTrigger className="w-full">
-                              <SelectValue
-                                placeholder={
-                                  actividades.isLoading ? 'Cargando…' : 'Elige la actividad'
-                                }
-                              />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {listaActividades.map((a) => (
-                              <SelectItem key={a.id} value={String(a.id)}>
-                                {a.codigo} · {a.nombre}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          disabled={enviando || bases.isLoading}
+                          opciones={listaBases.map((base) => ({
+                            valor: String(base.id),
+                            etiqueta: base.nombre,
+                          }))}
+                        />
+                        <FormDescription aria-live="polite">
+                          {baseManual
+                            ? 'Elegida a mano.'
+                            : baseDelActa
+                              ? `Sugerida por el código de acta (${baseDelActa.codigo}). Confírmala.`
+                              : instalacion
+                                ? 'La de la instalación: el código de acta no indica otra. Confírmala.'
+                                : 'Se sugiere con el código de acta o la instalación.'}
+                        </FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
@@ -665,6 +745,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
                         <Select
                           value={field.value}
                           onValueChange={(valor) => {
+                            setTanqueManual(true);
                             field.onChange(valor);
                             field.onBlur();
                           }}
@@ -684,12 +765,14 @@ export function DialogoServicio(props: PropsDialogoServicio) {
                             ))}
                           </SelectContent>
                         </Select>
-                        <FormDescription>
+                        <FormDescription aria-live="polite">
                           {instalacion === null
                             ? 'Primero busca la instalación.'
-                            : usaSerieTanque
-                              ? 'Esta actividad usa la serie del tanque en el código de acta.'
-                              : 'Opcional.'}
+                            : tanqueDelActa && !tanqueManual
+                              ? `Según el código de acta: ${tanqueDelActa.serie} · ${tanqueDelActa.capacidadGal} gal.`
+                              : usaSerieTanque
+                                ? 'Esta actividad se hace sobre un tanque.'
+                                : 'Opcional.'}
                         </FormDescription>
                         <FormMessage />
                       </FormItem>
@@ -697,99 +780,6 @@ export function DialogoServicio(props: PropsDialogoServicio) {
                   />
                 </div>
               ) : null}
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                {creando ? (
-                  <FormField
-                    control={form.control}
-                    name="ot"
-                    render={({ field }) => {
-                      const digitos = field.value.length;
-                      return (
-                        <FormItem>
-                          <FormLabel>OT</FormLabel>
-                          <FormControl>
-                            <Input
-                              inputMode="numeric"
-                              autoComplete="off"
-                              autoCorrect="off"
-                              spellCheck={false}
-                              maxLength={8}
-                              placeholder="8 dígitos"
-                              required
-                              disabled={enviando}
-                              className="cifras"
-                              {...field}
-                              onChange={(evento) =>
-                                field.onChange(evento.target.value.replace(/\D/g, ''))
-                              }
-                            />
-                          </FormControl>
-                          <FormDescription aria-live="polite">
-                            {digitos === 8
-                              ? 'OT completa.'
-                              : `Solo números · ${digitos} de 8 dígitos.`}
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      );
-                    }}
-                  />
-                ) : null}
-                <FormField
-                  control={form.control}
-                  name="codigoActa"
-                  render={({ field }) => (
-                    <FormItem className={creando ? undefined : 'sm:col-span-2'}>
-                      <FormLabel>Código de acta</FormLabel>
-                      <FormControl>
-                        <Input
-                          autoComplete="off"
-                          autoCorrect="off"
-                          autoCapitalize="characters"
-                          spellCheck={false}
-                          maxLength={80}
-                          required
-                          placeholder={creando ? 'Se arma con instalación, actividad y OT' : ''}
-                          disabled={enviando}
-                          className="cifras"
-                          {...field}
-                          onChange={(evento) => {
-                            setActaManual(true);
-                            field.onChange(evento.target.value.toUpperCase());
-                          }}
-                        />
-                      </FormControl>
-                      <FormDescription>
-                        {actaManual && sugerido && codigoActa !== sugerido ? (
-                          <>
-                            Editado a mano. Sugerido: <span className="cifras">{sugerido}</span>.{' '}
-                            <button
-                              type="button"
-                              className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2"
-                              onClick={() => {
-                                setActaManual(false);
-                                form.setValue('codigoActa', sugerido, {
-                                  shouldDirty: true,
-                                  shouldValidate: true,
-                                });
-                              }}
-                            >
-                              <Undo2Icon aria-hidden="true" className="size-3.5" />
-                              Usar el sugerido
-                            </button>
-                          </>
-                        ) : actividad && !actividad.codigoServicio ? (
-                          'Esta actividad no tiene código de servicio: revisa el código a mano.'
-                        ) : (
-                          'Instalación (o serie del tanque) + servicio + activo + base + OT. Puedes corregirlo.'
-                        )}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
             </Grupo>
 
             <Grupo titulo="Plazos y condición">
@@ -818,12 +808,17 @@ export function DialogoServicio(props: PropsDialogoServicio) {
                       <FormControl>
                         <Input
                           type="date"
-                          required
+                          required={fechaLimiteRegistrada}
                           min={fechaAsignacion || undefined}
                           disabled={enviando}
                           {...field}
                         />
                       </FormControl>
+                      {fechaLimiteRegistrada ? null : (
+                        <FormDescription>
+                          Opcional. Complétala cuando Solgas la confirme.
+                        </FormDescription>
+                      )}
                       <FormMessage />
                     </FormItem>
                   )}
@@ -876,7 +871,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
                         {...field}
                       />
                     </FormControl>
-                    <FormDescription>Opcional. Quien asignó la OT.</FormDescription>
+                    <FormDescription>Opcional. Quien asignó el servicio en Solgas.</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}

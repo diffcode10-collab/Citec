@@ -116,7 +116,12 @@ const catalogos: Record<TipoCatalogo, [codigo: string, nombre: string][]> = {
   MOTIVO_OBSERVACION: [
     ['CLIENTE', 'Observado por el cliente'],
     ['COORDINACION', 'Observado por Coordinación'],
-  ],
+  ], // Se alimentan solos con la importación del Excel de asignados (REQ-050). Los servicios de
+  // Solgas conocidos se cargan abajo, después de las actividades, porque se mapean a ellas.
+  SERVICIO_SOLGAS: [],
+  ALCANCE: [],
+  RUBRO: [],
+  CLASIFICACION: [],
 };
 
 const parametros: [string, string, string, TipoParametro, string, string?][] = [
@@ -164,15 +169,44 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
   ],
 ];
 
-const actividades: [string, string, string, string, boolean][] = [
+/**
+ * Actividades principales: código, nombre, código de servicio y activo del acta, y si el acta
+ * usa la serie del tanque. «Otros» (REQ-053) no tiene activo fijo ni ayuda memoria: el analista
+ * agrega sus líneas a mano y el código de servicio llega en el código de acta.
+ */
+const actividades: [string, string, string, string | null, boolean][] = [
   ['PREVENTIVO', 'Mantenimiento preventivo', 'MPV', 'INT', false],
   ['CORRECTIVO', 'Mantenimiento correctivo', 'MCP', 'INT', false],
   ['INSPECCION', 'Inspección', 'INS', 'INT', false],
   ['CAMBIO_VALVULAS', 'Cambio de válvulas', 'CVL', 'TNQ', true],
-  ['RECERTIFICACION', 'Recertificación', 'RCT', 'TNQ', true],
+  ['RECERTIFICACION', 'Recertificación / Emisiones acústicas', 'RCT', 'TNQ', true],
   ['ROTACION', 'Rotación', 'ROT', 'TNQ', true],
   ['INYECTO_ASISTIDO', 'Inyecto asistido', 'IAS', 'INT', false],
+  ['OTROS', 'Otros', 'OTS', null, false],
 ];
+
+/**
+ * Nombres que cambiaron después de desplegar: se actualizan solo si la actividad conserva el
+ * nombre anterior del seed, para no pisar un nombre que se haya editado en Maestros.
+ * La migración 20261202090000_actividades_otros hace lo mismo en las bases ya desplegadas.
+ */
+/**
+ * Servicios de Solgas conocidos (columna «Servicio» del Excel de asignados) y la actividad
+ * principal a la que corresponden (REQ-050). El código es el que genera la importación (slug del
+ * nombre, hasta 30 caracteres). La migración 20261203090000_importacion_asignados hace lo mismo
+ * en las bases ya desplegadas.
+ */
+const serviciosSolgas: [codigo: string, nombre: string, actividad: string][] = [
+  ['ROTACION', 'Rotación', 'ROTACION'],
+  ['CAMBIO_DE_VALVULAS', 'Cambio de Válvulas', 'CAMBIO_VALVULAS'],
+  ['INSPECCION', 'Inspección', 'INSPECCION'],
+  ['RECERTIFICACION', 'Recertificación', 'RECERTIFICACION'],
+  ['INYECTO_ASISTIDO', 'Inyecto Asistido', 'INYECTO_ASISTIDO'],
+  ['MANTENIMIENTO_CORRECTIVO_PROGR', 'Mantenimiento Correctivo Programado', 'CORRECTIVO'],
+  ['MANTENIMIENTO_PREVENTIVO', 'Mantenimiento Preventivo', 'PREVENTIVO'],
+];
+
+const renombres: [codigo: string, anterior: string][] = [['RECERTIFICACION', 'Recertificación']];
 
 async function main() {
   for (const [codigo, nombre] of [
@@ -230,9 +264,11 @@ async function main() {
       prisma.catalogoItem.findUnique({
         where: { tipo_codigo: { tipo: 'CODIGO_SERVICIO', codigo: servicio } },
       }),
-      prisma.catalogoItem.findUnique({
-        where: { tipo_codigo: { tipo: 'ACTIVO_ACTA', codigo: activo } },
-      }),
+      activo
+        ? prisma.catalogoItem.findUnique({
+            where: { tipo_codigo: { tipo: 'ACTIVO_ACTA', codigo: activo } },
+          })
+        : null,
     ]);
     await prisma.actividadPrincipal.upsert({
       where: { codigo },
@@ -245,6 +281,24 @@ async function main() {
         codigoServicioId: codigoServicio?.id,
         activoActaId: activoActa?.id,
       },
+    });
+  }
+  for (const [codigo, anterior] of renombres) {
+    const nombre = actividades.find(([c]) => c === codigo)![1];
+    await prisma.actividadPrincipal.updateMany({
+      where: { codigo, nombre: anterior },
+      data: { nombre },
+    });
+  }
+
+  for (const [orden, [codigo, nombre, actividadCodigo]] of serviciosSolgas.entries()) {
+    const actividad = await prisma.actividadPrincipal.findUnique({
+      where: { codigo: actividadCodigo },
+    });
+    await prisma.catalogoItem.upsert({
+      where: { tipo_codigo: { tipo: 'SERVICIO_SOLGAS', codigo } },
+      update: {},
+      create: { tipo: 'SERVICIO_SOLGAS', codigo, nombre, orden, actividadId: actividad?.id },
     });
   }
 

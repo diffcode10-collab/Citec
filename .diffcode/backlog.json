@@ -645,45 +645,45 @@
     },
     {
       "codigo": "REQ-042",
-      "nombre": "Filtro por mes en el panel de inicio",
-      "descripcion": "Observación de la primera presentación (28/11/2026): CITEC recibe el programa del cliente mes a mes, así que el panel de inicio debe poder verse por mes y no solo con todo el histórico. El mes se toma por la fecha de asignación del servicio.",
+      "nombre": "Filtro por lote importado en el panel de inicio",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. El panel se filtra por el lote del Excel de asignados de Solgas (REQ-050) para ver en qué estado están los servicios de cada lote. El mes queda como filtro secundario.",
       "prioridad": "alta",
       "categoria": "frontend",
       "modulo": "Ajustes reunión 28/11",
       "criterios_aceptacion": [
-        "El panel tiene un selector de mes que por defecto muestra el mes actual",
-        "Se puede elegir «Todos los meses» para ver el histórico",
-        "Los servicios por estado y la producción por base respetan el mes elegido",
-        "Vencidos y Por vencer siguen contando todos los servicios abiertos, sin importar el mes"
+        "El panel tiene un selector de lote, con la opción «Todos los lotes»",
+        "Los indicadores, las tarjetas y la comparativa por base respetan el lote elegido",
+        "El mes se puede usar como filtro adicional"
       ],
       "inicio": "2026-12-01",
       "fin": "2026-12-04"
     },
     {
       "codigo": "REQ-043",
-      "nombre": "Tarjetas del día: pendientes, programados, vencidos y por vencer",
-      "descripcion": "Observación de la primera presentación (28/11/2026): «Servicios del día» y «Por ejecutar hoy» se leen redundantes. Las tarjetas pasan a ser Pendientes, Programados para hoy, Vencidos y Por vencer.",
+      "nombre": "Tarjetas del día con lista de servicios",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Las tarjetas del panel son Pendientes, Programados para hoy, Vencen hoy, Vencido acumulado y Ejecutados hoy. Se quita «Servicios del día». Al hacer clic en una tarjeta se ve la lista de sus servicios.",
       "prioridad": "alta",
       "categoria": "frontend",
       "modulo": "Ajustes reunión 28/11",
       "criterios_aceptacion": [
-        "El panel muestra las tarjetas Pendientes, Programados para hoy, Vencidos y Por vencer",
-        "Pendientes cuenta los servicios en estado Pendiente del mes elegido",
-        "Programados para hoy cuenta lo programado para la fecha de hoy que aún no se ejecuta"
+        "El panel muestra Pendientes, Programados para hoy, Vencen hoy, Vencido acumulado y Ejecutados hoy",
+        "No aparece la tarjeta «Servicios del día»",
+        "Al hacer clic en una tarjeta se abre la lista de los servicios que cuenta",
+        "Los servicios sin fecha límite no cuentan como vencidos ni como «vencen hoy»"
       ],
       "inicio": "2026-12-01",
       "fin": "2026-12-04"
     },
     {
       "codigo": "REQ-044",
-      "nombre": "Indicador de servicios valorizados",
-      "descripcion": "Observación de la primera presentación (28/11/2026): CITEC llama «valorizado» al servicio cuya acta e informe ya se cargaron en el sistema del cliente. Se toma como valorizado el servicio con monto presentado registrado (decisión a confirmar con CITEC; el estado «certificado» quedó sin definir).",
+      "nombre": "Indicadores de actas cargadas, prevalorizado, ejecutado y valorizado",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Actas cargadas = servicios importados desde Solgas. Prevalorizado = servicios con prevalorización PRELIMINAR (lo que se estima gastar). Ejecutado = servicios culminados. Valorizado = servicios con valorización FINAL (lo que realmente se gastó). Cada indicador en cantidad y en monto.",
       "prioridad": "alta",
       "categoria": "backend",
       "modulo": "Ajustes reunión 28/11",
       "criterios_aceptacion": [
-        "El panel muestra la cantidad de servicios ejecutados y valorizados del mes",
-        "Un servicio cuenta como valorizado cuando tiene registrado el monto presentado",
+        "El panel muestra actas cargadas, prevalorizado, ejecutado y valorizado en cantidad y en USD sin IGV",
+        "Un servicio cuenta como valorizado cuando su valorización está en estado FINAL",
         "El cálculo vive en el servidor y tiene pruebas"
       ],
       "inicio": "2026-12-01",
@@ -698,7 +698,8 @@
       "modulo": "Ajustes reunión 28/11",
       "criterios_aceptacion": [
         "El panel muestra una columna por base y una de total",
-        "Cada columna muestra servicios del mes, ejecutados, valorizados, monto prevalorizado y monto valorizado en USD sin IGV",
+        "Cada columna muestra actas cargadas, servicios ejecutados en cantidad y el ingreso (suma de montos) en USD sin IGV",
+        "La comparativa respeta el filtro por lote",
         "Un analista ve solo las bases que tiene asignadas"
       ],
       "inicio": "2026-12-01",
@@ -722,13 +723,14 @@
     {
       "codigo": "REQ-047",
       "nombre": "Horas trabajadas por actividad",
-      "descripcion": "Observación de la primera presentación (28/11/2026): medir las horas trabajadas y la duración real de cada actividad frente a la estimada al programar. Pendiente de definir con CITEC si se mide la duración del servicio (inicio real a culminación) o las horas-hombre.",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Las horas trabajadas son la suma de las horas ejecutadas que se registran día a día (REQ-058), comparadas con las estimadas al programar.",
       "prioridad": "baja",
       "categoria": "frontend",
       "modulo": "Ajustes reunión 28/11",
       "criterios_aceptacion": [
-        "CITEC confirma qué se mide: duración del servicio u horas-hombre",
-        "Se muestra el promedio real frente al estimado por actividad"
+        "El panel muestra el total de horas ejecutadas del filtro elegido",
+        "Se muestra el promedio real frente al estimado por actividad",
+        "Las horas salen del registro diario de ejecución"
       ]
     },
     {
@@ -756,6 +758,165 @@
       ],
       "inicio": "2026-12-01",
       "fin": "2026-12-04"
+    },
+    {
+      "codigo": "REQ-050",
+      "nombre": "Importación del Excel de asignados de Solgas por lote",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Solgas entrega en su plataforma el Excel de servicios asignados a CITEC; se descarga periódicamente y casi no cambia. Cada importación es un lote con código (L-AAAAMMDD-NN) y crea los servicios en estado Pendiente, sin ficha; el módulo Operaciones (REQ-052) arma la ficha.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Cada importación genera un lote con código L-AAAAMMDD-NN",
+        "Antes de confirmar se ve una vista previa: nuevos, actualizados, omitidos y con error",
+        "Los registros en STAND_BY no se cargan; si luego pasan a PENDIENTE, entran en la siguiente importación",
+        "Un código de acta que ya existe no se duplica",
+        "Si un registro existente llega con cambios, se actualizan sus datos y queda marcado para el analista con el detalle de lo que cambió",
+        "La columna de coordenadas se ignora",
+        "Si la instalación no existe, se crea con los datos del archivo",
+        "Servicio, Alcance, Rubro y Clasificación se guardan en catálogos que se van alimentando con cada importación",
+        "La base no se deduce de la provincia: se sugiere desde el código de acta y la confirma el analista"
+      ]
+    },
+    {
+      "codigo": "REQ-051",
+      "nombre": "El código de acta de Solgas identifica al servicio y se quita la OT",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. El código de acta lo asigna Solgas; el sistema deja de generarlo y lo toma tal cual. El código se compone de identificador (N.° de instalación o serie del tanque) + código de servicio + activo + base + número final. La OT deja de usarse en todo el sistema.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El código de acta es único y es la llave del servicio",
+        "El sistema ya no genera el código de acta",
+        "Del código se leen la base sugerida, la serie del tanque (y su capacidad) y el código de servicio",
+        "La OT no aparece en formularios, ficha, PDF, Excel, nota diaria ni reportes"
+      ]
+    },
+    {
+      "codigo": "REQ-052",
+      "nombre": "Módulo Operaciones: alta guiada del servicio",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Flujo: N.° de instalación → actividades principales (una, varias o todas) → códigos de acta de cada actividad → actividades secundarias de cada acta → ficha de control operativo (la prevalorización que ya existe). Se arma una ficha por código de acta.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Se elige la instalación de la lista (por número o razón social) o se crea una nueva",
+        "Se pueden marcar una, varias o todas las actividades principales",
+        "Por cada actividad se ven los códigos de acta importados de esa instalación y se puede agregar uno a mano",
+        "Por cada acta se marcan las actividades secundarias de su lista predeterminada",
+        "Se abre la ficha de control operativo con la cabecera llena y las actividades secundarias marcadas",
+        "Se crea una ficha por cada código de acta elegido"
+      ]
+    },
+    {
+      "codigo": "REQ-053",
+      "nombre": "Actividades principales: «Otros» y Recertificación / Emisiones acústicas",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Las actividades principales son: cambio de válvulas, inspección, inyecto asistido, mantenimiento correctivo, mantenimiento preventivo, recertificación / emisiones acústicas, rotación y otros.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Existe la actividad principal «Otros»",
+        "«Otros» no tiene actividades secundarias predeterminadas: el analista agrega las líneas",
+        "En «Otros» el código de servicio del acta se ingresa a mano",
+        "Recertificación y emisiones acústicas son una sola actividad"
+      ]
+    },
+    {
+      "codigo": "REQ-054",
+      "nombre": "Fecha límite faltante la completa el analista",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Muchos registros de Solgas llegan sin fecha límite; el analista la completa.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Un servicio sin fecha límite queda marcado y se puede filtrar",
+        "El analista puede registrar la fecha límite",
+        "Mientras no tenga fecha límite no cuenta para vencidos ni alertas"
+      ]
+    },
+    {
+      "codigo": "REQ-055",
+      "nombre": "Prioridad Baja, Media o Alta al programar",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. En «Programar servicio», la prioridad deja de ser un número.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "La prioridad solo se elige entre Baja, Media y Alta",
+        "Las prioridades numéricas existentes se convierten a la nueva escala"
+      ]
+    },
+    {
+      "codigo": "REQ-056",
+      "nombre": "Módulo de Homologación con rol SOMA",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Los servicios que requieren homologación se gestionan en un módulo propio: el analista registra los requisitos y el SOMA los subsana hasta concluir.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Existe el rol SOMA",
+        "La lista de servicios se puede filtrar por «requiere homologación»",
+        "El analista registra los requisitos de homologación del servicio",
+        "Estados: Elaborado, Observado, Pendiente de homologación, Levantamiento de observaciones y Concluido",
+        "Al concluir, el servicio muestra la etiqueta «Homologación lista»",
+        "Un servicio que requiere homologación no se puede programar hasta que esté Concluida",
+        "Cada cambio de estado queda en la bitácora"
+      ]
+    },
+    {
+      "codigo": "REQ-057",
+      "nombre": "Programación por días dentro del plazo",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Al programar se indican fecha y hora tentativas de inicio y fin y la cantidad de días; los días no tienen que ser seguidos y se eligen dentro del rango entre la asignación y la fecha límite.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Se registran fecha y hora tentativas de inicio y fin y la cantidad de días",
+        "Se eligen los días a trabajar dentro del rango asignación–fecha límite, sin tener que ser seguidos",
+        "Se puede reprogramar un día pendiente (por ejemplo, a la espera de un repuesto)",
+        "El Gantt y la nota diaria muestran cada día programado"
+      ]
+    },
+    {
+      "codigo": "REQ-058",
+      "nombre": "Registro diario de ejecución que alimenta la valorización",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Por cada día trabajado se registra lo realizado y lo gastado (horas-hombre, movilización, repuestos), con lo que se arma la valorización.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Por cada día se registra lo realizado y lo gastado",
+        "Queda el historial de lo trabajado día por día",
+        "La valorización se arma con lo registrado en los días",
+        "El plazo de 12 h para valorizar empieza al cerrar el último día"
+      ]
+    },
+    {
+      "codigo": "REQ-059",
+      "nombre": "Armado de cuadrilla al programar con el personal disponible",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. Al programar, la cuadrilla se arma eligiendo del personal disponible para los días del servicio.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Se ve la lista del personal y se elige quién forma la cuadrilla antes de confirmarla",
+        "El personal ocupado esos días se ve en gris, con la etiqueta «Asignado a otra actividad», y no se puede elegir",
+        "La lista se puede filtrar por base",
+        "Si se elige personal de otra base, aparece un aviso para coordinar su traslado con su supervisor"
+      ]
+    },
+    {
+      "codigo": "REQ-060",
+      "nombre": "Requerimiento de materiales con instalación y código de acta",
+      "descripcion": "Requerimiento de la reunión con CITEC del 28/11/2026, revisado por la jefatura de proyecto. En el requerimiento de materiales se quita la OT.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "El requerimiento muestra el nombre de la instalación y el código de acta",
+        "No aparece la OT"
+      ]
     }
   ]
 }

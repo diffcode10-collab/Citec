@@ -77,7 +77,6 @@ const mensajeError = (error: unknown) =>
 
 const seleccionServicio = {
   id: true,
-  ot: true,
   codigoActa: true,
   baseId: true,
   fechaLimite: true,
@@ -298,7 +297,7 @@ export class NotificacionesService {
         await this.notificar({
           clave: `VALORIZACION_12H:${servicio.id}`,
           tipo: TIPOS_NOTIFICACION.VALORIZACION_12H,
-          asunto: `Valorización fuera de plazo: OT ${servicio.ot} · ${servicio.codigoActa}`,
+          asunto: `Valorización fuera de plazo: acta ${servicio.codigoActa}`,
           parrafos,
           destinatarios: await this.destinatarios(servicio.baseId, extra),
           entidad: 'Servicio',
@@ -344,7 +343,7 @@ export class NotificacionesService {
         const descripcion =
           a.descripcion.length > 120 ? `${a.descripcion.slice(0, 117)}...` : a.descripcion;
         return (
-          `- OT ${a.servicio.ot} · acta ${a.servicio.codigoActa} · instalación ` +
+          `- Acta ${a.servicio.codigoActa} · instalación ` +
           `${a.servicio.instalacion.numero}: ${descripcion} (registrado el ` +
           `${formatoFechaHora(a.creadoEn)}, ${dias} día(s) pendiente)`
         );
@@ -381,18 +380,23 @@ export class NotificacionesService {
   async avisarFechasLimite(hoy: string = hoyEnLima()) {
     const umbrales = await this.parametros.listaNumeros('DIAS_ALERTA_FECHA_LIMITE');
     const servicios = await this.prisma.servicio.findMany({
-      where: { anuladoEn: null, estado: { in: [...ESTADOS_ABIERTOS] } },
+      // Sin fecha límite no hay aviso (REQ-054): empieza cuando el analista la registra.
+      where: { anuladoEn: null, estado: { in: [...ESTADOS_ABIERTOS] }, fechaLimite: { not: null } },
       select: seleccionServicio,
       orderBy: { fechaLimite: 'asc' },
     });
 
     const candidatos = servicios.flatMap((servicio) => {
-      const semaforo = semaforoFechaLimite(servicio.fechaLimite, hoy, umbrales);
+      const fechaLimite = servicio.fechaLimite;
+      if (!fechaLimite) return [];
+      const semaforo = semaforoFechaLimite(fechaLimite, hoy, umbrales);
       if (semaforo.nivel === 'NORMAL') return [];
       if (semaforo.nivel === 'VENCIDO' && -semaforo.dias > VENTANA_AVISO_VENCIDO_DIAS) return [];
       const marca = semaforo.nivel === 'VENCIDO' ? 'VENCIDO' : String(semaforo.umbral);
-      const fecha = servicio.fechaLimite.toISOString().slice(0, 10);
-      return [{ servicio, semaforo, clave: `FECHA_LIMITE:${servicio.id}:${fecha}:${marca}` }];
+      const fecha = fechaLimite.toISOString().slice(0, 10);
+      return [
+        { servicio, fechaLimite, semaforo, clave: `FECHA_LIMITE:${servicio.id}:${fecha}:${marca}` },
+      ];
     });
 
     // Una sola consulta para descartar los avisos ya dados.
@@ -406,22 +410,22 @@ export class NotificacionesService {
     );
 
     const resumen = resumenVacio();
-    for (const { servicio, semaforo, clave } of candidatos) {
+    for (const { servicio, fechaLimite, semaforo, clave } of candidatos) {
       if (existentes.has(clave)) continue;
       const vencido = semaforo.nivel === 'VENCIDO';
       const situacion = vencido
-        ? `venció el ${formatoDia(servicio.fechaLimite)}`
+        ? `venció el ${formatoDia(fechaLimite)}`
         : semaforo.dias === 0
-          ? `vence hoy (${formatoDia(servicio.fechaLimite)})`
-          : `vence en ${semaforo.dias} día(s), el ${formatoDia(servicio.fechaLimite)}`;
+          ? `vence hoy (${formatoDia(fechaLimite)})`
+          : `vence en ${semaforo.dias} día(s), el ${formatoDia(fechaLimite)}`;
       contar(
         resumen,
         await this.notificar({
           clave,
           tipo: TIPOS_NOTIFICACION.FECHA_LIMITE,
           asunto: vencido
-            ? `Fecha límite vencida: OT ${servicio.ot} · ${servicio.codigoActa}`
-            : `Fecha límite en ${semaforo.dias} día(s): OT ${servicio.ot} · ${servicio.codigoActa}`,
+            ? `Fecha límite vencida: acta ${servicio.codigoActa}`
+            : `Fecha límite en ${semaforo.dias} día(s): acta ${servicio.codigoActa}`,
           parrafos: [
             `La fecha límite del servicio ${situacion}.`,
             lineasServicio(servicio),

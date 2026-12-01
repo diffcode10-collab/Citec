@@ -31,8 +31,9 @@ const RESULTADO = {
       servicios: [
         {
           servicioId: 10,
-          ot: '50000001',
+          codigoActa: '60000001MPVINTCTL50000001',
           instalacion: '60000001',
+          razonSocial: 'Cliente Uno S.A.C.',
           base: 'CTL',
           fechaProgramada: '2026-11-24',
           versionNumero: 1,
@@ -40,8 +41,9 @@ const RESULTADO = {
         },
         {
           servicioId: 11,
-          ot: '50000002',
+          codigoActa: '60000002MCPINTCTL50000002',
           instalacion: '60000002',
+          razonSocial: 'Cliente Dos S.A.C.',
           base: 'CTL',
           fechaProgramada: '2026-11-25',
           versionNumero: 2,
@@ -58,8 +60,9 @@ const RESULTADO = {
       servicios: [
         {
           servicioId: 11,
-          ot: '50000002',
+          codigoActa: '60000002MCPINTCTL50000002',
           instalacion: '60000002',
+          razonSocial: 'Cliente Dos S.A.C.',
           base: 'CTL',
           fechaProgramada: '2026-11-25',
           versionNumero: 2,
@@ -128,10 +131,14 @@ describe('Requerimiento de materiales', () => {
     const detalle = within(
       tabla.getByRole('table', { name: 'Servicios que requieren Manguera ficticia 1/2"' }),
     );
-    expect(detalle.getByRole('link', { name: '50000001' })).toHaveAttribute(
+    // REQ-060: cada servicio se identifica por su código de acta y el nombre de la instalación.
+    expect(detalle.getByRole('link', { name: '60000001MPVINTCTL50000001' })).toHaveAttribute(
       'href',
       '/servicios/10',
     );
+    expect(detalle.getByText('Cliente Uno S.A.C.')).toBeInTheDocument();
+    expect(detalle.getByRole('columnheader', { name: 'Código de acta' })).toBeInTheDocument();
+    expect(detalle.queryByRole('columnheader', { name: 'OT' })).not.toBeInTheDocument();
     expect(detalle.getByText('1,000')).toBeInTheDocument();
     expect(detalle.getByText('250.5')).toBeInTheDocument();
   });

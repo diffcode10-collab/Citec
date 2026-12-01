@@ -11,7 +11,7 @@ Base (Norte CTN · Lima CTL · Sur CTS)
  └─ Instalación (N° instalación Solgas, razón social, tipo DC/SI/CA, ubigeo, GPS, zona de movilización, contactos)
        └─ Tanque (serie, capacidad gal, tipo: a nivel / elevado / soterrado, año)
 
-ActividadPrincipal (Preventivo, Correctivo, Cambio de válvulas, Rotación, Inspección, Recertificación/Emisiones acústicas, Inyecto asistido…)
+ActividadPrincipal (Cambio de válvulas, Inspección, Inyecto asistido, Mantenimiento correctivo, Mantenimiento preventivo, Recertificación / Emisiones acústicas, Rotación, Otros)
  └─ Escenario (2–4 por actividad; variante de alcance)
        └─ EscenarioPartida (obligatoria?, cantidad sugerida por tanque/capacidad)
 
@@ -24,8 +24,11 @@ Partida (código Anexo 2, descripción, unidad, rango de capacidad, contractual 
 Material (familia: válvulas, tanques, mangueras, manómetros, accesorios…) ── PrecioVigencia
 TipoCambio (fecha, compra/venta, fuente oficial)
 
-Servicio  ⟵ unidad de control  (OT + N° instalación, único)
- ├─ código de acta, fecha asignación, fecha límite, inicio/fin (programado y real)
+LoteImportacion (L-AAAAMMDD-NN, archivo y su huella, usuario, contadores, detalle fila por fila) — REQ-050
+
+Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
+ ├─ instalación, base (sugerida por el acta; si viene de una importación queda «por confirmar»), tanque, fecha asignación, fecha límite (opcional: la completa el analista, REQ-054), inicio/fin (programado y real)
+ ├─ datos de Solgas (REQ-050): servicio de Solgas, clasificación (AFI/GASTO), alcance, lote que lo creó; marca «por revisar» si un lote posterior cambió esos datos
  ├─ actividad, escenario, condición horaria (normal / nocturno / domingo-feriado)
  ├─ ingeniero Solgas, requiere homologación sí/no
  ├─ HistorialFechas (reprogramación / cancelación / reasignación + motivo + responsable)
@@ -47,6 +50,7 @@ Programación (Fase 2, ahora priorizada)
 Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración) ── Base(s)
 Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
 Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla, recargos 20 %/50 %, factor de rentabilidad)
+Catálogos que se alimentan solos con la importación de Solgas (REQ-050): servicio de Solgas (mapeado a la actividad principal), alcance, rubro (de la instalación) y clasificación
 ```
 
 ## Volumen de referencia
@@ -68,8 +72,10 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 |---|---|
 | Solgas | Cliente de CITEC; asigna servicios bajo el Contrato N.° 351 (vigencia 01/08/2025–31/07/2028). |
 | ManttOne | Plataforma de Solgas donde se registran servicios. Sin integración en Fase 1. |
-| OT | Orden de trabajo del servicio. |
-| Actividad principal | Tipo de trabajo asignado por Solgas. |
+| Código de acta | Código que Solgas asigna al servicio y lo identifica (único). Lo trae Solgas; el sistema no lo genera. Ver `03-reglas-de-negocio.md`. |
+| OT | Orden de trabajo de Solgas. No se usa en el sistema desde REQ-051 (28/11/2026). |
+| Actividad principal | Tipo de trabajo asignado por Solgas. Recertificación y emisiones acústicas son una sola actividad (REQ-053). |
+| Actividad «Otros» | Actividad principal sin actividades secundarias predeterminadas (ayuda memoria vacía): el analista agrega las líneas a mano y el código de servicio llega en el código de acta (REQ-053). No confundir con los «Otros» fuera del contrato. |
 | Actividad secundaria / partida | Ítem del tarifario (Anexo 2 o no contractual) que compone el servicio. |
 | Escenario | Variante de alcance de una actividad (2–4 por actividad). |
 | Prevalorización PRELIMINAR | Monto estimado antes de ejecutar (versión 1). |
@@ -82,3 +88,5 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | Homologación | Documentación de acceso que exige la instalación/cliente antes de ingresar. |
 | DC / SI / CA | Tipo de instalación: Doméstico Comercial / Servicio Industrial / Canalizado. |
 | Usuario líder | Coordinadora de Operaciones de Mantenimiento e Inspecciones (Cinthia). |
+| Lote de importación | Cada carga del Excel de asignados de Solgas (REQ-050), con código L-AAAAMMDD-NN. Crea los servicios nuevos (pendientes, sin ficha y con la base por confirmar), actualiza los datos de Solgas de los existentes y los marca «por revisar»; STAND_BY y lo que no cambió se omiten. |
+| Base por confirmar | Base que la importación sugiere desde el código de acta (CTL, CTN o CTS) y que el analista confirma (o corrige) en la ficha. No se deduce de la provincia. |

@@ -14,7 +14,6 @@ import { Desprogramar, FiltroAgenda, Programar } from './esquemas.js';
 
 const seleccionServicio = {
   id: true,
-  ot: true,
   baseId: true,
   codigoActa: true,
   estado: true,

@@ -27,7 +27,6 @@ export function lunesDeLaSemana(fecha: Date): Date {
 
 const seleccionServicioFormato = {
   id: true,
-  ot: true,
   fechaProgramada: true,
   horaProgramada: true,
   prioridad: true,
@@ -61,7 +60,6 @@ type RegistroServicioFormato = Prisma.ServicioGetPayload<{
 function aServicioFormato(s: RegistroServicioFormato): ServicioFormato {
   return {
     id: s.id,
-    ot: s.ot,
     fecha: s.fechaProgramada!,
     hora: s.horaProgramada,
     prioridad: s.prioridad,
@@ -108,7 +106,7 @@ export class DocumentosService {
   async pdfPrevalorizacion(versionId: number, usuario: UsuarioSesion) {
     const ficha = await this.ficha(versionId, usuario);
     const archivo = await this.pdf.generar(htmlPrevalorizacion(ficha), {
-      pie: `Ficha de control operativo · OT ${ficha.cabecera.ot} · ${ficha.numeroCotizacion ?? `versión ${ficha.numeroVersion}`}`,
+      pie: `Ficha de control operativo · Acta ${ficha.cabecera.codigoActa} · ${ficha.numeroCotizacion ?? `versión ${ficha.numeroVersion}`}`,
     });
     return { ficha, archivo };
   }

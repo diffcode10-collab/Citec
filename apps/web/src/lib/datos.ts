@@ -28,6 +28,9 @@ export interface CatalogoItem {
   activo: boolean;
   creadoEn: string;
   enUso: boolean;
+  /** Solo en «Servicios de Solgas»: actividad principal a la que corresponde (REQ-050). */
+  actividadId?: number | null;
+  actividad?: RefCatalogo | null;
 }
 
 /** Referencia breve a un ítem de catálogo embebido en otra entidad. */
@@ -141,11 +144,10 @@ export type EstadoHomologacion = 'PENDIENTE' | 'EN_TRAMITE' | 'APROBADA';
  */
 export interface ServicioAgenda {
   id: number;
-  ot: string;
   codigoActa: string;
   estado: EstadoServicio;
-  /** ISO (Date serializado). */
-  fechaLimite: string;
+  /** ISO (Date serializado) o null si aún no tiene fecha límite (REQ-054). */
+  fechaLimite: string | null;
   /** ISO (Date serializado). */
   fechaProgramada: string;
   /** `HH:mm` o null. */
@@ -273,7 +275,12 @@ export interface Tablero {
   /** Servicios programados para hoy (hora de Lima), sin cancelados. */
   serviciosHoy: number;
   /** Alertas de todos los servicios abiertos, sin importar el mes. */
-  alertas: { vencidos: number; porVencer: number };
+  alertas: {
+    vencidos: number;
+    porVencer: number;
+    /** Abiertos sin fecha límite (REQ-054): no cuentan como vencidos ni por vencer. */
+    sinFechaLimite: number;
+  };
   produccion: {
     porBase: Array<ResumenProduccion & { base: Base }>;
     total: ResumenProduccion;
@@ -303,10 +310,9 @@ export type SemaforoNivel = 'VENCIDO' | 'ALERTA' | 'NORMAL';
 /** Servicio abierto con su semáforo, tal como lo devuelve `GET /api/alertas`. */
 export interface Alerta {
   id: number;
-  ot: string;
   codigoActa: string;
   estado: EstadoServicio;
-  /** ISO (Date serializado). */
+  /** ISO (Date serializado). Siempre presente: sin fecha límite no hay alerta (REQ-054). */
   fechaLimite: string;
   /** ISO (Date serializado) o null si aún no está programado. */
   fechaProgramada: string | null;
@@ -329,5 +335,36 @@ export function useAlertas({ baseId, todos }: { baseId?: number; todos?: boolean
     queryKey: ['alertas', { baseId: baseId ?? null, todos: todos ?? false }],
     queryFn: () => api.get<Alerta[]>('/alertas', { query: { baseId, todos: todos || undefined } }),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Lote de importación del Excel de asignados de Solgas (REQ-050), de `GET /api/importaciones/lotes`. */
+export interface LoteImportacion {
+  id: number;
+  codigo: string;
+  archivoNombre: string;
+  /** ISO. */
+  creadoEn: string;
+  filas: number;
+  nuevos: number;
+  actualizados: number;
+  omitidos: number;
+  conError: number;
+  usuario: { id: number; nombre: string };
+}
+
+/**
+ * Lotes de importación, del más reciente al más antiguo. Solo los leen los roles globales
+ * (Gerencia, Coordinación y Administración): pasa `habilitado = false` para los demás.
+ */
+export function useLotesImportacion(habilitado = true) {
+  return useQuery({
+    queryKey: ['lotes-importacion'],
+    queryFn: () =>
+      api.get<{ total: number; datos: LoteImportacion[] }>('/importaciones/lotes', {
+        query: { porPagina: 100 },
+      }),
+    enabled: habilitado,
+    staleTime: 30_000,
   });
 }

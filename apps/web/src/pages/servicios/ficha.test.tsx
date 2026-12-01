@@ -10,7 +10,6 @@ import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
 // Valores ficticios.
 const SERVICIO = {
   id: 10,
-  ot: '50000001',
   baseId: 1,
   codigoActa: '60000001-MPV-INT-CTL-50000001',
   estado: 'REPROGRAMADO',
@@ -78,6 +77,7 @@ const SERVICIO_PENDIENTE = {
 
 let parches: Record<string, unknown>[] = [];
 let desprogramaciones: unknown[] = [];
+let marcas: { ruta: string; cuerpo: unknown }[] = [];
 
 function abrir(
   usuario: unknown = USUARIO_DE_PRUEBA,
@@ -86,6 +86,7 @@ function abrir(
 ) {
   parches = [];
   desprogramaciones = [];
+  marcas = [];
   const simulacion = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /servicios/10': { status: 200, cuerpo: servicio },
@@ -117,6 +118,21 @@ function abrir(
       ],
     },
     'POST /servicios/10/reprogramar': { status: 200, cuerpo: SERVICIO },
+    'POST /servicios/10/revision-importacion': ({ cuerpo }) => {
+      marcas.push({ ruta: 'revision-importacion', cuerpo });
+      return { status: 201, cuerpo: servicio };
+    },
+    'POST /servicios/10/confirmar-base': ({ cuerpo }) => {
+      marcas.push({ ruta: 'confirmar-base', cuerpo });
+      return { status: 201, cuerpo: servicio };
+    },
+    'GET /bases': {
+      status: 200,
+      cuerpo: [
+        { id: 1, codigo: 'CTL', nombre: 'Base Central' },
+        { id: 2, codigo: 'CTN', nombre: 'Base Norte' },
+      ],
+    },
     'GET /actividades': { status: 200, cuerpo: [] },
     'GET /condiciones-horarias': { status: 200, cuerpo: [] },
     'PATCH /servicios/10': ({ cuerpo }) => {
@@ -133,7 +149,9 @@ describe('Ficha del servicio', () => {
   it('muestra la cabecera y el historial con motivo, usuario y la fecha anterior', async () => {
     abrir();
 
-    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Reprogramado', { selector: 'span[data-estado]' })).toBeInTheDocument();
 
     const historial = within(screen.getByRole('region', { name: 'Historial' }));
@@ -175,10 +193,8 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
-    const dialogo = within(
-      await screen.findByRole('dialog', { name: 'Editar servicio · OT 50000001' }),
-    );
-    // La OT y la instalación se muestran fijas, no como campos.
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    // La instalación se muestra fija y la OT ya no existe.
     expect(dialogo.queryByLabelText('OT')).not.toBeInTheDocument();
     expect(dialogo.getByLabelText('Código de acta')).toHaveValue('60000001-MPV-INT-CTL-50000001');
     const ingeniero = dialogo.getByLabelText('Ingeniero de Solgas');
@@ -198,10 +214,82 @@ describe('Ficha del servicio', () => {
     expect(parches[0]).not.toHaveProperty('ot');
   });
 
+  it('marca «Sin fecha límite» y el analista la completa al editar (REQ-054)', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO_PENDIENTE,
+      fechaLimite: null,
+      historial: [
+        {
+          id: 3,
+          tipo: 'EDICION',
+          comentario: null,
+          antes: { fechaLimite: null },
+          despues: { fechaLimite: '2099-06-30T00:00:00.000Z' },
+          fecha: '2026-03-03T10:00:00.000Z',
+          motivo: null,
+          usuario: { id: 1, nombre: 'Ana Lista Demo' },
+        },
+      ],
+    });
+    const usuario = userEvent.setup();
+
+    await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' });
+    // En la cabecera (servicio abierto) y en el bloque de fechas.
+    expect(
+      screen.getAllByText('Sin fecha límite', { selector: '[data-sin-fecha-limite]' }),
+    ).toHaveLength(2);
+    expect(screen.queryByText(/Vencido/)).not.toBeInTheDocument();
+    // El historial muestra que se completó: «Sin fecha límite → 30/06/2099».
+    const historial = within(screen.getByRole('region', { name: 'Historial' }));
+    expect(historial.getByText('Sin fecha límite')).toBeInTheDocument();
+    expect(historial.getByText('30/06/2099')).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const campo = dialogo.getByLabelText('Fecha límite');
+    expect(campo).toHaveValue('');
+    expect(campo).toHaveAccessibleDescription(/Complétala cuando Solgas la confirme/);
+
+    // Guardar sin completarla no envía fecha límite.
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
+    expect(await screen.findByText('Cambios guardados')).toBeInTheDocument();
+    expect(parches[0]).not.toHaveProperty('fechaLimite');
+  });
+
+  it('completa la fecha límite sin motivo y no deja vaciar una ya registrada', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', { ...SERVICIO_PENDIENTE, fechaLimite: null });
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    fireEvent.change(dialogo.getByLabelText('Fecha límite'), { target: { value: '2099-06-30' } });
+    expect(dialogo.queryByLabelText(/Motivo/)).not.toBeInTheDocument();
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
+    expect(await screen.findByText('Cambios guardados')).toBeInTheDocument();
+    expect(parches[0]).toMatchObject({ fechaLimite: '2099-06-30' });
+  });
+
+  it('una fecha límite registrada se puede cambiar pero no dejar vacía', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const campo = dialogo.getByLabelText('Fecha límite');
+    expect(campo).toBeRequired();
+    fireEvent.change(campo, { target: { value: '' } });
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect(await dialogo.findByText(/no dejarla vacía/)).toBeInTheDocument();
+    expect(parches).toHaveLength(0);
+  });
+
   it('oculta las acciones de escritura a un rol sin permiso de operación', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'ALMACEN' });
 
-    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reprogramar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
@@ -222,7 +310,9 @@ describe('Ficha del servicio', () => {
     abrir();
     const usuario = userEvent.setup();
 
-    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
     await usuario.click(screen.getByRole('button', { name: 'Quitar programación' }));
     const dialogo = within(await screen.findByRole('dialog', { name: 'Quitar programación' }));
@@ -251,6 +341,59 @@ describe('Ficha del servicio', () => {
       'href',
       '/servicios/10/prevalorizacion',
     );
+  });
+
+  it('importado de Solgas: muestra lo que cambió, marca como revisado y confirma la base', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO_PENDIENTE,
+      revisarImportacion: true,
+      baseConfirmada: false,
+      lote: { id: 4, codigo: 'L-20261201-01' },
+      servicioSolgas: {
+        id: 50,
+        codigo: 'MANTENIMIENTO_PREVENTIVO',
+        nombre: 'Mantenimiento Preventivo',
+      },
+      clasificacion: { id: 51, codigo: 'AFI', nombre: 'AFI' },
+      alcance: null,
+      historial: [
+        {
+          id: 3,
+          tipo: 'IMPORTACION',
+          comentario: 'Lote L-20261202-01',
+          antes: null,
+          despues: [
+            { campo: 'fechaLimite', antes: '2026-12-20', despues: '2026-12-31' },
+            { campo: 'clasificacion', antes: null, despues: 'AFI' },
+          ],
+          fecha: '2026-12-02T15:00:00.000Z',
+          motivo: null,
+          usuario: { id: 1, nombre: 'Coordinación Ficticia' },
+        },
+      ],
+    });
+    const usuario = userEvent.setup();
+
+    const historial = within(await screen.findByRole('region', { name: 'Historial' }));
+    expect(historial.getByText('Actualización desde Solgas')).toBeInTheDocument();
+    expect(historial.getByText('20/12/2026')).toBeInTheDocument();
+    expect(historial.getByText('31/12/2026')).toBeInTheDocument();
+    expect(historial.getByText('Lote L-20261202-01')).toBeInTheDocument();
+    expect(screen.getByText('L-20261201-01')).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Marcar como revisado' }));
+    expect(await screen.findByText('Cambios marcados como revisados')).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Confirmar base' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Confirmar base' }));
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Base' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Base Norte (CTN)' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Confirmar base' }));
+    expect(await screen.findByText('Base confirmada')).toBeInTheDocument();
+    expect(marcas).toEqual([
+      { ruta: 'revision-importacion', cuerpo: undefined },
+      { ruta: 'confirmar-base', cuerpo: { baseId: 2 } },
+    ]);
   });
 
   it('abre la pestaña indicada en la dirección', async () => {

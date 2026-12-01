@@ -12,9 +12,11 @@ import { PrismaErrorFilter } from './comun/prisma-error.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { DocumentosModule } from './documentos/documentos.module.js';
 import { EjecucionModule } from './ejecucion/ejecucion.module.js';
+import { ImportacionAsignadosModule } from './importacion-asignados/importacion-asignados.module.js';
 import { InstalacionesModule } from './instalaciones/instalaciones.module.js';
 import { MaterialesModule } from './materiales/materiales.module.js';
 import { NotificacionesModule } from './notificaciones/notificaciones.module.js';
+import { OperacionesModule } from './operaciones/operaciones.module.js';
 import { ParametrosModule } from './parametros/parametros.module.js';
 import { PersonalModule } from './personal/personal.module.js';
 import { ProgramacionModule } from './programacion/programacion.module.js';
@@ -46,7 +48,9 @@ import { UsuariosModule } from './usuarios/usuarios.module.js';
     ActividadesModule,
     MaterialesModule,
     ServiciosModule,
+    ImportacionAsignadosModule,
     ValorizacionModule,
+    OperacionesModule,
     ProgramacionModule,
     AlertasModule,
     TableroModule,

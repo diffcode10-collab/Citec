@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
@@ -28,7 +28,6 @@ const BOLSA = {
   datos: [
     {
       id: 10,
-      ot: '12345678',
       baseId: 1,
       codigoActa: 'ACTA-CTL-12345678',
       estado: 'PENDIENTE',
@@ -77,7 +76,9 @@ function abrir(
 async function abrirProgramar() {
   const usuario = userEvent.setup();
   await usuario.click(await screen.findByRole('button', { name: 'Listos para programar' }));
-  await usuario.click(await screen.findByRole('button', { name: 'Programar la OT 12345678' }));
+  await usuario.click(
+    await screen.findByRole('button', { name: 'Programar el servicio ACTA-CTL-12345678' }),
+  );
   const dialogo = within(await screen.findByRole('dialog', { name: 'Programar servicio' }));
   return { usuario, dialogo };
 }
@@ -87,7 +88,10 @@ describe('Bolsa de servicios', () => {
     abrir(USUARIO_DE_PRUEBA);
 
     expect(await screen.findByRole('heading', { name: 'Servicios' })).toBeInTheDocument();
-    expect(await screen.findByText('12345678')).toBeInTheDocument();
+    expect(await screen.findByText('ACTA-CTL-12345678')).toBeInTheDocument();
+    // El código de acta identifica al servicio; la columna OT ya no existe.
+    expect(screen.getByRole('columnheader', { name: 'Código de acta' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'OT' })).not.toBeInTheDocument();
     expect(screen.getByText('Cliente Ficticio S.A.')).toBeInTheDocument();
     expect(screen.getByText('Pendiente', { selector: 'span[data-estado]' })).toBeInTheDocument();
     expect(screen.getByText('En trámite')).toBeInTheDocument();
@@ -101,6 +105,41 @@ describe('Bolsa de servicios', () => {
     expect(tabla.queryByText('MANT')).not.toBeInTheDocument();
   });
 
+  it('marca «Sin fecha límite» y la filtra (REQ-054)', async () => {
+    const sinFecha = {
+      ...BOLSA.datos[0]!,
+      id: 11,
+      codigoActa: 'ACTA-CTL-SIN-FECHA',
+      fechaLimite: null,
+    };
+    const simulacion = abrir(USUARIO_DE_PRUEBA, {
+      'GET /servicios': {
+        status: 200,
+        cuerpo: { ...BOLSA, total: 2, datos: [...BOLSA.datos, sinFecha] },
+      },
+    });
+
+    const tabla = within(await screen.findByRole('table', { name: 'Bolsa de servicios' }));
+    const fila = (await tabla.findByText('ACTA-CTL-SIN-FECHA')).closest('tr')!;
+    expect(within(fila).getByText('Sin fecha límite')).toBeInTheDocument();
+    // El servicio con fecha muestra su fecha, sin la marca.
+    const conFecha = tabla.getByText('ACTA-CTL-12345678').closest('tr')!;
+    expect(within(conFecha).queryByText('Sin fecha límite')).not.toBeInTheDocument();
+
+    const filtro = screen.getByRole('button', { name: 'Sin fecha límite' });
+    expect(filtro).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(filtro);
+    expect(filtro).toHaveAttribute('aria-pressed', 'true');
+    // El rango de fecha límite no aplica a quien no la tiene.
+    expect(screen.getByLabelText('Límite desde')).toBeDisabled();
+    expect(screen.getByLabelText('Límite hasta')).toBeDisabled();
+    await vi.waitFor(() =>
+      expect(
+        simulacion.mock.calls.some(([url]) => String(url).includes('sinFechaLimite=true')),
+      ).toBe(true),
+    );
+  });
+
   it('muestra «Nuevo servicio» a un rol de operación', async () => {
     abrir(USUARIO_DE_PRUEBA);
 
@@ -110,12 +149,12 @@ describe('Bolsa de servicios', () => {
   it('oculta «Nuevo servicio» y «Programar» a un rol sin permiso de operación', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'ALMACEN' });
 
-    await screen.findByText('12345678');
+    await screen.findByText('ACTA-CTL-12345678');
     expect(screen.queryByRole('button', { name: /Nuevo servicio/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Listos para programar' }));
-    await screen.findByText('12345678');
+    await screen.findByText('ACTA-CTL-12345678');
     expect(
-      screen.queryByRole('button', { name: 'Programar la OT 12345678' }),
+      screen.queryByRole('button', { name: 'Programar el servicio ACTA-CTL-12345678' }),
     ).not.toBeInTheDocument();
   });
 

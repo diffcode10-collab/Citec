@@ -44,7 +44,7 @@ Observaciones de Gerencia en la primera presentación del sistema. Se agregaron 
 | REQ-046 Prevalorizado vs. valorizado | Implementado | Gráfico de los últimos 6 meses y diferencia % resaltada si supera la tolerancia de Parámetros |
 | REQ-047 Horas trabajadas | **En espera** | Falta que CITEC defina si se mide la duración o las horas-hombre (`docs/09`, P14.6) |
 | REQ-048 Buscar instalación por razón social | **En espera** | Postergado por decisión del equipo |
-| REQ-049 Etiquetas del Gantt | Implementado | La barra muestra hora y duración, OT, razón social y distintivos con texto (Vencido, retraso, Homolog.) |
+| REQ-049 Etiquetas del Gantt | Implementado | La barra muestra hora y duración, N.° de instalación, razón social y distintivos con texto (Vencido, retraso, Homolog.) |
 
 - El cálculo de la producción vive en `packages/shared/src/tablero.ts` (con pruebas) y lo usa la API.
 - Las definiciones de mes, valorizado e ingreso por base están por confirmar con CITEC (`docs/09`, P14).

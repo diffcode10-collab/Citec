@@ -178,11 +178,11 @@ function Plazo({ montos }: { montos: ValorizacionActual['servicio'] }) {
 function LineaDeTiempo({
   versiones,
   actual,
-  ot,
+  codigoActa,
 }: {
   versiones: ResumenVersion[];
   actual: ValorizacionActual;
-  ot?: string;
+  codigoActa?: string;
 }) {
   return (
     <ol className="relative flex flex-col gap-5 before:absolute before:top-1.5 before:bottom-1.5 before:left-[3px] before:w-px before:bg-border">
@@ -242,7 +242,7 @@ function LineaDeTiempo({
                 numero: version.numero,
                 numeroCotizacion: actual.numeroCotizacion,
               }}
-              ot={ot}
+              codigoActa={codigoActa}
             />
           </li>
         );
@@ -262,7 +262,7 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
   const servicio = useServicio(servicioId);
   const [dialogo, setDialogo] = useState<DialogoAbierto>(null);
 
-  const ot = servicio.data?.ot;
+  const codigoActa = servicio.data?.codigoActa;
   const anulado = Boolean(servicio.data?.anuladoEn);
   const enlacePrevalorizacion = {
     to: '/servicios/$servicioId/prevalorizacion',
@@ -474,7 +474,7 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
           titulo="Versiones"
           descripcion="Cada cambio después de la preliminar crea una versión nueva."
         >
-          <LineaDeTiempo versiones={versiones} actual={v} ot={ot} />
+          <LineaDeTiempo versiones={versiones} actual={v} codigoActa={codigoActa} />
         </Bloque>
       </div>
 

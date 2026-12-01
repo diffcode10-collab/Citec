@@ -105,11 +105,10 @@ describe('Valorización final, diferencias y sugerencias', () => {
       ).id;
     const servicio = await prisma.servicio.create({
       data: {
-        ot: '60000100',
         instalacionId: instalacion.id,
         baseId: bases.CTL,
         actividadId,
-        codigoActa: 'ACTA',
+        codigoActa: unico('ACTA'),
         fechaAsignacion: new Date('2026-11-01T00:00:00.000Z'),
         fechaLimite: new Date('2026-12-31T00:00:00.000Z'),
       },
@@ -569,5 +568,40 @@ describe('Valorización final, diferencias y sugerencias', () => {
     // En una versión cerrada no se generan sugerencias.
     await post(`/valorizaciones/${v1.body.id}/cerrar`, coordinacion).expect(201);
     await post(`/valorizaciones/${v1.body.id}/sugerencias`, coordinacion).expect(409);
+  });
+
+  it('«Otros» (sin ayuda memoria): sugerir no propone nada y las líneas se agregan a mano', async () => {
+    // Como la actividad «Otros» del seed: sin actividades secundarias predeterminadas.
+    const otros = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('OTROS').toUpperCase(), nombre: 'Otros' },
+    });
+    const partida = await crearPartida(12);
+    const servicioId = await crearServicio({ tanques: [500], actividadId: otros.id });
+    const v1 = await post(`/servicios/${servicioId}/valorizacion`, coordinacion).expect(201);
+
+    // La ayuda memoria vacía no es un error: no hay nada que sugerir.
+    await get(`/actividades/${otros.id}/sugerencias`, coordinacion)
+      .expect(200)
+      .expect(({ body }) => expect(body).toEqual([]));
+    const generadas = await post(`/valorizaciones/${v1.body.id}/sugerencias`, coordinacion).expect(
+      201,
+    );
+    expect(generadas.body).toEqual([]);
+
+    // El analista agrega la actividad secundaria a mano, con la tarifa del contrato.
+    const conLinea = await post(`/valorizaciones/${v1.body.id}/lineas`, coordinacion, {
+      seccion: 'ACTIVIDAD_SECUNDARIA',
+      descripcion: partida.descripcion,
+      cantidad: 2,
+      partidaId: partida.id,
+    }).expect(201);
+    const lineas = conLinea.body.lineas as (Linea & { partidaId: number })[];
+    expect(lineas).toHaveLength(1);
+    expect(lineas[0]!.origen).toBe('PREVALORIZADA');
+    expect(lineas[0]!.partidaId).toBe(partida.id);
+    expect(Number(lineas[0]!.ingresoUsd)).toBe(24);
+
+    // Y la versión se cierra como cualquier otra.
+    await post(`/valorizaciones/${v1.body.id}/cerrar`, coordinacion).expect(201);
   });
 });

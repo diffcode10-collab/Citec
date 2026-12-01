@@ -30,9 +30,7 @@ describe('Programación (asignación a cuadrilla y día)', () => {
   });
 
   /** Crea un servicio; `prevalorizado` fija montoPreliminar para pasar la regla R1. */
-  async function crearServicio(
-    opciones: { baseId?: number; prevalorizado?: boolean; ot?: string } = {},
-  ) {
+  async function crearServicio(opciones: { baseId?: number; prevalorizado?: boolean } = {}) {
     const baseId = opciones.baseId ?? bases.CTL;
     const instalacion = await prisma.instalacion.create({
       data: { numero: unico('INS'), razonSocial: 'Cliente', baseId },
@@ -42,11 +40,10 @@ describe('Programación (asignación a cuadrilla y día)', () => {
     });
     const servicio = await prisma.servicio.create({
       data: {
-        ot: opciones.ot ?? '70000001',
         instalacionId: instalacion.id,
         baseId,
         actividadId: actividad.id,
-        codigoActa: 'ACTA',
+        codigoActa: unico('ACTA').toUpperCase(),
         fechaAsignacion: new Date('2026-11-01T00:00:00.000Z'),
         fechaLimite: new Date('2026-12-31T00:00:00.000Z'),
         ...(opciones.prevalorizado ? { montoPreliminar: 100 } : {}),
@@ -64,7 +61,7 @@ describe('Programación (asignación a cuadrilla y día)', () => {
 
   it('no deja programar un servicio sin prevalorización (regla R1)', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
-    const servicioId = await crearServicio({ prevalorizado: false, ot: '70000010' });
+    const servicioId = await crearServicio({ prevalorizado: false });
     const cuadrillaId = await crearCuadrilla();
 
     await request(app.getHttpServer())
@@ -81,7 +78,7 @@ describe('Programación (asignación a cuadrilla y día)', () => {
 
     // Llena la capacidad diaria (2) de la cuadrilla.
     for (let i = 0; i < 2; i++) {
-      const previo = await crearServicio({ prevalorizado: true, ot: `7000002${i}` });
+      const previo = await crearServicio({ prevalorizado: true });
       await request(app.getHttpServer())
         .post(`/api/servicios/${previo}/programar`)
         .set(coordinacion.auth)
@@ -89,7 +86,7 @@ describe('Programación (asignación a cuadrilla y día)', () => {
         .expect(201);
     }
 
-    const servicioId = await crearServicio({ prevalorizado: true, ot: '70000030' });
+    const servicioId = await crearServicio({ prevalorizado: true });
     const respuesta = await request(app.getHttpServer())
       .post(`/api/servicios/${servicioId}/programar`)
       .set(coordinacion.auth)
@@ -104,8 +101,8 @@ describe('Programación (asignación a cuadrilla y día)', () => {
   it('quita la programación de un servicio programado, pero no de uno iniciado o ejecutado', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const cuadrillaId = await crearCuadrilla();
-    const programar = async (ot: string) => {
-      const id = await crearServicio({ prevalorizado: true, ot });
+    const programar = async () => {
+      const id = await crearServicio({ prevalorizado: true });
       await request(app.getHttpServer())
         .post(`/api/servicios/${id}/programar`)
         .set(coordinacion.auth)
@@ -119,17 +116,17 @@ describe('Programación (asignación a cuadrilla y día)', () => {
         .set(coordinacion.auth)
         .send({ motivo: 'Cambio de prioridad' });
 
-    const libre = await programar('70000041');
+    const libre = await programar();
     await desprogramar(libre).expect(201);
     const quitado = await prisma.servicio.findUniqueOrThrow({ where: { id: libre } });
     expect(quitado.estado).toBe('PENDIENTE');
     expect(quitado.cuadrillaId).toBeNull();
 
-    const iniciado = await programar('70000042');
+    const iniciado = await programar();
     await prisma.servicio.update({ where: { id: iniciado }, data: { inicioReal: new Date() } });
     await desprogramar(iniciado).expect(409);
 
-    const ejecutado = await programar('70000043');
+    const ejecutado = await programar();
     await prisma.servicio.update({ where: { id: ejecutado }, data: { estado: 'EJECUTADO' } });
     await desprogramar(ejecutado).expect(409);
   });
@@ -141,7 +138,6 @@ describe('Programación (asignación a cuadrilla y día)', () => {
     const servicioSur = await crearServicio({
       baseId: bases.CTS,
       prevalorizado: true,
-      ot: '70000040',
     });
     await request(app.getHttpServer())
       .post(`/api/servicios/${servicioSur}/programar`)
@@ -167,8 +163,8 @@ describe('Programación (asignación a cuadrilla y día)', () => {
   it('la agenda devuelve la ejecución real (inicio y culminación) para el Gantt proyectado vs. real', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const cuadrillaId = await crearCuadrilla();
-    const ejecutado = await crearServicio({ prevalorizado: true, ot: '70000060' });
-    const sinIniciar = await crearServicio({ prevalorizado: true, ot: '70000061' });
+    const ejecutado = await crearServicio({ prevalorizado: true });
+    const sinIniciar = await crearServicio({ prevalorizado: true });
     for (const id of [ejecutado, sinIniciar]) {
       await request(app.getHttpServer())
         .post(`/api/servicios/${id}/programar`)
@@ -204,7 +200,6 @@ describe('Programación (asignación a cuadrilla y día)', () => {
     const servicioSur = await crearServicio({
       baseId: bases.CTS,
       prevalorizado: true,
-      ot: '70000050',
     });
     const cuadrillaSur = await crearCuadrilla(bases.CTS);
     await request(app.getHttpServer())

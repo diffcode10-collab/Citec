@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { MENSAJE_R1, tienePreliminar } from '../ejecucion/ejecucion.service.js';
@@ -14,6 +15,7 @@ import { aDia, hoy } from '../tarifario/utiles.js';
 import {
   Anular,
   Cancelar,
+  ConfirmarBase,
   CrearServicio,
   EditarServicio,
   FiltroBolsa,
@@ -25,7 +27,6 @@ const catalogo = { select: { id: true, codigo: true, nombre: true } } as const;
 
 const seleccionLista = {
   id: true,
-  ot: true,
   baseId: true,
   codigoActa: true,
   estado: true,
@@ -39,6 +40,10 @@ const seleccionLista = {
   // La bolsa no ofrece «Quitar programación» a un servicio ya iniciado.
   inicioReal: true,
   anuladoEn: true,
+  // REQ-050: marcas de la importación de Solgas.
+  baseConfirmada: true,
+  revisarImportacion: true,
+  lote: { select: { id: true, codigo: true } },
   instalacion: { select: { id: true, numero: true, razonSocial: true } },
   base: catalogo,
   actividad: catalogo,
@@ -69,23 +74,17 @@ const seleccionDetalle = {
   condicionHoraria: { select: { id: true, codigo: true, nombre: true, recargoPorcentaje: true } },
   cuadrilla: { select: { id: true, codigo: true, nombre: true } },
   culminadoPor: { select: { id: true, nombre: true } },
+  servicioSolgas: catalogo,
+  clasificacion: catalogo,
+  alcance: catalogo,
 } as const satisfies Prisma.ServicioSelect;
 
 /** Estados en los que el servicio ya no admite cambios de programación. */
 const ESTADOS_CERRADOS: EstadoServicio[] = [EstadoServicio.EJECUTADO, EstadoServicio.CANCELADO];
 
-/** Arma el código de acta: referencia + código de servicio + activo + base + OT. */
-export function construirCodigoActa(partes: {
-  referencia: string;
-  codigoServicio?: string | null;
-  activo?: string | null;
-  base: string;
-  ot: string;
-}): string {
-  return [partes.referencia, partes.codigoServicio, partes.activo, partes.base, partes.ot]
-    .filter((p): p is string => Boolean(p))
-    .join('-')
-    .slice(0, 80);
+/** Mensaje del 409 cuando el código de acta ya pertenece a otro servicio. */
+export function mensajeActaRepetida(codigoActa: string): string {
+  return `Ya existe un servicio con el código de acta ${codigoActa}`;
 }
 
 @Injectable()
@@ -98,133 +97,130 @@ export class ServiciosService {
   // ───────────── Registro ─────────────
 
   async crear(datos: CrearServicio, autor: UsuarioSesion) {
-    return this.prisma.$transaction(async (tx) => {
-      const instalacion = await tx.instalacion.findUnique({
-        where: { id: datos.instalacionId },
-        select: {
-          id: true,
-          baseId: true,
-          numero: true,
-          activo: true,
-          base: { select: { codigo: true } },
-        },
-      });
-      if (!instalacion) throw new BadRequestException('La instalación indicada no existe');
-      if (!instalacion.activo) {
-        throw new BadRequestException(
-          'La instalación está inactiva: actívala antes de registrar servicios',
-        );
-      }
-      exigirBase(autor, instalacion.baseId);
+    return this.prisma.$transaction((tx) => this.crearEnTx(tx, datos, autor));
+  }
 
-      const actividad = await tx.actividadPrincipal.findUnique({
-        where: { id: datos.actividadId },
-        select: {
-          id: true,
-          activo: true,
-          usaSerieTanque: true,
-          codigoServicioId: true,
-          activoActaId: true,
-        },
-      });
-      if (!actividad || !actividad.activo) {
-        throw new BadRequestException('La actividad indicada no existe o está inactiva');
-      }
-
-      let tanque: { id: number; serie: string } | null = null;
-      if (datos.tanqueId != null) {
-        const encontrado = await tx.tanque.findUnique({
-          where: { id: datos.tanqueId },
-          select: { id: true, serie: true, instalacionId: true },
-        });
-        if (!encontrado || encontrado.instalacionId !== instalacion.id) {
-          throw new BadRequestException('El tanque indicado no pertenece a la instalación');
-        }
-        tanque = { id: encontrado.id, serie: encontrado.serie };
-      } else if (actividad.usaSerieTanque) {
-        throw new BadRequestException(
-          'Esta actividad usa la serie del tanque en el código de acta: indica el tanque',
-        );
-      }
-
-      const codigoServicioId = datos.codigoServicioId ?? actividad.codigoServicioId;
-      const activoActaId = datos.activoActaId ?? actividad.activoActaId;
-      const [codServ, actActa] = await Promise.all([
-        this.codigoCatalogo(tx, codigoServicioId, 'CODIGO_SERVICIO'),
-        this.codigoCatalogo(tx, activoActaId, 'ACTIVO_ACTA'),
-      ]);
-      if (datos.condicionHorariaId != null) {
-        const condicion = await tx.condicionHoraria.findFirst({
-          where: { id: datos.condicionHorariaId, activo: true },
-        });
-        if (!condicion) {
-          throw new BadRequestException('La condición horaria indicada no existe o está inactiva');
-        }
-      }
-
-      const repetido = await tx.servicio.findUnique({
-        where: { ot_instalacionId: { ot: datos.ot, instalacionId: instalacion.id } },
-        select: { id: true },
-      });
-      if (repetido) {
-        throw new ConflictException(
-          `Ya existe un servicio con la OT ${datos.ot} para esta instalación`,
-        );
-      }
-
-      const codigoActa =
-        datos.codigoActa ??
-        construirCodigoActa({
-          referencia: actividad.usaSerieTanque && tanque ? tanque.serie : instalacion.numero,
-          codigoServicio: codServ,
-          activo: actActa,
-          base: instalacion.base.codigo,
-          ot: datos.ot,
-        });
-
-      const creado = await tx.servicio.create({
-        data: {
-          ot: datos.ot,
-          instalacionId: instalacion.id,
-          baseId: instalacion.baseId,
-          actividadId: actividad.id,
-          tanqueId: tanque?.id ?? null,
-          codigoServicioId: codigoServicioId ?? null,
-          activoActaId: activoActaId ?? null,
-          codigoActa,
-          fechaAsignacion: datos.fechaAsignacion ?? hoy(),
-          fechaLimite: datos.fechaLimite,
-          condicionHorariaId: datos.condicionHorariaId ?? null,
-          ingenieroSolgas: datos.ingenieroSolgas ?? null,
-          requiereHomologacion: datos.requiereHomologacion,
-          estadoHomologacion: datos.requiereHomologacion
-            ? (datos.estadoHomologacion ?? 'PENDIENTE')
-            : null,
-          indicaciones: datos.indicaciones ?? null,
-          observaciones: datos.observaciones ?? null,
-        },
-        select: seleccionDetalle,
-      });
-      await tx.historialServicio.create({
-        data: {
-          servicioId: creado.id,
-          tipo: 'CREACION',
-          despues: { estado: creado.estado, codigoActa: creado.codigoActa },
-          usuarioId: autor.id,
-        },
-      });
-      await this.bitacora.registrar(
-        {
-          entidad: 'Servicio',
-          entidadId: creado.id,
-          accion: 'CREAR',
-          despues: creado,
-          usuarioId: autor.id,
-        },
-        tx,
-      );
-      return creado;
+  /** Igual que `crear`, dentro de una transacción ya abierta (alta guiada de Operaciones, REQ-052). */
+  async crearEnTx(tx: Tx, datos: CrearServicio, autor: UsuarioSesion) {
+    const instalacion = await tx.instalacion.findUnique({
+      where: { id: datos.instalacionId },
+      select: { id: true, baseId: true, activo: true },
     });
+    if (!instalacion) throw new BadRequestException('La instalación indicada no existe');
+    if (!instalacion.activo) {
+      throw new BadRequestException(
+        'La instalación está inactiva: actívala antes de registrar servicios',
+      );
+    }
+    const acta = leerCodigoActa(datos.codigoActa);
+    const baseId = await this.baseDelServicio(tx, datos.baseId, acta?.base, instalacion.baseId);
+    exigirBase(autor, baseId);
+
+    const actividad = await tx.actividadPrincipal.findUnique({
+      where: { id: datos.actividadId },
+      select: {
+        id: true,
+        activo: true,
+        usaSerieTanque: true,
+        codigoServicioId: true,
+        activoActaId: true,
+      },
+    });
+    if (!actividad || !actividad.activo) {
+      throw new BadRequestException('La actividad indicada no existe o está inactiva');
+    }
+
+    let tanqueId: number | null = null;
+    if (datos.tanqueId != null) {
+      const encontrado = await tx.tanque.findUnique({
+        where: { id: datos.tanqueId },
+        select: { id: true, instalacionId: true },
+      });
+      if (!encontrado || encontrado.instalacionId !== instalacion.id) {
+        throw new BadRequestException('El tanque indicado no pertenece a la instalación');
+      }
+      tanqueId = encontrado.id;
+    } else if (acta) {
+      // Si el identificador del acta es la serie de un tanque de la instalación, se toma ese.
+      const tanques = await tx.tanque.findMany({
+        where: { instalacionId: instalacion.id, activo: true },
+        select: { id: true, serie: true },
+      });
+      tanqueId = tanquePorIdentificador(acta.identificador, tanques)?.id ?? null;
+    }
+    if (tanqueId == null && actividad.usaSerieTanque) {
+      throw new BadRequestException('Esta actividad se hace sobre un tanque: indica el tanque');
+    }
+
+    // Código de servicio y activo: los indicados, los que se leen del acta o los de la actividad.
+    const [codigoServicioId, activoActaId] = await Promise.all([
+      this.itemCatalogo(
+        tx,
+        'CODIGO_SERVICIO',
+        datos.codigoServicioId,
+        acta?.codigoServicio,
+        actividad.codigoServicioId,
+      ),
+      this.itemCatalogo(
+        tx,
+        'ACTIVO_ACTA',
+        datos.activoActaId,
+        acta?.activo,
+        actividad.activoActaId,
+      ),
+    ]);
+    if (datos.condicionHorariaId != null) {
+      const condicion = await tx.condicionHoraria.findFirst({
+        where: { id: datos.condicionHorariaId, activo: true },
+      });
+      if (!condicion) {
+        throw new BadRequestException('La condición horaria indicada no existe o está inactiva');
+      }
+    }
+
+    await this.exigirActaLibre(tx, datos.codigoActa);
+
+    const creado = await tx.servicio.create({
+      data: {
+        instalacionId: instalacion.id,
+        baseId,
+        actividadId: actividad.id,
+        tanqueId,
+        codigoServicioId,
+        activoActaId,
+        codigoActa: datos.codigoActa,
+        fechaAsignacion: datos.fechaAsignacion ?? hoy(),
+        fechaLimite: datos.fechaLimite ?? null,
+        condicionHorariaId: datos.condicionHorariaId ?? null,
+        ingenieroSolgas: datos.ingenieroSolgas ?? null,
+        requiereHomologacion: datos.requiereHomologacion,
+        estadoHomologacion: datos.requiereHomologacion
+          ? (datos.estadoHomologacion ?? 'PENDIENTE')
+          : null,
+        indicaciones: datos.indicaciones ?? null,
+        observaciones: datos.observaciones ?? null,
+      },
+      select: seleccionDetalle,
+    });
+    await tx.historialServicio.create({
+      data: {
+        servicioId: creado.id,
+        tipo: 'CREACION',
+        despues: { estado: creado.estado, codigoActa: creado.codigoActa },
+        usuarioId: autor.id,
+      },
+    });
+    await this.bitacora.registrar(
+      {
+        entidad: 'Servicio',
+        entidadId: creado.id,
+        accion: 'CREAR',
+        despues: creado,
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    return creado;
   }
 
   async editar(id: number, datos: EditarServicio, autor: UsuarioSesion) {
@@ -233,6 +229,9 @@ export class ServiciosService {
       if (!antes) throw new NotFoundException('No se encontró el servicio');
       exigirBase(autor, antes.baseId);
       if (antes.anuladoEn) throw new ConflictException('El servicio está anulado');
+      if (datos.codigoActa !== undefined && datos.codigoActa !== antes.codigoActa) {
+        await this.exigirActaLibre(tx, datos.codigoActa);
+      }
       if (datos.condicionHorariaId != null) {
         const condicion = await tx.condicionHoraria.findFirst({
           where: { id: datos.condicionHorariaId, activo: true },
@@ -425,6 +424,111 @@ export class ServiciosService {
     });
   }
 
+  // ───────────── Marcas de la importación de Solgas (REQ-050) ─────────────
+
+  /** El analista revisó los cambios que trajo un lote: se quita la marca (queda en el historial). */
+  async marcarRevisado(id: number, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await tx.servicio.findUnique({
+        where: { id },
+        select: { baseId: true, revisarImportacion: true, anuladoEn: true },
+      });
+      if (!servicio) throw new NotFoundException('No se encontró el servicio');
+      exigirBase(autor, servicio.baseId);
+      if (!servicio.revisarImportacion) {
+        throw new ConflictException('El servicio no tiene cambios de importación por revisar');
+      }
+      const despues = await tx.servicio.update({
+        where: { id },
+        data: { revisarImportacion: false },
+        select: seleccionDetalle,
+      });
+      await tx.historialServicio.create({
+        data: {
+          servicioId: id,
+          tipo: 'EDICION',
+          comentario: 'Cambios de la importación de Solgas revisados',
+          antes: { revisarImportacion: true },
+          despues: { revisarImportacion: false },
+          usuarioId: autor.id,
+        },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'REVISAR_IMPORTACION',
+          antes: { revisarImportacion: true },
+          despues: { revisarImportacion: false },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return despues;
+    });
+  }
+
+  /**
+   * Confirma la base que se sugirió desde el código de acta. Se puede corregir al confirmarla si
+   * el servicio aún no tiene cuadrilla (la cuadrilla es de una base).
+   */
+  async confirmarBase(id: number, datos: ConfirmarBase, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await tx.servicio.findUnique({
+        where: { id },
+        select: {
+          baseId: true,
+          baseConfirmada: true,
+          cuadrillaId: true,
+          anuladoEn: true,
+          base: { select: { codigo: true } },
+        },
+      });
+      if (!servicio) throw new NotFoundException('No se encontró el servicio');
+      exigirBase(autor, servicio.baseId);
+      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+      const baseId = datos.baseId ?? servicio.baseId;
+      const cambiaBase = baseId !== servicio.baseId;
+      if (servicio.baseConfirmada && !cambiaBase) {
+        throw new ConflictException('La base del servicio ya está confirmada');
+      }
+      let codigoBase = servicio.base.codigo;
+      if (cambiaBase) {
+        exigirBase(autor, baseId);
+        const base = await tx.base.findFirst({ where: { id: baseId, activo: true } });
+        if (!base) throw new BadRequestException('La base indicada no existe o está inactiva');
+        if (servicio.cuadrillaId !== null) {
+          throw new ConflictException(
+            'El servicio ya tiene cuadrilla: quita la programación antes de cambiar la base',
+          );
+        }
+        codigoBase = base.codigo;
+      }
+      const despues = await tx.servicio.update({
+        where: { id },
+        data: { baseId, baseConfirmada: true },
+        select: seleccionDetalle,
+      });
+      const antes = { base: servicio.base.codigo, baseConfirmada: servicio.baseConfirmada };
+      const nuevo = { base: codigoBase, baseConfirmada: true };
+      await tx.historialServicio.create({
+        data: { servicioId: id, tipo: 'EDICION', antes, despues: nuevo, usuarioId: autor.id },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'CONFIRMAR_BASE',
+          antes,
+          despues: nuevo,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return despues;
+    });
+  }
+
   // ───────────── Bolsa de servicios ─────────────
 
   async listar(filtro: FiltroBolsa, usuario: UsuarioSesion) {
@@ -434,13 +538,24 @@ export class ServiciosService {
         { baseId: filtro.baseId, actividadId: filtro.actividadId, estado: filtro.estado },
         filtro.incluirAnulados ? {} : { anuladoEn: null },
         filtro.listos ? { estado: 'PENDIENTE', cuadrillaId: null } : {},
+        filtro.sinFechaLimite === undefined
+          ? {}
+          : { fechaLimite: filtro.sinFechaLimite ? null : { not: null } },
+        { loteId: filtro.loteId },
+        filtro.revisarImportacion === undefined
+          ? {}
+          : { revisarImportacion: filtro.revisarImportacion },
+        filtro.baseSinConfirmar === undefined ? {} : { baseConfirmada: !filtro.baseSinConfirmar },
+        filtro.sinFicha === undefined
+          ? {}
+          : { versiones: filtro.sinFicha ? { none: {} } : { some: {} } },
         filtro.desde || filtro.hasta
           ? { fechaLimite: { gte: filtro.desde, lte: filtro.hasta } }
           : {},
         filtro.q
           ? {
               OR: [
-                { ot: { contains: filtro.q } },
+                { codigoActa: { contains: filtro.q, mode: 'insensitive' } },
                 { instalacion: { numero: { contains: filtro.q, mode: 'insensitive' } } },
               ],
             }
@@ -452,7 +567,8 @@ export class ServiciosService {
       this.prisma.servicio.findMany({
         where,
         select: seleccionLista,
-        orderBy: [{ fechaLimite: 'asc' }, { id: 'asc' }],
+        // Los que no tienen fecha límite van al final (REQ-054).
+        orderBy: [{ fechaLimite: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
         skip: (filtro.pagina - 1) * filtro.porPagina,
         take: filtro.porPagina,
       }),
@@ -533,19 +649,65 @@ export class ServiciosService {
     }
   }
 
-  private async codigoCatalogo(
+  /** El código de acta es único: si ya lo tiene otro servicio (incluso anulado), 409. */
+  private async exigirActaLibre(tx: Tx, codigoActa: string) {
+    const repetido = await tx.servicio.findUnique({
+      where: { codigoActa },
+      select: { id: true },
+    });
+    if (repetido) throw new ConflictException(mensajeActaRepetida(codigoActa));
+  }
+
+  /**
+   * Base del servicio: la indicada por el usuario (que confirma la sugerida), la que se lee del
+   * código de acta o, si el código no se puede leer, la de la instalación.
+   */
+  private async baseDelServicio(
     tx: Tx,
-    itemId: number | null | undefined,
-    tipo: TipoCatalogo,
-  ): Promise<string | null> {
-    if (itemId == null) return null;
-    const item = await tx.catalogoItem.findFirst({ where: { id: itemId, tipo, activo: true } });
-    if (!item) {
-      throw new BadRequestException(
-        `El valor indicado no existe en el catálogo ${tipo} o está inactivo`,
-      );
+    baseId: number | undefined,
+    codigoLeido: string | undefined,
+    baseInstalacion: number,
+  ): Promise<number> {
+    if (baseId != null) {
+      const base = await tx.base.findFirst({ where: { id: baseId, activo: true } });
+      if (!base) throw new BadRequestException('La base indicada no existe o está inactiva');
+      return base.id;
     }
-    return item.codigo;
+    if (codigoLeido) {
+      const base = await tx.base.findFirst({ where: { codigo: codigoLeido, activo: true } });
+      if (base) return base.id;
+    }
+    return baseInstalacion;
+  }
+
+  /**
+   * Ítem del catálogo para el servicio: el indicado (debe existir y estar activo), el que
+   * coincide con el código leído del acta o el sugerido por la actividad.
+   */
+  private async itemCatalogo(
+    tx: Tx,
+    tipo: TipoCatalogo,
+    indicado: number | null | undefined,
+    codigoLeido: string | undefined,
+    deLaActividad: number | null,
+  ): Promise<number | null> {
+    if (indicado != null) {
+      const item = await tx.catalogoItem.findFirst({ where: { id: indicado, tipo, activo: true } });
+      if (!item) {
+        throw new BadRequestException(
+          `El valor indicado no existe en el catálogo ${tipo} o está inactivo`,
+        );
+      }
+      return item.id;
+    }
+    if (codigoLeido) {
+      const item = await tx.catalogoItem.findFirst({
+        where: { tipo, codigo: codigoLeido, activo: true },
+        select: { id: true },
+      });
+      if (item) return item.id;
+    }
+    return deLaActividad;
   }
 
   private async registrarHistorial(

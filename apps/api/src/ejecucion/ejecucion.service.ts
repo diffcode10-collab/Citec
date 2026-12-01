@@ -27,7 +27,6 @@ export const MENSAJE_R1 =
 
 const seleccionEjecucion = {
   id: true,
-  ot: true,
   baseId: true,
   estado: true,
   cuadrillaId: true,

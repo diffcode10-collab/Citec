@@ -23,14 +23,18 @@ Fuentes: Informe Rev. 4 (secciones 3, 7, 10, 11 y 13), Contrato N.° 351 Solgas�
 
 ## 3. Asignación (servicio)
 
-- Unidad de control: **servicio = OT + N.° de instalación**. Duplicados bloqueados.
-- La fecha límite es obligatoria.
+- Unidad de control: **el servicio lo identifica el código de acta de Solgas**, que es único (un código repetido se rechaza, aunque el servicio anterior esté anulado). La OT no se usa en el sistema (REQ-051, reunión del 28/11/2026).
+- La fecha límite es **opcional** (REQ-054, reunión del 28/11/2026): Solgas asigna muchos servicios sin ella y el analista la completa cuando Solgas la confirma. Mientras falte, el servicio queda marcado «Sin fecha límite» (se puede filtrar en la bolsa) y **no cuenta** para vencidos, «vence hoy», «por vencer», semáforo, avisos por correo ni reportes de vencimiento; el tablero informa cuántos abiertos están sin ella. Completarla no pide motivo; el cambio queda en el historial. Una fecha límite registrada se puede cambiar, pero no dejar vacía.
 - Selección en cascada: actividad → solo sus escenarios → solo las partidas del escenario (con las obligatorias marcadas). No se agregan partidas de otro escenario salvo como **adicional**.
 - La reprogramación, la cancelación y la reasignación siempre llevan un motivo e historial. La fecha anterior nunca se borra.
 
 ### Codificación de acta (comentario del Excel)
 
-`N.° instalación` (o **serie del tanque** en Rotación, Cambio de válvulas y Recertificación) + `código de servicio` + `activo` + `base` + `OT`
+El código de acta **lo asigna Solgas** y llega tal cual (importado de su Excel o pegado a mano): **el sistema no lo genera**. Solo se exige que no esté vacío, que no tenga espacios y que no pase de 80 caracteres; se guarda en mayúsculas. Su forma habitual es:
+
+`N.° instalación` (8 dígitos, o **serie del tanque** en Rotación, Cambio de válvulas y Recertificación, a veces con un sufijo como `A_`) + `código de servicio` + `activo` + `base` + 8 dígitos finales
+
+Es decir: los últimos 17 caracteres son 9 letras y 8 dígitos; lo anterior es el identificador. Del código **se sugieren** la base (el usuario la confirma), el tanque (si el identificador es la serie de un tanque de la instalación) y el código de servicio y el activo. Si el código no tiene esa forma, se acepta igual y esos datos se eligen a mano: el formato nunca bloquea un código de Solgas. Los 8 dígitos finales no se guardan aparte.
 
 | Elemento | Valores |
 |---|---|
@@ -38,7 +42,7 @@ Fuentes: Informe Rev. 4 (secciones 3, 7, 10, 11 y 13), Contrato N.° 351 Solgas�
 | Activo | INT (instalación), TNQ (tanque), MRE |
 | Base | CTL (Lima), CTN (Norte), CTS (Sur) |
 
-Ejemplos de forma (valores ficticios): `6XXXXXXX` + `MCP` + `INT` + `CTS` + `5XXXXXXX`, y `MXXXXXXX` + `CVL` + `TNQ` + `CTL` + `2026XXXX`. Si el alcance no tiene regla (OTS, IAS), el código se escribe a mano.
+Ejemplos de forma (valores ficticios): `6XXXXXXX` + `MCP` + `INT` + `CTS` + `5XXXXXXX`, y `TXXXXXXX` + `CVL` + `TNQ` + `CTL` + `2026XXXX`.
 
 > Por confirmar: la diferencia entre MCP y MCE, entre RCT y RCI, y qué significa MRE.
 

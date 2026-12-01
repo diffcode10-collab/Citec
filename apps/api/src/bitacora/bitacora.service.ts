@@ -43,6 +43,22 @@ export class BitacoraService {
     });
   }
 
+  /** Registra varios cambios en una sola escritura (por ejemplo, los de una importación). */
+  async registrarVarios(entradas: EntradaBitacora[], tx?: Tx): Promise<void> {
+    if (entradas.length === 0) return;
+    await (tx ?? this.prisma).bitacora.createMany({
+      data: entradas.map((entrada) => ({
+        entidad: entrada.entidad,
+        entidadId: String(entrada.entidadId),
+        accion: entrada.accion,
+        antes: aJson(entrada.antes),
+        despues: aJson(entrada.despues),
+        motivo: entrada.motivo ?? null,
+        usuarioId: entrada.usuarioId ?? null,
+      })),
+    });
+  }
+
   async listar(filtro: {
     entidad?: string;
     entidadId?: string;

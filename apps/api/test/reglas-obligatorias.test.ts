@@ -89,7 +89,7 @@ describe('Reglas obligatorias R1–R5 (flujo completo)', () => {
 
     // El analista registra el servicio y lo programa en el pasado reciente.
     const creado = await post('/servicios', analista, {
-      ot: '70000001',
+      codigoActa: unico('ACTA'),
       instalacionId: instalacion.id,
       actividadId: actividad.id,
       fechaLimite: '2027-12-31',
