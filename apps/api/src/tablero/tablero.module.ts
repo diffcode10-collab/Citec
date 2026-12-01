@@ -9,13 +9,16 @@ import {
 } from '@nestjs/common';
 import {
   enTarjeta,
+  ESTADOS_DIA_VIGENTES,
   ESTADOS_SERVICIO,
   type EstadoServicio,
   esMes,
   mesDe,
   mesesHasta,
+  resumirHoras,
   resumirProduccion,
   resumirTarjetas,
+  type ServicioHoras,
   type ServicioProduccion,
   TARJETAS_PANEL,
   type TarjetaPanel,
@@ -70,6 +73,37 @@ const seleccionPanel = {
 type FilaPanel = Omit<Prisma.ServicioGetPayload<{ select: typeof seleccionPanel }>, 'dias'> & {
   diasPendientes?: Date[];
 };
+
+/**
+ * Horas trabajadas (REQ-047): los días del plan vigente con sus horas estimadas y ejecutadas, y
+ * las horas-hombre registradas en ellos (REQ-058).
+ */
+const seleccionHoras = {
+  estado: true,
+  actividad: { select: { id: true, codigo: true, nombre: true } },
+  dias: {
+    where: { estado: { in: [...ESTADOS_DIA_VIGENTES] }, anuladoEn: null },
+    select: {
+      estado: true,
+      horasEstimadas: true,
+      horasEjecutadas: true,
+      gastos: { where: { tipo: 'HORAS_HOMBRE', anuladoEn: null }, select: { cantidad: true } },
+    },
+  },
+} as const satisfies Prisma.ServicioSelect;
+
+function aHoras(fila: Prisma.ServicioGetPayload<{ select: typeof seleccionHoras }>): ServicioHoras {
+  return {
+    estado: fila.estado,
+    actividad: fila.actividad,
+    dias: fila.dias.map((d) => ({
+      estado: d.estado,
+      horasEstimadas: d.horasEstimadas?.toString() ?? null,
+      horasEjecutadas: d.horasEjecutadas?.toString() ?? null,
+    })),
+    horasHombre: fila.dias.flatMap((d) => d.gastos.map((g) => g.cantidad.toString())),
+  };
+}
 
 /** Servicio de la lista de una tarjeta (REQ-043). */
 const seleccionLista = {
@@ -140,6 +174,8 @@ export class TableroService {
    *   acumulado y Ejecutados hoy son del día (Lima) y no dependen del mes.
    * - `porEstado` y `produccion` (REQ-044 y REQ-045): del mes, o de todos los meses sin él.
    * - `tendencia` (REQ-046): los 6 meses que terminan en el mes elegido (o en el actual).
+   * - `horas` (REQ-047): horas ejecutadas, estimadas y horas-hombre de los servicios del período,
+   *   y por actividad principal el promedio real frente al estimado por servicio.
    * - `lotes`: los lotes con servicios visibles para el usuario, para el selector.
    */
   async resumen(filtro: FiltroTablero, usuario: UsuarioSesion) {
@@ -182,6 +218,12 @@ export class TableroService {
       total: resumirProduccion(produccionDelPeriodo),
     };
 
+    // Horas trabajadas del período (REQ-047), con el registro diario de cada servicio.
+    const filasHoras = await this.prisma.servicio.findMany({
+      where: { id: { in: delPeriodo.map((fila) => fila.id) } },
+      select: seleccionHoras,
+    });
+
     // Tendencia: los últimos meses hasta el elegido (o el actual), con el mismo lote y base.
     const meses = mesesHasta(mes ?? mesDe(hoy), MESES_TENDENCIA);
 
@@ -197,6 +239,7 @@ export class TableroService {
       abiertosSinFechaLimite,
       produccion,
       tendencia: tendenciaMensual(servicios.map(aProduccion), meses),
+      horas: resumirHoras(filasHoras.map(aHoras)),
       toleranciaPorcentaje: tolerancia.toString(),
     };
   }

@@ -83,18 +83,23 @@ describe('Tablero de inicio (REQ-042 a REQ-046)', () => {
     culminadoEn?: Date | null;
     montoPreliminar?: string;
     montoFinal?: string;
+    actividadId?: number;
   }) {
     const instalacion = await prisma.instalacion.create({
       data: { numero: unico('INS'), razonSocial: 'Cliente ficticio', baseId: opciones.baseId },
     });
-    const actividad = await prisma.actividadPrincipal.create({
-      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Actividad' },
-    });
+    const actividadId =
+      opciones.actividadId ??
+      (
+        await prisma.actividadPrincipal.create({
+          data: { codigo: unico('ACT').toUpperCase(), nombre: 'Actividad' },
+        })
+      ).id;
     return prisma.servicio.create({
       data: {
         instalacionId: instalacion.id,
         baseId: opciones.baseId,
-        actividadId: actividad.id,
+        actividadId,
         loteId: opciones.loteId ?? null,
         codigoActa: unico('ACTA'),
         estado: opciones.estado ?? 'PENDIENTE',
@@ -106,6 +111,47 @@ describe('Tablero de inicio (REQ-042 a REQ-046)', () => {
         culminadoEn: opciones.culminadoEn ?? null,
       },
     });
+  }
+
+  /** Días del servicio (REQ-057) con sus horas y, si se indican, horas-hombre (REQ-058). */
+  async function crearDias(
+    servicioId: number,
+    dias: Array<{
+      estado?: 'PROGRAMADO' | 'EN_CURSO' | 'EJECUTADO' | 'REPROGRAMADO' | 'ANULADO';
+      estimadas: string;
+      ejecutadas?: string;
+      horasHombre?: Array<{ horas: string; anulado?: boolean }>;
+    }>,
+  ) {
+    for (const [i, datos] of dias.entries()) {
+      const dia = await prisma.servicioDia.create({
+        data: {
+          servicioId,
+          numero: i + 1,
+          fecha: diaRelativo(-10 + i),
+          horaInicio: '08:00',
+          horaFin: '16:00',
+          horasEstimadas: datos.estimadas,
+          estado: datos.estado ?? 'EJECUTADO',
+          horasEjecutadas: datos.ejecutadas ?? null,
+          anuladoEn: datos.estado === 'ANULADO' ? new Date() : null,
+        },
+      });
+      for (const gasto of datos.horasHombre ?? []) {
+        await prisma.gastoDia.create({
+          data: {
+            servicioDiaId: dia.id,
+            tipo: 'HORAS_HOMBRE',
+            seccion: 'MANO_OBRA',
+            descripcion: 'Técnico ficticio',
+            unidad: 'h',
+            cantidad: gasto.horas,
+            costoUnitario: '10',
+            anuladoEn: gasto.anulado ? new Date() : null,
+          },
+        });
+      }
+    }
   }
 
   it('cuenta las cinco tarjetas del día y su lista trae los mismos servicios', async () => {
@@ -380,6 +426,144 @@ describe('Tablero de inicio (REQ-042 a REQ-046)', () => {
     await request(app.getHttpServer())
       .get(`/api/tablero/tarjetas/VENCIDOS?baseId=${bases.CTS}`)
       .set(analistaLima.auth)
+      .expect(403);
+  });
+
+  it('resume las horas trabajadas por actividad con el lote, el mes y la base (REQ-047)', async () => {
+    const gerencia = await crearUsuarioConToken(app, prisma, 'GERENCIA');
+    const base = await crearBase('Horas prueba');
+    const otraBase = await crearBase('Horas otra base');
+    const lote = await crearLote();
+    const mes = mesDe(hoyEnLima());
+    const anterior = sumarMeses(mes, -1);
+    const enMes = aFecha(`${mes}-01`);
+    const actividad = (nombre: string) =>
+      prisma.actividadPrincipal.create({ data: { codigo: unico('ACT').toUpperCase(), nombre } });
+    const mantenimiento = await actividad('Mantenimiento ficticio');
+    const pintado = await actividad('Pintado ficticio');
+    const servicioDe = (actividadId: number, datos: Partial<Parameters<typeof crearServicio>[0]>) =>
+      crearServicio({
+        baseId: base.id,
+        loteId: lote.id,
+        estado: 'EJECUTADO',
+        fechaAsignacion: enMes,
+        actividadId,
+        ...datos,
+      });
+
+    // Mantenimiento: dos servicios terminados (8 → 10 h y 8 + 8 → 6 + 8 h) y uno a medias.
+    const terminado = await servicioDe(mantenimiento.id, {});
+    await crearDias(terminado.id, [
+      {
+        estimadas: '8',
+        ejecutadas: '10',
+        horasHombre: [{ horas: '10' }, { horas: '10' }, { horas: '4', anulado: true }],
+      },
+      // El día reprogramado y el anulado quedan como historial: no suman.
+      { estado: 'REPROGRAMADO', estimadas: '8' },
+      { estado: 'ANULADO', estimadas: '8', ejecutadas: '3' },
+    ]);
+    const deDosDias = await servicioDe(mantenimiento.id, {});
+    await crearDias(deDosDias.id, [
+      { estimadas: '8', ejecutadas: '6' },
+      { estimadas: '8', ejecutadas: '8' },
+    ]);
+    const aMedias = await servicioDe(mantenimiento.id, { estado: 'PROGRAMADO' });
+    await crearDias(aMedias.id, [
+      { estimadas: '4', ejecutadas: '5' },
+      { estado: 'PROGRAMADO', estimadas: '4' },
+    ]);
+    // Sin días: no suma.
+    await servicioDe(mantenimiento.id, { estado: 'PENDIENTE' });
+    // Pintado: uno del mes; uno de un mes anterior, uno sin lote y uno de otra base.
+    const pintadoDelMes = await servicioDe(pintado.id, {});
+    await crearDias(pintadoDelMes.id, [{ estimadas: '10', ejecutadas: '12' }]);
+    const pintadoAnterior = await servicioDe(pintado.id, {
+      fechaAsignacion: aFecha(`${anterior}-15`),
+    });
+    await crearDias(pintadoAnterior.id, [{ estimadas: '10', ejecutadas: '20' }]);
+    const sinLote = await servicioDe(pintado.id, { loteId: null });
+    await crearDias(sinLote.id, [{ estimadas: '1', ejecutadas: '1' }]);
+    const deOtraBase = await servicioDe(pintado.id, { baseId: otraBase.id });
+    await crearDias(deOtraBase.id, [{ estimadas: '2', ejecutadas: '2' }]);
+
+    const consultar = async (query: string) =>
+      (
+        await request(app.getHttpServer())
+          .get(`/api/tablero?${query}`)
+          .set(gerencia.auth)
+          .expect(200)
+      ).body.horas;
+
+    const delMes = await consultar(`baseId=${base.id}&loteId=${lote.id}&mes=${mes}`);
+    expect(delMes).toEqual({
+      horasEjecutadas: '41.00', // 10 + 6 + 8 + 5 + 12
+      horasEstimadas: '42.00', // 8 + 16 + 8 + 10: plan vigente, con el día aún programado
+      horasHombre: '20.00',
+      serviciosConHoras: 4,
+      porActividad: [
+        {
+          actividad: {
+            id: mantenimiento.id,
+            codigo: mantenimiento.codigo,
+            nombre: 'Mantenimiento ficticio',
+          },
+          servicios: 3,
+          horasEjecutadas: '29.00',
+          horasEstimadas: '32.00',
+          horasHombre: '20.00',
+          comparables: 2, // el servicio a medias no entra al promedio
+          promedioEstimadas: '12.00',
+          promedioEjecutadas: '12.00',
+          desviacionPorcentaje: '0.00',
+        },
+        {
+          actividad: { id: pintado.id, codigo: pintado.codigo, nombre: 'Pintado ficticio' },
+          servicios: 1,
+          horasEjecutadas: '12.00',
+          horasEstimadas: '10.00',
+          horasHombre: '0.00',
+          comparables: 1,
+          promedioEstimadas: '10.00',
+          promedioEjecutadas: '12.00',
+          desviacionPorcentaje: '20.00',
+        },
+      ],
+    });
+
+    // Todos los meses: entra el pintado del mes anterior.
+    const todosLosMeses = await consultar(`baseId=${base.id}&loteId=${lote.id}`);
+    expect(todosLosMeses.horasEjecutadas).toBe('61.00');
+    expect(
+      todosLosMeses.porActividad.find(
+        (a: { actividad: { id: number } }) => a.actividad.id === pintado.id,
+      ),
+    ).toMatchObject({ comparables: 2, promedioEstimadas: '10.00', promedioEjecutadas: '16.00' });
+
+    // Todos los lotes: entra el registrado a mano. Todas las bases: entra la otra base.
+    expect((await consultar(`baseId=${base.id}&mes=${mes}`)).horasEjecutadas).toBe('42.00');
+    const delLote = await consultar(`loteId=${lote.id}&mes=${mes}`);
+    expect(delLote.horasEjecutadas).toBe('43.00');
+  });
+
+  it('las horas respetan las bases del usuario y el SOMA no ve el panel (REQ-047)', async () => {
+    const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
+    const soma = await crearUsuarioConToken(app, prisma, 'SOMA', [bases.CTL]);
+    const lote = await crearLote();
+    const enLima = await crearServicio({ baseId: bases.CTL, loteId: lote.id, estado: 'EJECUTADO' });
+    await crearDias(enLima.id, [{ estimadas: '8', ejecutadas: '7' }]);
+    const enSur = await crearServicio({ baseId: bases.CTS, loteId: lote.id, estado: 'EJECUTADO' });
+    await crearDias(enSur.id, [{ estimadas: '8', ejecutadas: '30' }]);
+
+    const propio = await request(app.getHttpServer())
+      .get(`/api/tablero?loteId=${lote.id}`)
+      .set(analistaLima.auth)
+      .expect(200);
+    expect(propio.body.horas).toMatchObject({ horasEjecutadas: '7.00', serviciosConHoras: 1 });
+
+    await request(app.getHttpServer())
+      .get(`/api/tablero?loteId=${lote.id}`)
+      .set(soma.auth)
       .expect(403);
   });
 });
