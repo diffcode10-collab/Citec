@@ -87,5 +87,4 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 - El costo de un perfil de mano de obra no tiene historial de vigencias (lo ya valorizado conserva su costo porque la línea lo congela).
 
 - El trabajo entró a `dev` sin una rama por requerimiento. Los commits llevan su código `REQ-…`; los PR por tarea se ordenan al cerrar, como se acordó.
-- `.github/workflows/deploy-comun.yml` repite los pasos de `ci.yml`: hay que mantenerlos iguales.
 - El paquete JS de la web pesa unos 650 kB (sin división por ruta todavía).
