@@ -239,7 +239,7 @@ function DialogoRegistro({
         <DialogHeader>
           <DialogTitle>{culminar ? 'Registrar culminación' : 'Registrar inicio'}</DialogTitle>
           <DialogDescription>
-            OT {servicio.ot}.{' '}
+            Acta {servicio.codigoActa}.{' '}
             {culminar
               ? 'El servicio pasa a «Ejecutado» y empieza el plazo para cerrar la valorización final.'
               : 'Registra cuándo empezó la ejecución en campo.'}

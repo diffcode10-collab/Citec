@@ -10,7 +10,6 @@ import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
 // Valores ficticios.
 const SERVICIO = {
   id: 10,
-  ot: '50000001',
   baseId: 1,
   codigoActa: '60000001-MPV-INT-CTL-50000001',
   estado: 'EJECUTADO',

@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { MENSAJE_R1, tienePreliminar } from '../ejecucion/ejecucion.service.js';
@@ -25,7 +26,6 @@ const catalogo = { select: { id: true, codigo: true, nombre: true } } as const;
 
 const seleccionLista = {
   id: true,
-  ot: true,
   baseId: true,
   codigoActa: true,
   estado: true,
@@ -74,18 +74,9 @@ const seleccionDetalle = {
 /** Estados en los que el servicio ya no admite cambios de programación. */
 const ESTADOS_CERRADOS: EstadoServicio[] = [EstadoServicio.EJECUTADO, EstadoServicio.CANCELADO];
 
-/** Arma el código de acta: referencia + código de servicio + activo + base + OT. */
-export function construirCodigoActa(partes: {
-  referencia: string;
-  codigoServicio?: string | null;
-  activo?: string | null;
-  base: string;
-  ot: string;
-}): string {
-  return [partes.referencia, partes.codigoServicio, partes.activo, partes.base, partes.ot]
-    .filter((p): p is string => Boolean(p))
-    .join('-')
-    .slice(0, 80);
+/** Mensaje del 409 cuando el código de acta ya pertenece a otro servicio. */
+export function mensajeActaRepetida(codigoActa: string): string {
+  return `Ya existe un servicio con el código de acta ${codigoActa}`;
 }
 
 @Injectable()
@@ -101,13 +92,7 @@ export class ServiciosService {
     return this.prisma.$transaction(async (tx) => {
       const instalacion = await tx.instalacion.findUnique({
         where: { id: datos.instalacionId },
-        select: {
-          id: true,
-          baseId: true,
-          numero: true,
-          activo: true,
-          base: { select: { codigo: true } },
-        },
+        select: { id: true, baseId: true, activo: true },
       });
       if (!instalacion) throw new BadRequestException('La instalación indicada no existe');
       if (!instalacion.activo) {
@@ -115,7 +100,9 @@ export class ServiciosService {
           'La instalación está inactiva: actívala antes de registrar servicios',
         );
       }
-      exigirBase(autor, instalacion.baseId);
+      const acta = leerCodigoActa(datos.codigoActa);
+      const baseId = await this.baseDelServicio(tx, datos.baseId, acta?.base, instalacion.baseId);
+      exigirBase(autor, baseId);
 
       const actividad = await tx.actividadPrincipal.findUnique({
         where: { id: datos.actividadId },
@@ -131,27 +118,44 @@ export class ServiciosService {
         throw new BadRequestException('La actividad indicada no existe o está inactiva');
       }
 
-      let tanque: { id: number; serie: string } | null = null;
+      let tanqueId: number | null = null;
       if (datos.tanqueId != null) {
         const encontrado = await tx.tanque.findUnique({
           where: { id: datos.tanqueId },
-          select: { id: true, serie: true, instalacionId: true },
+          select: { id: true, instalacionId: true },
         });
         if (!encontrado || encontrado.instalacionId !== instalacion.id) {
           throw new BadRequestException('El tanque indicado no pertenece a la instalación');
         }
-        tanque = { id: encontrado.id, serie: encontrado.serie };
-      } else if (actividad.usaSerieTanque) {
-        throw new BadRequestException(
-          'Esta actividad usa la serie del tanque en el código de acta: indica el tanque',
-        );
+        tanqueId = encontrado.id;
+      } else if (acta) {
+        // Si el identificador del acta es la serie de un tanque de la instalación, se toma ese.
+        const tanques = await tx.tanque.findMany({
+          where: { instalacionId: instalacion.id, activo: true },
+          select: { id: true, serie: true },
+        });
+        tanqueId = tanquePorIdentificador(acta.identificador, tanques)?.id ?? null;
+      }
+      if (tanqueId == null && actividad.usaSerieTanque) {
+        throw new BadRequestException('Esta actividad se hace sobre un tanque: indica el tanque');
       }
 
-      const codigoServicioId = datos.codigoServicioId ?? actividad.codigoServicioId;
-      const activoActaId = datos.activoActaId ?? actividad.activoActaId;
-      const [codServ, actActa] = await Promise.all([
-        this.codigoCatalogo(tx, codigoServicioId, 'CODIGO_SERVICIO'),
-        this.codigoCatalogo(tx, activoActaId, 'ACTIVO_ACTA'),
+      // Código de servicio y activo: los indicados, los que se leen del acta o los de la actividad.
+      const [codigoServicioId, activoActaId] = await Promise.all([
+        this.itemCatalogo(
+          tx,
+          'CODIGO_SERVICIO',
+          datos.codigoServicioId,
+          acta?.codigoServicio,
+          actividad.codigoServicioId,
+        ),
+        this.itemCatalogo(
+          tx,
+          'ACTIVO_ACTA',
+          datos.activoActaId,
+          acta?.activo,
+          actividad.activoActaId,
+        ),
       ]);
       if (datos.condicionHorariaId != null) {
         const condicion = await tx.condicionHoraria.findFirst({
@@ -162,36 +166,17 @@ export class ServiciosService {
         }
       }
 
-      const repetido = await tx.servicio.findUnique({
-        where: { ot_instalacionId: { ot: datos.ot, instalacionId: instalacion.id } },
-        select: { id: true },
-      });
-      if (repetido) {
-        throw new ConflictException(
-          `Ya existe un servicio con la OT ${datos.ot} para esta instalación`,
-        );
-      }
-
-      const codigoActa =
-        datos.codigoActa ??
-        construirCodigoActa({
-          referencia: actividad.usaSerieTanque && tanque ? tanque.serie : instalacion.numero,
-          codigoServicio: codServ,
-          activo: actActa,
-          base: instalacion.base.codigo,
-          ot: datos.ot,
-        });
+      await this.exigirActaLibre(tx, datos.codigoActa);
 
       const creado = await tx.servicio.create({
         data: {
-          ot: datos.ot,
           instalacionId: instalacion.id,
-          baseId: instalacion.baseId,
+          baseId,
           actividadId: actividad.id,
-          tanqueId: tanque?.id ?? null,
-          codigoServicioId: codigoServicioId ?? null,
-          activoActaId: activoActaId ?? null,
-          codigoActa,
+          tanqueId,
+          codigoServicioId,
+          activoActaId,
+          codigoActa: datos.codigoActa,
           fechaAsignacion: datos.fechaAsignacion ?? hoy(),
           fechaLimite: datos.fechaLimite,
           condicionHorariaId: datos.condicionHorariaId ?? null,
@@ -233,6 +218,9 @@ export class ServiciosService {
       if (!antes) throw new NotFoundException('No se encontró el servicio');
       exigirBase(autor, antes.baseId);
       if (antes.anuladoEn) throw new ConflictException('El servicio está anulado');
+      if (datos.codigoActa !== undefined && datos.codigoActa !== antes.codigoActa) {
+        await this.exigirActaLibre(tx, datos.codigoActa);
+      }
       if (datos.condicionHorariaId != null) {
         const condicion = await tx.condicionHoraria.findFirst({
           where: { id: datos.condicionHorariaId, activo: true },
@@ -440,7 +428,7 @@ export class ServiciosService {
         filtro.q
           ? {
               OR: [
-                { ot: { contains: filtro.q } },
+                { codigoActa: { contains: filtro.q, mode: 'insensitive' } },
                 { instalacion: { numero: { contains: filtro.q, mode: 'insensitive' } } },
               ],
             }
@@ -533,19 +521,65 @@ export class ServiciosService {
     }
   }
 
-  private async codigoCatalogo(
+  /** El código de acta es único: si ya lo tiene otro servicio (incluso anulado), 409. */
+  private async exigirActaLibre(tx: Tx, codigoActa: string) {
+    const repetido = await tx.servicio.findUnique({
+      where: { codigoActa },
+      select: { id: true },
+    });
+    if (repetido) throw new ConflictException(mensajeActaRepetida(codigoActa));
+  }
+
+  /**
+   * Base del servicio: la indicada por el usuario (que confirma la sugerida), la que se lee del
+   * código de acta o, si el código no se puede leer, la de la instalación.
+   */
+  private async baseDelServicio(
     tx: Tx,
-    itemId: number | null | undefined,
-    tipo: TipoCatalogo,
-  ): Promise<string | null> {
-    if (itemId == null) return null;
-    const item = await tx.catalogoItem.findFirst({ where: { id: itemId, tipo, activo: true } });
-    if (!item) {
-      throw new BadRequestException(
-        `El valor indicado no existe en el catálogo ${tipo} o está inactivo`,
-      );
+    baseId: number | undefined,
+    codigoLeido: string | undefined,
+    baseInstalacion: number,
+  ): Promise<number> {
+    if (baseId != null) {
+      const base = await tx.base.findFirst({ where: { id: baseId, activo: true } });
+      if (!base) throw new BadRequestException('La base indicada no existe o está inactiva');
+      return base.id;
     }
-    return item.codigo;
+    if (codigoLeido) {
+      const base = await tx.base.findFirst({ where: { codigo: codigoLeido, activo: true } });
+      if (base) return base.id;
+    }
+    return baseInstalacion;
+  }
+
+  /**
+   * Ítem del catálogo para el servicio: el indicado (debe existir y estar activo), el que
+   * coincide con el código leído del acta o el sugerido por la actividad.
+   */
+  private async itemCatalogo(
+    tx: Tx,
+    tipo: TipoCatalogo,
+    indicado: number | null | undefined,
+    codigoLeido: string | undefined,
+    deLaActividad: number | null,
+  ): Promise<number | null> {
+    if (indicado != null) {
+      const item = await tx.catalogoItem.findFirst({ where: { id: indicado, tipo, activo: true } });
+      if (!item) {
+        throw new BadRequestException(
+          `El valor indicado no existe en el catálogo ${tipo} o está inactivo`,
+        );
+      }
+      return item.id;
+    }
+    if (codigoLeido) {
+      const item = await tx.catalogoItem.findFirst({
+        where: { tipo, codigo: codigoLeido, activo: true },
+        select: { id: true },
+      });
+      if (item) return item.id;
+    }
+    return deLaActividad;
   }
 
   private async registrarHistorial(

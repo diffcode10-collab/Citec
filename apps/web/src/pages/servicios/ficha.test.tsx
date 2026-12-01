@@ -10,7 +10,6 @@ import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
 // Valores ficticios.
 const SERVICIO = {
   id: 10,
-  ot: '50000001',
   baseId: 1,
   codigoActa: '60000001-MPV-INT-CTL-50000001',
   estado: 'REPROGRAMADO',
@@ -133,7 +132,9 @@ describe('Ficha del servicio', () => {
   it('muestra la cabecera y el historial con motivo, usuario y la fecha anterior', async () => {
     abrir();
 
-    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Reprogramado', { selector: 'span[data-estado]' })).toBeInTheDocument();
 
     const historial = within(screen.getByRole('region', { name: 'Historial' }));
@@ -175,10 +176,8 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
-    const dialogo = within(
-      await screen.findByRole('dialog', { name: 'Editar servicio · OT 50000001' }),
-    );
-    // La OT y la instalación se muestran fijas, no como campos.
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    // La instalación se muestra fija y la OT ya no existe.
     expect(dialogo.queryByLabelText('OT')).not.toBeInTheDocument();
     expect(dialogo.getByLabelText('Código de acta')).toHaveValue('60000001-MPV-INT-CTL-50000001');
     const ingeniero = dialogo.getByLabelText('Ingeniero de Solgas');
@@ -201,7 +200,9 @@ describe('Ficha del servicio', () => {
   it('oculta las acciones de escritura a un rol sin permiso de operación', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'ALMACEN' });
 
-    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reprogramar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
@@ -222,7 +223,9 @@ describe('Ficha del servicio', () => {
     abrir();
     const usuario = userEvent.setup();
 
-    expect(await screen.findByRole('heading', { name: 'OT 50000001' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
     await usuario.click(screen.getByRole('button', { name: 'Quitar programación' }));
     const dialogo = within(await screen.findByRole('dialog', { name: 'Quitar programación' }));

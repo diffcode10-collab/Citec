@@ -68,11 +68,10 @@ describe('Tablero de inicio (indicadores del día)', () => {
     });
     return prisma.servicio.create({
       data: {
-        ot: '90000001',
         instalacionId: instalacion.id,
         baseId: opciones.baseId,
         actividadId: actividad.id,
-        codigoActa: 'ACTA',
+        codigoActa: unico('ACTA'),
         estado: opciones.estado ?? 'PENDIENTE',
         fechaAsignacion: opciones.fechaAsignacion ?? diaRelativo(-30),
         montoPreliminar: opciones.montoPreliminar ?? null,

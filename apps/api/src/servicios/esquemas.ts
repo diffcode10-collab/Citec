@@ -1,3 +1,4 @@
+import { errorCodigoActa, normalizarCodigoActa } from '@citec/shared';
 import { z } from 'zod';
 import { EstadoHomologacion, EstadoServicio } from '../generated/prisma/enums.js';
 
@@ -28,23 +29,30 @@ const fecha = z
   }, 'La fecha no existe')
   .transform((v) => new Date(`${v}T00:00:00.000Z`));
 
-/** La OT de Solgas tiene exactamente 8 dígitos. */
-const ot = z
-  .string('Indica la OT')
-  .trim()
-  .regex(/^\d{8}$/, 'La OT debe tener exactamente 8 dígitos');
+/**
+ * Código de acta asignado por Solgas: llega tal cual y solo se normaliza (extremos y mayúsculas).
+ * El formato no se exige; solo que no esté vacío, sin espacios y con 80 caracteres como máximo.
+ */
+const codigoActa = z
+  .string('Indica el código de acta')
+  .transform(normalizarCodigoActa)
+  .superRefine((valor, ctx) => {
+    const error = errorCodigoActa(valor);
+    if (error) ctx.addIssue({ code: 'custom', message: error });
+  });
 
 const estadoHomologacion = z.enum(EstadoHomologacion, 'Estado de homologación no válido');
 
 export const crearServicio = z.object({
-  ot,
+  codigoActa,
   instalacionId: id,
+  /** Base del servicio. Si no se indica, se lee del código de acta o se usa la de la instalación. */
+  baseId: id.optional(),
   actividadId: id,
   tanqueId: id.nullish(),
+  /** Si no se indican, se leen del código de acta o se usan los de la actividad. */
   codigoServicioId: id.nullish(),
   activoActaId: id.nullish(),
-  /** Si no se indica, se arma con los catálogos (admite edición manual). */
-  codigoActa: z.string().trim().max(80).optional(),
   fechaAsignacion: fecha.optional(),
   fechaLimite: fecha,
   condicionHorariaId: id.nullish(),
@@ -58,7 +66,7 @@ export type CrearServicio = z.infer<typeof crearServicio>;
 
 export const editarServicio = z.object({
   fechaLimite: fecha.optional(),
-  codigoActa: z.string().trim().min(1, 'Indica el código de acta').max(80).optional(),
+  codigoActa: codigoActa.optional(),
   condicionHorariaId: id.nullish(),
   ingenieroSolgas: textoOpcional(120),
   requiereHomologacion: z.boolean().optional(),
@@ -102,7 +110,7 @@ export const filtroBolsa = z.object({
   /** Solo los servicios listos para programar (pendientes y sin cuadrilla). */
   listos: booleanoConsulta,
   incluirAnulados: booleanoConsulta,
-  /** Busca por OT o número de instalación. */
+  /** Busca por código de acta o número de instalación. */
   q: z.string().trim().max(100).optional(),
   pagina: z.coerce.number().int().min(1).default(1),
   porPagina: z.coerce.number().int().min(1).max(200).default(25),

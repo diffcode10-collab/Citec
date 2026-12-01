@@ -40,7 +40,7 @@ export class DocumentosController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     const { ficha, archivo } = await this.documentos.pdfPrevalorizacion(versionId, usuario);
-    const nombre = `prevalorizacion-${ficha.numeroCotizacion ?? `OT${ficha.cabecera.ot}-v${ficha.numeroVersion}`}`;
+    const nombre = `prevalorizacion-${ficha.numeroCotizacion ?? `${ficha.cabecera.codigoActa}-v${ficha.numeroVersion}`}`;
     return descarga(archivo, TIPO_PDF, nombreArchivo(nombre, 'pdf'));
   }
 
@@ -51,7 +51,7 @@ export class DocumentosController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     const { ficha, archivo } = await this.documentos.excelPrevalorizacion(versionId, usuario);
-    const nombre = `prevalorizacion-${ficha.numeroCotizacion ?? `OT${ficha.cabecera.ot}-v${ficha.numeroVersion}`}`;
+    const nombre = `prevalorizacion-${ficha.numeroCotizacion ?? `${ficha.cabecera.codigoActa}-v${ficha.numeroVersion}`}`;
     return descarga(archivo, TIPO_XLSX, nombreArchivo(nombre, 'xlsx'));
   }
 

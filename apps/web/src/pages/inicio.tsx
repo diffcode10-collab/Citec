@@ -252,7 +252,7 @@ function PanelAlertas({
           {lista.map((alerta) => (
             <li key={alerta.id} className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="cifras text-sm font-medium">OT {alerta.ot}</span>
+                <span className="cifras text-sm font-medium break-all">{alerta.codigoActa}</span>
                 <EstadoBadge estado={alerta.estado} />
                 <span className="ml-auto">
                   <ChipSemaforo semaforo={alerta.semaforo} />

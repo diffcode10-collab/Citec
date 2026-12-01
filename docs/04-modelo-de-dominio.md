@@ -24,8 +24,8 @@ Partida (código Anexo 2, descripción, unidad, rango de capacidad, contractual 
 Material (familia: válvulas, tanques, mangueras, manómetros, accesorios…) ── PrecioVigencia
 TipoCambio (fecha, compra/venta, fuente oficial)
 
-Servicio  ⟵ unidad de control  (OT + N° instalación, único)
- ├─ código de acta, fecha asignación, fecha límite, inicio/fin (programado y real)
+Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
+ ├─ instalación, base (sugerida por el acta), tanque, fecha asignación, fecha límite, inicio/fin (programado y real)
  ├─ actividad, escenario, condición horaria (normal / nocturno / domingo-feriado)
  ├─ ingeniero Solgas, requiere homologación sí/no
  ├─ HistorialFechas (reprogramación / cancelación / reasignación + motivo + responsable)
@@ -68,7 +68,8 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 |---|---|
 | Solgas | Cliente de CITEC; asigna servicios bajo el Contrato N.° 351 (vigencia 01/08/2025–31/07/2028). |
 | ManttOne | Plataforma de Solgas donde se registran servicios. Sin integración en Fase 1. |
-| OT | Orden de trabajo del servicio. |
+| Código de acta | Código que Solgas asigna al servicio y lo identifica (único). Lo trae Solgas; el sistema no lo genera. Ver `03-reglas-de-negocio.md`. |
+| OT | Orden de trabajo de Solgas. No se usa en el sistema desde REQ-051 (28/11/2026). |
 | Actividad principal | Tipo de trabajo asignado por Solgas. |
 | Actividad secundaria / partida | Ítem del tarifario (Anexo 2 o no contractual) que compone el servicio. |
 | Escenario | Variante de alcance de una actividad (2–4 por actividad). |

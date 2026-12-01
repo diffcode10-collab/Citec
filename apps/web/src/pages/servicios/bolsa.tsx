@@ -59,9 +59,9 @@ interface PaginaBolsa {
 const TODAS = '__todas__';
 const TODOS = '__todos__';
 const POR_PAGINA = 25;
-const COLUMNAS = 10;
-/** Índices de las columnas que solo se muestran desde 1536 px (acta, base y reprogramaciones). */
-const COLUMNAS_SECUNDARIAS = new Set([1, 4, 7]);
+const COLUMNAS = 9;
+/** Índices de las columnas que solo se muestran desde 1536 px (base y reprogramaciones). */
+const COLUMNAS_SECUNDARIAS = new Set([3, 6]);
 
 // ───────────── Acciones por fila ─────────────
 
@@ -81,7 +81,7 @@ function AccionesFila({
   const ref: ServicioRef = {
     id: servicio.id,
     baseId: servicio.baseId,
-    ot: servicio.ot,
+    codigoActa: servicio.codigoActa,
     cuadrillaId: servicio.cuadrillaId,
     fechaProgramada: servicio.fechaProgramada,
   };
@@ -94,7 +94,7 @@ function AccionesFila({
         <Button
           variant="outline"
           size="sm"
-          aria-label={`Programar la OT ${servicio.ot}`}
+          aria-label={`Programar el servicio ${servicio.codigoActa}`}
           onClick={() => onAccion('programar', ref)}
         >
           <CalendarPlusIcon aria-hidden="true" />
@@ -103,7 +103,11 @@ function AccionesFila({
       ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" aria-label={`Acciones de la OT ${servicio.ot}`}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Acciones del servicio ${servicio.codigoActa}`}
+          >
             <MoreHorizontalIcon aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
@@ -227,7 +231,7 @@ export function PaginaBolsa() {
     <>
       <PageHeader
         titulo="Servicios"
-        descripcion="Bolsa de servicios: OT por instalación con su estado, fecha límite y acciones."
+        descripcion="Bolsa de servicios: cada código de acta con su instalación, estado, fecha límite y acciones."
         acciones={
           operar ? (
             <Button onClick={() => setNuevo(true)}>
@@ -252,7 +256,7 @@ export function PaginaBolsa() {
             type="search"
             value={q}
             onChange={(evento) => setQ(evento.target.value)}
-            placeholder="OT o N° de instalación"
+            placeholder="Código de acta o N.° de instalación"
             autoComplete="off"
             className="w-56"
           />
@@ -389,12 +393,9 @@ export function PaginaBolsa() {
               <caption className="sr-only">Bolsa de servicios</caption>
               <TableHeader className="bg-muted">
                 <TableRow className="hover:bg-transparent">
-                  {/* Bajo 1536 px, el código de acta, la base y las reprogramaciones se muestran
-                      dentro de otra celda (OT, instalación y estado) para que la tabla quepa. */}
-                  <TableHead className="h-9 px-3 text-xs font-semibold">OT</TableHead>
-                  <TableHead className="hidden h-9 px-3 text-xs font-semibold 2xl:table-cell">
-                    Código de acta
-                  </TableHead>
+                  {/* Bajo 1536 px, la base y las reprogramaciones se muestran dentro de otra
+                      celda (instalación y estado) para que la tabla quepa. */}
+                  <TableHead className="h-9 px-3 text-xs font-semibold">Código de acta</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Instalación</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Actividad</TableHead>
                   <TableHead className="hidden h-9 px-3 text-xs font-semibold 2xl:table-cell">
@@ -445,22 +446,15 @@ export function PaginaBolsa() {
                       key={servicio.id}
                       className={cn('hover:bg-accent/60', servicio.anuladoEn && 'opacity-60')}
                     >
-                      <TableCell className="px-3 align-top">
+                      <TableCell className="max-w-44 px-3 align-top whitespace-normal">
                         <Link
                           to="/servicios/$servicioId"
                           params={{ servicioId: String(servicio.id) }}
-                          className="cifras font-medium text-primary underline-offset-2 hover:underline focus-visible:underline"
-                          aria-label={`Ver ficha de la OT ${servicio.ot}`}
+                          className="cifras font-medium break-all text-primary underline-offset-2 hover:underline focus-visible:underline"
+                          aria-label={`Ver ficha del servicio ${servicio.codigoActa}`}
                         >
-                          {servicio.ot}
-                        </Link>
-                        <span className="cifras block max-w-36 text-xs whitespace-normal text-muted-foreground 2xl:hidden">
-                          <span className="sr-only">Código de acta: </span>
                           {servicio.codigoActa}
-                        </span>
-                      </TableCell>
-                      <TableCell className="cifras hidden px-3 align-top text-xs 2xl:table-cell">
-                        {servicio.codigoActa}
+                        </Link>
                       </TableCell>
                       <TableCell className="min-w-36 px-3 align-top whitespace-normal">
                         <span className="cifras font-medium">{servicio.instalacion.numero}</span>

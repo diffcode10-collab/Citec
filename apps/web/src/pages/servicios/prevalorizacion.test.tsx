@@ -9,7 +9,6 @@ import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
 
 const SERVICIO = {
   id: 10,
-  ot: '12345678',
   baseId: 1,
   codigoActa: 'ACTA-CTL-12345678',
   estado: 'PENDIENTE',
@@ -132,7 +131,7 @@ describe('Ficha de prevalorización', () => {
     });
 
     expect(
-      await screen.findByRole('heading', { name: 'Prevalorización · OT 12345678' }),
+      await screen.findByRole('heading', { name: 'Prevalorización · Acta ACTA-CTL-12345678' }),
     ).toBeInTheDocument();
     expect(await screen.findByText('Válvula de prueba')).toBeInTheDocument();
     expect(screen.getAllByText(/COT-CTL-2026-001/).length).toBeGreaterThan(0);

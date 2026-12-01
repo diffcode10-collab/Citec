@@ -25,7 +25,6 @@ export interface CamposEjecucion {
 /** Respuesta de `POST /servicios/:id/iniciar` y `/culminar`. */
 export interface ServicioEjecucion {
   id: number;
-  ot: string;
   baseId: number;
   estado: string;
   cuadrillaId: number | null;
@@ -109,8 +108,12 @@ export interface PartidaOpcion {
 /** Servicio que aporta a un material del requerimiento. */
 export interface ServicioRequerimiento {
   servicioId: number;
-  ot: string;
+  /** Código de acta de Solgas: identifica al servicio. */
+  codigoActa: string;
+  /** N.° de instalación. */
   instalacion: string;
+  /** Nombre de la instalación (razón social). */
+  razonSocial: string;
   base: string;
   /** `AAAA-MM-DD` o null. */
   fechaProgramada: string | null;

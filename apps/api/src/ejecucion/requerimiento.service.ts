@@ -8,8 +8,12 @@ import { ConsultaRequerimiento } from './esquemas.js';
 
 export interface ServicioRequerimiento {
   servicioId: number;
-  ot: string;
+  /** Código de acta de Solgas: identifica al servicio. */
+  codigoActa: string;
+  /** N.° de instalación. */
   instalacion: string;
+  /** Nombre de la instalación (razón social). */
+  razonSocial: string;
   base: string;
   fechaProgramada: string | null;
   versionNumero: number;
@@ -50,9 +54,9 @@ export class RequerimientoMaterialesService {
       orderBy: [{ fechaProgramada: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
-        ot: true,
+        codigoActa: true,
         fechaProgramada: true,
-        instalacion: { select: { numero: true } },
+        instalacion: { select: { numero: true, razonSocial: true } },
         base: { select: { codigo: true } },
         versiones: {
           where: { cerradoEn: { not: null } },
@@ -108,8 +112,9 @@ export class RequerimientoMaterialesService {
         } else {
           item.servicios.push({
             servicioId: servicio.id,
-            ot: servicio.ot,
+            codigoActa: servicio.codigoActa,
             instalacion: servicio.instalacion.numero,
+            razonSocial: servicio.instalacion.razonSocial,
             base: servicio.base.codigo,
             fechaProgramada: servicio.fechaProgramada ? aDia(servicio.fechaProgramada) : null,
             versionNumero: version.numero,
@@ -156,7 +161,7 @@ export class RequerimientoMaterialesService {
       'Material',
       'Unidad',
       'Cantidad total',
-      'Servicios (OT / instalación)',
+      'Servicios (código de acta · instalación)',
     ]).font = { bold: true };
     for (const item of resultado.items) {
       resumen.addRow([
@@ -164,11 +169,11 @@ export class RequerimientoMaterialesService {
         item.descripcion,
         item.unidad ?? '',
         numero(item.cantidadTotal),
-        item.servicios.map((s) => `${s.ot} / ${s.instalacion}`).join(', '),
+        item.servicios.map((s) => `${s.codigoActa} · ${s.razonSocial}`).join(', '),
       ]);
     }
     resumen.getColumn(4).numFmt = '#,##0.####';
-    [16, 50, 10, 16, 60].forEach((ancho, i) => (resumen.getColumn(i + 1).width = ancho));
+    [16, 50, 10, 16, 80].forEach((ancho, i) => (resumen.getColumn(i + 1).width = ancho));
     resumen.views = [{ state: 'frozen', ySplit: 4 }];
 
     const detalle = libro.addWorksheet('Detalle');
@@ -176,7 +181,8 @@ export class RequerimientoMaterialesService {
       'Código',
       'Material',
       'Unidad',
-      'OT',
+      'Código de acta',
+      'N.° instalación',
       'Instalación',
       'Base',
       'Fecha programada',
@@ -189,8 +195,9 @@ export class RequerimientoMaterialesService {
           item.codigo ?? '',
           item.descripcion,
           item.unidad ?? '',
-          s.ot,
+          s.codigoActa,
           s.instalacion,
+          s.razonSocial,
           s.base,
           s.fechaProgramada ?? '',
           s.versionNumero,
@@ -198,8 +205,8 @@ export class RequerimientoMaterialesService {
         ]);
       }
     }
-    detalle.getColumn(9).numFmt = '#,##0.####';
-    [16, 50, 10, 12, 16, 8, 16, 9, 12].forEach(
+    detalle.getColumn(10).numFmt = '#,##0.####';
+    [16, 50, 10, 30, 14, 40, 8, 16, 9, 12].forEach(
       (ancho, i) => (detalle.getColumn(i + 1).width = ancho),
     );
     detalle.views = [{ state: 'frozen', ySplit: 1 }];

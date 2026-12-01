@@ -141,7 +141,6 @@ export type EstadoHomologacion = 'PENDIENTE' | 'EN_TRAMITE' | 'APROBADA';
  */
 export interface ServicioAgenda {
   id: number;
-  ot: string;
   codigoActa: string;
   estado: EstadoServicio;
   /** ISO (Date serializado). */
@@ -303,7 +302,6 @@ export type SemaforoNivel = 'VENCIDO' | 'ALERTA' | 'NORMAL';
 /** Servicio abierto con su semáforo, tal como lo devuelve `GET /api/alertas`. */
 export interface Alerta {
   id: number;
-  ot: string;
   codigoActa: string;
   estado: EstadoServicio;
   /** ISO (Date serializado). */

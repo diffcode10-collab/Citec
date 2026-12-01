@@ -86,7 +86,7 @@ describe(
     });
 
     /** Servicio ficticio con condición horaria (+20 %), tanque y cuadrilla con líder. */
-    async function crearServicio(baseId: number, ot: string) {
+    async function crearServicio(baseId: number) {
       const condicion = await prisma.condicionHoraria.create({
         data: { codigo: unico('NOCHE').toUpperCase(), nombre: 'Nocturno', recargoPorcentaje: 20 },
       });
@@ -124,13 +124,12 @@ describe(
       });
       const servicio = await prisma.servicio.create({
         data: {
-          ot,
           instalacionId: instalacion.id,
           baseId,
           actividadId: actividad.id,
           tanqueId: tanque.id,
           condicionHorariaId: condicion.id,
-          codigoActa: 'ACTA-DEMO',
+          codigoActa: unico('ACTA').toUpperCase(),
           ingenieroSolgas: 'Ingeniero Demo',
           fechaAsignacion: new Date('2026-11-01T00:00:00.000Z'),
           fechaLimite: new Date('2026-12-31T00:00:00.000Z'),
@@ -140,7 +139,12 @@ describe(
           estadoHomologacion: 'EN_TRAMITE',
         },
       });
-      return { servicioId: servicio.id, cuadrillaId: cuadrilla.id, instalacion };
+      return {
+        servicioId: servicio.id,
+        cuadrillaId: cuadrilla.id,
+        instalacion,
+        codigoActa: servicio.codigoActa,
+      };
     }
 
     /**
@@ -149,9 +153,9 @@ describe(
      *   B.2 facilidad 52 · B.3 partida 2 × 10 = 20 · B.4 grúa 260 · B.5 otro no cobrable 0
      *   Total sin IGV 618 · IGV 111.24 · Total 729.24 · en soles (3.8) 2,771.11
      */
-    async function crearVersion(baseId = bases.CTL, ot = '61000001') {
+    async function crearVersion(baseId = bases.CTL) {
       const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
-      const datos = await crearServicio(baseId, ot);
+      const datos = await crearServicio(baseId);
       const partida = await prisma.partida.create({
         data: {
           codigo: unico('PT').toUpperCase(),
@@ -214,7 +218,7 @@ describe(
     }
 
     it('arma el HTML de la ficha con secciones, totales guardados y texto escapado', async () => {
-      const { versionId, coordinacion } = await crearVersion(bases.CTL, '61000001');
+      const { versionId, coordinacion, codigoActa } = await crearVersion(bases.CTL);
       const guardada = await request(app.getHttpServer())
         .get(`/api/valorizaciones/${versionId}`)
         .set(coordinacion.auth)
@@ -267,6 +271,9 @@ describe(
       }
       expect(html).not.toMatch(/<script/i);
       expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
+      // REQ-051: el servicio se identifica por el código de acta; la OT ya no aparece.
+      expect(html).toContain(`Acta ${codigoActa}`);
+      expect(html).not.toMatch(/\bOT\b/);
       expect(html).toContain('class="marca-agua">BORRADOR');
 
       // Cerrada (PRELIMINAR): sin marca de agua y con número de cotización.
@@ -283,7 +290,7 @@ describe(
     });
 
     it('genera el PDF y el Excel de la prevalorización con los totales de la versión', async () => {
-      const { versionId, coordinacion } = await crearVersion(bases.CTL, '61000002');
+      const { versionId, coordinacion } = await crearVersion(bases.CTL);
 
       const pdf = await request(app.getHttpServer())
         .get(`/api/valorizaciones/${versionId}/pdf`)
@@ -312,7 +319,7 @@ describe(
     });
 
     it('niega el PDF y el Excel a un analista de otra base (403)', async () => {
-      const { versionId } = await crearVersion(bases.CTS, '61000003');
+      const { versionId } = await crearVersion(bases.CTS);
       const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
       await request(app.getHttpServer())
         .get(`/api/valorizaciones/${versionId}/pdf`)
@@ -327,7 +334,7 @@ describe(
 
     it('genera los formatos semanal (FO-OP-07) y diario (FO-OP-08) de la programación', async () => {
       const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
-      const { servicioId, cuadrillaId, instalacion } = await crearServicio(bases.CTN, '61000004');
+      const { servicioId, cuadrillaId, instalacion } = await crearServicio(bases.CTN);
       // Lunes 07/12/2026, 09:30.
       await prisma.servicio.update({
         where: { id: servicioId },
@@ -376,7 +383,6 @@ describe(
       // Contenido de las plantillas (con datos de la misma forma que usa el servicio).
       const servicioFormato = {
         id: servicioId,
-        ot: '61000004',
         fecha: new Date('2026-12-07T00:00:00.000Z'),
         hora: '09:30',
         prioridad: 1,
@@ -417,7 +423,8 @@ describe(
       expect(htmlSem).toContain('FO-OP-07');
       expect(htmlSem).toContain('Lunes 07/12');
       expect(htmlSem).toContain('Sábado 12/12');
-      expect(htmlSem).toContain('OT 61000004');
+      expect(htmlSem).toContain('ACTA-DEMO');
+      expect(htmlSem).not.toMatch(/\bOT\b/);
       expect(htmlSem).not.toMatch(/<script/i);
 
       const htmlDia = htmlDiaria({
@@ -439,6 +446,8 @@ describe(
       }
       expect(htmlDia).not.toMatch(/<script/i);
       expect(htmlDia).toContain('Llevar EPP &lt;script&gt;');
+      expect(htmlDia).toContain('ACTA-DEMO');
+      expect(htmlDia).not.toMatch(/\bOT\b/);
     });
   },
 );

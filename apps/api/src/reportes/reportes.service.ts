@@ -93,7 +93,6 @@ export class ReportesService {
         ],
       },
       select: {
-        ot: true,
         codigoActa: true,
         estado: true,
         fechaAsignacion: true,
@@ -118,13 +117,12 @@ export class ReportesService {
     });
     type Fila = (typeof filas)[number];
     const columnas: Columna<Fila>[] = [
-      { titulo: 'OT', tipo: 'texto', valor: (f) => f.ot },
+      { titulo: 'Código de acta', tipo: 'texto', valor: (f) => f.codigoActa },
       { titulo: 'N.° instalación', tipo: 'texto', valor: (f) => f.instalacion.numero },
       { titulo: 'Razón social', tipo: 'texto', valor: (f) => f.instalacion.razonSocial },
       { titulo: 'Distrito', tipo: 'texto', valor: (f) => f.instalacion.distrito },
       { titulo: 'Base', tipo: 'texto', valor: (f) => f.base.codigo },
       { titulo: 'Actividad principal', tipo: 'texto', valor: (f) => f.actividad.nombre },
-      { titulo: 'Código de acta', tipo: 'texto', valor: (f) => f.codigoActa },
       { titulo: 'Estado', tipo: 'texto', valor: (f) => f.estado },
       { titulo: 'Fecha de asignación', tipo: 'fecha', valor: (f) => f.fechaAsignacion },
       { titulo: 'Fecha límite', tipo: 'fecha', valor: (f) => f.fechaLimite },
@@ -170,7 +168,7 @@ export class ReportesService {
         creadoPor: { select: { nombre: true } },
         servicio: {
           select: {
-            ot: true,
+            codigoActa: true,
             base: { select: { codigo: true } },
             instalacion: { select: { numero: true, razonSocial: true } },
           },
@@ -180,7 +178,7 @@ export class ReportesService {
     });
     type Fila = (typeof filas)[number];
     const columnas: Columna<Fila>[] = [
-      { titulo: 'OT', tipo: 'texto', valor: (f) => f.servicio.ot },
+      { titulo: 'Código de acta', tipo: 'texto', valor: (f) => f.servicio.codigoActa },
       { titulo: 'N.° instalación', tipo: 'texto', valor: (f) => f.servicio.instalacion.numero },
       { titulo: 'Razón social', tipo: 'texto', valor: (f) => f.servicio.instalacion.razonSocial },
       { titulo: 'Base', tipo: 'texto', valor: (f) => f.servicio.base.codigo },
@@ -219,7 +217,7 @@ export class ReportesService {
         motivo: { select: { nombre: true } },
         servicio: {
           select: {
-            ot: true,
+            codigoActa: true,
             base: { select: { codigo: true } },
             instalacion: { select: { numero: true, razonSocial: true } },
           },
@@ -229,7 +227,7 @@ export class ReportesService {
     });
     type Fila = (typeof filas)[number];
     const columnas: Columna<Fila>[] = [
-      { titulo: 'OT', tipo: 'texto', valor: (f) => f.servicio.ot },
+      { titulo: 'Código de acta', tipo: 'texto', valor: (f) => f.servicio.codigoActa },
       { titulo: 'N.° instalación', tipo: 'texto', valor: (f) => f.servicio.instalacion.numero },
       { titulo: 'Razón social', tipo: 'texto', valor: (f) => f.servicio.instalacion.razonSocial },
       { titulo: 'Base', tipo: 'texto', valor: (f) => f.servicio.base.codigo },
@@ -262,7 +260,7 @@ export class ReportesService {
       },
       select: {
         id: true,
-        ot: true,
+        codigoActa: true,
         culminadoEn: true,
         valorizadoEn: true,
         fueraDePlazo: true,
@@ -354,7 +352,7 @@ export class ReportesService {
       libro,
       'Detalle',
       [
-        { titulo: 'OT', tipo: 'texto', valor: (d) => d.ot },
+        { titulo: 'Código de acta', tipo: 'texto', valor: (d) => d.codigoActa },
         { titulo: 'N.° instalación', tipo: 'texto', valor: (d) => d.instalacion.numero },
         { titulo: 'Base', tipo: 'texto', valor: (d) => d.base.codigo },
         {

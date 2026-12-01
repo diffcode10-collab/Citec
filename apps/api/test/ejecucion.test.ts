@@ -89,12 +89,12 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
       estado?: EstadoServicio;
       cuadrilla?: boolean;
       fechaProgramada?: string;
-      ot?: string;
+      codigoActa?: string;
     } = {},
   ) {
     const baseId = opciones.baseId ?? bases.CTL;
     const instalacion = await prisma.instalacion.create({
-      data: { numero: unico('INS'), razonSocial: 'Cliente ficticio', baseId },
+      data: { numero: unico('INS'), razonSocial: unico('Cliente ficticio'), baseId },
     });
     const actividad = await prisma.actividadPrincipal.create({
       data: { codigo: unico('ACT').toUpperCase(), nombre: 'Actividad ficticia' },
@@ -105,11 +105,10 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
         : await prisma.cuadrilla.create({ data: { codigo: unico('CU'), baseId } });
     const servicio = await prisma.servicio.create({
       data: {
-        ot: opciones.ot ?? '80000001',
         instalacionId: instalacion.id,
         baseId,
         actividadId: actividad.id,
-        codigoActa: 'ACTA-FICTICIA',
+        codigoActa: opciones.codigoActa ?? unico('ACTA').toUpperCase(),
         fechaAsignacion: new Date('2026-11-01T00:00:00.000Z'),
         fechaLimite: new Date('2026-12-31T00:00:00.000Z'),
         estado: opciones.estado ?? 'PROGRAMADO',
@@ -117,7 +116,12 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
         fechaProgramada: new Date(`${opciones.fechaProgramada ?? '2026-11-20'}T00:00:00.000Z`),
       },
     });
-    return { servicioId: servicio.id, instalacion: instalacion.numero };
+    return {
+      servicioId: servicio.id,
+      instalacion: instalacion.numero,
+      razonSocial: instalacion.razonSocial,
+      codigoActa: servicio.codigoActa,
+    };
   }
 
   /** Versión de valorización ficticia (por defecto la v1 PRELIMINAR cerrada). */
@@ -568,14 +572,14 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
     const sinMaterial = unico('Pintura ficticia');
 
     // Servicio A: PRELIMINAR con 3 válvulas y 1.5 de pintura.
-    const a = await crearServicio({ fechaProgramada: '2031-03-10', ot: '80000101' });
+    const a = await crearServicio({ fechaProgramada: '2031-03-10' });
     await crearVersion(a.servicioId, [
       { descripcion: 'Válvula', cantidad: 3, materialId: material.id },
       { descripcion: sinMaterial, cantidad: 1.5, unidad: 'GLN' },
       { descripcion: 'Partida', cantidad: 9, seccion: 'ACTIVIDAD_SECUNDARIA' },
     ]);
     // Servicio B: v1 con 1, v2 cerrada con 2 (la que vale) y un borrador v3 con 99.
-    const b = await crearServicio({ fechaProgramada: '2031-03-20', ot: '80000102' });
+    const b = await crearServicio({ fechaProgramada: '2031-03-20' });
     await crearVersion(b.servicioId, [{ descripcion: 'V', cantidad: 1, materialId: material.id }]);
     await crearVersion(
       b.servicioId,
@@ -622,8 +626,11 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
       [a.servicioId, 3],
       [b.servicioId, 2],
     ]);
-    expect(valvula.servicios[0].ot).toBe('80000101');
+    // REQ-060: cada servicio se identifica por su código de acta y el nombre de la instalación.
+    expect(valvula.servicios[0].codigoActa).toBe(a.codigoActa);
     expect(valvula.servicios[0].instalacion).toBe(a.instalacion);
+    expect(valvula.servicios[0].razonSocial).toBe(a.razonSocial);
+    expect(valvula.servicios[0]).not.toHaveProperty('ot');
 
     const pintura = respuesta.body.items.find(
       (i: { descripcion: string }) => i.descripcion === sinMaterial,
@@ -671,7 +678,16 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
     });
     expect(fila).toBeDefined();
     expect(fila!.getCell(4).value).toBe(5);
-    expect(String(fila!.getCell(5).value)).toContain('80000101');
-    expect(libro.getWorksheet('Detalle')!.rowCount).toBeGreaterThanOrEqual(5);
+    expect(String(fila!.getCell(5).value)).toContain(`${a.codigoActa} · ${a.razonSocial}`);
+    const detalle = libro.getWorksheet('Detalle')!;
+    expect(detalle.rowCount).toBeGreaterThanOrEqual(5);
+    const cabeceraDetalle = (detalle.getRow(1).values as unknown[]).slice(1);
+    expect(cabeceraDetalle).toEqual(expect.arrayContaining(['Código de acta', 'Instalación']));
+    expect(cabeceraDetalle).not.toContain('OT');
+    let filaA: ExcelJS.Row | undefined;
+    detalle.eachRow((r) => {
+      if (r.getCell(4).value === a.codigoActa) filaA = r;
+    });
+    expect(filaA?.getCell(6).value).toBe(a.razonSocial);
   }, 60_000);
 });

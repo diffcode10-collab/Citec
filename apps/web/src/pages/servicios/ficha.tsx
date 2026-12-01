@@ -488,7 +488,7 @@ export function PaginaFichaServicio({
   const ref: ServicioRef = {
     id: servicio.id,
     baseId: servicio.baseId,
-    ot: servicio.ot,
+    codigoActa: servicio.codigoActa,
     cuadrillaId: servicio.cuadrillaId,
     fechaProgramada: servicio.fechaProgramada,
     horaProgramada: servicio.horaProgramada ?? null,
@@ -500,10 +500,10 @@ export function PaginaFichaServicio({
   return (
     <>
       <PageHeader
-        titulo={`OT ${servicio.ot}`}
+        titulo={`Acta ${servicio.codigoActa}`}
         descripcion={
           <>
-            {volver} · <span className="cifras">{servicio.codigoActa}</span>
+            {volver} · {servicio.actividad.nombre}
           </>
         }
         acciones={

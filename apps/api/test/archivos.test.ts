@@ -63,11 +63,10 @@ describe('Archivos de sustento (REQ-029)', () => {
     });
     const servicio = await prisma.servicio.create({
       data: {
-        ot: '70000001',
         instalacionId: instalacion.id,
         baseId,
         actividadId: actividad.id,
-        codigoActa: 'ACTA-FICTICIA',
+        codigoActa: unico('ACTA'),
         fechaAsignacion: new Date('2026-11-01T00:00:00.000Z'),
         fechaLimite: new Date('2026-12-31T00:00:00.000Z'),
       },

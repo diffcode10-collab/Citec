@@ -71,7 +71,6 @@ export function formatoDia(fecha: Date): string {
 }
 
 export interface DatosServicioCorreo {
-  ot: string;
   codigoActa: string;
   instalacion: { numero: string; razonSocial: string };
   base: { codigo: string; nombre: string };
@@ -80,7 +79,6 @@ export interface DatosServicioCorreo {
 /** Líneas con los datos que identifican el servicio. */
 export function lineasServicio(s: DatosServicioCorreo): string {
   return [
-    `OT: ${s.ot}`,
     `Código de acta: ${s.codigoActa}`,
     `Instalación: ${s.instalacion.numero} (${s.instalacion.razonSocial})`,
     `Base: ${s.base.nombre} (${s.base.codigo})`,

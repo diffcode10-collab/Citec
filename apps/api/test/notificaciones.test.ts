@@ -115,7 +115,6 @@ describe('Notificaciones por correo (REQ-033) y reloj de 12 h (R3)', { timeout: 
     });
     return prisma.servicio.create({
       data: {
-        ot: '80000001',
         instalacionId: instalacion.id,
         baseId,
         actividadId: actividad.id,

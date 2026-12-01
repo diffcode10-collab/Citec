@@ -52,7 +52,6 @@ export const seleccionFicha = {
   servicio: {
     select: {
       id: true,
-      ot: true,
       baseId: true,
       codigoActa: true,
       fechaAsignacion: true,
@@ -138,7 +137,6 @@ export interface FichaPrevalorizacion {
     ubigeo: string | null;
     codigoActa: string;
     alcance: string | null;
-    ot: string;
     fechaAsignacion: Date;
     fechaInicio: Date | null;
     fechaFin: Date | null;
@@ -236,7 +234,6 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
       ubigeo: s.instalacion.ubigeo ?? null,
       codigoActa: s.codigoActa,
       alcance,
-      ot: s.ot,
       fechaAsignacion: s.fechaAsignacion,
       fechaInicio: s.inicioReal ?? s.fechaProgramada ?? null,
       fechaFin: s.culminadoEn ?? null,

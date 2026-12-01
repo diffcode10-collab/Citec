@@ -44,7 +44,6 @@ const CUADRILLAS = [
 const AGENDA = [
   {
     id: 10,
-    ot: '12345678',
     codigoActa: 'ACTA-CTL-12345678',
     estado: 'PROGRAMADO',
     fechaLimite: '2099-12-31T00:00:00.000Z',
@@ -67,7 +66,6 @@ const AGENDA = [
 const EJECUTADO_CON_RETRASO = {
   ...AGENDA[0],
   id: 11,
-  ot: '87654321',
   estado: 'EJECUTADO',
   requiereHomologacion: false,
   estadoHomologacion: null,
@@ -120,15 +118,16 @@ describe('Gantt de programación', () => {
     expect(await screen.findByRole('heading', { name: 'Programación' })).toBeInTheDocument();
     // Fila de la cuadrilla.
     expect(await screen.findByRole('button', { name: /CTL-01/ })).toBeInTheDocument();
-    // Barra del servicio: hora y OT completas a la vista.
-    expect(await screen.findByText('12345678')).toBeInTheDocument();
+    // Barra del servicio: hora y N.° de instalación completos a la vista (sin OT).
+    expect(await screen.findByText('000777')).toBeInTheDocument();
+    expect(screen.queryByText(/\bOT\b/)).not.toBeInTheDocument();
     expect(screen.getByText('09:00')).toBeInTheDocument();
   });
 
   it('la barra lleva el detalle completo para el mouse y para lectores de pantalla', async () => {
     abrir();
 
-    const barra = await screen.findByTitle(/^OT 12345678 · /);
+    const barra = await screen.findByTitle(/^Acta ACTA-CTL-12345678 · /);
     expect(barra).toHaveAttribute('title', expect.stringContaining('09:00'));
     expect(barra).toHaveAttribute('title', expect.stringContaining('Inst. 000777'));
     expect(barra).toHaveAttribute('title', expect.stringContaining('2 h'));
@@ -177,7 +176,7 @@ describe('Gantt de programación', () => {
     abrir();
 
     // La barra del servicio homologado lleva su distintivo con texto visible, no solo un ícono.
-    const barra = await screen.findByTitle(/OT 12345678.*Requiere homologación/);
+    const barra = await screen.findByTitle(/ACTA-CTL-12345678.*Requiere homologación/);
     expect(within(barra).getByText('Homolog.')).toBeInTheDocument();
   });
 
@@ -213,7 +212,7 @@ describe('Gantt de programación', () => {
     // La barra programada lleva la marca de retraso (culminó 6 h 30 min después de lo previsto).
     // Se busca dentro de su barra: el otro servicio de la agenda también puede ir con retraso
     // según la hora en que corra la prueba.
-    const barra = screen.getByTitle(/OT 87654321.*Retraso de 7 h/);
+    const barra = screen.getByTitle(/Inst\. 000888.*Retraso de 7 h/);
     expect(within(barra).getByText('+7 h')).toBeInTheDocument();
     // La leyenda explica las dos capas.
     expect(screen.getByText('Ejecución real (inicio a culminación)')).toBeInTheDocument();
@@ -230,7 +229,7 @@ describe('Gantt de programación', () => {
 
     expect(interruptor).not.toBeChecked();
     expect(screen.queryByRole('img', { name: /Ejecución real/ })).not.toBeInTheDocument();
-    expect(screen.getByTitle(/OT 87654321.*Retraso/)).toBeInTheDocument();
+    expect(screen.getByTitle(/Inst\. 000888.*Retraso/)).toBeInTheDocument();
   });
 
   it('descarga la programación semanal (FO-OP-07) con el token, para la base y la semana visibles', async () => {
@@ -240,7 +239,7 @@ describe('Gantt de programación', () => {
     const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const fetchSimulado = abrir();
 
-    await screen.findByText('12345678');
+    await screen.findByText('000777');
     await userEvent.click(screen.getByRole('button', { name: 'Programación semanal (PDF)' }));
 
     await waitFor(() => expect(clic).toHaveBeenCalledTimes(1));

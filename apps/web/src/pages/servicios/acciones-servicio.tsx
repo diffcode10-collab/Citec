@@ -237,7 +237,8 @@ export function DialogoReprogramar({
         <DialogHeader>
           <DialogTitle>Reprogramar servicio</DialogTitle>
           <DialogDescription>
-            OT {servicio.ot}. Suma una reprogramación; la fecha anterior queda en el historial.
+            Acta {servicio.codigoActa}. Suma una reprogramación; la fecha anterior queda en el
+            historial.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -332,7 +333,8 @@ export function DialogoCancelar({
         <DialogHeader>
           <DialogTitle>Cancelar servicio</DialogTitle>
           <DialogDescription>
-            OT {servicio.ot}. El servicio pasa a «Cancelado». No se borra: queda en el historial.
+            Acta {servicio.codigoActa}. El servicio pasa a «Cancelado». No se borra: queda en el
+            historial.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -422,7 +424,7 @@ export function DialogoReasignar({
         <DialogHeader>
           <DialogTitle>Reasignar cuadrilla</DialogTitle>
           <DialogDescription>
-            OT {servicio.ot}. Solo cuadrillas activas de la base del servicio.
+            Acta {servicio.codigoActa}. Solo cuadrillas activas de la base del servicio.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -576,7 +578,8 @@ export function DialogoProgramar({
         <DialogHeader>
           <DialogTitle>Programar servicio</DialogTitle>
           <DialogDescription>
-            OT {servicio.ot}. Asigna una cuadrilla de la base del servicio, el día y la hora.
+            Acta {servicio.codigoActa}. Asigna una cuadrilla de la base del servicio, el día y la
+            hora.
           </DialogDescription>
         </DialogHeader>
         {avisos ? (
@@ -773,8 +776,8 @@ export function DialogoDesprogramar({
         <DialogHeader>
           <DialogTitle>Quitar programación</DialogTitle>
           <DialogDescription>
-            OT {servicio.ot}. Se quitan la cuadrilla, el día y la hora, y el servicio vuelve a
-            «Pendiente». El cambio queda en el historial.
+            Acta {servicio.codigoActa}. Se quitan la cuadrilla, el día y la hora, y el servicio
+            vuelve a «Pendiente». El cambio queda en el historial.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -837,7 +840,7 @@ export function DialogoAnular({
       abierto
       onAbiertoChange={(abierto) => (abierto ? undefined : onCerrar())}
       titulo="Anular servicio"
-      descripcion={`OT ${servicio.ot}. El servicio no se borra: queda anulado y el motivo se guarda en la bitácora.`}
+      descripcion={`Acta ${servicio.codigoActa}. El servicio no se borra: queda anulado y el motivo se guarda en la bitácora.`}
       etiqueta="Motivo de la anulación"
       textoConfirmar="Anular"
       onConfirmar={anular}
