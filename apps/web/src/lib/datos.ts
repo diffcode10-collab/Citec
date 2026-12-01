@@ -1,5 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { EstadoDia, EstadoHomologacion, EstadoServicio, Prioridad } from '@citec/shared';
+import type {
+  EstadoDia,
+  EstadoHomologacion,
+  EstadoServicio,
+  Prioridad,
+  ResumenHoras,
+} from '@citec/shared';
 import { api } from './api';
 
 /** Base operativa, tal como la devuelve `GET /api/bases`. */
@@ -320,6 +326,8 @@ export interface Tablero {
   };
   /** Prevalorizado y valorizado de los 6 meses que terminan en el mes elegido (o el actual). */
   tendencia: PuntoTendencia[];
+  /** Horas trabajadas del período (REQ-047): del registro diario, frente a lo estimado. */
+  horas: ResumenHoras;
   /** Tolerancia entre preliminar y final (%), de Parámetros. */
   toleranciaPorcentaje: string;
 }
