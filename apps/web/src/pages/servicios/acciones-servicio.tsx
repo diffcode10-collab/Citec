@@ -11,7 +11,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CircleAlertIcon, LoaderCircleIcon, XIcon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -47,8 +47,10 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useCatalogoItems, useCuadrillas, type CatalogoItem, type CuadrillaRef } from '@/lib/datos';
 import { esErrorR1 } from '@/lib/ejecucion';
 import { formatearFecha, hoyISO } from '@/lib/formato';
+import type { Integrante } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
 import { CalendarioDias, nombreDia } from './calendario-dias';
+import { SelectorPersonal } from './selector-personal';
 import type { ServicioRef } from './servicio-comun';
 
 /**
@@ -521,8 +523,15 @@ function esquemaProgramar(plazo: { desde: string; hasta: string | null }) {
       /** REQ-055: solo Baja, Media o Alta; vacío si no se indica. */
       prioridad: z.union([z.enum(PRIORIDADES), z.literal('')], 'Elige Baja, Media o Alta'),
       coordinadoConCliente: z.boolean(),
+      /** REQ-059: quiénes van (todos los días del plan) y quién es el líder. */
+      personal: z.array(z.object({ personaId: z.number(), esLider: z.boolean() })),
     })
     .superRefine((valores, ctx) => {
+      if (valores.personal.length === 0) {
+        ctx.addIssue({ code: 'custom', message: 'Elige el personal', path: ['personal'] });
+      } else if (valores.personal.filter((p) => p.esLider).length !== 1) {
+        ctx.addIssue({ code: 'custom', message: 'Marca al líder', path: ['personal'] });
+      }
       if (!FECHA_HORA.test(valores.inicioTentativo) || !FECHA_HORA.test(valores.finTentativo)) {
         return;
       }
@@ -606,6 +615,7 @@ export function DialogoProgramar({
       dias: [],
       prioridad: servicio.prioridad ?? '',
       coordinadoConCliente: servicio.coordinadoConCliente ?? false,
+      personal: [],
     },
   });
   const [error, setError] = useState<ErrorAccion | null>(null);
@@ -614,6 +624,14 @@ export function DialogoProgramar({
   const idCoordinado = useId();
   const idAyudaCoordinado = useId();
   const idAyudaDias = useId();
+  const idAyudaPersonal = useId();
+  const { setValue, formState } = form;
+  // Estable: el selector la usa en sus efectos (precarga y quitar a quien deja de estar libre).
+  const cambiarPersonal = useCallback(
+    (personal: Integrante[]) =>
+      setValue('personal', personal, { shouldValidate: formState.isSubmitted }),
+    [setValue, formState],
+  );
 
   const dias = form.watch('dias');
   const inicioTentativo = form.watch('inicioTentativo');
@@ -624,6 +642,9 @@ export function DialogoProgramar({
       ? { desde: inicioTentativo.slice(0, 10), hasta: finTentativo.slice(0, 10) }
       : null;
   const errorDias = form.formState.errors.dias?.message;
+  const personal = form.watch('personal');
+  const cuadrillaId = Number(form.watch('cuadrillaId')) || null;
+  const errorPersonal = form.formState.errors.personal?.message;
 
   function alternarDia(fecha: string) {
     const actuales = form.getValues('dias');
@@ -664,6 +685,7 @@ export function DialogoProgramar({
         prioridad: valores.prioridad || null,
         // Sin marcar, decide la API: si algún horario cae fuera de contrato, la marca sola.
         coordinadoConCliente: valores.coordinadoConCliente ? true : undefined,
+        personal: valores.personal,
       });
       toast.success('Servicio programado');
       await refrescar(queryClient, servicio.id);
@@ -685,10 +707,10 @@ export function DialogoProgramar({
         <DialogHeader>
           <DialogTitle>Programar servicio</DialogTitle>
           <DialogDescription>
-            Acta {servicio.codigoActa}. Elige la cuadrilla, el inicio y fin tentativos y los días a
+            Acta {servicio.codigoActa}. Elige la cuadrilla, el inicio y fin tentativos, los días a
             trabajar {textoRango(plazo.desde, plazo.hasta)}
-            {plazo.hasta === null ? ' (sin fecha límite)' : ''}. Los días no tienen que ser
-            seguidos.
+            {plazo.hasta === null ? ' (sin fecha límite)' : ''} y el personal. Los días no tienen
+            que ser seguidos.
           </DialogDescription>
         </DialogHeader>
         {avisos ? (
@@ -909,6 +931,27 @@ export function DialogoProgramar({
                     ) : null}
                   </div>
                 </div>
+              </fieldset>
+
+              <fieldset className="flex min-w-0 flex-col gap-1">
+                <legend className="mb-1 text-sm leading-none font-medium">Personal</legend>
+                <p
+                  id={idAyudaPersonal}
+                  className={cn('text-sm', errorPersonal ? 'text-error' : 'text-muted-foreground')}
+                >
+                  {errorPersonal ??
+                    'La cuadrilla precarga a sus integrantes libres. Quien ya trabaja en otro servicio esos días no se puede elegir.'}
+                </p>
+                <SelectorPersonal
+                  servicioId={servicio.id}
+                  dias={dias}
+                  valor={personal}
+                  onCambiar={cambiarPersonal}
+                  cuadrillaId={cuadrillaId}
+                  disabled={enviando}
+                  invalido={Boolean(errorPersonal)}
+                  descripcionId={idAyudaPersonal}
+                />
               </fieldset>
 
               <FormField

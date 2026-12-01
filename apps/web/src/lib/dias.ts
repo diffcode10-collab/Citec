@@ -5,6 +5,7 @@
 import { type EstadoDia, ESTADOS_DIA_PENDIENTES, ESTADOS_DIA_VIGENTES } from '@citec/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
+import type { PersonalDia } from './personal-dia';
 
 /** Día del servicio tal como lo devuelve `GET /api/servicios/:id/dias`. */
 export interface DiaServicio {
@@ -33,6 +34,8 @@ export interface DiaServicio {
   cerradoPor: { id: number; nombre: string } | null;
   /** Día que lo reemplazó al reprogramarse. */
   reprogramadoA: { id: number; fecha: string } | null;
+  /** REQ-059: personal asignado ese día (vigente), con el líder primero. */
+  personal?: PersonalDia[];
 }
 
 export const esVigente = (dia: DiaServicio) => ESTADOS_DIA_VIGENTES.includes(dia.estado);

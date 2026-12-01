@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { EstadoDia, EstadoHomologacion, EstadoServicio, Prioridad } from '@citec/shared';
 import { api } from './api';
+import type { PersonalDia } from './personal-dia';
 
 /** Base operativa, tal como la devuelve `GET /api/bases`. */
 export interface Base {
@@ -179,6 +180,8 @@ export interface ServicioAgenda {
   base: { codigo: string; nombre: string };
   actividad: { codigo: string; nombre: string };
   cuadrilla: { id: number; codigo: string; nombre: string | null };
+  /** REQ-059: personal asignado ese día (la cuadrilla real del día), con el líder primero. */
+  personal?: PersonalDia[];
 }
 
 /** Filtro del Gantt de programación. `baseId = null` deja la consulta en pausa. */

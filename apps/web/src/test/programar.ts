@@ -1,9 +1,63 @@
 import { fireEvent, screen, type within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
+import type { Disponibilidad, PersonaDisponible } from '@/lib/personal-dia';
+
+/** Persona disponible de prueba (valores ficticios) para `GET /programacion/disponibilidad`. */
+export function personaPrueba(
+  id: number,
+  nombre: string,
+  cambios: Partial<PersonaDisponible> = {},
+): PersonaDisponible {
+  const [nombres = nombre, ...resto] = nombre.split(' ');
+  return {
+    id,
+    nombres,
+    apellidos: resto.join(' '),
+    nombre,
+    cargo: { id: 1, nombre: 'Técnico' },
+    base: { id: 1, codigo: 'CTL', nombre: 'Lima' },
+    otraBase: false,
+    habilitado: true,
+    motivosNoHabilitado: [],
+    ocupado: false,
+    ocupaciones: [],
+    disponible: true,
+    ...cambios,
+  };
+}
+
+/**
+ * Disponibilidad de prueba (REQ-059): la cuadrilla 5 (CTL-01) tiene de líder a Rosa Quispe y de
+ * integrante a Luis Ramos, ambos libres; elegir la cuadrilla los precarga.
+ */
+export function disponibilidadPrueba(cambios: Partial<Disponibilidad> = {}): Disponibilidad {
+  return {
+    servicioId: 10,
+    baseId: 1,
+    bases: [
+      { id: 1, codigo: 'CTL', nombre: 'Lima', supervisores: [] },
+      {
+        id: 2,
+        codigo: 'CTN',
+        nombre: 'Norte',
+        supervisores: [{ id: 7, nombre: 'Supervisor Ficticio', correo: null }],
+      },
+    ],
+    cuadrillas: [{ id: 5, codigo: 'CTL-01', nombre: 'Alfa', liderId: 101, integranteIds: [102] }],
+    personas: [personaPrueba(101, 'Rosa Quispe'), personaPrueba(102, 'Luis Ramos')],
+    ...cambios,
+  };
+}
+
+/** Manejador listo para `simularApi`. */
+export const DISPONIBILIDAD_SIMULADA = {
+  'GET /programacion/disponibilidad': { status: 200, cuerpo: disponibilidadPrueba() },
+};
 
 /**
  * Completa el diálogo «Programar servicio» (REQ-057): cuadrilla, inicio y fin tentativos y los
- * días marcados en el calendario. Las fechas de prueba son de 2099 para que siempre estén dentro
+ * días marcados en el calendario; el personal lo precarga la cuadrilla (REQ-059, con
+ * `DISPONIBILIDAD_SIMULADA`). Las fechas de prueba son de 2099 para que siempre estén dentro
  * del plazo.
  */
 export async function completarProgramacion(
@@ -15,6 +69,8 @@ export async function completarProgramacion(
     inicio?: string;
     fin?: string;
     cuadrilla?: string;
+    /** `false` si la prueba no simula la cuadrilla 5 con su personal. */
+    esperarPersonal?: boolean;
   } = {},
 ) {
   const dias = opciones.dias ?? ['2099-01-20'];
@@ -39,6 +95,10 @@ export async function completarProgramacion(
   }
   for (const dia of dias) {
     await usuario.click(dialogo.getByRole('checkbox', { name: nombreDiaPrueba(dia) }));
+  }
+  // REQ-059: con los días elegidos, la cuadrilla precarga a su personal libre (líder marcado).
+  if (opciones.esperarPersonal !== false) {
+    await dialogo.findByRole('radio', { name: 'Líder: Rosa Quispe', checked: true });
   }
 }
 
