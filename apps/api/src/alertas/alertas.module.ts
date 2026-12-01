@@ -24,7 +24,6 @@ type FiltroAlertas = z.infer<typeof filtroAlertas>;
 
 const seleccion = {
   id: true,
-  ot: true,
   codigoActa: true,
   estado: true,
   fechaLimite: true,

@@ -15,7 +15,6 @@ const BASES = [{ id: 2, codigo: 'CTL', nombre: 'Lima' }];
 const AGENDA = [
   {
     id: 10,
-    ot: '12345678',
     codigoActa: 'ACTA-CTL-12345678',
     estado: 'PROGRAMADO',
     fechaLimite: '2099-12-31T00:00:00.000Z',
@@ -34,7 +33,6 @@ const AGENDA = [
   },
   {
     id: 11,
-    ot: '22223333',
     codigoActa: 'ACTA-CTL-22223333',
     estado: 'PROGRAMADO',
     fechaLimite: '2099-12-31T00:00:00.000Z',
@@ -97,6 +95,9 @@ describe('Nota diaria para WhatsApp', () => {
     expect(textarea.value).toContain('Mantenimiento');
     expect(textarea.value).toContain('Requiere homologación');
     expect(textarea.value).toContain('Coordinado con cliente');
+    // El servicio se identifica por su código de acta; la OT ya no aparece.
+    expect(textarea.value).toContain('Acta ACTA-CTL-12345678');
+    expect(textarea.value).not.toMatch(/\bOT\b/);
   });
 
   it('copia la nota con la Clipboard API y muestra la confirmación «Copiado»', async () => {

@@ -535,17 +535,17 @@ model PerfilManoObra {
 
 // ───────────────────────────── Servicio ─────────────────────────────
 
-/// Unidad de control: OT + instalación (única).
+/// Unidad de control. La identifica el código de acta de Solgas (único).
 model Servicio {
   id                   Int                 @id @default(autoincrement())
-  ot                   String              @db.Char(8)
   instalacionId        Int
   baseId               Int
   actividadId          Int
   tanqueId             Int?
   codigoServicioId     Int?
   activoActaId         Int?
-  codigoActa           String              @db.VarChar(80)
+  /// Código de acta asignado por Solgas: identifica al servicio. El sistema no lo genera.
+  codigoActa           String              @unique @db.VarChar(80)
   estado               EstadoServicio      @default(PENDIENTE)
   fechaAsignacion      DateTime            @db.Date
   fechaLimite          DateTime            @db.Date
@@ -604,7 +604,7 @@ model Servicio {
   archivos    Archivo[]
   diferencias Diferencia[]
 
-  @@unique([ot, instalacionId])
+  @@index([instalacionId])
   @@index([baseId, estado])
   @@index([fechaLimite])
   @@index([fechaProgramada, cuadrillaId])

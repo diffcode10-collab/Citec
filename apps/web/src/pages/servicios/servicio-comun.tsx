@@ -19,7 +19,6 @@ export interface RefCorta {
 
 export interface ServicioLista {
   id: number;
-  ot: string;
   baseId: number;
   codigoActa: string;
   estado: EstadoServicio;
@@ -83,7 +82,8 @@ export interface ServicioDetalle extends ServicioLista {
 export interface ServicioRef {
   id: number;
   baseId: number;
-  ot: string;
+  /** Código de acta de Solgas: identifica al servicio en los diálogos. */
+  codigoActa: string;
   /** Programación actual, para precargar el diálogo «Programar» (si se conoce). */
   cuadrillaId?: number | null;
   fechaProgramada?: string | null;

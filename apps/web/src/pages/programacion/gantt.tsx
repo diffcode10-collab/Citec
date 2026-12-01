@@ -225,7 +225,7 @@ function BarraServicio({
   const duracion = servicio.duracionHoras ? `${Number(servicio.duracionHoras)} h` : null;
   // Detalle completo en el `title` (al pasar el mouse) y en el texto para lectores de pantalla.
   const detalle = [
-    `OT ${servicio.ot}`,
+    `Acta ${servicio.codigoActa}`,
     etiqueta,
     servicio.horaProgramada ?? 'Sin hora',
     duracion,
@@ -240,7 +240,7 @@ function BarraServicio({
     .join(' · ');
   const distintivos = vencido || retraso || servicio.requiereHomologacion;
   // Etiqueta en líneas cortas para que se lea completa aun en la vista semanal (REQ-049):
-  // la hora (y la duración), la OT, la instalación y, debajo, los distintivos con texto
+  // la hora (y la duración), el N.° y el nombre de la instalación y, debajo, los distintivos con texto
   // (vencido, retraso y homologación), no solo con un ícono. El detalle completo va en el `title`.
   return (
     <div
@@ -260,7 +260,7 @@ function BarraServicio({
         {duracion ? <span className="cifras truncate">· {duracion}</span> : null}
       </span>
       <span aria-hidden="true" className="cifras block truncate font-semibold">
-        {servicio.ot}
+        {servicio.instalacion.numero}
       </span>
       <span aria-hidden="true" className="block truncate">
         {servicio.instalacion.razonSocial}

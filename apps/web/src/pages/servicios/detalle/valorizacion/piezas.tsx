@@ -61,12 +61,13 @@ export function OrigenBadge({ origen }: { origen: string }) {
 /** Botones «Descargar PDF» y «Descargar Excel» de una versión. */
 export function BotonesDescarga({
   version,
-  ot,
+  codigoActa,
   tamano = 'sm',
   className,
 }: {
   version: { id: number; numero: number; numeroCotizacion?: string | null };
-  ot?: string;
+  /** Da nombre al archivo si la versión aún no tiene número de cotización. */
+  codigoActa?: string;
   tamano?: 'sm' | 'xs';
   className?: string;
 }) {
@@ -75,7 +76,7 @@ export function BotonesDescarga({
   async function descargar(formato: FormatoDocumento) {
     setDescargando(formato);
     try {
-      await descargarDocumentoVersion(version, formato, ot);
+      await descargarDocumentoVersion(version, formato, codigoActa);
     } catch (error) {
       toast.error(mensajeDeError(error));
     } finally {

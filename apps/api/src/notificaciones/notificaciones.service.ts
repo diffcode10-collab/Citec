@@ -77,7 +77,6 @@ const mensajeError = (error: unknown) =>
 
 const seleccionServicio = {
   id: true,
-  ot: true,
   codigoActa: true,
   baseId: true,
   fechaLimite: true,
@@ -298,7 +297,7 @@ export class NotificacionesService {
         await this.notificar({
           clave: `VALORIZACION_12H:${servicio.id}`,
           tipo: TIPOS_NOTIFICACION.VALORIZACION_12H,
-          asunto: `Valorización fuera de plazo: OT ${servicio.ot} · ${servicio.codigoActa}`,
+          asunto: `Valorización fuera de plazo: acta ${servicio.codigoActa}`,
           parrafos,
           destinatarios: await this.destinatarios(servicio.baseId, extra),
           entidad: 'Servicio',
@@ -344,7 +343,7 @@ export class NotificacionesService {
         const descripcion =
           a.descripcion.length > 120 ? `${a.descripcion.slice(0, 117)}...` : a.descripcion;
         return (
-          `- OT ${a.servicio.ot} · acta ${a.servicio.codigoActa} · instalación ` +
+          `- Acta ${a.servicio.codigoActa} · instalación ` +
           `${a.servicio.instalacion.numero}: ${descripcion} (registrado el ` +
           `${formatoFechaHora(a.creadoEn)}, ${dias} día(s) pendiente)`
         );
@@ -420,8 +419,8 @@ export class NotificacionesService {
           clave,
           tipo: TIPOS_NOTIFICACION.FECHA_LIMITE,
           asunto: vencido
-            ? `Fecha límite vencida: OT ${servicio.ot} · ${servicio.codigoActa}`
-            : `Fecha límite en ${semaforo.dias} día(s): OT ${servicio.ot} · ${servicio.codigoActa}`,
+            ? `Fecha límite vencida: acta ${servicio.codigoActa}`
+            : `Fecha límite en ${semaforo.dias} día(s): acta ${servicio.codigoActa}`,
           parrafos: [
             `La fecha límite del servicio ${situacion}.`,
             lineasServicio(servicio),

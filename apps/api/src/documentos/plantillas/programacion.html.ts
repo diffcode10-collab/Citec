@@ -5,7 +5,6 @@ import { documentoHtml } from './base.js';
 
 export interface ServicioFormato {
   id: number;
-  ot: string;
   fecha: Date;
   hora: string | null;
   prioridad: number | null;
@@ -72,7 +71,7 @@ const ESTILOS_SEMANAL = `
 
 function tarjetaSemanal(s: ServicioFormato): string {
   return `<div class="srv">
-    <b>${escONada(s.hora)}</b> · OT ${esc(s.ot)}${s.coordinadoConCliente ? ' <span class="coord">(coord.)</span>' : ''}<br>
+    <b>${escONada(s.hora)}</b> · ${esc(s.codigoActa)}${s.coordinadoConCliente ? ' <span class="coord">(coord.)</span>' : ''}<br>
     ${esc(s.numeroInstalacion)} · ${esc(s.razonSocial)}<br>
     ${esc(s.actividad)} · ${escONada(s.distrito)}
   </div>`;
@@ -135,7 +134,7 @@ function filaDiaria(s: ServicioFormato, indice: number): string {
     <td class="centro">${indice + 1}</td>
     <td class="centro">${escONada(s.hora)}${s.coordinadoConCliente ? '<br>(coord.)' : ''}</td>
     <td class="centro">${s.prioridad === null ? '—' : esc(s.prioridad)} / ${duracion}</td>
-    <td><strong>${esc(s.numeroInstalacion)}</strong><br>${esc(s.razonSocial)}<br>OT ${esc(s.ot)}</td>
+    <td><strong>${esc(s.numeroInstalacion)}</strong><br>${esc(s.razonSocial)}</td>
     <td>${escONada(s.direccion)}</td>
     <td>${escONada(s.distrito)}<br>${escONada(s.ubigeo)}</td>
     <td>${escONada(contacto)}</td>

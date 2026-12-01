@@ -129,9 +129,7 @@ export function construirNota(
       lineas.push(
         `• ${hora} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
       );
-      lineas.push(
-        `   ${servicio.actividad.nombre} · OT ${servicio.ot} · Acta ${servicio.codigoActa}`,
-      );
+      lineas.push(`   ${servicio.actividad.nombre} · Acta ${servicio.codigoActa}`);
       const marcas: string[] = [];
       if (servicio.coordinadoConCliente) marcas.push('🤝 Coordinado con cliente');
       if (servicio.requiereHomologacion) marcas.push('🛡️ Requiere homologación');

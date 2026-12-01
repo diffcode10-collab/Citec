@@ -43,11 +43,10 @@ describe('Alertas de fecha límite (semáforo)', () => {
     });
     const servicio = await prisma.servicio.create({
       data: {
-        ot: '80000001',
         instalacionId: instalacion.id,
         baseId,
         actividadId: actividad.id,
-        codigoActa: 'ACTA',
+        codigoActa: unico('ACTA'),
         fechaAsignacion: diaRelativo(-30),
         fechaLimite,
       },

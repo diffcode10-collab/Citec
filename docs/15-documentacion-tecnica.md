@@ -41,7 +41,7 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `actividades` | Actividades principales y ayuda memoria (partidas sugeridas por capacidad) | REQ-009, REQ-035 |
 | `materiales` | Materiales y precios con vigencia | REQ-011 |
 | `tipo-cambio` | Tipo de cambio diario (BCRP y manual) y consulta del vigente | REQ-013 |
-| `servicios` | Registro del servicio (OT + instalación), código de acta, edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa | REQ-014, REQ-015, REQ-016 |
+| `servicios` | Registro del servicio con el código de acta de Solgas (único: 409 si se repite; sugiere base, tanque y código de servicio a partir del código), edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa | REQ-014, REQ-015, REQ-016 |
 | `valorizacion` | Versiones (BORRADOR → PRELIMINAR → actualización → POR_VALIDAR → FINAL/OBSERVADA), líneas, sugerencias, validación, comparación, montos y diferencias; también perfiles de mano de obra (`/perfiles-mano-obra`) | REQ-017 a REQ-020, REQ-031, REQ-032, REQ-035 |
 | `programacion` | Programar y desprogramar (regla R1, capacidad, horario contractual; no se desprograma lo iniciado, ejecutado o cancelado) y agenda por rango | REQ-022 |
 | `alertas` | Semáforo de fecha límite | REQ-023 |
@@ -72,7 +72,7 @@ El token de acceso vive **solo en memoria** (nunca en `localStorage`); al recarg
 | Archivo | Contenido |
 |---|---|
 | `valorizacion.ts` | Motor de cálculo: ingreso, costo, margen, IGV y total en USD/PEN, recargo horario, precio desde costo × factor, diferencias Δ1–Δ3 y tolerancia. Aritmética decimal exacta |
-| `servicio.ts` | Validación de la OT, armado del código de acta y formato del número de cotización |
+| `servicio.ts` | Lectura y normalización del código de acta (`leerCodigoActa`, `normalizarCodigoActa`, `errorCodigoActa`, `tanquePorIdentificador`; solo sugieren, nunca bloquean un código) y formato del número de cotización |
 | `alertas.ts` | Semáforo de fecha límite por umbrales |
 | `estados-servicio.ts` | Estados del servicio y su orden |
 | `bases.ts` | Bases (CTN, CTL, CTS) |
@@ -88,7 +88,7 @@ Esquema completo en `apps/api/prisma/schema.prisma`; el dominio se explica en [0
 | Recursos | `persona`, `cuadrilla`, `cuadrilla_integrante` |
 | Instalaciones | `instalacion`, `tanque` |
 | Tarifario | `actividad_principal`, `partida`, `tarifa_partida` (vigencias), `actividad_partida` (ayuda memoria), `material`, `precio_material`, `perfil_mano_obra` |
-| Servicio | `servicio` (OT + instalación única; programación, ejecución y montos de control), `historial_servicio` |
+| Servicio | `servicio` (código de acta único; programación, ejecución y montos de control), `historial_servicio` |
 | Valorización | `version_valorizacion` (snapshot de tipo de cambio, factor, recargo e IGV), `linea_valorizacion` (valores congelados), `sugerencia_partida`, `adicional`, `diferencia`, `archivo` |
 | Alertas | `notificacion` (clave única para no repetir avisos) |
 

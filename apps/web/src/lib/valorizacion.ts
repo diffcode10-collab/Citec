@@ -396,10 +396,10 @@ export type FormatoDocumento = 'pdf' | 'excel';
 export function descargarDocumentoVersion(
   version: { id: number; numero: number; numeroCotizacion?: string | null },
   formato: FormatoDocumento,
-  ot?: string,
+  codigoActa?: string,
 ): Promise<void> {
   // Todas las versiones comparten la cotización: el número de versión las distingue.
-  const prefijo = version.numeroCotizacion ?? (ot ? `OT${ot}` : '');
+  const prefijo = version.numeroCotizacion ?? codigoActa ?? '';
   const base = `${prefijo ? `${prefijo}-` : ''}v${version.numero}`;
   const nombre = `valorizacion-${base.replace(/[^\w.-]+/g, '_')}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`;
   return descargarArchivo(`/valorizaciones/${version.id}/${formato}`, nombre);

@@ -100,7 +100,6 @@ interface RefCorta {
 
 interface Servicio {
   id: number;
-  ot: string;
   baseId: number;
   codigoActa: string;
   estado: string;
@@ -1373,7 +1372,7 @@ function EditorVersion({
             Enviar a validación
           </Button>
         ) : null}
-        <BotonesDescarga version={version} ot={servicio.ot} />
+        <BotonesDescarga version={version} codigoActa={servicio.codigoActa} />
       </aside>
 
       {alta ? (
@@ -1527,7 +1526,7 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
   return (
     <>
       <PageHeader
-        titulo={datos ? `Prevalorización · OT ${datos.ot}` : 'Prevalorización'}
+        titulo={datos ? `Prevalorización · Acta ${datos.codigoActa}` : 'Prevalorización'}
         descripcion={
           <>
             Ficha de prevalorización y versiones de actualización del servicio.{' '}
@@ -1582,7 +1581,6 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
         <div className="flex flex-col gap-6">
           <Card className="gap-0 py-4">
             <CardContent className="grid grid-cols-2 gap-3 px-4 sm:grid-cols-3 lg:grid-cols-4">
-              <Dato etiqueta="OT" valor={datos.ot} />
               <Dato etiqueta="Código de acta" valor={datos.codigoActa} />
               <Dato
                 etiqueta="Instalación"
