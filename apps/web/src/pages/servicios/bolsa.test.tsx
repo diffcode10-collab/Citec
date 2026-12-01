@@ -181,7 +181,7 @@ describe('Bolsa de servicios', () => {
     fireEvent.change(dialogo.getByLabelText('Día'), { target: { value: '2099-01-20' } });
     fireEvent.change(dialogo.getByLabelText('Hora'), { target: { value: '09:00' } });
     await usuario.type(dialogo.getByLabelText('Duración (horas)'), '1,5');
-    await usuario.type(dialogo.getByLabelText('Prioridad'), '2');
+    await usuario.click(dialogo.getByRole('radio', { name: 'Alta' }));
     await usuario.click(dialogo.getByRole('button', { name: 'Programar' }));
 
     expect(
@@ -194,7 +194,7 @@ describe('Bolsa de servicios', () => {
         fechaProgramada: '2099-01-20',
         horaProgramada: '09:00',
         duracionHoras: '1.5',
-        prioridad: 2,
+        prioridad: 'ALTA',
       },
     ]);
 

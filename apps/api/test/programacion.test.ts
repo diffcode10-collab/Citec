@@ -98,6 +98,62 @@ describe('Programación (asignación a cuadrilla y día)', () => {
     expect(respuesta.body.advertencias.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('programa con prioridad Baja, Media o Alta y rechaza cualquier otro valor (REQ-055)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const cuadrillaId = await crearCuadrilla();
+    const programar = (id: number, prioridad: unknown) =>
+      request(app.getHttpServer())
+        .post(`/api/servicios/${id}/programar`)
+        .set(coordinacion.auth)
+        .send({ cuadrillaId, fechaProgramada: '2026-12-09', horaProgramada: '10:00', prioridad });
+
+    const conPrioridad = await crearServicio({ prevalorizado: true });
+    const respuesta = await programar(conPrioridad, 'ALTA').expect(201);
+    expect(respuesta.body.servicio.prioridad).toBe('ALTA');
+
+    // Sin prioridad sigue siendo válido.
+    const sinPrioridad = await crearServicio({ prevalorizado: true });
+    const vacia = await programar(sinPrioridad, null).expect(201);
+    expect(vacia.body.servicio.prioridad).toBeNull();
+
+    // Los números de antes y cualquier otro texto se rechazan.
+    const invalido = await crearServicio({ prevalorizado: true });
+    for (const valor of [1, '1', 'alta', 'URGENTE']) {
+      const error = await programar(invalido, valor).expect(400);
+      expect(JSON.stringify(error.body)).toContain('Baja, Media o Alta');
+    }
+    const intacto = await prisma.servicio.findUniqueOrThrow({ where: { id: invalido } });
+    expect(intacto.estado).toBe('PENDIENTE');
+    expect(intacto.prioridad).toBeNull();
+  });
+
+  it('a igual hora, la agenda pone primero la prioridad Alta y al final los sin prioridad', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const cuadrillaId = await crearCuadrilla();
+    const fecha = '2026-12-10';
+    const ids: Record<string, number> = {};
+    for (const prioridad of ['BAJA', null, 'ALTA', 'MEDIA'] as const) {
+      const id = await crearServicio({ prevalorizado: true });
+      await request(app.getHttpServer())
+        .post(`/api/servicios/${id}/programar`)
+        .set(coordinacion.auth)
+        .send({ cuadrillaId, fechaProgramada: fecha, horaProgramada: '08:00', prioridad })
+        .expect(201);
+      ids[prioridad ?? 'SIN'] = id;
+    }
+
+    const agenda = await request(app.getHttpServer())
+      .get(`/api/programacion?desde=${fecha}&hasta=${fecha}&cuadrillaId=${cuadrillaId}`)
+      .set(coordinacion.auth)
+      .expect(200);
+    expect(agenda.body.map((s: { id: number }) => s.id)).toEqual([
+      ids.ALTA,
+      ids.MEDIA,
+      ids.BAJA,
+      ids.SIN,
+    ]);
+  });
+
   it('quita la programación de un servicio programado, pero no de uno iniciado o ejecutado', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const cuadrillaId = await crearCuadrilla();

@@ -172,7 +172,12 @@ export class DocumentosService {
         ],
       },
       select: seleccionServicioFormato,
-      orderBy: [{ fechaProgramada: 'asc' }, { horaProgramada: 'asc' }, { prioridad: 'asc' }],
+      // A igual hora, Alta primero (el enum va de Baja a Alta) y los que no tienen prioridad al final.
+      orderBy: [
+        { fechaProgramada: 'asc' },
+        { horaProgramada: 'asc' },
+        { prioridad: { sort: 'desc', nulls: 'last' } },
+      ],
     });
     const ids = [...new Set(servicios.map((s) => s.cuadrillaId!))];
     const cuadrillas = await this.prisma.cuadrilla.findMany({
