@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  diaEnLima,
   diferenciaFueraDeTolerancia,
+  enTarjeta,
   esMes,
+  esTarjetaPanel,
   mesesHasta,
+  montoReferencia,
   rangoDeMes,
   resumirProduccion,
+  resumirTarjetas,
   type ServicioProduccion,
+  type ServicioTarjeta,
   sumarMeses,
   tendenciaMensual,
 } from './tablero';
@@ -14,8 +20,21 @@ const servicio = (datos: Partial<ServicioProduccion>): ServicioProduccion => ({
   baseId: 1,
   estado: 'PENDIENTE',
   fechaAsignacion: '2026-11-10',
+  importado: true,
   montoPreliminar: null,
-  montoPresentado: null,
+  montoFinal: null,
+  ...datos,
+});
+
+const HOY = '2026-12-01';
+const contexto = { hoy: HOY, mes: null };
+
+const enCurso = (datos: Partial<ServicioTarjeta>): ServicioTarjeta => ({
+  estado: 'PENDIENTE',
+  fechaAsignacion: '2026-11-10',
+  fechaProgramada: null,
+  fechaLimite: '2026-12-20',
+  culminadoEn: null,
   ...datos,
 });
 
@@ -35,51 +54,162 @@ describe('meses del panel de inicio', () => {
   it('da el rango [primer día, primer día del mes siguiente)', () => {
     expect(rangoDeMes('2026-12')).toEqual({ desde: '2026-12-01', hasta: '2027-01-01' });
   });
+
+  it('el día de Lima de un instante va 5 horas detrás de UTC', () => {
+    expect(diaEnLima('2026-12-02T04:59:00.000Z')).toBe('2026-12-01');
+    expect(diaEnLima(new Date('2026-12-02T05:00:00.000Z'))).toBe('2026-12-02');
+  });
 });
 
-describe('resumirProduccion', () => {
-  it('cuenta ejecutados y valorizados y suma los montos sin contar cancelados', () => {
+describe('tarjetas del día (REQ-043)', () => {
+  it('reconoce los códigos de tarjeta', () => {
+    expect(esTarjetaPanel('VENCEN_HOY')).toBe(true);
+    expect(esTarjetaPanel('SERVICIOS_HOY')).toBe(false);
+  });
+
+  it('Pendientes: estado pendiente y, si hay mes, asignados en ese mes', () => {
+    const pendiente = enCurso({ fechaAsignacion: '2026-11-10' });
+    expect(enTarjeta('PENDIENTES', pendiente, contexto)).toBe(true);
+    expect(enTarjeta('PENDIENTES', pendiente, { hoy: HOY, mes: '2026-11' })).toBe(true);
+    expect(enTarjeta('PENDIENTES', pendiente, { hoy: HOY, mes: '2026-12' })).toBe(false);
+    expect(enTarjeta('PENDIENTES', enCurso({ estado: 'PROGRAMADO' }), contexto)).toBe(false);
+  });
+
+  it('Programados para hoy: programados o reprogramados para hoy, aún sin ejecutar', () => {
+    expect(
+      enTarjeta(
+        'PROGRAMADOS_HOY',
+        enCurso({ estado: 'PROGRAMADO', fechaProgramada: HOY }),
+        contexto,
+      ),
+    ).toBe(true);
+    expect(
+      enTarjeta(
+        'PROGRAMADOS_HOY',
+        enCurso({ estado: 'REPROGRAMADO', fechaProgramada: new Date(`${HOY}T00:00:00.000Z`) }),
+        contexto,
+      ),
+    ).toBe(true);
+    expect(
+      enTarjeta(
+        'PROGRAMADOS_HOY',
+        enCurso({ estado: 'EJECUTADO', fechaProgramada: HOY }),
+        contexto,
+      ),
+    ).toBe(false);
+    expect(
+      enTarjeta(
+        'PROGRAMADOS_HOY',
+        enCurso({ estado: 'PROGRAMADO', fechaProgramada: '2026-12-02' }),
+        contexto,
+      ),
+    ).toBe(false);
+  });
+
+  it('Vencen hoy y Vencido acumulado: solo abiertos con fecha límite; sin ella no cuentan', () => {
+    const venceHoy = enCurso({ estado: 'OBSERVADO', fechaLimite: HOY });
+    const vencido = enCurso({ estado: 'PROGRAMADO', fechaLimite: '2026-10-01' });
+    const sinFecha = enCurso({ fechaLimite: null });
+    const ejecutadoVencido = enCurso({ estado: 'EJECUTADO', fechaLimite: '2026-10-01' });
+
+    expect(enTarjeta('VENCEN_HOY', venceHoy, contexto)).toBe(true);
+    expect(enTarjeta('VENCIDOS', venceHoy, contexto)).toBe(false);
+    expect(enTarjeta('VENCIDOS', vencido, contexto)).toBe(true);
+    expect(enTarjeta('VENCEN_HOY', vencido, contexto)).toBe(false);
+    expect(enTarjeta('VENCIDOS', sinFecha, contexto)).toBe(false);
+    expect(enTarjeta('VENCEN_HOY', sinFecha, contexto)).toBe(false);
+    expect(enTarjeta('VENCIDOS', ejecutadoVencido, contexto)).toBe(false);
+    // El vencido acumulado no depende del mes elegido.
+    expect(enTarjeta('VENCIDOS', vencido, { hoy: HOY, mes: '2026-12' })).toBe(true);
+  });
+
+  it('Ejecutados hoy: culminados hoy según la hora de Lima', () => {
+    const tarde = enCurso({ estado: 'EJECUTADO', culminadoEn: '2026-12-02T03:00:00.000Z' });
+    const ayer = enCurso({ estado: 'EJECUTADO', culminadoEn: '2026-12-01T04:00:00.000Z' });
+    expect(enTarjeta('EJECUTADOS_HOY', tarde, contexto)).toBe(true); // 22:00 del 01/12 en Lima
+    expect(enTarjeta('EJECUTADOS_HOY', ayer, contexto)).toBe(false); // 23:00 del 30/11 en Lima
+  });
+
+  it('resume las cinco tarjetas y los abiertos sin fecha límite', () => {
+    const resumen = resumirTarjetas(
+      [
+        enCurso({}),
+        enCurso({ fechaLimite: null }),
+        enCurso({ estado: 'PROGRAMADO', fechaProgramada: HOY, fechaLimite: HOY }),
+        enCurso({ estado: 'REPROGRAMADO', fechaLimite: '2026-11-30' }),
+        enCurso({ estado: 'EJECUTADO', culminadoEn: '2026-12-01T15:00:00.000Z' }),
+        enCurso({ estado: 'CANCELADO', fechaLimite: '2026-11-30' }),
+      ],
+      contexto,
+    );
+    expect(resumen).toEqual({
+      tarjetas: {
+        PENDIENTES: 2,
+        PROGRAMADOS_HOY: 1,
+        VENCEN_HOY: 1,
+        VENCIDOS: 1,
+        EJECUTADOS_HOY: 1,
+      },
+      abiertosSinFechaLimite: 1,
+    });
+  });
+});
+
+describe('resumirProduccion (REQ-044 y REQ-045)', () => {
+  it('cuenta y suma actas cargadas, prevalorizado, ejecutado y valorizado sin cancelados', () => {
     const resumen = resumirProduccion([
-      servicio({ estado: 'EJECUTADO', montoPreliminar: '100.10', montoPresentado: '110.115' }),
-      servicio({ estado: 'EJECUTADO', montoPreliminar: '200' }), // ejecutado, aún sin valorizar
-      servicio({ estado: 'PROGRAMADO', montoPreliminar: '50' }), // no suma al prevalorizado
-      servicio({ estado: 'CANCELADO', montoPreliminar: '999', montoPresentado: '999' }),
+      // Importado, prevalorizado, ejecutado y con valorización FINAL.
+      servicio({ estado: 'EJECUTADO', montoPreliminar: '100.10', montoFinal: '110.115' }),
+      // Importado, ejecutado, aún sin FINAL: su monto de referencia es el preliminar.
+      servicio({ estado: 'EJECUTADO', montoPreliminar: '200' }),
+      // Importado, prevalorizado, aún sin ejecutar.
+      servicio({ estado: 'PROGRAMADO', montoPreliminar: '50' }),
+      // Importado, sin prevalorizar.
+      servicio({ estado: 'PENDIENTE' }),
+      // Registrado a mano (sin lote): no es un acta cargada, pero sí cuenta en lo demás.
+      servicio({ estado: 'EJECUTADO', importado: false, montoPreliminar: '10', montoFinal: '9' }),
+      servicio({ estado: 'CANCELADO', montoPreliminar: '999', montoFinal: '999' }),
     ]);
     expect(resumen).toEqual({
-      servicios: 3,
-      ejecutados: 2,
-      valorizados: 1,
-      prevalorizadoUsd: '300.10',
-      valorizadoUsd: '110.12',
-      // Solo compara el servicio que tiene ambos montos: (110.115 − 100.10) / 100.10 = 10.004995 %.
-      diferenciaPorcentaje: '10.00',
+      actasCargadas: { cantidad: 4, montoUsd: '360.12' }, // 110.115 + 200 + 50 + 0
+      prevalorizado: { cantidad: 4, montoUsd: '360.10' }, // 100.10 + 200 + 50 + 10
+      ejecutado: { cantidad: 3, montoUsd: '319.12' }, // 110.115 + 200 + 9
+      valorizado: { cantidad: 2, montoUsd: '119.12' }, // 110.115 + 9
+      // (110.115 + 9 − 100.10 − 10) / 110.10 = 8.1880 %
+      diferenciaPorcentaje: '8.19',
     });
+  });
+
+  it('el monto de referencia es el final; si no hay, el preliminar; si no, cero', () => {
+    expect(montoReferencia({ montoPreliminar: '10', montoFinal: '12' }).toFixed(2)).toBe('12.00');
+    expect(montoReferencia({ montoPreliminar: '10', montoFinal: null }).toFixed(2)).toBe('10.00');
+    expect(montoReferencia({ montoPreliminar: null, montoFinal: null }).toFixed(2)).toBe('0.00');
   });
 
   it('sin servicios comparables la diferencia es null', () => {
     const resumen = resumirProduccion([servicio({ estado: 'EJECUTADO', montoPreliminar: '80' })]);
     expect(resumen.diferenciaPorcentaje).toBeNull();
-    expect(resumen.valorizadoUsd).toBe('0.00');
+    expect(resumen.valorizado).toEqual({ cantidad: 0, montoUsd: '0.00' });
   });
 
   it('la diferencia negativa conserva el signo', () => {
     const resumen = resumirProduccion([
-      servicio({ estado: 'EJECUTADO', montoPreliminar: '200', montoPresentado: '190' }),
+      servicio({ estado: 'EJECUTADO', montoPreliminar: '200', montoFinal: '190' }),
     ]);
     expect(resumen.diferenciaPorcentaje).toBe('-5.00');
   });
 });
 
-describe('tendenciaMensual', () => {
+describe('tendenciaMensual (REQ-046)', () => {
   it('agrupa por mes de asignación y devuelve ceros en los meses sin servicios', () => {
     const tendencia = tendenciaMensual(
       [
-        servicio({ estado: 'EJECUTADO', fechaAsignacion: '2026-10-05', montoPreliminar: '10' }),
+        servicio({ estado: 'PROGRAMADO', fechaAsignacion: '2026-10-05', montoPreliminar: '10' }),
         servicio({
           estado: 'EJECUTADO',
           fechaAsignacion: '2026-11-20T00:00:00.000Z',
           montoPreliminar: '20',
-          montoPresentado: '21',
+          montoFinal: '21',
         }),
         servicio({ estado: 'EJECUTADO', fechaAsignacion: '2026-06-01', montoPreliminar: '99' }),
       ],
