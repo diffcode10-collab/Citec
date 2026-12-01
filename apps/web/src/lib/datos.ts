@@ -233,20 +233,26 @@ export function useCuadrillasDetalle(baseId: number | null, soloActivas = true) 
   });
 }
 
+/** Un indicador del panel en cantidad de servicios y en USD sin IGV (texto con 2 decimales). */
+export interface Indicador {
+  cantidad: number;
+  montoUsd: string;
+}
+
 /**
- * Resumen del día para el panel de inicio, tal como lo devuelve `GET /api/tablero`.
- * `bases` ya viene filtrado por los permisos del usuario (para construir el selector).
+ * Producción del período (REQ-044 y REQ-045), calculada en el servidor. Los montos de actas
+ * cargadas y ejecutado son el de referencia de cada servicio: el final si tiene valorización
+ * FINAL; si no, el preliminar.
  */
-/** Producción de un período (mes o histórico). Montos en USD sin IGV, texto con 2 decimales. */
 export interface ResumenProduccion {
-  servicios: number;
-  ejecutados: number;
-  /** Con monto presentado: acta e informe cargados en el sistema del cliente. */
-  valorizados: number;
-  /** Monto preliminar de los ejecutados. */
-  prevalorizadoUsd: string;
-  /** Monto presentado. */
-  valorizadoUsd: string;
+  /** Servicios importados desde Solgas (con lote). */
+  actasCargadas: Indicador;
+  /** Con prevalorización PRELIMINAR; monto preliminar. */
+  prevalorizado: Indicador;
+  /** Culminados; su monto es el ingreso. */
+  ejecutado: Indicador;
+  /** Con valorización FINAL; monto final. */
+  valorizado: Indicador;
   /** Diferencia % del valorizado frente al prevalorizado, con signo. `null` sin datos. */
   diferenciaPorcentaje: string | null;
 }
@@ -258,29 +264,40 @@ export interface PuntoTendencia {
   valorizadoUsd: string;
 }
 
+/** Tarjetas del panel de inicio (REQ-043), en el orden en que se muestran. */
+export type TarjetaPanel =
+  'PENDIENTES' | 'PROGRAMADOS_HOY' | 'VENCEN_HOY' | 'VENCIDOS' | 'EJECUTADOS_HOY';
+
+/** Lote de importación que se puede elegir en el panel. */
+export interface LotePanel {
+  id: number;
+  codigo: string;
+  /** ISO. */
+  creadoEn: string;
+}
+
+/**
+ * Resumen para el panel de inicio, tal como lo devuelve `GET /api/tablero`. `bases` y `lotes`
+ * ya vienen filtrados por los permisos del usuario (para construir los selectores).
+ */
 export interface Tablero {
-  /** Día del resumen, en formato `AAAA-MM-DD`. */
+  /** Día del resumen (Lima), en formato `AAAA-MM-DD`. */
   fecha: string;
-  /** Mes filtrado (`AAAA-MM`) o `null` para todo el histórico. */
+  /** Mes filtrado (`AAAA-MM`) o `null` para todos los meses. */
   mes: string | null;
+  /** Lote filtrado o `null` para todos los lotes. */
+  loteId: number | null;
   bases: Base[];
+  /** Lotes con servicios visibles, del más reciente al más antiguo. */
+  lotes: LotePanel[];
   /** Servicios del período (todos los estados). */
   total: number;
   /** Conteo de servicios por estado del período. */
   porEstado: Record<EstadoServicio, number>;
-  /** Servicios pendientes del período. */
-  pendientes: number;
-  /** Servicios de hoy que faltan ejecutar (programados o reprogramados). */
-  programadosHoy: number;
-  /** Servicios programados para hoy (hora de Lima), sin cancelados. */
-  serviciosHoy: number;
-  /** Alertas de todos los servicios abiertos, sin importar el mes. */
-  alertas: {
-    vencidos: number;
-    porVencer: number;
-    /** Abiertos sin fecha límite (REQ-054): no cuentan como vencidos ni por vencer. */
-    sinFechaLimite: number;
-  };
+  /** Cantidad de servicios de cada tarjeta. */
+  tarjetas: Record<TarjetaPanel, number>;
+  /** Abiertos sin fecha límite (REQ-054): no cuentan como vencidos ni «vencen hoy». */
+  abiertosSinFechaLimite: number;
   produccion: {
     porBase: Array<ResumenProduccion & { base: Base }>;
     total: ResumenProduccion;
@@ -291,16 +308,64 @@ export interface Tablero {
   toleranciaPorcentaje: string;
 }
 
+/** Filtro del panel de inicio. Sin un campo, no se filtra por él. */
+export interface FiltroTablero {
+  baseId?: number;
+  loteId?: number;
+  /** Mes de asignación `AAAA-MM`. */
+  mes?: string;
+}
+
+const claveFiltro = ({ baseId, loteId, mes }: FiltroTablero) => ({
+  baseId: baseId ?? null,
+  loteId: loteId ?? null,
+  mes: mes ?? null,
+});
+
 /**
- * Indicadores para el panel de inicio. Pasa `baseId` para limitar a una base; sin él, el
- * backend agrega todas las bases que el usuario puede ver. `mes` (`AAAA-MM`) filtra por mes de
- * asignación; sin él, todo el histórico.
+ * Indicadores para el panel de inicio. Sin `baseId`, el backend agrega todas las bases que el
+ * usuario puede ver; sin `loteId`, todos los lotes; sin `mes`, todos los meses.
  */
-export function useTablero(baseId?: number, mes?: string) {
+export function useTablero(filtro: FiltroTablero) {
   return useQuery({
-    queryKey: ['tablero', { baseId: baseId ?? null, mes: mes ?? null }],
-    queryFn: () => api.get<Tablero>('/tablero', { query: { baseId, mes } }),
+    queryKey: ['tablero', claveFiltro(filtro)],
+    queryFn: () => api.get<Tablero>('/tablero', { query: { ...filtro } }),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Servicio de la lista de una tarjeta, de `GET /api/tablero/tarjetas/:tarjeta`. */
+export interface ServicioDeTarjeta {
+  id: number;
+  codigoActa: string;
+  estado: EstadoServicio;
+  /** ISO (día). */
+  fechaAsignacion: string;
+  /** ISO (día) o `null` si falta registrarla (REQ-054). */
+  fechaLimite: string | null;
+  fechaProgramada: string | null;
+  /** ISO (fecha y hora). */
+  culminadoEn: string | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  base: { id: number; codigo: string; nombre: string };
+  actividad: { codigo: string; nombre: string };
+  lote: { id: number; codigo: string } | null;
+}
+
+export interface ListaDeTarjeta {
+  tarjeta: TarjetaPanel;
+  /** Cantidad total; la lista trae como máximo 500. */
+  total: number;
+  servicios: ServicioDeTarjeta[];
+}
+
+/** Servicios que cuenta una tarjeta del panel, con el mismo filtro. `null` = no consultar. */
+export function useListaDeTarjeta(tarjeta: TarjetaPanel | null, filtro: FiltroTablero) {
+  return useQuery({
+    queryKey: ['tablero', 'tarjeta', tarjeta, claveFiltro(filtro)],
+    queryFn: () =>
+      api.get<ListaDeTarjeta>(`/tablero/tarjetas/${tarjeta}`, { query: { ...filtro } }),
+    enabled: tarjeta !== null,
   });
 }
 
@@ -330,10 +395,18 @@ export interface Alerta {
  * Servicios abiertos ordenados del más urgente al menos urgente. `baseId` limita a una
  * base; `todos = true` incluye también los que aún están en nivel normal.
  */
-export function useAlertas({ baseId, todos }: { baseId?: number; todos?: boolean } = {}) {
+export function useAlertas({
+  baseId,
+  loteId,
+  todos,
+}: { baseId?: number; loteId?: number; todos?: boolean } = {}) {
   return useQuery({
-    queryKey: ['alertas', { baseId: baseId ?? null, todos: todos ?? false }],
-    queryFn: () => api.get<Alerta[]>('/alertas', { query: { baseId, todos: todos || undefined } }),
+    queryKey: [
+      'alertas',
+      { baseId: baseId ?? null, loteId: loteId ?? null, todos: todos ?? false },
+    ],
+    queryFn: () =>
+      api.get<Alerta[]>('/alertas', { query: { baseId, loteId, todos: todos || undefined } }),
     placeholderData: keepPreviousData,
   });
 }
