@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DIAS_VIGENTES } from '../programacion/resumen.js';
 import { aDia } from '../tarifario/utiles.js';
 import { ConsultaRequerimiento } from './esquemas.js';
 
@@ -15,7 +16,10 @@ export interface ServicioRequerimiento {
   /** Nombre de la instalación (razón social). */
   razonSocial: string;
   base: string;
+  /** Primer día programado del servicio dentro del rango (REQ-057). */
   fechaProgramada: string | null;
+  /** Días programados del servicio dentro del rango (`AAAA-MM-DD`). */
+  dias: string[];
   versionNumero: number;
   cantidad: Prisma.Decimal;
 }
@@ -38,24 +42,29 @@ export class RequerimientoMaterialesService {
 
   /**
    * Suma las líneas de SUMINISTRO de la versión cerrada más reciente (la PRELIMINAR o la
-   * última cerrada) de los servicios programados en el rango, agrupadas por material o, si
-   * la línea no tiene material, por descripción y unidad.
+   * última cerrada) de los servicios con algún día programado en el rango (REQ-057; un
+   * servicio de varios días cuenta una vez), agrupadas por material o, si la línea no tiene
+   * material, por descripción y unidad.
    */
   async calcular(filtro: ConsultaRequerimiento, usuario: UsuarioSesion) {
     if (filtro.baseId !== undefined) exigirBase(usuario, filtro.baseId);
-    const servicios = await this.prisma.servicio.findMany({
+    const enRango = { fecha: { gte: filtro.desde, lte: filtro.hasta } };
+    const encontrados = await this.prisma.servicio.findMany({
       where: {
         ...filtroBase(usuario),
         ...(filtro.baseId !== undefined && { baseId: filtro.baseId }),
-        fechaProgramada: { gte: filtro.desde, lte: filtro.hasta },
+        dias: { some: { ...enRango, estado: { in: DIAS_VIGENTES } } },
         anuladoEn: null,
         estado: { not: 'CANCELADO' },
       },
-      orderBy: [{ fechaProgramada: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         codigoActa: true,
-        fechaProgramada: true,
+        dias: {
+          where: { ...enRango, estado: { in: DIAS_VIGENTES } },
+          orderBy: { fecha: 'asc' },
+          select: { fecha: true },
+        },
         instalacion: { select: { numero: true, razonSocial: true } },
         base: { select: { codigo: true } },
         versiones: {
@@ -80,6 +89,10 @@ export class RequerimientoMaterialesService {
       },
     });
 
+    // Por el primer día en el rango (un servicio de varios días puede empezar antes).
+    const servicios = encontrados
+      .map((s) => ({ ...s, dias: s.dias.map((d) => aDia(d.fecha)) }))
+      .sort((a, b) => a.dias[0]!.localeCompare(b.dias[0]!) || a.id - b.id);
     const grupos = new Map<string, ItemRequerimiento>();
     let sinValorizacion = 0;
     for (const servicio of servicios) {
@@ -116,7 +129,8 @@ export class RequerimientoMaterialesService {
             instalacion: servicio.instalacion.numero,
             razonSocial: servicio.instalacion.razonSocial,
             base: servicio.base.codigo,
-            fechaProgramada: servicio.fechaProgramada ? aDia(servicio.fechaProgramada) : null,
+            fechaProgramada: servicio.dias[0] ?? null,
+            dias: servicio.dias,
             versionNumero: version.numero,
             cantidad: linea.cantidad,
           });
@@ -185,7 +199,7 @@ export class RequerimientoMaterialesService {
       'N.° instalación',
       'Instalación',
       'Base',
-      'Fecha programada',
+      'Días programados',
       'Versión',
       'Cantidad',
     ]).font = { bold: true };
@@ -199,7 +213,7 @@ export class RequerimientoMaterialesService {
           s.instalacion,
           s.razonSocial,
           s.base,
-          s.fechaProgramada ?? '',
+          s.dias.join(', '),
           s.versionNumero,
           numero(s.cantidad),
         ]);

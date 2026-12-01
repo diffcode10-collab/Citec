@@ -189,6 +189,8 @@ model Usuario {
   sugerencias          SugerenciaPartida[]
   requisitosCreados    RequisitoHomologacion[] @relation("RequisitoCreadoPor")
   requisitosSubsanados RequisitoHomologacion[] @relation("RequisitoSubsanadoPor")
+  diasCerrados         ServicioDia[]           @relation("DiaCerradoPor")
+  diasCreados          ServicioDia[]           @relation("DiaCreadoPor")
 
   @@map("usuario")
 }
@@ -269,6 +271,7 @@ model CatalogoItem {
   archivosTipo           Archivo[]
   adicionalesMotivo      Adicional[]
   diferenciasMotivo      Diferencia[]
+  diasMotivo             ServicioDia[]
 
   @@unique([tipo, codigo])
   @@map("catalogo_item")
@@ -567,6 +570,15 @@ enum Prioridad {
   ALTA
 }
 
+/// Estado de un día de trabajo del servicio (REQ-057).
+enum EstadoDia {
+  PROGRAMADO
+  EN_CURSO
+  EJECUTADO
+  REPROGRAMADO // se movió a otra fecha: el día nuevo apunta a este
+  ANULADO
+}
+
 /// Unidad de control. La identifica el código de acta de Solgas (único).
 model Servicio {
   id                   Int                 @id @default(autoincrement())
@@ -601,14 +613,21 @@ model Servicio {
   /// Un lote posterior cambió datos de Solgas: el analista lo revisa (detalle en el historial).
   revisarImportacion Boolean @default(false)
 
-  // Programación
+  // Programación. Desde REQ-057 el plan está en los días (`ServicioDia`): fecha, hora y duración
+  // son el resumen que mantiene `sincronizarResumen` (primer día por trabajar y total de horas).
   cuadrillaId          Int?
-  fechaProgramada      DateTime? @db.Date
-  horaProgramada       String?   @db.VarChar(5) // HH:mm
-  duracionHoras        Decimal?  @db.Decimal(5, 2)
+  fechaProgramada      DateTime?  @db.Date
+  horaProgramada       String?    @db.VarChar(5) // HH:mm
+  duracionHoras        Decimal?   @db.Decimal(5, 2)
   prioridad            Prioridad?
-  coordinadoConCliente Boolean   @default(false)
-  reprogramaciones     Int       @default(0)
+  coordinadoConCliente Boolean    @default(false)
+  reprogramaciones     Int        @default(0)
+  /// Fecha y hora tentativas de inicio y fin que se indican al programar (REQ-057).
+  inicioTentativo      DateTime?
+  finTentativo         DateTime?
+  /// Cantidad de días del plan vigente y fecha del último (resumen de los días).
+  diasRequeridos       Int?
+  fechaFinProgramada   DateTime?  @db.Date
 
   // Ejecución
   inicioReal     DateTime?
@@ -653,6 +672,7 @@ model Servicio {
   archivos               Archivo[]
   diferencias            Diferencia[]
   requisitosHomologacion RequisitoHomologacion[]
+  dias                   ServicioDia[]
 
   @@index([instalacionId])
   @@index([instalacionId, actividadId])
@@ -661,6 +681,47 @@ model Servicio {
   @@index([fechaLimite])
   @@index([fechaProgramada, cuadrillaId])
   @@map("servicio")
+}
+
+/// Día de trabajo de un servicio (REQ-057). Los días no tienen que ser seguidos. Al reprogramar
+/// no se edita la fecha: el día pasa a REPROGRAMADO y se crea otro que apunta a él. Nada se
+/// borra: un día se anula con motivo.
+model ServicioDia {
+  id               Int       @id @default(autoincrement())
+  servicioId       Int
+  /// Posición del día en el plan vigente, por fecha (1, 2, 3…); se recalcula al cambiar el plan.
+  numero           Int
+  fecha            DateTime  @db.Date
+  /// `HH:mm`. Pueden faltar solo en los días migrados de antes de REQ-057.
+  horaInicio       String?   @db.VarChar(5)
+  horaFin          String?   @db.VarChar(5)
+  horasEstimadas   Decimal?  @db.Decimal(5, 2)
+  estado           EstadoDia @default(PROGRAMADO)
+  // Ejecución del día (el registro diario de lo realizado y gastado es REQ-058)
+  inicioReal       DateTime?
+  finReal          DateTime?
+  horasEjecutadas  Decimal?  @db.Decimal(5, 2)
+  realizado        String?
+  cerradoPorId     Int?
+  /// Día que este reemplaza al reprogramarse.
+  reprogramadoDeId Int?      @unique
+  /// Motivo del catálogo (MOTIVO_REPROGRAMACION) con que se reprogramó este día.
+  motivoId         Int?
+  anuladoEn        DateTime?
+  motivoAnulacion  String?
+  creadoPorId      Int?
+  creadoEn         DateTime  @default(now())
+
+  servicio       Servicio      @relation(fields: [servicioId], references: [id])
+  cerradoPor     Usuario?      @relation("DiaCerradoPor", fields: [cerradoPorId], references: [id])
+  creadoPor      Usuario?      @relation("DiaCreadoPor", fields: [creadoPorId], references: [id])
+  reprogramadoDe ServicioDia?  @relation("DiaReprogramado", fields: [reprogramadoDeId], references: [id])
+  reprogramadoA  ServicioDia?  @relation("DiaReprogramado")
+  motivo         CatalogoItem? @relation(fields: [motivoId], references: [id])
+
+  @@index([servicioId])
+  @@index([fecha])
+  @@map("servicio_dia")
 }
 
 /// Lote de importación del Excel de asignados de Solgas (REQ-050). Solo se inserta.

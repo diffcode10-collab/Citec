@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DIAS_VIGENTES } from '../programacion/resumen.js';
 import { D } from './formato.js';
 import { PdfService } from './pdf.service.js';
 import {
@@ -27,10 +28,7 @@ export function lunesDeLaSemana(fecha: Date): Date {
 
 const seleccionServicioFormato = {
   id: true,
-  fechaProgramada: true,
-  horaProgramada: true,
   prioridad: true,
-  duracionHoras: true,
   codigoActa: true,
   indicaciones: true,
   requiereHomologacion: true,
@@ -53,17 +51,34 @@ const seleccionServicioFormato = {
   },
 } as const satisfies Prisma.ServicioSelect;
 
-type RegistroServicioFormato = Prisma.ServicioGetPayload<{
-  select: typeof seleccionServicioFormato;
-}>;
+/** Día programado (REQ-057) con su servicio: los formatos muestran una fila por día. */
+const seleccionDiaFormato = {
+  fecha: true,
+  numero: true,
+  horaInicio: true,
+  horaFin: true,
+  horasEstimadas: true,
+  servicio: {
+    select: {
+      ...seleccionServicioFormato,
+      _count: { select: { dias: { where: { estado: { in: DIAS_VIGENTES } } } } },
+    },
+  },
+} as const satisfies Prisma.ServicioDiaSelect;
 
-function aServicioFormato(s: RegistroServicioFormato): ServicioFormato {
+type RegistroDiaFormato = Prisma.ServicioDiaGetPayload<{ select: typeof seleccionDiaFormato }>;
+
+function aServicioFormato(dia: RegistroDiaFormato): ServicioFormato {
+  const s = dia.servicio;
   return {
     id: s.id,
-    fecha: s.fechaProgramada!,
-    hora: s.horaProgramada,
+    fecha: dia.fecha,
+    hora: dia.horaInicio,
+    horaFin: dia.horaFin,
+    numeroDia: dia.numero,
+    totalDias: s._count.dias,
     prioridad: s.prioridad,
-    duracionHoras: s.duracionHoras ? D(s.duracionHoras) : null,
+    duracionHoras: dia.horasEstimadas ? D(dia.horasEstimadas) : null,
     codigoActa: s.codigoActa,
     numeroInstalacion: s.instalacion.numero,
     razonSocial: s.instalacion.razonSocial,
@@ -152,8 +167,9 @@ export class DocumentosService {
   }
 
   /**
-   * Servicios programados de la base en el rango, agrupados por cuadrilla (misma consulta que la
-   * agenda: no anulados, con cuadrilla; además se omiten los cancelados).
+   * Días programados de la base en el rango (REQ-057: una fila por día), agrupados por cuadrilla
+   * (misma consulta que la agenda: días vigentes de servicios no anulados, con cuadrilla; además
+   * se omiten los cancelados).
    */
   private async cuadrillasConServicios(
     baseId: number,
@@ -162,24 +178,28 @@ export class DocumentosService {
     usuario: UsuarioSesion,
     incluirVacias: boolean,
   ): Promise<CuadrillaFormato[]> {
-    const servicios = await this.prisma.servicio.findMany({
+    const dias = await this.prisma.servicioDia.findMany({
       where: {
-        AND: [
-          filtroBase(usuario),
-          { baseId, cuadrillaId: { not: null } },
-          { anuladoEn: null, estado: { not: 'CANCELADO' } },
-          { fechaProgramada: { gte: desde, lte: hasta } },
-        ],
+        fecha: { gte: desde, lte: hasta },
+        estado: { in: DIAS_VIGENTES },
+        servicio: {
+          AND: [
+            filtroBase(usuario),
+            { baseId, cuadrillaId: { not: null } },
+            { anuladoEn: null, estado: { not: 'CANCELADO' } },
+          ],
+        },
       },
-      select: seleccionServicioFormato,
+      select: seleccionDiaFormato,
       // A igual hora, Alta primero (el enum va de Baja a Alta) y los que no tienen prioridad al final.
       orderBy: [
-        { fechaProgramada: 'asc' },
-        { horaProgramada: 'asc' },
-        { prioridad: { sort: 'desc', nulls: 'last' } },
+        { fecha: 'asc' },
+        { horaInicio: 'asc' },
+        { servicio: { prioridad: { sort: 'desc', nulls: 'last' } } },
+        { servicioId: 'asc' },
       ],
     });
-    const ids = [...new Set(servicios.map((s) => s.cuadrillaId!))];
+    const ids = [...new Set(dias.map((d) => d.servicio.cuadrillaId!))];
     const cuadrillas = await this.prisma.cuadrilla.findMany({
       where: {
         baseId,
@@ -218,7 +238,7 @@ export class DocumentosService {
           nombre: `${i.persona.nombres} ${i.persona.apellidos}`,
           cargo: i.persona.cargo?.nombre ?? null,
         })),
-      servicios: servicios.filter((s) => s.cuadrillaId === c.id).map(aServicioFormato),
+      servicios: dias.filter((d) => d.servicio.cuadrillaId === c.id).map(aServicioFormato),
     }));
   }
 }
