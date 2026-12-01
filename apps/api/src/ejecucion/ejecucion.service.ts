@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { horasEntreInstantes } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -11,6 +12,7 @@ import { EstadoServicio } from '../generated/prisma/enums.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES, DIAS_VIGENTES, sincronizarResumen } from '../programacion/resumen.js';
+import { ValorizacionService } from '../valorizacion/valorizacion.service.js';
 import { Culminar, Iniciar } from './esquemas.js';
 
 /** Margen para relojes desfasados entre el navegador y el servidor. */
@@ -62,6 +64,7 @@ export class EjecucionService {
     private readonly prisma: PrismaService,
     private readonly bitacora: BitacoraService,
     private readonly parametros: ParametrosService,
+    private readonly valorizacion: ValorizacionService,
   ) {}
 
   /**
@@ -135,11 +138,14 @@ export class EjecucionService {
   }
 
   /**
-   * Cierra el día en curso (o, si ninguno empezó, el primer día por trabajar). Si ya no quedan
-   * días por trabajar, el servicio se culmina: pasa a EJECUTADO, guarda quién y cuándo y **el
-   * reloj de valorización empieza al cerrar el último día** (REQ-057). Devuelve el plazo
-   * `culminadoEn + HORAS_VALORIZACION`; si aún quedan días, el servicio sigue en ejecución y el
-   * plazo es `null`.
+   * Cierra el día en curso (o, si ninguno empezó, el primer día por trabajar) con lo realizado y
+   * las horas ejecutadas (REQ-058). Si ya no quedan días por trabajar, el servicio se culmina:
+   * pasa a EJECUTADO, guarda quién y cuándo y **el reloj de valorización empieza al cerrar el
+   * último día** (REQ-057). Devuelve el plazo `culminadoEn + HORAS_VALORIZACION`; si aún quedan
+   * días, el servicio sigue en ejecución y el plazo es `null`.
+   *
+   * Lo gastado en el día se lleva a la valorización (versión abierta o la siguiente, ver
+   * `ValorizacionService.alimentarRegistroDiarioEnTx`); `valorizacion` dice qué versión cambió.
    */
   async culminar(servicioId: number, datos: Culminar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
@@ -147,7 +153,12 @@ export class EjecucionService {
       const cierre = this.validarFecha(datos.fechaHora);
       const dias = await this.diasPendientes(tx, servicioId);
 
-      let diaCerrado: { numero: number; total: number } | null = null;
+      let diaCerrado: {
+        numero: number;
+        total: number;
+        realizado: string | null;
+        horasEjecutadas: Prisma.Decimal | null;
+      } | null = null;
       let quedan = 0;
       if (dias !== null) {
         const dia = dias.find((d) => d.estado === 'EN_CURSO') ?? dias[0];
@@ -157,6 +168,12 @@ export class EjecucionService {
             'La culminación no puede ser anterior al inicio registrado',
           );
         }
+        // REQ-058: lo realizado y las horas ejecutadas (por defecto, de inicio a cierre).
+        const propuestas = horasEntreInstantes(dia.inicioReal ?? cierre, cierre);
+        const horasEjecutadas =
+          datos.horasEjecutadas ??
+          (propuestas && propuestas.gt(0) ? new Prisma.Decimal(propuestas.toString()) : null);
+        const realizado = datos.realizado ?? null;
         const { count } = await tx.servicioDia.updateMany({
           where: { id: dia.id, estado: { in: ['PROGRAMADO', 'EN_CURSO'] } },
           data: {
@@ -164,10 +181,12 @@ export class EjecucionService {
             inicioReal: dia.inicioReal ?? cierre,
             finReal: cierre,
             cerradoPorId: autor.id,
+            realizado,
+            horasEjecutadas,
           },
         });
         if (count === 0) throw new ConflictException('El día cambió mientras se registraba');
-        diaCerrado = { numero: dia.numero, total: dia.total };
+        diaCerrado = { numero: dia.numero, total: dia.total, realizado, horasEjecutadas };
         quedan = dias.length - 1;
       } else if (servicio.inicioReal && cierre < servicio.inicioReal) {
         throw new BadRequestException('La culminación no puede ser anterior al inicio registrado');
@@ -187,7 +206,13 @@ export class EjecucionService {
             servicioId,
             tipo: 'CAMBIO_ESTADO',
             comentario: datos.comentario ? `${comentario}: ${datos.comentario}` : comentario,
-            despues: { diaCerrado: diaCerrado.numero, finReal: cierre.toISOString(), quedan },
+            despues: {
+              diaCerrado: diaCerrado.numero,
+              finReal: cierre.toISOString(),
+              quedan,
+              realizado: diaCerrado.realizado,
+              horasEjecutadas: diaCerrado.horasEjecutadas?.toString() ?? null,
+            },
             usuarioId: autor.id,
           },
         });
@@ -202,6 +227,11 @@ export class EjecucionService {
           },
           tx,
         );
+        const valorizacion = await this.valorizacion.alimentarRegistroDiarioEnTx(
+          tx,
+          servicioId,
+          autor,
+        );
         const actualizado = await tx.servicio.findUniqueOrThrow({
           where: { id: servicioId },
           select: seleccionEjecucion,
@@ -212,6 +242,7 @@ export class EjecucionService {
           plazoValorizacion: null,
           diaCerrado,
           diasPorTrabajar: quedan,
+          valorizacion,
         };
       }
 
@@ -248,7 +279,11 @@ export class EjecucionService {
             estado: 'EJECUTADO',
             culminadoEn: culminadoEn.toISOString(),
             inicioReal: inicioReal.toISOString(),
-            ...(diaCerrado && { diaCerrado: diaCerrado.numero }),
+            ...(diaCerrado && {
+              diaCerrado: diaCerrado.numero,
+              realizado: diaCerrado.realizado,
+              horasEjecutadas: diaCerrado.horasEjecutadas?.toString() ?? null,
+            }),
           },
           usuarioId: autor.id,
         },
@@ -266,6 +301,10 @@ export class EjecucionService {
         tx,
       );
 
+      const valorizacion =
+        dias !== null
+          ? await this.valorizacion.alimentarRegistroDiarioEnTx(tx, servicioId, autor)
+          : null;
       const plazoValorizacion = new Date(
         culminadoEn.getTime() + horas.mul(3_600_000).toDecimalPlaces(0).toNumber(),
       );
@@ -279,6 +318,7 @@ export class EjecucionService {
         plazoValorizacion,
         diaCerrado,
         diasPorTrabajar: 0,
+        valorizacion,
       };
     });
   }

@@ -312,4 +312,61 @@ describe('Pestaña Valorización', () => {
     expect(agregadas.getByText('Andamio')).toBeInTheDocument();
     expect(screen.getByText('No se quitaron líneas.')).toBeInTheDocument();
   });
+
+  it('marca las líneas del registro diario con su día (REQ-058)', async () => {
+    const linea = (id: number, descripcion: string, extra: object) => ({
+      id,
+      seccion: 'MANO_OBRA',
+      origen: 'REGISTRO_DIARIO',
+      orden: id,
+      partidaId: null,
+      materialId: null,
+      perfilId: 3,
+      tipoOtroId: null,
+      descripcion,
+      unidad: 'H-H',
+      cantidad: '8',
+      moneda: 'USD',
+      costoUnitario: '20',
+      precioUnitario: '26',
+      montoPropuesto: null,
+      cobrable: true,
+      aplicaRecargo: true,
+      realizada: null,
+      costoUsd: '160',
+      ingresoUsd: '208',
+      ...extra,
+    });
+    abrir({
+      'GET /servicios/10/valorizacion': {
+        status: 200,
+        cuerpo: {
+          ...valorizacion('EN_ACTUALIZACION'),
+          lineas: [
+            linea(1, 'Día 1 (20/11): Técnico', {
+              gastoDiaId: 70,
+              gastoDia: { id: 70, anuladoEn: null, dia: { id: 5, numero: 1, fecha: '2026-11-20' } },
+            }),
+            linea(2, 'Día 2 (21/11): Ayudante', {
+              gastoDiaId: 71,
+              realizada: false,
+              costoUsd: '0',
+              ingresoUsd: '0',
+              gastoDia: {
+                id: 71,
+                anuladoEn: '2026-11-22T10:00:00.000Z',
+                dia: { id: 6, numero: 2, fecha: '2026-11-21' },
+              },
+            }),
+          ],
+        },
+      },
+    });
+
+    const lista = within(await screen.findByRole('list', { name: 'Líneas del registro diario' }));
+    expect(lista.getByText('Registro diario · Día 1')).toBeInTheDocument();
+    expect(lista.getByText('Registro diario · Día 2')).toBeInTheDocument();
+    expect(lista.getByText('USD 208.00', { exact: false })).toBeInTheDocument();
+    expect(lista.getByText('(no realizada)', { exact: false })).toBeInTheDocument();
+  });
 });

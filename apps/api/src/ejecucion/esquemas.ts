@@ -1,5 +1,7 @@
+import { MAX_HORAS_DIA } from '@citec/shared';
 import { z } from 'zod';
-import { cantidad, dinero } from '../tarifario/utiles.js';
+import { TipoGastoDia } from '../generated/prisma/enums.js';
+import { cantidad, decimal, dinero, moneda } from '../tarifario/utiles.js';
 
 const id = z.number('Indica un id').int().positive();
 
@@ -35,9 +37,19 @@ export const iniciar = z.object({
 });
 export type Iniciar = z.infer<typeof iniciar>;
 
+/** Horas ejecutadas en un día: mayores que cero y hasta 24, con 2 decimales (REQ-058). */
+const horasDia = decimal(2, 2).refine(
+  (v) => v.gt(0) && v.lte(MAX_HORAS_DIA),
+  `Las horas ejecutadas deben ser mayores que cero y hasta ${MAX_HORAS_DIA}`,
+);
+
 export const culminar = z.object({
   fechaHora: fechaHora.optional(),
   comentario: textoOpcional(1000),
+  /** REQ-058: lo realizado en el día que se cierra (queda en el día y en el historial). */
+  realizado: textoOpcional(2000),
+  /** REQ-058: horas ejecutadas del día. Si no se indican, las que hay entre inicio y cierre. */
+  horasEjecutadas: horasDia.nullish(),
 });
 export type Culminar = z.infer<typeof culminar>;
 
@@ -103,3 +115,48 @@ export const consultaRequerimiento = z
     path: ['hasta'],
   });
 export type ConsultaRequerimiento = z.infer<typeof consultaRequerimiento>;
+
+// ───────────── Registro diario (REQ-058) ─────────────
+
+export const registrarGasto = z
+  .object({
+    tipo: z.enum(TipoGastoDia, 'Indica el tipo de gasto'),
+    /** Horas-hombre: quién trabajó (propone el perfil de la persona). */
+    personaId: id.nullish(),
+    /** Horas-hombre: perfil de mano de obra (su costo queda congelado en el gasto). */
+    perfilId: id.nullish(),
+    /** Repuesto: material (su precio vigente en la fecha del día). */
+    materialId: id.nullish(),
+    /** Grúa u otros: tipo del catálogo TIPO_OTRO. */
+    tipoOtroId: id.nullish(),
+    descripcion: textoOpcional(300),
+    unidad: textoOpcional(20),
+    cantidad: cantidad().refine((v) => v.gt(0), 'La cantidad debe ser mayor que cero'),
+    /** Si no se indica: el del perfil o el precio vigente del material. */
+    costoUnitario: dinero().nullish(),
+    moneda: moneda.nullish(),
+    /** Por defecto: horas-hombre y movilización sí; repuesto según el material; grúa y otros no. */
+    cobrable: z.boolean().nullish(),
+    /** Archivo de sustento ya subido a los documentos del servicio. */
+    archivoId: id.nullish(),
+  })
+  .superRefine((g, ctx) => {
+    const falta = (campo: string, mensaje: string) =>
+      ctx.addIssue({ code: 'custom', path: [campo], message: mensaje });
+    if (g.tipo === 'HORAS_HOMBRE') {
+      if (!g.perfilId && !g.personaId) falta('perfilId', 'Indica el perfil o la persona');
+      if (g.cantidad.gt(MAX_HORAS_DIA)) {
+        falta('cantidad', `Las horas-hombre de una persona no pasan de ${MAX_HORAS_DIA} por día`);
+      }
+    }
+    if (g.tipo === 'REPUESTO' && !g.materialId) falta('materialId', 'Indica el material');
+    if (g.tipo === 'MOVILIZACION' || g.tipo === 'GRUA' || g.tipo === 'OTRO') {
+      if (!g.descripcion) falta('descripcion', 'Indica la descripción');
+      if (!g.costoUnitario) falta('costoUnitario', 'Indica el costo unitario');
+    }
+    // «Ningún otro se registra sin costo»: grúa y otros exigen un costo mayor que cero.
+    if ((g.tipo === 'GRUA' || g.tipo === 'OTRO') && g.costoUnitario?.lte(0)) {
+      falta('costoUnitario', 'La grúa y los otros deben registrar un costo mayor que cero');
+    }
+  });
+export type RegistrarGasto = z.infer<typeof registrarGasto>;

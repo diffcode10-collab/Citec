@@ -5,6 +5,7 @@ export * from './homologacion';
 export * from './importacion-asignados';
 export * from './prioridad';
 export * from './programacion-dias';
+export * from './registro-diario';
 export * from './servicio';
 export * from './tablero';
 export * from './valorizacion';

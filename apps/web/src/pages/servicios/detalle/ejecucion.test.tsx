@@ -87,6 +87,7 @@ function abrir(extra: Manejadores = {}) {
     'GET /servicios/10': { status: 200, cuerpo: SERVICIO },
     'GET /servicios/10/archivos': { status: 200, cuerpo: [] },
     'GET /servicios/10/adicionales': { status: 200, cuerpo: [] },
+    'GET /servicios/10/registro-diario': { status: 200, cuerpo: [] },
     'GET /cuadrillas': { status: 200, cuerpo: [] },
     'GET /parametros': {
       status: 200,
@@ -250,5 +251,216 @@ describe('Pestaña Ejecución', () => {
     await waitFor(() =>
       expect(llamadas(simulacion, 'POST', '/adicionales/70/rechazar')).toHaveLength(0),
     );
+  });
+
+  describe('Registro diario (REQ-058)', () => {
+    const DIA = {
+      horaInicio: '08:00',
+      horaFin: '17:00',
+      horasEstimadas: '9',
+      inicioReal: null,
+      finReal: null,
+      horasEjecutadas: null,
+      realizado: null,
+      anuladoEn: null,
+      motivoAnulacion: null,
+      cerradoPor: null,
+      gastos: [],
+      costoTotal: {},
+    };
+    const GASTO = {
+      id: 80,
+      servicioDiaId: 1,
+      tipo: 'HORAS_HOMBRE',
+      seccion: 'MANO_OBRA',
+      descripcion: 'Técnico — Persona Ficticia',
+      unidad: 'H-H',
+      cantidad: '8',
+      moneda: 'USD',
+      costoUnitario: '20',
+      costoTotal: '160.00',
+      cobrable: true,
+      creadoEn: '2026-03-15T20:00:00.000Z',
+      anuladoEn: null,
+      motivoAnulacion: null,
+      persona: { id: 4, nombres: 'Persona', apellidos: 'Ficticia' },
+      perfil: { id: 3, codigo: 'TEC', nombre: 'Técnico' },
+      material: null,
+      tipoOtro: null,
+      archivo: null,
+      creadoPor: { id: 1, nombre: 'Ana Lista Demo' },
+      lineas: [{ realizada: null, version: { id: 51, numero: 2, estado: 'EN_ACTUALIZACION' } }],
+    };
+    const DIAS = [
+      {
+        ...DIA,
+        id: 1,
+        numero: 1,
+        fecha: '2026-03-15T00:00:00.000Z',
+        estado: 'EJECUTADO',
+        inicioReal: '2026-03-15T13:00:00.000Z',
+        finReal: '2026-03-15T22:00:00.000Z',
+        horasEjecutadas: '9',
+        realizado: 'Cambio de válvulas del tanque 1',
+        cerradoPor: { id: 1, nombre: 'Ana Lista Demo' },
+        gastos: [GASTO],
+        costoTotal: { USD: '160.00' },
+      },
+      {
+        ...DIA,
+        id: 2,
+        numero: 2,
+        fecha: '2026-03-16T00:00:00.000Z',
+        estado: 'EN_CURSO',
+        inicioReal: new Date(Date.now() - 3_600_000).toISOString(),
+      },
+    ];
+    // `GET /servicios/10/dias` (programación) con los mismos días, sin gastos.
+    const DIAS_PLAN = DIAS.map((dia) => ({
+      id: dia.id,
+      numero: dia.numero,
+      fecha: dia.fecha,
+      horaInicio: dia.horaInicio,
+      horaFin: dia.horaFin,
+      horasEstimadas: dia.horasEstimadas,
+      estado: dia.estado,
+      inicioReal: dia.inicioReal,
+      finReal: dia.finReal,
+      anuladoEn: null,
+      motivoAnulacion: null,
+      servicioId: 10,
+      reprogramadoDeId: null,
+      creadoEn: '2026-03-01T15:00:00.000Z',
+      motivo: null,
+      creadoPor: null,
+      cerradoPor: null,
+      reprogramadoA: null,
+    }));
+
+    function abrirConDias(extra: Manejadores = {}) {
+      return abrir({
+        'GET /servicios/10/dias': { status: 200, cuerpo: DIAS_PLAN },
+        'GET /servicios/10/registro-diario': { status: 200, cuerpo: DIAS },
+        'GET /perfiles-mano-obra': {
+          status: 200,
+          cuerpo: [
+            {
+              id: 3,
+              codigo: 'TEC',
+              nombre: 'Técnico',
+              unidad: 'H-H',
+              costo: '20',
+              moneda: 'USD',
+              activo: true,
+            },
+          ],
+        },
+        'GET /personas': { status: 200, cuerpo: [] },
+        'GET /catalogos/TIPO_OTRO': { status: 200, cuerpo: [] },
+        ...extra,
+      });
+    }
+
+    it('muestra la línea de tiempo con lo realizado, lo gastado y la versión que lo incluye', async () => {
+      abrirConDias();
+
+      const dias = within(await screen.findByRole('list', { name: 'Días de trabajo' }));
+      const dia1 = within(dias.getByRole('listitem', { name: /Día 1 de 2/ }));
+      expect(dia1.getByText('Cambio de válvulas del tanque 1')).toBeInTheDocument();
+      expect(dia1.getByText('Ejecutado')).toBeInTheDocument();
+      const tabla = within(dia1.getByRole('table', { name: 'Gastos del día 1' }));
+      expect(tabla.getByText('Horas-hombre')).toBeInTheDocument();
+      expect(tabla.getByText('USD 160.00')).toBeInTheDocument();
+      expect(tabla.getByText('v2')).toBeInTheDocument();
+      expect(dia1.getByText('USD 160.00', { selector: 'span' })).toBeInTheDocument();
+      // Con días, el inicio y el cierre van en cada día, no arriba.
+      const bloque = within(screen.getByRole('region', { name: 'Inicio y culminación' }));
+      expect(
+        bloque.queryByRole('button', { name: 'Registrar culminación' }),
+      ).not.toBeInTheDocument();
+      const dia2 = within(dias.getByRole('listitem', { name: /Día 2 de 2/ }));
+      expect(dia2.getByRole('button', { name: 'Cerrar último día' })).toBeInTheDocument();
+    });
+
+    it('al cerrar el día exige lo realizado y envía las horas ejecutadas', async () => {
+      const cuerpos: unknown[] = [];
+      const simulacion = abrirConDias({
+        'POST /servicios/10/culminar': ({ cuerpo }) => {
+          cuerpos.push(cuerpo);
+          return {
+            status: 201,
+            cuerpo: {
+              plazoValorizacion: new Date().toISOString(),
+              diasPorTrabajar: 0,
+              valorizacion: {
+                versionId: 51,
+                numero: 2,
+                estado: 'EN_ACTUALIZACION',
+                agregadas: 1,
+                versionNueva: false,
+              },
+            },
+          };
+        },
+      });
+      const usuario = userEvent.setup();
+
+      await usuario.click(await screen.findByRole('button', { name: 'Cerrar último día' }));
+      const dialogo = within(await screen.findByRole('dialog', { name: /Cerrar último día/ }));
+      await usuario.click(dialogo.getByRole('button', { name: 'Cerrar último día' }));
+      expect(await dialogo.findByText(/Describe lo realizado/)).toBeInTheDocument();
+      expect(llamadas(simulacion, 'POST', '/servicios/10/culminar')).toHaveLength(0);
+
+      await usuario.type(dialogo.getByLabelText('Lo realizado en el día'), 'Izaje y cierre');
+      await usuario.type(dialogo.getByLabelText('Horas ejecutadas'), '7.5');
+      await usuario.click(dialogo.getByRole('button', { name: 'Cerrar último día' }));
+
+      await waitFor(() => expect(cuerpos).toHaveLength(1));
+      expect(cuerpos[0]).toMatchObject({ realizado: 'Izaje y cierre', horasEjecutadas: '7.5' });
+    });
+
+    it('registra horas-hombre con el perfil y anula un gasto con motivo', async () => {
+      const cuerpos: unknown[] = [];
+      const simulacion = abrirConDias({
+        'POST /servicios/10/dias/2/gastos': ({ cuerpo }) => {
+          cuerpos.push(cuerpo);
+          return { status: 201, cuerpo: { gasto: GASTO, valorizacion: null } };
+        },
+        'POST /servicios/10/gastos/80/anular': {
+          status: 201,
+          cuerpo: { gasto: { ...GASTO, anuladoEn: new Date().toISOString() }, valorizacion: null },
+        },
+      });
+      const usuario = userEvent.setup();
+
+      const dias = within(await screen.findByRole('list', { name: 'Días de trabajo' }));
+      const dia2 = within(dias.getByRole('listitem', { name: /Día 2 de 2/ }));
+      await usuario.click(dia2.getByRole('button', { name: 'Registrar gasto' }));
+      const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+      expect(dialogo.getByRole('radio', { name: 'Horas-hombre' })).toBeChecked();
+      await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto' }));
+      expect(await dialogo.findByText('Elige el perfil de mano de obra')).toBeInTheDocument();
+
+      await usuario.click(dialogo.getByRole('combobox', { name: 'Perfil de mano de obra' }));
+      await usuario.click(await screen.findByRole('option', { name: /Técnico/ }));
+      await usuario.type(dialogo.getByLabelText('Horas'), '8');
+      await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto' }));
+      await waitFor(() => expect(cuerpos).toHaveLength(1));
+      expect(cuerpos[0]).toMatchObject({
+        tipo: 'HORAS_HOMBRE',
+        perfilId: 3,
+        cantidad: '8',
+        cobrable: true,
+      });
+
+      const dia1 = within(dias.getByRole('listitem', { name: /Día 1 de 2/ }));
+      await usuario.click(dia1.getByRole('button', { name: 'Anular' }));
+      const anular = within(await screen.findByRole('dialog', { name: 'Anular gasto' }));
+      await usuario.type(anular.getByLabelText('Motivo de la anulación'), 'Cargado dos veces');
+      await usuario.click(anular.getByRole('button', { name: 'Anular' }));
+      await waitFor(() =>
+        expect(llamadas(simulacion, 'POST', '/servicios/10/gastos/80/anular')).toHaveLength(1),
+      );
+    });
   });
 });

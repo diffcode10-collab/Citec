@@ -22,11 +22,13 @@ export const seleccionPersona = {
   sctrVence: true,
   examenMedicoVence: true,
   induccionVence: true,
+  perfilManoObraId: true,
   activo: true,
   creadoEn: true,
   actualizadoEn: true,
   cargo: { select: { id: true, codigo: true, nombre: true } },
   base: { select: { id: true, codigo: true, nombre: true } },
+  perfilManoObra: { select: { id: true, codigo: true, nombre: true } },
 } as const satisfies Prisma.PersonaSelect;
 
 type PersonaFila = Prisma.PersonaGetPayload<{ select: typeof seleccionPersona }>;
@@ -96,6 +98,7 @@ export class PersonasService {
           sctrVence: datos.sctrVence ?? null,
           examenMedicoVence: datos.examenMedicoVence ?? null,
           induccionVence: datos.induccionVence ?? null,
+          perfilManoObraId: datos.perfilManoObraId ?? null,
         },
         select: seleccionPersona,
       });
@@ -179,10 +182,10 @@ export class PersonasService {
     });
   }
 
-  /** Base y cargo deben existir y estar activos; el documento no puede repetirse. */
+  /** Base, cargo y perfil deben existir y estar activos; el documento no puede repetirse. */
   private async validarReferencias(
     tx: Tx,
-    datos: Pick<EditarPersona, 'baseId' | 'cargoId' | 'documento'>,
+    datos: Pick<EditarPersona, 'baseId' | 'cargoId' | 'documento' | 'perfilManoObraId'>,
     idActual?: number,
   ) {
     if (datos.baseId !== undefined) {
@@ -195,6 +198,15 @@ export class PersonasService {
       });
       if (!cargo) {
         throw new BadRequestException('El cargo indicado no existe en el catálogo de cargos');
+      }
+    }
+    if (datos.perfilManoObraId != null) {
+      const perfil = await tx.perfilManoObra.findFirst({
+        where: { id: datos.perfilManoObraId, activo: true },
+        select: { id: true },
+      });
+      if (!perfil) {
+        throw new BadRequestException('El perfil de mano de obra no existe o está inactivo');
       }
     }
     if (datos.documento) {

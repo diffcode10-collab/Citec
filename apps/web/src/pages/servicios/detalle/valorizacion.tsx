@@ -17,6 +17,7 @@ import { mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatearDinero, formatearFechaHora } from '@/lib/formato';
 import { puedeOperar } from '@/lib/permisos';
+import { cn } from '@/lib/utils';
 import {
   conSigno,
   ESTADOS_ABIERTOS,
@@ -25,6 +26,7 @@ import {
   puedeValidar,
   useValorizacion,
   type Diferencia,
+  type LineaValorizacion,
   type ResumenVersion,
   type TipoDiferencia,
   type ValorizacionActual,
@@ -38,7 +40,7 @@ import {
   DialogoObservar,
   DialogoValidar,
 } from './valorizacion/dialogos';
-import { BotonesDescarga, EstadoVersionBadge } from './valorizacion/piezas';
+import { BotonesDescarga, EstadoVersionBadge, OrigenBadge } from './valorizacion/piezas';
 
 /**
  * Pestaña «Valorización» de la ficha del servicio (REQ-031, REQ-032): versiones, montos de
@@ -91,6 +93,32 @@ function Bloque({
       </div>
       {children}
     </section>
+  );
+}
+
+/** Líneas del registro diario con su distintivo «Registro diario · Día n» (REQ-058). */
+function LineasRegistroDiario({ lineas }: { lineas: LineaValorizacion[] }) {
+  return (
+    <ul aria-label="Líneas del registro diario" className="divide-y rounded-md border">
+      {lineas.map((linea) => {
+        const noRealizada = linea.realizada === false;
+        return (
+          <li
+            key={linea.id}
+            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm"
+          >
+            <span className={cn('min-w-0', noRealizada && 'text-muted-foreground line-through')}>
+              {linea.descripcion}
+              {noRealizada ? <span className="sr-only"> (no realizada)</span> : null}
+              <OrigenBadge origen={linea.origen} dia={linea.gastoDia?.dia.numero} />
+            </span>
+            <span className="cifras whitespace-nowrap">
+              {linea.cobrable ? formatearDinero(linea.ingresoUsd, 'USD') : 'No se cobra'}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -321,6 +349,8 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
   const tieneFinal = Boolean(montos?.montoFinal);
   const tienePresentado = Boolean(montos?.montoPresentado);
   const tieneAprobado = Boolean(montos?.montoAprobado);
+  // REQ-058: líneas que vienen del registro diario de los días trabajados.
+  const lineasRegistro = (v.lineas ?? []).filter((l) => l.origen === 'REGISTRO_DIARIO');
 
   return (
     <section aria-label="Valorización" className="flex flex-col gap-6">
@@ -464,6 +494,15 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
               ))}
             </ul>
           </Bloque>
+
+          {lineasRegistro.length > 0 ? (
+            <Bloque
+              titulo={`Registro diario en la versión ${v.numero}`}
+              descripcion="Lo gastado en los días trabajados (pestaña Ejecución). Precio = costo × factor de la versión."
+            >
+              <LineasRegistroDiario lineas={lineasRegistro} />
+            </Bloque>
+          ) : null}
 
           <Bloque titulo="Plazo de valorización (12 h)">
             <Plazo montos={montos} />

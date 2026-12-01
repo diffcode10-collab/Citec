@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, ApiError, refrescarSesion } from './api';
 import type { RefCatalogo } from './datos';
+import type { CambioValorizacion } from './registro-diario';
 import { limpiarSesion, obtenerSesion } from './sesion';
 
 /**
@@ -48,6 +49,8 @@ export interface ResultadoCulminar extends ServicioEjecucion {
   plazoValorizacion: string | null;
   diaCerrado?: { numero: number; total: number } | null;
   diasPorTrabajar?: number;
+  /** REQ-058: versión de la valorización que recibió lo gastado en el día (o null). */
+  valorizacion?: CambioValorizacion | null;
 }
 
 /** Documento de sustento, de `GET /servicios/:id/archivos`. */
@@ -419,6 +422,8 @@ export async function refrescarServicio(queryClient: QueryClient, servicioId: nu
     queryClient.invalidateQueries({ queryKey: ['alertas'] }),
     queryClient.invalidateQueries({ queryKey: ['tablero'] }),
     queryClient.invalidateQueries({ queryKey: ['requerimiento-materiales'] }),
+    // REQ-058: al cerrar un día o registrar un gasto cambia la valorización.
+    queryClient.invalidateQueries({ queryKey: ['valorizacion', servicioId] }),
   ]);
 }
 
@@ -428,10 +433,18 @@ export function iniciarServicio(servicioId: number, fechaHora: string) {
   return api.post<ServicioEjecucion>(`/servicios/${servicioId}/iniciar`, { fechaHora });
 }
 
-export function culminarServicio(servicioId: number, fechaHora: string, comentario?: string) {
+export function culminarServicio(
+  servicioId: number,
+  fechaHora: string,
+  comentario?: string,
+  /** REQ-058: lo realizado en el día y las horas ejecutadas (decimal como texto). */
+  dia?: { realizado?: string; horasEjecutadas?: string },
+) {
   return api.post<ResultadoCulminar>(`/servicios/${servicioId}/culminar`, {
     fechaHora,
     comentario: comentario || undefined,
+    realizado: dia?.realizado || undefined,
+    horasEjecutadas: dia?.horasEjecutadas || undefined,
   });
 }
 
