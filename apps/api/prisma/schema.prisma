@@ -560,6 +560,13 @@ model PerfilManoObra {
 
 // ───────────────────────────── Servicio ─────────────────────────────
 
+/// Prioridad al programar (REQ-055). El orden es el de la escala: ordenar `desc` deja Alta primero.
+enum Prioridad {
+  BAJA
+  MEDIA
+  ALTA
+}
+
 /// Unidad de control. La identifica el código de acta de Solgas (único).
 model Servicio {
   id                   Int                 @id @default(autoincrement())
@@ -599,7 +606,7 @@ model Servicio {
   fechaProgramada      DateTime? @db.Date
   horaProgramada       String?   @db.VarChar(5) // HH:mm
   duracionHoras        Decimal?  @db.Decimal(5, 2)
-  prioridad            Int?
+  prioridad            Prioridad?
   coordinadoConCliente Boolean   @default(false)
   reprogramaciones     Int       @default(0)
 

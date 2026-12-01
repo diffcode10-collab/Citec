@@ -342,7 +342,7 @@ describe(
           cuadrillaId,
           fechaProgramada: new Date('2026-12-07T00:00:00.000Z'),
           horaProgramada: '09:30',
-          prioridad: 1,
+          prioridad: 'ALTA',
           duracionHoras: 4,
           estado: 'PROGRAMADO',
         },
@@ -385,7 +385,7 @@ describe(
         id: servicioId,
         fecha: new Date('2026-12-07T00:00:00.000Z'),
         hora: '09:30',
-        prioridad: 1,
+        prioridad: 'ALTA' as const,
         duracionHoras: null,
         codigoActa: 'ACTA-DEMO',
         numeroInstalacion: instalacion.numero,
@@ -424,6 +424,7 @@ describe(
       expect(htmlSem).toContain('Lunes 07/12');
       expect(htmlSem).toContain('Sábado 12/12');
       expect(htmlSem).toContain('ACTA-DEMO');
+      expect(htmlSem).toContain('Prioridad Alta');
       expect(htmlSem).not.toMatch(/\bOT\b/);
       expect(htmlSem).not.toMatch(/<script/i);
 
@@ -441,6 +442,7 @@ describe(
         '150101',
         'Contacto Demo · 999000111',
         'Sí · Pendiente de homologación',
+        'Alta / —',
       ]) {
         expect(htmlDia).toContain(texto);
       }

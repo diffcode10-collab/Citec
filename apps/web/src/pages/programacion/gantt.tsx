@@ -9,13 +9,16 @@ import {
   UsersIcon,
 } from 'lucide-react';
 import {
+  compararPrioridad,
   ETIQUETA_HOMOLOGACION_LISTA,
+  etiquetaPrioridad,
   homologacionLista,
   NOMBRE_ESTADO_HOMOLOGACION,
 } from '@citec/shared';
 import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
+import { ICONO_PRIORIDAD } from '@/components/prioridad-badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -206,6 +209,7 @@ function ubicarEnCarriles(
     (a, b) =>
       a.inicio - b.inicio ||
       (a.servicio.horaProgramada ?? '99:99').localeCompare(b.servicio.horaProgramada ?? '99:99') ||
+      compararPrioridad(a.servicio.prioridad, b.servicio.prioridad) ||
       a.fin - b.fin ||
       a.servicio.id - b.servicio.id,
   );
@@ -232,6 +236,7 @@ function BarraServicio({
   const vencido = esVencido(servicio);
   const retraso = ejecucion.retrasado ? textoRetraso(ejecucion.horasRetraso) : null;
   const duracion = servicio.duracionHoras ? `${Number(servicio.duracionHoras)} h` : null;
+  const prioridad = etiquetaPrioridad(servicio.prioridad);
   // REQ-056: concluida, el servicio lleva la etiqueta «Homologación lista».
   const lista = homologacionLista(servicio);
   const homologacion = !servicio.requiereHomologacion
@@ -245,6 +250,7 @@ function BarraServicio({
     etiqueta,
     servicio.horaProgramada ?? 'Sin hora',
     duracion,
+    prioridad ? `Prioridad ${prioridad.toLowerCase()}` : null,
     `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
     servicio.actividad.nombre,
     servicio.coordinadoConCliente ? 'Coordinado con el cliente' : null,
@@ -254,10 +260,10 @@ function BarraServicio({
   ]
     .filter(Boolean)
     .join(' · ');
-  const distintivos = vencido || retraso || servicio.requiereHomologacion;
+  const distintivos = vencido || retraso || servicio.prioridad || servicio.requiereHomologacion;
   // Etiqueta en líneas cortas para que se lea completa aun en la vista semanal (REQ-049):
   // la hora (y la duración), el N.° y el nombre de la instalación y, debajo, los distintivos con texto
-  // (vencido, retraso y homologación), no solo con un ícono. El detalle completo va en el `title`.
+  // (vencido, retraso, prioridad y homologación), no solo con un ícono. El detalle completo va en el `title`.
   return (
     <div
       className={cn(
@@ -294,6 +300,14 @@ function BarraServicio({
               className="cifras bg-advertencia-fondo text-advertencia"
             >
               +{retraso}
+            </Distintivo>
+          ) : null}
+          {servicio.prioridad ? (
+            <Distintivo
+              icono={ICONO_PRIORIDAD[servicio.prioridad]}
+              className="bg-background text-foreground"
+            >
+              {prioridad}
             </Distintivo>
           ) : null}
           {servicio.requiereHomologacion ? (

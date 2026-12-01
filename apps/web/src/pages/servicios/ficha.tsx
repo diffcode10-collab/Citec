@@ -31,6 +31,7 @@ import {
   VencidoBadge,
 } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
+import { PrioridadBadge } from '@/components/prioridad-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -369,13 +370,11 @@ function Resumen({
           </Dato>
           <Dato etiqueta="Duración y prioridad">
             {servicio.duracionHoras || servicio.prioridad ? (
-              <span className="cifras">
-                {[
-                  servicio.duracionHoras ? `${porcentajeLegible(servicio.duracionHoras)} h` : null,
-                  servicio.prioridad ? `Prioridad ${servicio.prioridad}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {servicio.duracionHoras ? (
+                  <span className="cifras">{porcentajeLegible(servicio.duracionHoras)} h</span>
+                ) : null}
+                {servicio.prioridad ? <PrioridadBadge prioridad={servicio.prioridad} /> : null}
               </span>
             ) : null}
           </Dato>

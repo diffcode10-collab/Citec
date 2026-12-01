@@ -6,7 +6,12 @@ import {
   LoaderCircleIcon,
   Share2Icon,
 } from 'lucide-react';
-import { ETIQUETA_HOMOLOGACION_LISTA, homologacionLista } from '@citec/shared';
+import {
+  compararPrioridad,
+  ETIQUETA_HOMOLOGACION_LISTA,
+  etiquetaPrioridad,
+  homologacionLista,
+} from '@citec/shared';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -60,12 +65,18 @@ interface GrupoCuadrilla {
   servicios: ServicioAgenda[];
 }
 
-/** Dentro de una cuadrilla: primero por hora (los sin hora al final), luego por instalación. */
+/**
+ * Dentro de una cuadrilla: primero por hora (los sin hora al final), a igual hora la prioridad
+ * Alta primero (REQ-055) y luego por instalación.
+ */
 function ordenarServicios(a: ServicioAgenda, b: ServicioAgenda): number {
   const horaA = a.horaProgramada ?? '99:99';
   const horaB = b.horaProgramada ?? '99:99';
   if (horaA !== horaB) return horaA.localeCompare(horaB);
-  return a.instalacion.numero.localeCompare(b.instalacion.numero);
+  return (
+    compararPrioridad(a.prioridad, b.prioridad) ||
+    a.instalacion.numero.localeCompare(b.instalacion.numero)
+  );
 }
 
 /** Agrupa los servicios por cuadrilla y los ordena para que la nota salga estable. */
@@ -132,6 +143,8 @@ export function construirNota(
       );
       lineas.push(`   ${servicio.actividad.nombre} · Acta ${servicio.codigoActa}`);
       const marcas: string[] = [];
+      const prioridad = etiquetaPrioridad(servicio.prioridad);
+      if (prioridad) marcas.push(`Prioridad ${prioridad.toLowerCase()}`);
       if (servicio.coordinadoConCliente) marcas.push('🤝 Coordinado con cliente');
       if (servicio.requiereHomologacion) {
         marcas.push(

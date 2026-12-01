@@ -50,7 +50,7 @@ const AGENDA = [
     fechaProgramada: `${HOY}T09:00:00.000Z`,
     horaProgramada: '09:00',
     duracionHoras: '2',
-    prioridad: 1,
+    prioridad: 'ALTA',
     coordinadoConCliente: false,
     requiereHomologacion: true,
     estadoHomologacion: 'PENDIENTE_HOMOLOGACION',
@@ -192,6 +192,14 @@ describe('Gantt de programación', () => {
 
     const barra = await screen.findByTitle(/ACTA-CTL-12345678.*Homologación lista/);
     expect(within(barra).getByText('Homolog. lista')).toBeInTheDocument();
+  });
+
+  it('muestra la prioridad con su etiqueta, no con un número (REQ-055)', async () => {
+    abrir();
+
+    const barra = await screen.findByTitle(/^Acta ACTA-CTL-12345678 · /);
+    expect(barra).toHaveAttribute('title', expect.stringContaining('Prioridad alta'));
+    expect(within(barra).getByText('Alta')).toBeInTheDocument();
   });
 
   it('muestra el personal de la cuadrilla al pulsarla', async () => {

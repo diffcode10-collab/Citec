@@ -1,11 +1,12 @@
 import {
   ESTADO_INICIAL_HOMOLOGACION,
   ETIQUETA_HOMOLOGACION_LISTA,
+  etiquetaPrioridad,
   homologacionLista,
   NOMBRE_ESTADO_HOMOLOGACION,
 } from '@citec/shared';
 import { Prisma } from '../../generated/prisma/client.js';
-import { EstadoHomologacion } from '../../generated/prisma/enums.js';
+import { EstadoHomologacion, Prioridad } from '../../generated/prisma/enums.js';
 import { cantidad, dia, esc, escONada, fechaHoraLima, numero } from '../formato.js';
 import { documentoHtml } from './base.js';
 
@@ -13,7 +14,7 @@ export interface ServicioFormato {
   id: number;
   fecha: Date;
   hora: string | null;
-  prioridad: number | null;
+  prioridad: Prioridad | null;
   duracionHoras: Prisma.Decimal | null;
   codigoActa: string;
   numeroInstalacion: string;
@@ -71,8 +72,9 @@ const ESTILOS_SEMANAL = `
 `;
 
 function tarjetaSemanal(s: ServicioFormato): string {
+  const prioridad = etiquetaPrioridad(s.prioridad);
   return `<div class="srv">
-    <b>${escONada(s.hora)}</b> · ${esc(s.codigoActa)}${s.coordinadoConCliente ? ' <span class="coord">(coord.)</span>' : ''}<br>
+    <b>${escONada(s.hora)}</b> · ${esc(s.codigoActa)}${s.coordinadoConCliente ? ' <span class="coord">(coord.)</span>' : ''}${prioridad ? ` · Prioridad ${esc(prioridad)}` : ''}<br>
     ${esc(s.numeroInstalacion)} · ${esc(s.razonSocial)}<br>
     ${esc(s.actividad)} · ${escONada(s.distrito)}
   </div>`;
@@ -134,7 +136,7 @@ function filaDiaria(s: ServicioFormato, indice: number): string {
   return `<tr>
     <td class="centro">${indice + 1}</td>
     <td class="centro">${escONada(s.hora)}${s.coordinadoConCliente ? '<br>(coord.)' : ''}</td>
-    <td class="centro">${s.prioridad === null ? '—' : esc(s.prioridad)} / ${duracion}</td>
+    <td class="centro">${escONada(etiquetaPrioridad(s.prioridad))} / ${duracion}</td>
     <td><strong>${esc(s.numeroInstalacion)}</strong><br>${esc(s.razonSocial)}</td>
     <td>${escONada(s.direccion)}</td>
     <td>${escONada(s.distrito)}<br>${escONada(s.ubigeo)}</td>

@@ -1,3 +1,4 @@
+import { PRIORIDADES } from '@citec/shared';
 import { z } from 'zod';
 import { cantidad } from '../tarifario/utiles.js';
 
@@ -26,7 +27,8 @@ export const programar = z.object({
   fechaProgramada: fecha,
   horaProgramada: hora.nullish(),
   duracionHoras: cantidad().nullish(),
-  prioridad: z.number().int().min(1).max(999).nullish(),
+  /** REQ-055: solo Baja, Media o Alta. */
+  prioridad: z.enum(PRIORIDADES, 'La prioridad debe ser Baja, Media o Alta').nullish(),
   /** Si no se indica y la hora cae fuera del horario contractual, se marca automáticamente. */
   coordinadoConCliente: z.boolean().optional(),
 });

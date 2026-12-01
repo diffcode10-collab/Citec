@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { EstadoHomologacion, EstadoServicio } from '@citec/shared';
+import type { EstadoHomologacion, EstadoServicio, Prioridad } from '@citec/shared';
 import { api } from './api';
 
 /** Base operativa, tal como la devuelve `GET /api/bases`. */
@@ -154,7 +154,8 @@ export interface ServicioAgenda {
   horaProgramada: string | null;
   /** Decimal como texto o null. */
   duracionHoras: string | null;
-  prioridad: number | null;
+  /** REQ-055: Baja, Media o Alta (o sin prioridad). */
+  prioridad: Prioridad | null;
   coordinadoConCliente: boolean;
   requiereHomologacion: boolean;
   estadoHomologacion: EstadoHomologacion | null;
