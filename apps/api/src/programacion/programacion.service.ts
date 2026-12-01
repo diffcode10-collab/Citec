@@ -233,7 +233,13 @@ export class ProgramacionService {
         ],
       },
       select: seleccionServicio,
-      orderBy: [{ fechaProgramada: 'asc' }, { cuadrillaId: 'asc' }, { horaProgramada: 'asc' }],
+      // A igual hora, Alta primero (el enum va de Baja a Alta) y los que no tienen prioridad al final.
+      orderBy: [
+        { fechaProgramada: 'asc' },
+        { cuadrillaId: 'asc' },
+        { horaProgramada: 'asc' },
+        { prioridad: { sort: 'desc', nulls: 'last' } },
+      ],
     });
     return servicios;
   }

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { EstadoServicio } from '@citec/shared';
+import type { EstadoServicio, Prioridad } from '@citec/shared';
 import { CircleAlertIcon, ShieldCheckIcon } from 'lucide-react';
 import { SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
 import { Badge } from '@/components/ui/badge';
@@ -70,7 +70,7 @@ export interface ServicioDetalle extends ServicioLista {
   horaProgramada?: string | null;
   /** Decimal como texto. */
   duracionHoras?: string | null;
-  prioridad?: number | null;
+  prioridad?: Prioridad | null;
   coordinadoConCliente?: boolean;
   tanque: { id: number; serie: string; capacidadGal: string } | null;
   codigoServicio: RefCorta | null;
@@ -100,7 +100,7 @@ export interface ServicioRef {
   fechaProgramada?: string | null;
   horaProgramada?: string | null;
   duracionHoras?: string | null;
-  prioridad?: number | null;
+  prioridad?: Prioridad | null;
   coordinadoConCliente?: boolean;
 }
 

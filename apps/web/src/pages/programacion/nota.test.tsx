@@ -6,6 +6,7 @@ import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
 import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
+import { construirNota } from './nota';
 
 /** Hoy en Lima (igual que `hoyISO`), que es la fecha por defecto del selector. */
 const HOY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date());
@@ -21,7 +22,7 @@ const AGENDA = [
     fechaProgramada: `${HOY}T09:00:00.000Z`,
     horaProgramada: '09:00',
     duracionHoras: '2',
-    prioridad: 1,
+    prioridad: 'ALTA',
     coordinadoConCliente: false,
     requiereHomologacion: true,
     estadoHomologacion: 'EN_TRAMITE',
@@ -39,7 +40,7 @@ const AGENDA = [
     fechaProgramada: `${HOY}T13:00:00.000Z`,
     horaProgramada: '13:00',
     duracionHoras: '1',
-    prioridad: 2,
+    prioridad: null,
     coordinadoConCliente: true,
     requiereHomologacion: false,
     estadoHomologacion: null,
@@ -95,6 +96,8 @@ describe('Nota diaria para WhatsApp', () => {
     expect(textarea.value).toContain('Mantenimiento');
     expect(textarea.value).toContain('Requiere homologación');
     expect(textarea.value).toContain('Coordinado con cliente');
+    // La prioridad se lee como texto (REQ-055).
+    expect(textarea.value).toContain('Prioridad alta');
     // El servicio se identifica por su código de acta; la OT ya no aparece.
     expect(textarea.value).toContain('Acta ACTA-CTL-12345678');
     expect(textarea.value).not.toMatch(/\bOT\b/);
@@ -177,5 +180,30 @@ describe('Nota diaria para WhatsApp', () => {
       `/api/programacion/formatos/diaria.pdf?baseId=2&fecha=${HOY}`,
     );
     expect(new Headers(llamada?.[1]?.headers).get('Authorization')).toBe('Bearer token');
+  });
+});
+
+describe('Nota diaria: prioridad (REQ-055)', () => {
+  it('a igual hora pone primero la prioridad Alta y al final los que no tienen prioridad', () => {
+    const base = AGENDA[0]!;
+    const servicio = (id: number, numero: string, prioridad: 'BAJA' | 'ALTA' | null) => ({
+      ...base,
+      id,
+      prioridad,
+      horaProgramada: '08:00',
+      instalacion: { id, numero, razonSocial: `Cliente ${numero}` },
+    });
+    const nota = construirNota(
+      [
+        servicio(1, '000001', null),
+        servicio(2, '000002', 'BAJA'),
+        servicio(3, '000003', 'ALTA'),
+      ] as Parameters<typeof construirNota>[0],
+      'Lima',
+      HOY,
+    );
+    const orden = ['000003', '000002', '000001'].map((numero) => nota.indexOf(numero));
+    expect(orden).toEqual([...orden].sort((a, b) => a - b));
+    expect(nota).toContain('Prioridad baja');
   });
 });

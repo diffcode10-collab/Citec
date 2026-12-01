@@ -1,3 +1,4 @@
+import { ETIQUETAS_PRIORIDAD, PRIORIDADES, type Prioridad } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -38,6 +39,7 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useCatalogoItems, useCuadrillas, type CatalogoItem, type CuadrillaRef } from '@/lib/datos';
 import { esErrorR1 } from '@/lib/ejecucion';
 import { hoyISO } from '@/lib/formato';
+import { cn } from '@/lib/utils';
 import type { ServicioRef } from './servicio-comun';
 
 /**
@@ -496,13 +498,8 @@ const esquemaProgramar = z.object({
       (v) => v === '' || (DURACION.test(v) && /[1-9]/.test(v)),
       'Indica las horas, por ejemplo 2 o 1.5',
     ),
-  prioridad: z
-    .string()
-    .trim()
-    .refine(
-      (v) => v === '' || (/^\d{1,3}$/.test(v) && Number(v) >= 1),
-      'La prioridad va de 1 a 999',
-    ),
+  /** REQ-055: solo Baja, Media o Alta; vacío si no se indica. */
+  prioridad: z.union([z.enum(PRIORIDADES), z.literal('')], 'Elige Baja, Media o Alta'),
   coordinadoConCliente: z.boolean(),
 });
 type ValoresProgramar = z.infer<typeof esquemaProgramar>;
@@ -520,7 +517,7 @@ function valoresIniciales(servicio: ServicioRef): ValoresProgramar {
     duracionHoras: servicio.duracionHoras
       ? servicio.duracionHoras.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
       : '',
-    prioridad: servicio.prioridad != null ? String(servicio.prioridad) : '',
+    prioridad: servicio.prioridad ?? '',
     coordinadoConCliente: servicio.coordinadoConCliente ?? false,
   };
 }
@@ -556,7 +553,7 @@ export function DialogoProgramar({
         fechaProgramada: valores.fechaProgramada,
         horaProgramada: valores.horaProgramada || null,
         duracionHoras: valores.duracionHoras ? valores.duracionHoras.replace(',', '.') : null,
-        prioridad: valores.prioridad ? Number(valores.prioridad) : null,
+        prioridad: valores.prioridad || null,
         // Sin marcar, decide la API: si la hora cae fuera de contrato, la marca sola.
         coordinadoConCliente: valores.coordinadoConCliente ? true : undefined,
       });
@@ -679,20 +676,11 @@ export function DialogoProgramar({
                   control={form.control}
                   name="prioridad"
                   render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Prioridad</FormLabel>
-                      <FormControl>
-                        <Input
-                          inputMode="numeric"
-                          autoComplete="off"
-                          maxLength={3}
-                          disabled={enviando}
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormDescription>Opcional. De 1 (la más alta) a 999.</FormDescription>
-                      <FormMessage />
-                    </FormItem>
+                    <CampoPrioridad
+                      valor={field.value}
+                      onCambiar={field.onChange}
+                      disabled={enviando}
+                    />
                   )}
                 />
               </div>
@@ -729,6 +717,67 @@ export function DialogoProgramar({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Prioridad como tres radios nativos (REQ-055): con tan pocas opciones se ven todas sin abrir
+ * nada. Es opcional; como un radio marcado no se puede desmarcar, «Quitar» la deja vacía.
+ */
+function CampoPrioridad({
+  valor,
+  onCambiar,
+  disabled,
+}: {
+  valor: Prioridad | '';
+  onCambiar: (valor: Prioridad | '') => void;
+  disabled: boolean;
+}) {
+  const nombre = useId();
+  const ayudaId = useId();
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={ayudaId}>
+      <legend className="mb-2 text-sm leading-none font-medium">Prioridad</legend>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {PRIORIDADES.map((prioridad) => (
+          <label
+            key={prioridad}
+            className={cn(
+              'inline-flex items-center gap-2 py-1 text-sm',
+              disabled && 'cursor-not-allowed opacity-60',
+            )}
+          >
+            <input
+              type="radio"
+              name={nombre}
+              value={prioridad}
+              checked={valor === prioridad}
+              onChange={() => onCambiar(prioridad)}
+              disabled={disabled}
+              className="size-4 accent-primary"
+            />
+            {ETIQUETAS_PRIORIDAD[prioridad]}
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <p id={ayudaId} className="text-xs text-muted-foreground">
+          Opcional.
+        </p>
+        {valor ? (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto px-0 py-1 text-xs"
+            onClick={() => onCambiar('')}
+            disabled={disabled}
+          >
+            Quitar prioridad
+          </Button>
+        ) : null}
+      </div>
+    </fieldset>
   );
 }
 

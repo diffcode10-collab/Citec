@@ -43,7 +43,7 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
 
 Programación (Fase 2, ahora priorizada)
  ├─ ProgramacionSemanal (FO-OP-07) / ProgramacionDiaria (FO-OP-08)
- ├─ Asignación servicio ↔ cuadrilla ↔ día (+ hora, prioridad, duración)
+ ├─ Asignación servicio ↔ cuadrilla ↔ día (+ hora, prioridad Baja/Media/Alta, duración)
  ├─ NotaDiaria (texto WhatsApp por base y fecha)
  └─ Semáforo / Alerta / Escalamiento
 
