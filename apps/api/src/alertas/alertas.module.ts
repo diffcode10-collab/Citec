@@ -14,6 +14,8 @@ const ESTADOS_ABIERTOS = ['PENDIENTE', 'PROGRAMADO', 'REPROGRAMADO', 'OBSERVADO'
 
 const filtroAlertas = z.object({
   baseId: z.coerce.number().int().positive().optional(),
+  /** Lote de importación de Solgas (REQ-042), para el panel de inicio. */
+  loteId: z.coerce.number().int().positive().optional(),
   /** `true` para incluir también los servicios sin alerta (semáforo en verde). */
   todos: z
     .enum(['true', 'false'])
@@ -56,7 +58,12 @@ export class AlertasService {
       where: {
         AND: [
           filtroBase(usuario),
-          { baseId: filtro.baseId, anuladoEn: null, estado: { in: [...ESTADOS_ABIERTOS] } },
+          {
+            baseId: filtro.baseId,
+            loteId: filtro.loteId,
+            anuladoEn: null,
+            estado: { in: [...ESTADOS_ABIERTOS] },
+          },
           // Sin fecha límite no hay semáforo (REQ-054): esos servicios no generan alertas.
           { fechaLimite: { not: null } },
         ],
