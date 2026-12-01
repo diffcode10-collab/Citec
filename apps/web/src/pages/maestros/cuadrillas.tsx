@@ -21,6 +21,7 @@ import {
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -40,7 +41,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBases, useCatalogoItems, type Base, type RefCatalogo } from '@/lib/datos';
-import { puedeOperar } from '@/lib/permisos';
+import { puedeOperar, puedeVerMontos } from '@/lib/permisos';
+import { usePerfilesActivos } from '@/lib/registro-diario';
 import { cn } from '@/lib/utils';
 
 interface Persona {
@@ -54,6 +56,8 @@ interface Persona {
   sctrVence: string | null;
   examenMedicoVence: string | null;
   induccionVence: string | null;
+  /** Perfil de mano de obra que se propone en el registro diario (REQ-058). */
+  perfilManoObraId?: number | null;
   activo: boolean;
   cargo: RefCatalogo | null;
   base: RefCatalogo;
@@ -83,6 +87,7 @@ const PARAM_ACTIVO: Record<Estado, boolean | undefined> = {
 const TODAS_BASES = '__todas__';
 const SIN_CARGO = '__sin__';
 const SIN_LIDER = '__sin__';
+const SIN_PERFIL = '__sin__';
 
 function nombreCompleto(persona: Persona): string {
   return `${persona.apellidos}, ${persona.nombres}`;
@@ -122,6 +127,7 @@ const esquemaPersona = z.object({
   sctrVence: z.string(),
   examenMedicoVence: z.string(),
   induccionVence: z.string(),
+  perfilManoObraId: z.string(),
 });
 type ValoresPersona = z.infer<typeof esquemaPersona>;
 
@@ -141,6 +147,8 @@ function DialogoPersona({
   onAbiertoChange: (abierto: boolean) => void;
 }) {
   const queryClient = useQueryClient();
+  const { usuario } = useAuth();
+  const verMontos = puedeVerMontos(usuario?.rol);
   const editando = persona !== null;
   const form = useForm<ValoresPersona>({
     resolver: zodResolver(esquemaPersona),
@@ -154,8 +162,10 @@ function DialogoPersona({
       sctrVence: '',
       examenMedicoVence: '',
       induccionVence: '',
+      perfilManoObraId: SIN_PERFIL,
     },
   });
+  const perfiles = usePerfilesActivos(abierto && verMontos);
 
   useEffect(() => {
     if (abierto) {
@@ -169,6 +179,7 @@ function DialogoPersona({
         sctrVence: persona?.sctrVence ?? '',
         examenMedicoVence: persona?.examenMedicoVence ?? '',
         induccionVence: persona?.induccionVence ?? '',
+        perfilManoObraId: persona?.perfilManoObraId ? String(persona.perfilManoObraId) : SIN_PERFIL,
       });
     }
   }, [abierto, persona, baseSugerida, form]);
@@ -184,6 +195,11 @@ function DialogoPersona({
       sctrVence: valores.sctrVence || null,
       examenMedicoVence: valores.examenMedicoVence || null,
       induccionVence: valores.induccionVence || null,
+      // El SOMA no ve montos ni perfiles: no se envía y no se toca.
+      ...(verMontos && {
+        perfilManoObraId:
+          valores.perfilManoObraId === SIN_PERFIL ? null : Number(valores.perfilManoObraId),
+      }),
     };
     try {
       if (editando) {
@@ -323,6 +339,37 @@ function DialogoPersona({
                 )}
               />
             </div>
+
+            {verMontos ? (
+              <FormField
+                control={form.control}
+                name="perfilManoObraId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Perfil de mano de obra</FormLabel>
+                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value={SIN_PERFIL}>Sin perfil</SelectItem>
+                        {(perfiles.data ?? []).map((perfil) => (
+                          <SelectItem key={perfil.id} value={String(perfil.id)}>
+                            {perfil.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      Se propone al registrar sus horas-hombre en el registro diario.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
 
             <div className="grid gap-4 sm:grid-cols-3">
               <FormField
