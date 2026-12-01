@@ -59,6 +59,25 @@ const AGENDA = [
     base: { codigo: 'CTL', nombre: 'Lima' },
     actividad: { codigo: 'MANT', nombre: 'Mantenimiento' },
     cuadrilla: { id: 20, codigo: 'CTL-01', nombre: 'Alfa' },
+    // REQ-059: personal asignado ese día (valores ficticios).
+    personal: [
+      {
+        asignacionId: 1,
+        personaId: 100,
+        nombre: 'Juan Pérez',
+        cargo: 'Técnico líder',
+        esLider: true,
+        base: { id: 2, codigo: 'CTL', nombre: 'Lima' },
+      },
+      {
+        asignacionId: 2,
+        personaId: 300,
+        nombre: 'Elsa Díaz',
+        cargo: null,
+        esLider: false,
+        base: { id: 2, codigo: 'CTL', nombre: 'Lima' },
+      },
+    ],
   },
 ];
 
@@ -131,6 +150,11 @@ describe('Gantt de programación', () => {
     expect(barra).toHaveAttribute('title', expect.stringContaining('09:00'));
     expect(barra).toHaveAttribute('title', expect.stringContaining('Inst. 000777'));
     expect(barra).toHaveAttribute('title', expect.stringContaining('2 h'));
+    // REQ-059: el personal asignado ese día, no la plantilla de la cuadrilla.
+    expect(barra).toHaveAttribute(
+      'title',
+      expect.stringContaining('Personal: Juan Pérez (líder), Elsa Díaz'),
+    );
     // La instalación se ve en la barra (REQ-049) y el detalle completo queda para lectores.
     expect(within(barra).getByText('Cliente Ficticio S.A.')).not.toHaveClass('sr-only');
     expect(within(barra).getByText(/Inst\. 000777 · Cliente Ficticio S\.A\./)).toHaveClass(

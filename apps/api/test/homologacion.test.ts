@@ -123,7 +123,7 @@ describe('Homologación (REQ-056)', () => {
       costoUnitario: 100,
     }).expect(201);
     await post(`/valorizaciones/${v1.body.id}/cerrar`, analista).expect(201);
-    return creado.body as { id: number; estadoHomologacion: string | null };
+    return creado.body as { id: number; codigoActa: string; estadoHomologacion: string | null };
   }
 
   const programar = (servicioId: number, usuario: Usuario = analista) =>
@@ -251,6 +251,7 @@ describe('Homologación (REQ-056)', () => {
     // Cada cambio de estado queda en el historial y en la bitácora.
     const historial = await prisma.historialServicio.findMany({
       where: { servicioId: servicio.id, tipo: 'HOMOLOGACION' },
+      orderBy: { id: 'asc' },
     });
     const estados = historial
       .map((h) => (h.despues as { estadoHomologacion?: string } | null)?.estadoHomologacion)
@@ -329,30 +330,36 @@ describe('Homologación (REQ-056)', () => {
     const con = await servicioConPreliminar(true);
     const sin = await servicioConPreliminar(false);
 
+    // Por acta: la base de pruebas se comparte y puede tener más de 200 servicios.
+    const acta = (s: { codigoActa: string }) => encodeURIComponent(s.codigoActa);
     const requieren = await get(
-      '/servicios?requiereHomologacion=true&porPagina=200',
+      `/servicios?requiereHomologacion=true&porPagina=200&q=${acta(con)}`,
       analista,
     ).expect(200);
     const ids = requieren.body.datos.map((s: { id: number }) => s.id);
     expect(ids).toContain(con.id);
-    expect(ids).not.toContain(sin.id);
+    const requierenSin = await get(
+      `/servicios?requiereHomologacion=true&porPagina=200&q=${acta(sin)}`,
+      analista,
+    ).expect(200);
+    expect(requierenSin.body.datos.map((s: { id: number }) => s.id)).not.toContain(sin.id);
     expect(
       requieren.body.datos.every((s: { requiereHomologacion: boolean }) => s.requiereHomologacion),
     ).toBe(true);
 
     const noRequieren = await get(
-      '/servicios?requiereHomologacion=false&porPagina=200',
+      `/servicios?requiereHomologacion=false&porPagina=200&q=${acta(sin)}`,
       analista,
     ).expect(200);
     expect(noRequieren.body.datos.map((s: { id: number }) => s.id)).toContain(sin.id);
 
     const elaborados = await get(
-      '/servicios?estadoHomologacion=ELABORADO&porPagina=200',
+      `/servicios?estadoHomologacion=ELABORADO&porPagina=200&q=${acta(con)}`,
       analista,
     ).expect(200);
     expect(elaborados.body.datos.map((s: { id: number }) => s.id)).toContain(con.id);
     const concluidos = await get(
-      '/servicios?estadoHomologacion=CONCLUIDO&porPagina=200',
+      `/servicios?estadoHomologacion=CONCLUIDO&porPagina=200&q=${acta(con)}`,
       analista,
     ).expect(200);
     expect(concluidos.body.datos.map((s: { id: number }) => s.id)).not.toContain(con.id);

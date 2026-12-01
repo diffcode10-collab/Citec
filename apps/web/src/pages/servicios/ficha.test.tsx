@@ -6,6 +6,7 @@ import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
 import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
+import { DISPONIBILIDAD_SIMULADA } from '@/test/programar';
 
 // Valores ficticios.
 const SERVICIO = {
@@ -108,7 +109,20 @@ const DIAS = [
     motivo: { id: 40, codigo: 'CLI', nombre: 'Cliente no disponible' },
     reprogramadoA: { id: 2, fecha: '2099-03-15T00:00:00.000Z' },
   }),
-  dia(2, 2, '2099-03-15', 'PROGRAMADO', { reprogramadoDeId: 3 }),
+  dia(2, 2, '2099-03-15', 'PROGRAMADO', {
+    reprogramadoDeId: 3,
+    // REQ-059: personal del día (valores ficticios).
+    personal: [
+      {
+        asignacionId: 9,
+        personaId: 101,
+        nombre: 'Rosa Quispe',
+        cargo: 'Técnico',
+        esLider: true,
+        base: { id: 1, codigo: 'CTL', nombre: 'Lima' },
+      },
+    ],
+  }),
 ];
 
 let parches: Record<string, unknown>[] = [];
@@ -145,6 +159,11 @@ function abrir(
     'POST /servicios/10/dias/2/anular': ({ cuerpo }) => {
       accionesDia.push({ ruta: 'anular', cuerpo });
       return { status: 201, cuerpo: { ...DIAS[2], estado: 'ANULADO' } };
+    },
+    ...DISPONIBILIDAD_SIMULADA,
+    'PUT /servicios/10/dias/2/personal': ({ cuerpo }) => {
+      accionesDia.push({ ruta: 'personal', cuerpo });
+      return { status: 200, cuerpo: { dia: DIAS[2], advertencias: [] } };
     },
     'POST /servicios/10/dias': ({ cuerpo }) => {
       accionesDia.push({ ruta: 'agregar', cuerpo });
@@ -507,6 +526,9 @@ describe('Ficha del servicio', () => {
     expect(filas[1]).toHaveTextContent('2/2');
     expect(filas[1]).toHaveTextContent('08:00–12:00');
     expect(filas[1]).toHaveTextContent('Programado');
+    // REQ-059: el personal de cada día.
+    expect(filas[1]).toHaveTextContent('Rosa Quispe · líder');
+    expect(filas[0]).toHaveTextContent('Sin personal');
     // Solo el día pendiente se puede reprogramar o anular.
     expect(within(filas[0]!).queryByRole('button')).not.toBeInTheDocument();
     expect(seccion.getByText('Días reprogramados o anulados (1)')).toBeInTheDocument();
@@ -582,5 +604,35 @@ describe('Ficha del servicio', () => {
         motivo: 'Falta terminar el pintado',
       },
     });
+  });
+
+  it('REQ-059: cambia el personal de un día y marca otro líder', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+    await usuario.click(
+      await screen.findByRole('button', {
+        name: /^Cambiar el personal del domingo, 15 de marzo de 2099/,
+      }),
+    );
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Personal del día' }));
+    expect(await dialogo.findByRole('checkbox', { name: /Rosa Quispe/ })).toBeChecked();
+    await usuario.click(dialogo.getByRole('checkbox', { name: /Luis Ramos/ }));
+    await usuario.click(dialogo.getByRole('radio', { name: 'Líder: Luis Ramos' }));
+    await usuario.type(dialogo.getByLabelText('Motivo del cambio'), 'Refuerzo');
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar personal' }));
+    await vi.waitFor(() =>
+      expect(accionesDia).toEqual([
+        {
+          ruta: 'personal',
+          cuerpo: {
+            personal: [
+              { personaId: 101, esLider: false },
+              { personaId: 102, esLider: true },
+            ],
+            motivo: 'Refuerzo',
+          },
+        },
+      ]),
+    );
   });
 });

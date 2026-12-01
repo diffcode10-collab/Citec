@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { crearQueryClient } from '@/lib/query';
 import { simularApi } from '@/test/api-simulada';
-import { completarProgramacion, nombreDiaPrueba } from '@/test/programar';
+import { completarProgramacion, DISPONIBILIDAD_SIMULADA, nombreDiaPrueba } from '@/test/programar';
 import { DialogoProgramar } from './acciones-servicio';
 import type { ServicioRef } from './servicio-comun';
 
@@ -15,6 +15,7 @@ function abrir(servicio: Partial<ServicioRef> = {}) {
   const enviados: Record<string, unknown>[] = [];
   simularApi({
     'GET /cuadrillas': { status: 200, cuerpo: CUADRILLAS },
+    ...DISPONIBILIDAD_SIMULADA,
     'POST /servicios/10/programar': ({ cuerpo }) => {
       enviados.push(cuerpo as Record<string, unknown>);
       return { status: 201, cuerpo: { servicio: { id: 10 }, advertencias: [] } };

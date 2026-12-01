@@ -12,7 +12,7 @@ import {
   type LucideIcon,
   PlayIcon,
 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -56,14 +56,18 @@ import {
   useDiasServicio,
 } from '@/lib/dias';
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
+import { editarPersonalDia, type Integrante } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
 import { nombreDia } from './calendario-dias';
+import { SelectorPersonal } from './selector-personal';
 import type { ServicioDetalle } from './servicio-comun';
 
 /**
  * Días de trabajo del servicio en la ficha (REQ-057): el plan vigente con su estado y, aparte,
  * los días reprogramados o anulados (nada se borra). Acciones: reprogramar un día pendiente
  * (cuenta como reprogramación del servicio), agregar un día y anular un día, siempre con motivo.
+ * REQ-059: cada día muestra su personal (la cuadrilla real del día) y se puede cambiar mientras
+ * no se cierre.
  */
 
 const PRESENTACION_DIA: Record<EstadoDia, { icono: LucideIcon; clases: string }> = {
@@ -135,6 +139,7 @@ export function DiasDeTrabajo({
   const consulta = useDiasServicio(servicio.id);
   const [reprogramar, setReprogramar] = useState<DiaServicio | null>(null);
   const [anular, setAnular] = useState<DiaServicio | null>(null);
+  const [personal, setPersonal] = useState<DiaServicio | null>(null);
   const [agregar, setAgregar] = useState(false);
   const queryClient = useQueryClient();
   const tituloId = useId();
@@ -203,6 +208,7 @@ export function DiasDeTrabajo({
             acciones={acciones}
             onReprogramar={setReprogramar}
             onAnular={setAnular}
+            onPersonal={setPersonal}
           />
           {operar && bloqueo && vigentes.some((d) => d.estado === 'PROGRAMADO') ? (
             <p className="mt-2 text-xs text-muted-foreground">{bloqueo}</p>
@@ -220,6 +226,7 @@ export function DiasDeTrabajo({
                   acciones={false}
                   onReprogramar={setReprogramar}
                   onAnular={setAnular}
+                  onPersonal={setPersonal}
                 />
               </div>
             </details>
@@ -233,6 +240,14 @@ export function DiasDeTrabajo({
           servicio={servicio}
           dia={reprogramar}
           onCerrar={() => setReprogramar(null)}
+        />
+      ) : null}
+      {personal ? (
+        <DialogoPersonalDia
+          key={personal.id}
+          servicio={servicio}
+          dia={personal}
+          onCerrar={() => setPersonal(null)}
         />
       ) : null}
       {agregar ? (
@@ -262,6 +277,7 @@ function ListaDias({
   acciones,
   onReprogramar,
   onAnular,
+  onPersonal,
 }: {
   dias: DiaServicio[];
   /** Total del plan para «2/4»; null en el historial. */
@@ -270,6 +286,7 @@ function ListaDias({
   acciones: boolean;
   onReprogramar: (dia: DiaServicio) => void;
   onAnular: (dia: DiaServicio) => void;
+  onPersonal: (dia: DiaServicio) => void;
 }) {
   return (
     <div className="overflow-x-auto rounded-md border">
@@ -292,6 +309,9 @@ function ListaDias({
               Estado
             </th>
             <th scope="col" className="px-2 py-1.5 text-left font-medium">
+              Personal
+            </th>
+            <th scope="col" className="px-2 py-1.5 text-left font-medium">
               Detalle
             </th>
             {acciones ? (
@@ -305,6 +325,7 @@ function ListaDias({
           {dias.map((dia) => {
             const fecha = diaTexto(dia.fecha);
             const pendiente = dia.estado === 'PROGRAMADO';
+            const editable = pendiente || dia.estado === 'EN_CURSO';
             return (
               <tr key={dia.id} className="border-t align-top">
                 {total !== null ? (
@@ -324,9 +345,22 @@ function ListaDias({
                 <td className="px-2 py-1.5">
                   <EstadoDiaBadge estado={dia.estado} />
                 </td>
+                <td className="px-2 py-1.5">
+                  <ListaPersonal personal={dia.personal} />
+                </td>
                 <td className="px-2 py-1.5 text-muted-foreground">{detalleDia(dia) ?? '—'}</td>
                 {acciones ? (
                   <td className="px-2 py-1 text-right whitespace-nowrap">
+                    {editable ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onPersonal(dia)}
+                        aria-label={`Cambiar el personal del ${nombreDia(fecha)}`}
+                      >
+                        Personal
+                      </Button>
+                    ) : null}
                     {pendiente ? (
                       <>
                         <Button
@@ -356,6 +390,23 @@ function ListaDias({
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** Personal del día: el líder primero y marcado. */
+function ListaPersonal({ personal }: { personal: DiaServicio['personal'] }) {
+  if (!personal || personal.length === 0) {
+    return <span className="text-muted-foreground">Sin personal</span>;
+  }
+  return (
+    <ul className="flex flex-col">
+      {personal.map((p) => (
+        <li key={p.asignacionId} className="min-w-36">
+          {p.nombre}
+          {p.esLider ? <span className="text-xs text-muted-foreground"> · líder</span> : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -521,7 +572,8 @@ function DialogoReprogramarDia({
           <DialogTitle>Reprogramar día</DialogTitle>
           <DialogDescription>
             {nombreDia(diaTexto(dia.fecha))}. Cuenta como reprogramación del servicio (suma 1 y
-            queda en el historial con su motivo).
+            queda en el historial con su motivo). El personal del día pasa a la nueva fecha; quien
+            ya esté ocupado esa fecha se omite con un aviso.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -659,7 +711,7 @@ function DialogoAgregarDia({
           <DialogTitle>Agregar día</DialogTitle>
           <DialogDescription>
             Acta {servicio.codigoActa}. Suma un día de trabajo al plan; no cuenta como
-            reprogramación.
+            reprogramación. Lleva el personal del último día (cámbialo luego con «Personal»).
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -703,6 +755,131 @@ function DialogoAgregarDia({
               </p>
             ) : null}
             <PieFormulario enviando={enviando} onCerrar={onCerrar} texto="Agregar día" />
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ───────────── Personal de un día (REQ-059) ─────────────
+
+const esquemaPersonalDia = z
+  .object({
+    personal: z.array(z.object({ personaId: z.number(), esLider: z.boolean() })),
+    motivo: z.string().trim().max(300, 'Máximo 300 caracteres'),
+  })
+  .superRefine((valores, ctx) => {
+    if (valores.personal.length === 0) {
+      ctx.addIssue({ code: 'custom', message: 'Elige el personal', path: ['personal'] });
+    } else if (valores.personal.filter((p) => p.esLider).length !== 1) {
+      ctx.addIssue({ code: 'custom', message: 'Marca al líder', path: ['personal'] });
+    }
+  });
+type ValoresPersonalDia = z.infer<typeof esquemaPersonalDia>;
+
+/**
+ * Cambia quiénes van un día y quién es el líder (`PUT /servicios/:id/dias/:diaId/personal`).
+ * Quien sale queda con su asignación anulada; quien entra debe estar libre y habilitado.
+ */
+function DialogoPersonalDia({
+  servicio,
+  dia,
+  onCerrar,
+}: {
+  servicio: ServicioDetalle;
+  dia: DiaServicio;
+  onCerrar: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const form = useForm<ValoresPersonalDia>({
+    resolver: zodResolver(esquemaPersonalDia),
+    defaultValues: {
+      personal: (dia.personal ?? []).map((p) => ({ personaId: p.personaId, esLider: p.esLider })),
+      motivo: '',
+    },
+  });
+  const [error, setError] = useState<string | null>(null);
+  const enviando = form.formState.isSubmitting;
+  const personal = form.watch('personal');
+  const errorPersonal = form.formState.errors.personal?.message;
+  const idAyuda = useId();
+  const fecha = diaTexto(dia.fecha);
+  const { setValue, formState } = form;
+  const cambiar = useCallback(
+    (valor: Integrante[]) => setValue('personal', valor, { shouldValidate: formState.isSubmitted }),
+    [setValue, formState],
+  );
+
+  async function enviar(valores: ValoresPersonalDia) {
+    setError(null);
+    try {
+      const respuesta = await editarPersonalDia(servicio.id, dia.id, {
+        personal: valores.personal,
+        motivo: valores.motivo || undefined,
+      });
+      toast.success(`Personal del ${formatearFecha(fecha)} actualizado`);
+      avisar(respuesta.advertencias);
+      await refrescar(queryClient, servicio.id);
+      onCerrar();
+    } catch (causa) {
+      setError(mensajeDeError(causa));
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Personal del día</DialogTitle>
+          <DialogDescription>
+            {nombreDia(fecha)} · {horario(dia)}. Quien ya trabaja en otro servicio a esa hora no se
+            puede elegir. Quien sale no se borra: queda en el historial.
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+            noValidate
+            className="flex flex-col gap-4"
+          >
+            <fieldset className="flex min-w-0 flex-col gap-1">
+              <legend className="mb-2 text-sm leading-none font-medium">Personal</legend>
+              {errorPersonal ? (
+                <p id={idAyuda} className="text-sm text-error">
+                  {errorPersonal}
+                </p>
+              ) : null}
+              <SelectorPersonal
+                servicioId={servicio.id}
+                dias={[{ fecha, horaInicio: dia.horaInicio, horaFin: dia.horaFin }]}
+                valor={personal}
+                onCambiar={cambiar}
+                disabled={enviando}
+                invalido={Boolean(errorPersonal)}
+                descripcionId={errorPersonal ? idAyuda : undefined}
+              />
+            </fieldset>
+            <FormField
+              control={form.control}
+              name="motivo"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Motivo del cambio</FormLabel>
+                  <FormControl>
+                    <Textarea rows={2} maxLength={300} disabled={enviando} {...field} />
+                  </FormControl>
+                  <FormDescription>Opcional. Queda en el historial.</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            {error ? (
+              <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+                {error}
+              </p>
+            ) : null}
+            <PieFormulario enviando={enviando} onCerrar={onCerrar} texto="Guardar personal" />
           </form>
         </Form>
       </DialogContent>

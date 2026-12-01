@@ -31,6 +31,7 @@ import { mensajeDeError } from '@/lib/api';
 import { useDescarga } from '@/lib/control';
 import { useAgenda, type ServicioAgenda } from '@/lib/datos';
 import { hoyISO } from '@/lib/formato';
+import { textoPersonal } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
 import { useBasesVisibles } from './gantt';
 
@@ -150,6 +151,9 @@ export function construirNota(
         `• ${hora}${dia} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
       );
       lineas.push(`   ${servicio.actividad.nombre} · Acta ${servicio.codigoActa}`);
+      // REQ-059: quién va ese día (el personal asignado al día, no la plantilla).
+      const personal = textoPersonal(servicio.personal);
+      if (personal) lineas.push(`   Personal: ${personal}`);
       const marcas: string[] = [];
       const prioridad = etiquetaPrioridad(servicio.prioridad);
       if (prioridad) marcas.push(`Prioridad ${prioridad.toLowerCase()}`);

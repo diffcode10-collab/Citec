@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { presentarPersonal, seleccionPersonalDia } from '../programacion/personal.js';
 import { DIAS_VIGENTES } from '../programacion/resumen.js';
 import { D } from './formato.js';
 import { PdfService } from './pdf.service.js';
@@ -58,6 +59,7 @@ const seleccionDiaFormato = {
   horaInicio: true,
   horaFin: true,
   horasEstimadas: true,
+  personal: seleccionPersonalDia,
   servicio: {
     select: {
       ...seleccionServicioFormato,
@@ -78,6 +80,12 @@ function aServicioFormato(dia: RegistroDiaFormato): ServicioFormato {
     numeroDia: dia.numero,
     totalDias: s._count.dias,
     prioridad: s.prioridad,
+    // REQ-059: el personal asignado ese día (la cuadrilla real del día).
+    personal: presentarPersonal(dia.personal).map((p) => ({
+      nombre: p.nombre,
+      cargo: p.cargo,
+      esLider: p.esLider,
+    })),
     duracionHoras: dia.horasEstimadas ? D(dia.horasEstimadas) : null,
     codigoActa: s.codigoActa,
     numeroInstalacion: s.instalacion.numero,

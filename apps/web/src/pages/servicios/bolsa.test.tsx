@@ -6,7 +6,7 @@ import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
 import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
-import { completarProgramacion } from '@/test/programar';
+import { completarProgramacion, DISPONIBILIDAD_SIMULADA } from '@/test/programar';
 
 // Valores ficticios.
 const BASES = [{ id: 1, codigo: 'CTL', nombre: 'Base Central' }];
@@ -65,6 +65,7 @@ function abrir(
     'GET /bases': { status: 200, cuerpo: BASES },
     'GET /actividades': { status: 200, cuerpo: ACTIVIDADES },
     'GET /cuadrillas': { status: 200, cuerpo: CUADRILLAS },
+    ...DISPONIBILIDAD_SIMULADA,
     ...extra,
   });
   const router = crearRouter({
@@ -250,6 +251,11 @@ describe('Bolsa de servicios', () => {
           { fecha: '2099-01-22', horaInicio: '09:00', horaFin: '13:00' },
         ],
         prioridad: 'ALTA',
+        // REQ-059: el personal que precargó la cuadrilla.
+        personal: [
+          { personaId: 101, esLider: true },
+          { personaId: 102, esLider: false },
+        ],
       },
     ]);
 

@@ -399,6 +399,7 @@ describe(
         numeroDia: 1,
         totalDias: 2,
         prioridad: 'ALTA' as const,
+        personal: [] as { nombre: string; cargo: string | null; esLider: boolean }[],
         duracionHoras: null,
         codigoActa: 'ACTA-DEMO',
         numeroInstalacion: instalacion.numero,
@@ -467,6 +468,43 @@ describe(
       expect(htmlDia).toContain('Llevar EPP &lt;script&gt;');
       expect(htmlDia).toContain('ACTA-DEMO');
       expect(htmlDia).not.toMatch(/\bOT\b/);
+
+      // REQ-059: con personal asignado al día, el formato muestra ese personal y no la plantilla.
+      const conPersonal = {
+        ...cuadrilla,
+        servicios: [
+          {
+            ...servicioFormato,
+            personal: [
+              { nombre: 'Rosa Elena Quispe Mamani', cargo: 'Técnico', esLider: true },
+              { nombre: 'Luis Ramos', cargo: null, esLider: false },
+            ],
+          },
+          {
+            ...servicioFormato,
+            codigoActa: 'ACTA-DEMO-2',
+            personal: [{ nombre: 'Rosa Elena Quispe Mamani', cargo: 'Técnico', esLider: true }],
+          },
+        ],
+      };
+      const diaAsignado = htmlDiaria({
+        base: 'CTN · Norte',
+        fecha: dias[0]!,
+        cuadrillas: [conPersonal],
+        generadoEn: new Date(),
+      });
+      expect(diaAsignado).toContain('<strong>Líder:</strong> Rosa Elena Quispe Mamani');
+      expect(diaAsignado).toContain('Luis Ramos');
+      expect(diaAsignado).not.toContain('Ayudante Ficticio');
+      // El segundo servicio lleva solo parte del equipo: se indica en su fila.
+      expect(diaAsignado).toContain('<strong>Personal:</strong> Rosa Elena Quispe Mamani (líder)');
+      const semanaAsignada = htmlSemanal({
+        base: 'CTN · Norte',
+        dias,
+        cuadrillas: [conPersonal],
+        generadoEn: new Date(),
+      });
+      expect(semanaAsignada).toContain('Personal: Quispe R. (líder), Ramos L.');
     });
   },
 );

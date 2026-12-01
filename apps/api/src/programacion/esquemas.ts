@@ -46,6 +46,27 @@ const textoOpcional = (max: number) =>
 
 export const diaPlan = z.object({ fecha: fechaTexto, horaInicio: hora, horaFin: hora });
 
+/** Persona elegida para un día (REQ-059). */
+const integrante = z.object({
+  personaId: id,
+  esLider: z.boolean().default(false),
+});
+
+/** Personal de un día: al menos una persona y un líder (lo valida `erroresDelDia`). */
+const personalDia = z
+  .array(integrante, 'Elige el personal')
+  .min(1, 'Elige el personal')
+  .max(100, 'Máximo 100 personas');
+
+/**
+ * Personal al programar (REQ-059). Sin `fechas`, la persona va todos los días del plan. Si no se
+ * indica el personal, se toma la plantilla de la cuadrilla (líder e integrantes disponibles).
+ */
+const personalProgramar = z
+  .array(integrante.extend({ fechas: z.array(fechaTexto).max(MAX_DIAS_SERVICIO).optional() }))
+  .min(1, 'Elige el personal')
+  .max(100, 'Máximo 100 personas');
+
 /**
  * Programación por días (REQ-057): cuadrilla, inicio y fin tentativos, cantidad de días y los
  * días elegidos (no tienen que ser seguidos) con su horario. Las reglas del plan (rango, fechas
@@ -68,6 +89,7 @@ export const programar = z.object({
   prioridad: z.enum(PRIORIDADES, 'La prioridad debe ser Baja, Media o Alta').nullish(),
   /** Si no se indica y algún día cae fuera del horario contractual, se marca automáticamente. */
   coordinadoConCliente: z.boolean().optional(),
+  personal: personalProgramar.optional(),
 });
 export type Programar = z.infer<typeof programar>;
 
@@ -76,8 +98,11 @@ export const desprogramar = z.object({
 });
 export type Desprogramar = z.infer<typeof desprogramar>;
 
-/** Agrega un día al plan de un servicio ya programado. */
-export const agregarDia = diaPlan.extend({ motivo: motivoTexto });
+/**
+ * Agrega un día al plan de un servicio ya programado. Sin `personal`, se copia el del último día
+ * del plan (quien esté ocupado esa fecha se omite con advertencia).
+ */
+export const agregarDia = diaPlan.extend({ motivo: motivoTexto, personal: personalDia.optional() });
 export type AgregarDia = z.infer<typeof agregarDia>;
 
 /**
@@ -90,11 +115,57 @@ export const reprogramarDia = z.object({
   horaFin: hora.optional(),
   motivoId: id,
   comentario: textoOpcional(500),
+  /** Sin personal, se copia el del día que se reprograma (REQ-059). */
+  personal: personalDia.optional(),
 });
 export type ReprogramarDia = z.infer<typeof reprogramarDia>;
 
 export const anularDia = z.object({ motivo: motivoTexto });
 export type AnularDia = z.infer<typeof anularDia>;
+
+/** Cambia el personal de un día que aún no termina (REQ-059). */
+export const editarPersonalDia = z.object({
+  personal: personalDia,
+  motivo: textoOpcional(300),
+});
+export type EditarPersonalDia = z.infer<typeof editarPersonalDia>;
+
+/** `AAAA-MM-DD` o `AAAA-MM-DDTHH:mm-HH:mm` (día con su horario). */
+const DIA_CONSULTA = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2})-(\d{2}:\d{2}))?$/;
+
+/**
+ * Disponibilidad del personal (REQ-059): `dias` separados por coma, cada uno `AAAA-MM-DD` (día
+ * completo) o `AAAA-MM-DDTHH:mm-HH:mm`.
+ */
+export const filtroDisponibilidad = z.object({
+  servicioId: z.coerce.number().int().positive('Indica el servicio'),
+  baseId: idConsulta,
+  dias: z
+    .string('Indica los días')
+    .trim()
+    .min(1, 'Indica los días')
+    .transform((texto, ctx) => {
+      const dias: { fecha: string; horaInicio: string | null; horaFin: string | null }[] = [];
+      for (const parte of texto.split(',').map((p) => p.trim())) {
+        const partes = DIA_CONSULTA.exec(parte);
+        const horas =
+          partes?.[2] && partes[3]
+            ? diaPlan.safeParse({ fecha: partes[1], horaInicio: partes[2], horaFin: partes[3] })
+            : null;
+        if (!partes || !esFecha(partes[1]!) || (horas && !horas.success)) {
+          ctx.addIssue({ code: 'custom', message: `Día no válido: «${parte}»` });
+          return z.NEVER;
+        }
+        dias.push({ fecha: partes[1]!, horaInicio: partes[2] ?? null, horaFin: partes[3] ?? null });
+      }
+      if (dias.length > MAX_DIAS_SERVICIO) {
+        ctx.addIssue({ code: 'custom', message: `Máximo ${MAX_DIAS_SERVICIO} días` });
+        return z.NEVER;
+      }
+      return dias;
+    }),
+});
+export type FiltroDisponibilidad = z.infer<typeof filtroDisponibilidad>;
 
 export const filtroAgenda = z.object({
   baseId: idConsulta,

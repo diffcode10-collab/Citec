@@ -167,6 +167,7 @@ model Base {
   personas      Persona[]
   instalaciones Instalacion[]
   servicios     Servicio[]
+  asignaciones  AsignacionPersonal[]
 
   @@map("base")
 }
@@ -201,6 +202,7 @@ model Usuario {
   requisitosSubsanados RequisitoHomologacion[] @relation("RequisitoSubsanadoPor")
   diasCerrados         ServicioDia[]           @relation("DiaCerradoPor")
   diasCreados          ServicioDia[]           @relation("DiaCreadoPor")
+  asignacionesCreadas  AsignacionPersonal[]
   gastosDia            GastoDia[]              @relation("GastoDiaCreadoPor")
 
   @@map("usuario")
@@ -354,10 +356,11 @@ model Persona {
   creadoEn          DateTime  @default(now())
   actualizadoEn     DateTime  @updatedAt
 
-  cargo      CatalogoItem?         @relation("PersonaCargo", fields: [cargoId], references: [id])
-  base       Base                  @relation(fields: [baseId], references: [id])
-  cuadrillas CuadrillaIntegrante[]
-  lidera     Cuadrilla[]
+  cargo        CatalogoItem?         @relation("PersonaCargo", fields: [cargoId], references: [id])
+  base         Base                  @relation(fields: [baseId], references: [id])
+  cuadrillas   CuadrillaIntegrante[]
+  lidera       Cuadrilla[]
+  asignaciones AsignacionPersonal[]
 
   perfilManoObra PerfilManoObra? @relation(fields: [perfilManoObraId], references: [id])
   gastosDia      GastoDia[]
@@ -732,18 +735,47 @@ model ServicioDia {
   creadoPorId      Int?
   creadoEn         DateTime  @default(now())
 
-  servicio       Servicio      @relation(fields: [servicioId], references: [id])
-  cerradoPor     Usuario?      @relation("DiaCerradoPor", fields: [cerradoPorId], references: [id])
-  creadoPor      Usuario?      @relation("DiaCreadoPor", fields: [creadoPorId], references: [id])
-  reprogramadoDe ServicioDia?  @relation("DiaReprogramado", fields: [reprogramadoDeId], references: [id])
-  reprogramadoA  ServicioDia?  @relation("DiaReprogramado")
-  motivo         CatalogoItem? @relation(fields: [motivoId], references: [id])
+  servicio       Servicio             @relation(fields: [servicioId], references: [id])
+  cerradoPor     Usuario?             @relation("DiaCerradoPor", fields: [cerradoPorId], references: [id])
+  creadoPor      Usuario?             @relation("DiaCreadoPor", fields: [creadoPorId], references: [id])
+  reprogramadoDe ServicioDia?         @relation("DiaReprogramado", fields: [reprogramadoDeId], references: [id])
+  reprogramadoA  ServicioDia?         @relation("DiaReprogramado")
+  motivo         CatalogoItem?        @relation(fields: [motivoId], references: [id])
+  personal       AsignacionPersonal[]
   /// Lo gastado en el día (REQ-058).
   gastos         GastoDia[]
 
   @@index([servicioId])
   @@index([fecha])
   @@map("servicio_dia")
+}
+
+/// Persona asignada a un día de trabajo (REQ-059): la cuadrilla real de cada día. La cuadrilla del
+/// servicio queda como equipo/plantilla (código, líder, placa, fila del Gantt). Una persona está
+/// ocupada si tiene otra asignación vigente en la misma fecha con horas que se cruzan. Nada se
+/// borra: al quitarla del día, reprogramar o anular el día, la asignación se anula con motivo.
+model AsignacionPersonal {
+  id              Int       @id @default(autoincrement())
+  servicioDiaId   Int
+  personaId       Int
+  /// Copia de la fecha del día, para buscar rápido quién está ocupado en una fecha.
+  fecha           DateTime  @db.Date
+  esLider         Boolean   @default(false)
+  /// Base de la persona al asignarla (foto): si no es la del servicio, se coordina su traslado.
+  baseOrigenId    Int
+  creadoPorId     Int?
+  creadoEn        DateTime  @default(now())
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  dia        ServicioDia @relation(fields: [servicioDiaId], references: [id])
+  persona    Persona     @relation(fields: [personaId], references: [id])
+  baseOrigen Base        @relation(fields: [baseOrigenId], references: [id])
+  creadoPor  Usuario?    @relation(fields: [creadoPorId], references: [id])
+
+  @@index([personaId, fecha])
+  @@index([servicioDiaId])
+  @@map("asignacion_personal")
 }
 
 /// Gasto registrado en un día trabajado (REQ-058): horas-hombre, movilización, repuestos, grúa u

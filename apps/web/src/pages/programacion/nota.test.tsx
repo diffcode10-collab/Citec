@@ -31,6 +31,25 @@ const AGENDA = [
     base: { codigo: 'CTL', nombre: 'Lima' },
     actividad: { codigo: 'MANT', nombre: 'Mantenimiento' },
     cuadrilla: { id: 20, codigo: 'CTL-01', nombre: 'Alfa' },
+    // REQ-059: personal asignado ese día (valores ficticios).
+    personal: [
+      {
+        asignacionId: 1,
+        personaId: 100,
+        nombre: 'Juan Pérez',
+        cargo: 'Técnico líder',
+        esLider: true,
+        base: { id: 2, codigo: 'CTL', nombre: 'Lima' },
+      },
+      {
+        asignacionId: 2,
+        personaId: 300,
+        nombre: 'Elsa Díaz',
+        cargo: null,
+        esLider: false,
+        base: { id: 2, codigo: 'CTL', nombre: 'Lima' },
+      },
+    ],
   },
   {
     id: 11,
@@ -100,6 +119,8 @@ describe('Nota diaria para WhatsApp', () => {
     expect(textarea.value).toContain('Prioridad alta');
     // El servicio se identifica por su código de acta; la OT ya no aparece.
     expect(textarea.value).toContain('Acta ACTA-CTL-12345678');
+    // REQ-059: quién va ese día.
+    expect(textarea.value).toContain('   Personal: Juan Pérez (líder), Elsa Díaz');
     expect(textarea.value).not.toMatch(/\bOT\b/);
   });
 

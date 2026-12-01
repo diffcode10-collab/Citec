@@ -38,6 +38,8 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  │                     motivo, anulación con motivo)
  │           └─ GastoDia (REQ-058: horas-hombre / movilización / repuesto / grúa / otro; persona, perfil o material;
  │                        cantidad, foto del costo, se cobra, sustento; anulación con motivo)
+ │           └─ AsignacionPersonal (REQ-059: persona, fecha del día, líder sí/no, base de origen (foto), creado por, anulación con motivo)
+ │              · la cuadrilla real del día; la Cuadrilla del servicio queda como equipo/plantilla y fila del Gantt
  │        · fecha programada, hora y duración del servicio son el resumen de sus días (primer día por trabajar y total de horas)
  ├─ HistorialFechas (reprogramación / cancelación / reasignación + motivo + responsable)
  ├─ Valorizacion
@@ -95,6 +97,7 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | AFI / Solped | Códigos de gasto y solicitud de pedido de Solgas (control de pago). |
 | FO-OP-07 / FO-OP-08 | Formatos de programación semanal y diaria. |
 | Día de trabajo | Cada día programado de un servicio (REQ-057). Los días no tienen que ser seguidos y se eligen entre la asignación y la fecha límite. Reprogramar un día cuenta como reprogramación del servicio; el servicio se culmina al cerrar su último día. |
+| Personal del día | Personas asignadas a un día de trabajo, con su líder (REQ-059). Una persona está ocupada si ya tiene otra asignación vigente esa fecha con horas que se cruzan (sin horas: el día completo); si es de otra base, se coordina su traslado con el supervisor de esa base. |
 | Registro diario | Lo realizado y lo gastado en cada día trabajado (REQ-058). Al cerrar el día, lo gastado entra como líneas «Registro diario» a la versión abierta de la valorización (o a la siguiente). Ver `03-reglas-de-negocio.md`, sección 4.1. |
 | Homologación | Documentación de acceso que exige la instalación/cliente antes de ingresar. Se gestiona en su módulo (REQ-056): el analista registra los requisitos y el SOMA los subsana; sin homologación concluida el servicio no se programa. Concluida, el servicio muestra «Homologación lista». |
 | SOMA | Seguridad, salud ocupacional y medio ambiente. Rol que gestiona la homologación (REQ-056); no ve montos. |

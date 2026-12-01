@@ -48,6 +48,7 @@ import {
   type CuadrillaDetalle,
   type PersonaCuadrilla,
 } from '@/lib/datos';
+import { textoPersonal } from '@/lib/personal-dia';
 import { formatearFechaHora, hoyISO } from '@/lib/formato';
 import type { Rol } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
@@ -260,6 +261,8 @@ function BarraServicio({
   const retraso = ejecucion.retrasado ? textoRetraso(ejecucion.horasRetraso) : null;
   const duracion = servicio.duracionHoras ? `${Number(servicio.duracionHoras)} h` : null;
   const prioridad = etiquetaPrioridad(servicio.prioridad);
+  // REQ-059: el personal asignado ese día (no la plantilla de la cuadrilla).
+  const personal = textoPersonal(servicio.personal);
   // REQ-056: concluida, el servicio lleva la etiqueta «Homologación lista».
   const lista = homologacionLista(servicio);
   const homologacion = !servicio.requiereHomologacion
@@ -277,6 +280,7 @@ function BarraServicio({
     prioridad ? `Prioridad ${prioridad.toLowerCase()}` : null,
     `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
     servicio.actividad.nombre,
+    personal ? `Personal: ${personal}` : null,
     servicio.coordinadoConCliente ? 'Coordinado con el cliente' : null,
     homologacion,
     vencido ? 'Vencido' : null,
@@ -458,6 +462,9 @@ function CeldaCuadrilla({ fila }: { fila: FilaCuadrilla }) {
         <h3 className="text-sm font-semibold">
           Personal · <span className="cifras">{fila.codigo}</span>
         </h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Equipo base de la cuadrilla. Quién va cada día se ve en el detalle de cada barra.
+        </p>
         {detalle === null ? (
           <p className="mt-2 text-sm text-muted-foreground">
             No hay detalle del personal de esta cuadrilla.
