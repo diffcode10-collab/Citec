@@ -74,8 +74,13 @@ export interface ServicioDetalle extends ServicioLista {
   actualizadoEn: string;
   /** `HH:mm`. */
   horaProgramada?: string | null;
-  /** Decimal como texto. */
+  /** Decimal como texto: total de horas estimadas de los días (REQ-057). */
   duracionHoras?: string | null;
+  /** REQ-057: inicio y fin tentativos (ISO), cantidad de días y fecha del último día. */
+  inicioTentativo?: string | null;
+  finTentativo?: string | null;
+  diasRequeridos?: number | null;
+  fechaFinProgramada?: string | null;
   prioridad?: Prioridad | null;
   coordinadoConCliente?: boolean;
   tanque: { id: number; serie: string; capacidadGal: string } | null;
@@ -101,6 +106,9 @@ export interface ServicioRef {
   baseId: number;
   /** Código de acta de Solgas: identifica al servicio en los diálogos. */
   codigoActa: string;
+  /** Plazo en que se eligen los días al programar (REQ-057), si se conoce. */
+  fechaAsignacion?: string | null;
+  fechaLimite?: string | null;
   /** Programación actual, para precargar el diálogo «Programar» (si se conoce). */
   cuadrillaId?: number | null;
   fechaProgramada?: string | null;

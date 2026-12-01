@@ -10,6 +10,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { EstadoServicio } from '../generated/prisma/enums.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
+import { DIAS_PENDIENTES, DIAS_VIGENTES, sincronizarResumen } from '../programacion/resumen.js';
 import { Culminar, Iniciar } from './esquemas.js';
 
 /** Margen para relojes desfasados entre el navegador y el servidor. */
@@ -31,6 +32,7 @@ const seleccionEjecucion = {
   estado: true,
   cuadrillaId: true,
   fechaProgramada: true,
+  diasRequeridos: true,
   inicioReal: true,
   culminadoEn: true,
   culminadoPorId: true,
@@ -62,27 +64,54 @@ export class EjecucionService {
     private readonly parametros: ParametrosService,
   ) {}
 
-  /** Registra el inicio real de la ejecución. El estado sigue PROGRAMADO / REPROGRAMADO. */
+  /**
+   * Registra el inicio real de la ejecución (REQ-057: del primer día por trabajar). El día pasa a
+   * EN_CURSO; el servicio guarda su primer inicio real. El estado sigue PROGRAMADO / REPROGRAMADO.
+   */
   async iniciar(servicioId: number, datos: Iniciar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraEjecutar(tx, servicioId, autor, 'iniciar');
-      if (servicio.inicioReal) {
-        throw new ConflictException('El servicio ya tiene registrado su inicio');
-      }
       const inicio = this.validarFecha(datos.fechaHora);
+      const dias = await this.diasPendientes(tx, servicioId);
 
-      const { count } = await tx.servicio.updateMany({
-        where: { id: servicioId, inicioReal: null, estado: { in: ESTADOS_EJECUTABLES } },
-        data: { inicioReal: inicio },
-      });
-      if (count === 0) throw new ConflictException('El servicio cambió mientras se registraba');
+      let comentario = 'Inicio de la ejecución';
+      if (dias === null) {
+        // Servicio sin días (datos anteriores a REQ-057): se inicia una sola vez.
+        if (servicio.inicioReal) {
+          throw new ConflictException('El servicio ya tiene registrado su inicio');
+        }
+      } else {
+        const enCurso = dias.find((d) => d.estado === 'EN_CURSO');
+        if (enCurso) {
+          throw new ConflictException(
+            `El día ${enCurso.numero} ya está en curso: ciérralo antes de iniciar otro`,
+          );
+        }
+        const dia = dias[0];
+        if (!dia) throw new ConflictException('El servicio no tiene días por trabajar');
+        const { count } = await tx.servicioDia.updateMany({
+          where: { id: dia.id, estado: 'PROGRAMADO' },
+          data: { estado: 'EN_CURSO', inicioReal: inicio },
+        });
+        if (count === 0) throw new ConflictException('El día cambió mientras se registraba');
+        comentario = `Inicio del día ${dia.numero} de ${dia.total}`;
+      }
+
+      if (!servicio.inicioReal) {
+        const { count } = await tx.servicio.updateMany({
+          where: { id: servicioId, inicioReal: null, estado: { in: ESTADOS_EJECUTABLES } },
+          data: { inicioReal: inicio },
+        });
+        if (count === 0) throw new ConflictException('El servicio cambió mientras se registraba');
+      }
+      if (dias !== null) await sincronizarResumen(tx, servicioId);
 
       await tx.historialServicio.create({
         data: {
           servicioId,
           tipo: 'CAMBIO_ESTADO',
-          comentario: 'Inicio de la ejecución',
-          antes: { inicioReal: null },
+          comentario,
+          antes: { inicioReal: servicio.inicioReal?.toISOString() ?? null },
           despues: { inicioReal: inicio.toISOString() },
           usuarioId: autor.id,
         },
@@ -92,8 +121,8 @@ export class EjecucionService {
           entidad: 'Servicio',
           entidadId: servicioId,
           accion: 'INICIAR',
-          antes: { inicioReal: null },
-          despues: { inicioReal: inicio },
+          antes: { inicioReal: servicio.inicioReal },
+          despues: { inicioReal: inicio, comentario },
           usuarioId: autor.id,
         },
         tx,
@@ -106,17 +135,96 @@ export class EjecucionService {
   }
 
   /**
-   * Culmina el servicio: pasa a EJECUTADO, guarda quién y cuándo (inicia el reloj de
-   * valorización) y devuelve el plazo `culminadoEn + HORAS_VALORIZACION`.
+   * Cierra el día en curso (o, si ninguno empezó, el primer día por trabajar). Si ya no quedan
+   * días por trabajar, el servicio se culmina: pasa a EJECUTADO, guarda quién y cuándo y **el
+   * reloj de valorización empieza al cerrar el último día** (REQ-057). Devuelve el plazo
+   * `culminadoEn + HORAS_VALORIZACION`; si aún quedan días, el servicio sigue en ejecución y el
+   * plazo es `null`.
    */
   async culminar(servicioId: number, datos: Culminar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraEjecutar(tx, servicioId, autor, 'culminar');
-      const culminadoEn = this.validarFecha(datos.fechaHora);
-      if (servicio.inicioReal && culminadoEn < servicio.inicioReal) {
+      const cierre = this.validarFecha(datos.fechaHora);
+      const dias = await this.diasPendientes(tx, servicioId);
+
+      let diaCerrado: { numero: number; total: number } | null = null;
+      let quedan = 0;
+      if (dias !== null) {
+        const dia = dias.find((d) => d.estado === 'EN_CURSO') ?? dias[0];
+        if (!dia) throw new ConflictException('El servicio no tiene días por trabajar');
+        if (dia.inicioReal && cierre < dia.inicioReal) {
+          throw new BadRequestException(
+            'La culminación no puede ser anterior al inicio registrado',
+          );
+        }
+        const { count } = await tx.servicioDia.updateMany({
+          where: { id: dia.id, estado: { in: ['PROGRAMADO', 'EN_CURSO'] } },
+          data: {
+            estado: 'EJECUTADO',
+            inicioReal: dia.inicioReal ?? cierre,
+            finReal: cierre,
+            cerradoPorId: autor.id,
+          },
+        });
+        if (count === 0) throw new ConflictException('El día cambió mientras se registraba');
+        diaCerrado = { numero: dia.numero, total: dia.total };
+        quedan = dias.length - 1;
+      } else if (servicio.inicioReal && cierre < servicio.inicioReal) {
         throw new BadRequestException('La culminación no puede ser anterior al inicio registrado');
       }
-      const inicioReal = servicio.inicioReal ?? culminadoEn;
+
+      const horas = await this.parametros.numero('HORAS_VALORIZACION', tx);
+      if (diaCerrado && quedan > 0) {
+        // Quedan días: el servicio sigue en ejecución y el reloj de 12 h aún no empieza.
+        await tx.servicio.updateMany({
+          where: { id: servicioId, inicioReal: null },
+          data: { inicioReal: cierre },
+        });
+        await sincronizarResumen(tx, servicioId);
+        const comentario = `Cierre del día ${diaCerrado.numero} de ${diaCerrado.total}`;
+        await tx.historialServicio.create({
+          data: {
+            servicioId,
+            tipo: 'CAMBIO_ESTADO',
+            comentario: datos.comentario ? `${comentario}: ${datos.comentario}` : comentario,
+            despues: { diaCerrado: diaCerrado.numero, finReal: cierre.toISOString(), quedan },
+            usuarioId: autor.id,
+          },
+        });
+        await this.bitacora.registrar(
+          {
+            entidad: 'Servicio',
+            entidadId: servicioId,
+            accion: 'CERRAR_DIA',
+            despues: { diaCerrado, finReal: cierre, quedan },
+            motivo: datos.comentario ?? null,
+            usuarioId: autor.id,
+          },
+          tx,
+        );
+        const actualizado = await tx.servicio.findUniqueOrThrow({
+          where: { id: servicioId },
+          select: seleccionEjecucion,
+        });
+        return {
+          ...actualizado,
+          horasValorizacion: horas,
+          plazoValorizacion: null,
+          diaCerrado,
+          diasPorTrabajar: quedan,
+        };
+      }
+
+      // Último día: el servicio se culmina con el cierre más tardío de sus días.
+      let culminadoEn = cierre;
+      if (dias !== null) {
+        const { _max } = await tx.servicioDia.aggregate({
+          where: { servicioId, estado: 'EJECUTADO' },
+          _max: { finReal: true },
+        });
+        if (_max.finReal && _max.finReal > cierre) culminadoEn = _max.finReal;
+      }
+      const inicioReal = servicio.inicioReal ?? cierre;
 
       const { count } = await tx.servicio.updateMany({
         where: { id: servicioId, estado: { in: ESTADOS_EJECUTABLES }, anuladoEn: null },
@@ -128,6 +236,7 @@ export class EjecucionService {
         },
       });
       if (count === 0) throw new ConflictException('El servicio cambió mientras se registraba');
+      if (dias !== null) await sincronizarResumen(tx, servicioId);
 
       await tx.historialServicio.create({
         data: {
@@ -139,6 +248,7 @@ export class EjecucionService {
             estado: 'EJECUTADO',
             culminadoEn: culminadoEn.toISOString(),
             inicioReal: inicioReal.toISOString(),
+            ...(diaCerrado && { diaCerrado: diaCerrado.numero }),
           },
           usuarioId: autor.id,
         },
@@ -156,7 +266,6 @@ export class EjecucionService {
         tx,
       );
 
-      const horas = await this.parametros.numero('HORAS_VALORIZACION', tx);
       const plazoValorizacion = new Date(
         culminadoEn.getTime() + horas.mul(3_600_000).toDecimalPlaces(0).toNumber(),
       );
@@ -164,7 +273,13 @@ export class EjecucionService {
         where: { id: servicioId },
         select: seleccionEjecucion,
       });
-      return { ...actualizado, horasValorizacion: horas, plazoValorizacion };
+      return {
+        ...actualizado,
+        horasValorizacion: horas,
+        plazoValorizacion,
+        diaCerrado,
+        diasPorTrabajar: 0,
+      };
     });
   }
 
@@ -195,6 +310,22 @@ export class EjecucionService {
       throw new ConflictException(`Asigna una cuadrilla antes de ${accion} el servicio`);
     }
     return servicio;
+  }
+
+  /**
+   * Días por trabajar (programados o en curso) por fecha, con su número dentro del plan.
+   * `null` si el servicio no tiene días (datos anteriores a REQ-057): se ejecuta como un todo.
+   */
+  private async diasPendientes(tx: Tx, servicioId: number) {
+    const dias = await tx.servicioDia.findMany({
+      where: { servicioId, estado: { in: DIAS_VIGENTES } },
+      orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }, { id: 'asc' }],
+      select: { id: true, numero: true, estado: true, inicioReal: true },
+    });
+    if (dias.length === 0) return null;
+    return dias
+      .filter((d) => DIAS_PENDIENTES.includes(d.estado))
+      .map((d) => ({ ...d, total: dias.length }));
   }
 
   private validarFecha(fecha: Date | undefined): Date {

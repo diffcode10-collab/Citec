@@ -61,6 +61,31 @@ describe('Servicios (registro, estados y bolsa)', () => {
     };
   }
 
+  /**
+   * REQ-057: la reprogramación mueve un día del plan, así que el servicio debe estar programado.
+   * Lo programa en un día (asignado el 01/11 para que el día quede dentro del plazo).
+   */
+  async function programarUnDia(id: number, auth: Record<string, string>, fecha = '2026-12-05') {
+    const cuadrilla = await prisma.cuadrilla.create({
+      data: { codigo: unico('CU').toUpperCase(), baseId: bases.CTL },
+    });
+    await prisma.servicio.update({
+      where: { id },
+      data: { fechaAsignacion: new Date('2026-11-01T00:00:00.000Z') },
+    });
+    await request(app.getHttpServer())
+      .post(`/api/servicios/${id}/programar`)
+      .set(auth)
+      .send({
+        cuadrillaId: cuadrilla.id,
+        inicioTentativo: `${fecha}T08:00`,
+        finTentativo: `${fecha}T12:00`,
+        diasRequeridos: 1,
+        dias: [{ fecha, horaInicio: '08:00', horaFin: '12:00' }],
+      })
+      .expect(201);
+  }
+
   /** Prevalorización cerrada ficticia (v1 PRELIMINAR): sin ella no se reprograma (regla R1). */
   async function crearPreliminar(servicioId: number) {
     await prisma.versionValorizacion.create({
@@ -446,6 +471,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .expect(201);
     const id = creado.body.id as number;
     await crearPreliminar(id);
+    await programarUnDia(id, coordinacion.auth);
 
     // Motivo de otro tipo (cancelación) no vale para reprogramar.
     await request(app.getHttpServer())
@@ -615,6 +641,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       })
       .expect(201);
     await crearPreliminar(reprogramado.body.id);
+    await programarUnDia(reprogramado.body.id, coordinacion.auth);
     await request(app.getHttpServer())
       .post(`/api/servicios/${reprogramado.body.id}/reprogramar`)
       .set(coordinacion.auth)

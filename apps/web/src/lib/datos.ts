@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { EstadoHomologacion, EstadoServicio, Prioridad } from '@citec/shared';
+import type { EstadoDia, EstadoHomologacion, EstadoServicio, Prioridad } from '@citec/shared';
 import { api } from './api';
 
 /** Base operativa, tal como la devuelve `GET /api/bases`. */
@@ -138,22 +138,37 @@ export function useCondicionesHorarias(soloActivas = true) {
 /** Estado de la homologación de un servicio (REQ-056; flujo en `@citec/shared`). */
 export type { EstadoHomologacion };
 
+/** Día del plan de un servicio dentro de la agenda (REQ-057). */
+export interface DiaAgenda {
+  id: number;
+  /** Número del día dentro del plan vigente y total de días («2/4»). */
+  numero: number;
+  total: number;
+  estado: EstadoDia;
+}
+
 /**
- * Servicio programado tal como lo devuelve `GET /api/programacion`: solo los que tienen
+ * Un día programado tal como lo devuelve `GET /api/programacion` (REQ-057: un elemento por día):
+ * los datos del servicio y, en fecha, horario y ejecución real, los del día. Solo los que tienen
  * cuadrilla y fecha dentro del rango, ya filtrados por las bases del usuario.
  */
 export interface ServicioAgenda {
+  /** Id del servicio (varios elementos pueden ser del mismo servicio, uno por día). */
   id: number;
   codigoActa: string;
   estado: EstadoServicio;
   /** ISO (Date serializado) o null si aún no tiene fecha límite (REQ-054). */
   fechaLimite: string | null;
-  /** ISO (Date serializado). */
+  /** ISO (Date serializado): fecha del día. */
   fechaProgramada: string;
-  /** `HH:mm` o null. */
+  /** `HH:mm` de inicio del día, o null. */
   horaProgramada: string | null;
-  /** Decimal como texto o null. */
+  /** `HH:mm` de fin del día, o null. */
+  horaFin?: string | null;
+  /** Horas estimadas del día (decimal como texto) o null. */
   duracionHoras: string | null;
+  /** El día dentro del plan del servicio (ausente en datos anteriores a REQ-057). */
+  dia?: DiaAgenda;
   /** REQ-055: Baja, Media o Alta (o sin prioridad). */
   prioridad: Prioridad | null;
   coordinadoConCliente: boolean;

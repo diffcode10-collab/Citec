@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import {
+  dentroDelRango,
+  esFecha,
+  horasEntre,
+  type PlanProgramacion,
+  textoNumeroDia,
+  validarCambioDeDia,
+  validarPlan,
+} from './programacion-dias';
+
+/** Plan de ejemplo: rango 02/02–10/02, 4 días no seguidos. */
+function plan(cambios: Partial<PlanProgramacion> = {}): PlanProgramacion {
+  return {
+    fechaAsignacion: '2027-02-02',
+    fechaLimite: '2027-02-10',
+    inicioTentativo: '2027-02-02T08:00',
+    finTentativo: '2027-02-10T17:00',
+    diasRequeridos: 4,
+    dias: ['2027-02-02', '2027-02-04', '2027-02-08', '2027-02-10'].map((fecha) => ({
+      fecha,
+      horaInicio: '08:00',
+      horaFin: '17:00',
+    })),
+    ...cambios,
+  };
+}
+
+describe('programación por días (REQ-057)', () => {
+  it('calcula las horas del día y rechaza un fin que no es posterior al inicio', () => {
+    expect(horasEntre('08:00', '17:30')).toBe('9.50');
+    expect(horasEntre('07:15', '08:00')).toBe('0.75');
+    expect(horasEntre('17:00', '08:00')).toBeNull();
+    expect(horasEntre('08:00', '08:00')).toBeNull();
+    expect(horasEntre('8:00', '17:00')).toBeNull();
+  });
+
+  it('el rango incluye sus extremos y sin fecha límite no tiene tope', () => {
+    expect(dentroDelRango('2027-02-02', '2027-02-02', '2027-02-10')).toBe(true);
+    expect(dentroDelRango('2027-02-10', '2027-02-02', '2027-02-10')).toBe(true);
+    expect(dentroDelRango('2027-02-11', '2027-02-02', '2027-02-10')).toBe(false);
+    expect(dentroDelRango('2027-02-01', '2027-02-02', null)).toBe(false);
+    expect(dentroDelRango('2030-01-01', '2027-02-02', null)).toBe(true);
+    expect(esFecha('2027-02-30')).toBe(false);
+  });
+
+  it('acepta días no seguidos dentro del plazo', () => {
+    expect(validarPlan(plan())).toEqual({ errores: [], advertencias: [] });
+  });
+
+  it('exige tantos días como la cantidad indicada y sin fechas repetidas', () => {
+    expect(validarPlan(plan({ diasRequeridos: 3 })).errores).toContain(
+      'Elige 3 día(s): hay 4 elegido(s)',
+    );
+    const repetido = plan();
+    repetido.dias[1] = { ...repetido.dias[0]! };
+    expect(validarPlan(repetido).errores).toContain('El día 02/02 está repetido');
+    expect(validarPlan(plan({ diasRequeridos: 0, dias: [] })).errores[0]).toMatch(/entre 1 y 60/);
+  });
+
+  it('al programar el rango asignación – fecha límite es estricto', () => {
+    const fuera = plan();
+    fuera.dias[3] = { fecha: '2027-02-11', horaInicio: '08:00', horaFin: '17:00' };
+    expect(validarPlan(fuera).errores).toContain(
+      'El día 11/02 está fuera del plazo: elige días del 02/02/2027 al 10/02/2027',
+    );
+    expect(validarPlan(plan({ finTentativo: '2027-02-11T09:00' })).errores).toContain(
+      'El inicio y el fin tentativos deben estar del 02/02/2027 al 10/02/2027',
+    );
+    // Sin fecha límite no hay tope.
+    fuera.fechaLimite = null;
+    expect(validarPlan(fuera).errores).toEqual([]);
+  });
+
+  it('valida el orden del inicio y fin tentativos y las horas de cada día', () => {
+    expect(validarPlan(plan({ finTentativo: '2027-02-02T07:00' })).errores).toContain(
+      'El fin tentativo debe ser posterior al inicio tentativo',
+    );
+    const horas = plan();
+    horas.dias[0] = { fecha: '2027-02-02', horaInicio: '17:00', horaFin: '09:00' };
+    expect(validarPlan(horas).errores).toContain(
+      'El día 02/02: la hora de fin debe ser posterior a la de inicio',
+    );
+  });
+
+  it('un día fuera del inicio y fin tentativos solo se avisa', () => {
+    const resultado = validarPlan(plan({ inicioTentativo: '2027-02-04T08:00' }));
+    expect(resultado.errores).toEqual([]);
+    expect(resultado.advertencias).toEqual(['El día 02/02 está fuera del inicio y fin tentativos']);
+  });
+
+  it('al reprogramar o agregar un día se puede pasar la fecha límite con advertencia', () => {
+    const base = { fechaAsignacion: '2027-02-02', fechaLimite: '2027-02-10', ocupadas: [] };
+    expect(validarCambioDeDia({ ...base, fecha: '2027-02-12' })).toEqual({
+      errores: [],
+      advertencias: ['El día 12/02 pasa la fecha límite (10/02/2027)'],
+    });
+    expect(validarCambioDeDia({ ...base, fecha: '2027-02-01' }).errores).toEqual([
+      'El día no puede ser anterior a la asignación (02/02/2027)',
+    ]);
+    expect(
+      validarCambioDeDia({ ...base, fecha: '2027-02-05', ocupadas: ['2027-02-05'] }).errores,
+    ).toEqual(['El servicio ya tiene programado el día 05/02']);
+    expect(
+      validarCambioDeDia({ ...base, fechaLimite: null, fecha: '2030-01-01' }).advertencias,
+    ).toEqual([]);
+  });
+
+  it('muestra el número de día dentro del plan', () => {
+    expect(textoNumeroDia(2, 4)).toBe('2/4');
+  });
+});

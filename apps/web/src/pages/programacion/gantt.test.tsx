@@ -139,6 +139,43 @@ describe('Gantt de programación', () => {
     expect(within(barra).getByText('· 2 h')).toBeInTheDocument();
   });
 
+  it('REQ-057: dibuja una barra por día del servicio con «Día n/total» y su horario', async () => {
+    const manana = new Date(Date.parse(`${HOY}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const lunes = lunesDeHoy();
+    // Dos días del mismo servicio dentro de la semana visible (el segundo, ya ejecutado).
+    const dia1 = { ...AGENDA[0], fechaProgramada: `${lunes}T00:00:00.000Z` };
+    const otroDia = HOY === lunes ? manana : HOY;
+    abrir(USUARIO_DE_PRUEBA, [
+      {
+        ...dia1,
+        horaProgramada: '08:00',
+        horaFin: '12:00',
+        duracionHoras: '4.00',
+        dia: { id: 51, numero: 1, total: 2, estado: 'EJECUTADO' },
+        inicioReal: null,
+        culminadoEn: null,
+      },
+      {
+        ...dia1,
+        fechaProgramada: `${otroDia}T00:00:00.000Z`,
+        horaProgramada: '13:00',
+        horaFin: '17:00',
+        duracionHoras: '4.00',
+        dia: { id: 52, numero: 2, total: 2, estado: 'PROGRAMADO' },
+        inicioReal: null,
+        culminadoEn: null,
+      },
+    ]);
+
+    const barras = await screen.findAllByTitle(/^Acta ACTA-CTL-12345678 · Día /);
+    expect(barras.map((b) => b.getAttribute('title')?.split(' · ').slice(1, 4))).toEqual([
+      ['Día 1/2', 'Ejecutado', '08:00–12:00'],
+      ['Día 2/2', 'Programado', '13:00–17:00'],
+    ]);
+    expect(within(barras[1]!).getByText('Día 2/2')).toBeInTheDocument();
+    expect(within(barras[1]!).getByText('13:00–17:00')).toBeInTheDocument();
+  });
+
   it('un servicio sin fecha límite se dibuja y no se marca vencido (REQ-054)', async () => {
     abrir(USUARIO_DE_PRUEBA, [{ ...AGENDA[0], fechaLimite: null }]);
 

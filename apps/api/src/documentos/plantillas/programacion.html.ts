@@ -4,16 +4,22 @@ import {
   etiquetaPrioridad,
   homologacionLista,
   NOMBRE_ESTADO_HOMOLOGACION,
+  textoNumeroDia,
 } from '@citec/shared';
 import { Prisma } from '../../generated/prisma/client.js';
 import { EstadoHomologacion, Prioridad } from '../../generated/prisma/enums.js';
 import { cantidad, dia, esc, escONada, fechaHoraLima, numero } from '../formato.js';
 import { documentoHtml } from './base.js';
 
+/** Un día programado de un servicio (REQ-057: los formatos muestran cada día). */
 export interface ServicioFormato {
   id: number;
   fecha: Date;
   hora: string | null;
+  horaFin: string | null;
+  /** Número del día dentro del plan del servicio y total de días («2/4»). */
+  numeroDia: number;
+  totalDias: number;
   prioridad: Prioridad | null;
   duracionHoras: Prisma.Decimal | null;
   codigoActa: string;
@@ -57,6 +63,14 @@ function homologacion(s: ServicioFormato): string {
   return `Sí · ${NOMBRE_ESTADO_HOMOLOGACION[s.estadoHomologacion ?? ESTADO_INICIAL_HOMOLOGACION]}`;
 }
 
+/** «Día 2/4» si el servicio dura varios días; vacío si es de un solo día. */
+const textoDia = (s: ServicioFormato) =>
+  s.totalDias > 1 ? `Día ${textoNumeroDia(s.numeroDia, s.totalDias)}` : '';
+
+/** «08:00–17:00», «08:00» o vacío. */
+const horario = (s: ServicioFormato) =>
+  s.hora ? `${s.hora}${s.horaFin ? `–${s.horaFin}` : ''}` : null;
+
 const nombreCuadrilla = (c: CuadrillaFormato) => `${c.codigo}${c.nombre ? ` · ${c.nombre}` : ''}`;
 
 // ───────────────────────────── FO-OP-07 semanal ─────────────────────────────
@@ -74,7 +88,7 @@ const ESTILOS_SEMANAL = `
 function tarjetaSemanal(s: ServicioFormato): string {
   const prioridad = etiquetaPrioridad(s.prioridad);
   return `<div class="srv">
-    <b>${escONada(s.hora)}</b> · ${esc(s.codigoActa)}${s.coordinadoConCliente ? ' <span class="coord">(coord.)</span>' : ''}${prioridad ? ` · Prioridad ${esc(prioridad)}` : ''}<br>
+    <b>${escONada(horario(s))}</b> · ${esc(s.codigoActa)}${textoDia(s) ? ` · <b>${esc(textoDia(s))}</b>` : ''}${s.coordinadoConCliente ? ' <span class="coord">(coord.)</span>' : ''}${prioridad ? ` · Prioridad ${esc(prioridad)}` : ''}<br>
     ${esc(s.numeroInstalacion)} · ${esc(s.razonSocial)}<br>
     ${esc(s.actividad)} · ${escONada(s.distrito)}
   </div>`;
@@ -106,7 +120,7 @@ export function htmlSemanal(datos: {
       ${filas.length ? filas.join('\n') : `<tr><td colspan="${datos.dias.length + 1}" class="vacio">No hay cuadrillas ni servicios programados en la semana</td></tr>`}
     </tbody>
   </table>
-  <p>Servicios programados en la semana: <strong>${esc(total)}</strong>. Generado el ${esc(fechaHoraLima(datos.generadoEn))}.</p>`;
+  <p>Días de servicio programados en la semana: <strong>${esc(total)}</strong>. Generado el ${esc(fechaHoraLima(datos.generadoEn))}.</p>`;
 
   return documentoHtml({
     titulo: 'PROGRAMACIÓN SEMANAL DE SERVICIOS',
@@ -135,7 +149,7 @@ function filaDiaria(s: ServicioFormato, indice: number): string {
   const duracion = s.duracionHoras ? `${esc(cantidad(s.duracionHoras))} h` : '—';
   return `<tr>
     <td class="centro">${indice + 1}</td>
-    <td class="centro">${escONada(s.hora)}${s.coordinadoConCliente ? '<br>(coord.)' : ''}</td>
+    <td class="centro">${escONada(horario(s))}${textoDia(s) ? `<br>${esc(textoDia(s))}` : ''}${s.coordinadoConCliente ? '<br>(coord.)' : ''}</td>
     <td class="centro">${escONada(etiquetaPrioridad(s.prioridad))} / ${duracion}</td>
     <td><strong>${esc(s.numeroInstalacion)}</strong><br>${esc(s.razonSocial)}</td>
     <td>${escONada(s.direccion)}</td>

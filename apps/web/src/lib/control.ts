@@ -54,11 +54,12 @@ export interface EjecucionServicio {
 }
 
 /**
- * Fin programado: día + hora + duración si se conocen ambas; si no, el final del día
- * programado (hora de Lima).
+ * Fin programado del día: su hora de fin (REQ-057); si no, hora + duración si se conocen ambas;
+ * si no, el final del día programado (hora de Lima).
  */
 export function finProgramado(servicio: ServicioAgenda): number {
   const dia = servicio.fechaProgramada.slice(0, 10);
+  if (servicio.horaFin) return Date.parse(`${dia}T${servicio.horaFin}:00${DESFASE_LIMA}`);
   const duracion = servicio.duracionHoras === null ? NaN : Number(servicio.duracionHoras);
   if (servicio.horaProgramada && Number.isFinite(duracion) && duracion > 0) {
     return Date.parse(`${dia}T${servicio.horaProgramada}:00${DESFASE_LIMA}`) + duracion * HORA_MS;
@@ -83,7 +84,12 @@ export function evaluarEjecucion(
   let horasRetraso = 0;
   if (tieneFin) {
     if (culminado > plan) horasRetraso = Math.ceil((culminado - plan) / HORA_MS);
-  } else if (servicio.estado !== 'EJECUTADO' && servicio.estado !== 'CANCELADO' && ahora > plan) {
+  } else if (
+    servicio.dia?.estado !== 'EJECUTADO' &&
+    servicio.estado !== 'EJECUTADO' &&
+    servicio.estado !== 'CANCELADO' &&
+    ahora > plan
+  ) {
     horasRetraso = Math.ceil((ahora - plan) / HORA_MS);
   }
 

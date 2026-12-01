@@ -106,6 +106,23 @@ describe('tarjetas del día (REQ-043)', () => {
     ).toBe(false);
   });
 
+  it('Programados para hoy (REQ-057): cuenta el día del servicio que toca hoy, aunque no sea el primero', () => {
+    // Servicio de varios días: el primero pendiente fue ayer (no se ejecutó) y otro es hoy.
+    const varios = enCurso({
+      estado: 'PROGRAMADO',
+      fechaProgramada: '2026-11-30',
+      diasPendientes: ['2026-11-30', HOY, '2026-12-04'],
+    });
+    expect(enTarjeta('PROGRAMADOS_HOY', varios, contexto)).toBe(true);
+    // Con la lista de días, manda la lista y no la fecha programada del resumen.
+    const sinDiaHoy = enCurso({
+      estado: 'REPROGRAMADO',
+      fechaProgramada: HOY,
+      diasPendientes: [new Date('2026-12-05T00:00:00.000Z')],
+    });
+    expect(enTarjeta('PROGRAMADOS_HOY', sinDiaHoy, contexto)).toBe(false);
+  });
+
   it('Vencen hoy y Vencido acumulado: solo abiertos con fecha límite; sin ella no cuentan', () => {
     const venceHoy = enCurso({ estado: 'OBSERVADO', fechaLimite: HOY });
     const vencido = enCurso({ estado: 'PROGRAMADO', fechaLimite: '2026-10-01' });

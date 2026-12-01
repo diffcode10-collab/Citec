@@ -3,12 +3,18 @@ import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/s
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
+  AgregarDia,
+  agregarDia,
+  AnularDia,
+  anularDia,
   Desprogramar,
   desprogramar,
   FiltroAgenda,
   filtroAgenda,
   Programar,
   programar,
+  ReprogramarDia,
+  reprogramarDia,
 } from './esquemas.js';
 import { ProgramacionService } from './programacion.service.js';
 
@@ -16,6 +22,7 @@ import { ProgramacionService } from './programacion.service.js';
 export class ProgramacionController {
   constructor(private readonly programacion: ProgramacionService) {}
 
+  /** Un elemento por día programado en el rango (REQ-057). */
   @Get('programacion')
   agenda(
     @Query(new ZodPipe(filtroAgenda)) filtro: FiltroAgenda,
@@ -42,6 +49,45 @@ export class ProgramacionController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.programacion.desprogramar(id, datos, autor);
+  }
+
+  // ───────────── Días del servicio (REQ-057) ─────────────
+
+  @Get('servicios/:id/dias')
+  listarDias(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.programacion.listarDias(id, usuario);
+  }
+
+  @Post('servicios/:id/dias')
+  @Roles(...ROLES_OPERACION)
+  agregarDia(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(agregarDia)) datos: AgregarDia,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.programacion.agregarDia(id, datos, autor);
+  }
+
+  @Post('servicios/:id/dias/:diaId/reprogramar')
+  @Roles(...ROLES_OPERACION)
+  reprogramarDia(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('diaId', ParseIntPipe) diaId: number,
+    @Body(new ZodPipe(reprogramarDia)) datos: ReprogramarDia,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.programacion.reprogramarDia(id, diaId, datos, autor);
+  }
+
+  @Post('servicios/:id/dias/:diaId/anular')
+  @Roles(...ROLES_OPERACION)
+  anularDia(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('diaId', ParseIntPipe) diaId: number,
+    @Body(new ZodPipe(anularDia)) datos: AnularDia,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.programacion.anularDia(id, diaId, datos, autor);
   }
 }
 

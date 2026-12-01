@@ -207,3 +207,31 @@ describe('Nota diaria: prioridad (REQ-055)', () => {
     expect(nota).toContain('Prioridad baja');
   });
 });
+
+describe('Nota diaria: programación por días (REQ-057)', () => {
+  it('cada día de un servicio de varios días dice qué día del plan es y su horario', () => {
+    const base = AGENDA[0]!;
+    const nota = construirNota(
+      [
+        {
+          ...base,
+          horaProgramada: '08:00',
+          horaFin: '12:00',
+          dia: { id: 51, numero: 2, total: 4, estado: 'PROGRAMADO' },
+        },
+        {
+          ...base,
+          id: 11,
+          horaProgramada: '13:00',
+          instalacion: { id: 4, numero: '000888', razonSocial: 'Otro Cliente S.A.' },
+          dia: { id: 52, numero: 1, total: 1, estado: 'PROGRAMADO' },
+        },
+      ] as Parameters<typeof construirNota>[0],
+      'Lima',
+      HOY,
+    );
+    expect(nota).toContain('• 08:00–12:00 · Día 2/4 · Inst. 000777');
+    // Un servicio de un solo día no lleva el número de día.
+    expect(nota).toContain('• 13:00 · Inst. 000888');
+  });
+});

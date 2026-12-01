@@ -129,8 +129,10 @@ describe('Homologación (REQ-056)', () => {
   const programar = (servicioId: number, usuario: Usuario = analista) =>
     post(`/servicios/${servicioId}/programar`, usuario, {
       cuadrillaId,
-      fechaProgramada: '2027-01-15',
-      horaProgramada: '09:00',
+      inicioTentativo: '2027-01-15T09:00',
+      finTentativo: '2027-01-15T13:00',
+      diasRequeridos: 1,
+      dias: [{ fecha: '2027-01-15', horaInicio: '09:00', horaFin: '13:00' }],
     });
 
   it('el rol SOMA se asigna en la administración de usuarios, con sus bases', async () => {

@@ -109,6 +109,8 @@ function AccionesFila({
     id: servicio.id,
     baseId: servicio.baseId,
     codigoActa: servicio.codigoActa,
+    fechaAsignacion: servicio.fechaAsignacion,
+    fechaLimite: servicio.fechaLimite,
     cuadrillaId: servicio.cuadrillaId,
     fechaProgramada: servicio.fechaProgramada,
   };

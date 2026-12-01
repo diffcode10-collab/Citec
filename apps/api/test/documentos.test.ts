@@ -335,7 +335,7 @@ describe(
     it('genera los formatos semanal (FO-OP-07) y diario (FO-OP-08) de la programación', async () => {
       const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
       const { servicioId, cuadrillaId, instalacion } = await crearServicio(bases.CTN);
-      // Lunes 07/12/2026, 09:30.
+      // REQ-057: dos días no seguidos, lunes 07/12/2026 y miércoles 09/12/2026, 09:30–13:30.
       await prisma.servicio.update({
         where: { id: servicioId },
         data: {
@@ -343,8 +343,18 @@ describe(
           fechaProgramada: new Date('2026-12-07T00:00:00.000Z'),
           horaProgramada: '09:30',
           prioridad: 'ALTA',
-          duracionHoras: 4,
+          duracionHoras: 8,
+          diasRequeridos: 2,
           estado: 'PROGRAMADO',
+          dias: {
+            create: ['2026-12-07', '2026-12-09'].map((fecha, i) => ({
+              numero: i + 1,
+              fecha: new Date(`${fecha}T00:00:00.000Z`),
+              horaInicio: '09:30',
+              horaFin: '13:30',
+              horasEstimadas: 4,
+            })),
+          },
         },
       });
 
@@ -385,6 +395,9 @@ describe(
         id: servicioId,
         fecha: new Date('2026-12-07T00:00:00.000Z'),
         hora: '09:30',
+        horaFin: '13:30',
+        numeroDia: 1,
+        totalDias: 2,
         prioridad: 'ALTA' as const,
         duracionHoras: null,
         codigoActa: 'ACTA-DEMO',
@@ -425,6 +438,9 @@ describe(
       expect(htmlSem).toContain('Sábado 12/12');
       expect(htmlSem).toContain('ACTA-DEMO');
       expect(htmlSem).toContain('Prioridad Alta');
+      // REQ-057: cada día del servicio con su número dentro del plan y su horario.
+      expect(htmlSem).toContain('Día 1/2');
+      expect(htmlSem).toContain('09:30–13:30');
       expect(htmlSem).not.toMatch(/\bOT\b/);
       expect(htmlSem).not.toMatch(/<script/i);
 
@@ -443,6 +459,7 @@ describe(
         'Contacto Demo · 999000111',
         'Sí · Pendiente de homologación',
         'Alta / —',
+        'Día 1/2',
       ]) {
         expect(htmlDia).toContain(texto);
       }

@@ -32,6 +32,10 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  ├─ actividad, escenario, condición horaria (normal / nocturno / domingo-feriado)
  ├─ ingeniero Solgas, requiere homologación sí/no + estado de homologación (REQ-056: Elaborado → Pendiente → Observado → Levantamiento → Concluido)
  ├─ RequisitoHomologacion (descripción, observación, sustento = Archivo, subsanado por/en, anulación con motivo) — REQ-056
+ ├─ Plan de días (REQ-057): inicio y fin tentativos, cantidad de días, último día
+ │     └─ ServicioDia (n.°, fecha, hora inicio/fin, horas estimadas, estado PROGRAMADO / EN_CURSO / EJECUTADO / REPROGRAMADO / ANULADO,
+ │                     inicio y fin reales, cerrado por, reprogramado de → día anterior, motivo, anulación con motivo)
+ │        · fecha programada, hora y duración del servicio son el resumen de sus días (primer día por trabajar y total de horas)
  ├─ HistorialFechas (reprogramación / cancelación / reasignación + motivo + responsable)
  ├─ Valorizacion
  │     └─ VersionValorizacion (v1 PRELIMINAR, v2…, estado, montos, usuario, fecha)
@@ -44,7 +48,7 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
 
 Programación (Fase 2, ahora priorizada)
  ├─ ProgramacionSemanal (FO-OP-07) / ProgramacionDiaria (FO-OP-08)
- ├─ Asignación servicio ↔ cuadrilla ↔ día (+ hora, prioridad Baja/Media/Alta, duración)
+ ├─ Asignación servicio ↔ cuadrilla ↔ días (REQ-057: días no seguidos dentro del plazo, cada uno con su horario; prioridad Baja/Media/Alta)
  ├─ NotaDiaria (texto WhatsApp por base y fecha)
  └─ Semáforo / Alerta / Escalamiento
 
@@ -86,6 +90,7 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | HES | Hoja de entrada de servicio emitida por Solgas. |
 | AFI / Solped | Códigos de gasto y solicitud de pedido de Solgas (control de pago). |
 | FO-OP-07 / FO-OP-08 | Formatos de programación semanal y diaria. |
+| Día de trabajo | Cada día programado de un servicio (REQ-057). Los días no tienen que ser seguidos y se eligen entre la asignación y la fecha límite. Reprogramar un día cuenta como reprogramación del servicio; el servicio se culmina al cerrar su último día. |
 | Homologación | Documentación de acceso que exige la instalación/cliente antes de ingresar. Se gestiona en su módulo (REQ-056): el analista registra los requisitos y el SOMA los subsana; sin homologación concluida el servicio no se programa. Concluida, el servicio muestra «Homologación lista». |
 | SOMA | Seguridad, salud ocupacional y medio ambiente. Rol que gestiona la homologación (REQ-056); no ve montos. |
 | DC / SI / CA | Tipo de instalación: Doméstico Comercial / Servicio Industrial / Canalizado. |

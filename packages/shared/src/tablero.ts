@@ -98,6 +98,11 @@ export interface ServicioTarjeta {
   /** Fecha de asignación (`AAAA-MM-DD`, ISO o Date a medianoche UTC). */
   fechaAsignacion: Date | string;
   fechaProgramada: Date | string | null;
+  /**
+   * Días del servicio que faltan trabajar (programados o en curso, REQ-057). Si se indican,
+   * «Programados para hoy» mira estos días; si no, la fecha programada (resumen del servicio).
+   */
+  diasPendientes?: readonly (Date | string)[];
   /** `null` mientras el analista no la registre (REQ-054). */
   fechaLimite: FechaLimite;
   /** Instante de la culminación (fecha y hora). */
@@ -114,8 +119,8 @@ export interface ContextoTarjetas {
 /**
  * Definición de cada tarjeta:
  * - **Pendientes**: estado «Pendiente»; si se eligió un mes, asignados en ese mes.
- * - **Programados para hoy**: programados o reprogramados con fecha programada hoy (aún por
- *   ejecutar).
+ * - **Programados para hoy**: programados o reprogramados con un día por trabajar hoy (REQ-057:
+ *   un servicio de varios días cuenta el día que le toca, aunque su primer día haya sido antes).
  * - **Vencen hoy**: abiertos con fecha límite hoy.
  * - **Vencido acumulado**: abiertos con la fecha límite ya pasada, de todos los meses.
  * - **Ejecutados hoy**: culminados hoy (fecha de Lima de la culminación).
@@ -135,11 +140,9 @@ export function enTarjeta(
         (mes === null || mesDe(dia(servicio.fechaAsignacion)) === mes)
       );
     case 'PROGRAMADOS_HOY':
-      return (
-        ESTADOS_POR_EJECUTAR.includes(servicio.estado) &&
-        servicio.fechaProgramada !== null &&
-        dia(servicio.fechaProgramada) === hoy
-      );
+      if (!ESTADOS_POR_EJECUTAR.includes(servicio.estado)) return false;
+      if (servicio.diasPendientes) return servicio.diasPendientes.some((d) => dia(d) === hoy);
+      return servicio.fechaProgramada !== null && dia(servicio.fechaProgramada) === hoy;
     case 'VENCEN_HOY':
       return abierto && tieneFechaLimite(servicio.fechaLimite) && dia(servicio.fechaLimite) === hoy;
     case 'VENCIDOS':

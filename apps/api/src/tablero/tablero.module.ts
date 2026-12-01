@@ -35,6 +35,7 @@ import { ZodPipe } from '../comun/zod.pipe.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ParametrosModule, ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DIAS_PENDIENTES } from '../programacion/resumen.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 
 /** Meses que muestra la tendencia de prevalorizado frente a valorizado (REQ-046). */
@@ -61,10 +62,14 @@ const seleccionPanel = {
   fechaProgramada: true,
   fechaLimite: true,
   culminadoEn: true,
+  // REQ-057: «Programados para hoy» mira los días por trabajar, no solo el primero.
+  dias: { where: { estado: { in: DIAS_PENDIENTES } }, select: { fecha: true } },
   montoPreliminar: true,
   montoFinal: true,
 } as const satisfies Prisma.ServicioSelect;
-type FilaPanel = Prisma.ServicioGetPayload<{ select: typeof seleccionPanel }>;
+type FilaPanel = Omit<Prisma.ServicioGetPayload<{ select: typeof seleccionPanel }>, 'dias'> & {
+  diasPendientes?: Date[];
+};
 
 /** Servicio de la lista de una tarjeta (REQ-043). */
 const seleccionLista = {
@@ -119,7 +124,12 @@ export class TableroService {
     const where: Prisma.ServicioWhereInput = {
       AND: [filtroBase(usuario), { baseId: filtro.baseId, loteId: filtro.loteId, anuladoEn: null }],
     };
-    return this.prisma.servicio.findMany({ where, select: seleccionPanel });
+    const filas = await this.prisma.servicio.findMany({ where, select: seleccionPanel });
+    return filas.map(({ dias, ...fila }) => ({
+      ...fila,
+      // Un servicio sin días (anterior a REQ-057) se lee por su fecha programada.
+      diasPendientes: dias.length ? dias.map((d) => d.fecha) : undefined,
+    }));
   }
 
   /**
