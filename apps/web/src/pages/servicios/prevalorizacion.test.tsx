@@ -406,8 +406,7 @@ describe('Ficha de prevalorización', () => {
 
     await usuario.click(seccion.getByRole('button', { name: /Agregar línea/ }));
     const dialogo = within(await screen.findByRole('dialog'));
-    await usuario.click(dialogo.getByRole('combobox', { name: 'Partida del contrato' }));
-    await usuario.click(await screen.findByRole('option', { name: /P-031/ }));
+    await usuario.click(dialogo.getByRole('checkbox', { name: /P-031/ }));
     const cantidad = dialogo.getByLabelText('Cantidad');
     await usuario.clear(cantidad);
     await usuario.type(cantidad, '2');
@@ -471,8 +470,7 @@ describe('Ficha de prevalorización', () => {
     )!;
     await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
     const dialogo = within(await screen.findByRole('dialog'));
-    await usuario.click(dialogo.getByRole('combobox', { name: 'Perfil de mano de obra' }));
-    await usuario.click(await screen.findByRole('option', { name: /Técnico ficticio/ }));
+    await usuario.click(dialogo.getByRole('checkbox', { name: /Técnico ficticio/ }));
 
     expect(dialogo.getByLabelText('Unidad')).toHaveValue('H-H');
     const costo = dialogo.getByLabelText('Costo unitario');
@@ -491,6 +489,62 @@ describe('Ficha de prevalorización', () => {
       moneda: 'PEN',
       costoUnitario: '30',
     });
+  });
+
+  it('mano de obra: busca por texto y agrega varios perfiles a la vez, una línea por cada uno (REQ-071)', async () => {
+    const cuerpos: Record<string, unknown>[] = [];
+    const perfil = (id: number, nombre: string, costo: string) => ({
+      id,
+      codigo: `P${id}`,
+      nombre,
+      tipo: 'DIRECTA',
+      unidad: 'H-H',
+      costo,
+      moneda: 'USD',
+      activo: true,
+    });
+    abrir(
+      {
+        'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+        'GET /perfiles-mano-obra': {
+          status: 200,
+          cuerpo: [
+            perfil(1, 'Técnico ficticio', '10.0000'),
+            perfil(2, 'Ayudante ficticio', '6.0000'),
+            perfil(3, 'Prevencionista ficticio', '8.0000'),
+          ],
+        },
+        'POST /valorizaciones/50/lineas': ({ cuerpo: recibido }) => {
+          cuerpos.push(recibido as Record<string, unknown>);
+          return { status: 201, cuerpo: versionBase('BORRADOR', null) };
+        },
+      },
+      { ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' },
+    );
+    const usuario = userEvent.setup();
+
+    const seccion = (await screen.findByRole('heading', { name: 'B.1 Mano de obra' })).closest(
+      'section',
+    )!;
+    await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
+    const dialogo = within(await screen.findByRole('dialog'));
+
+    // Escribir filtra la lista (sin importar tildes ni mayúsculas).
+    await usuario.type(dialogo.getByRole('searchbox'), 'AYUDANTE');
+    expect(dialogo.queryByRole('checkbox', { name: /Técnico/ })).not.toBeInTheDocument();
+    await usuario.click(dialogo.getByRole('checkbox', { name: /Ayudante/ }));
+    await usuario.clear(dialogo.getByRole('searchbox'));
+    await usuario.click(dialogo.getByRole('checkbox', { name: /Técnico/ }));
+
+    expect(dialogo.getByText('2 seleccionados')).toBeInTheDocument();
+    // Con varios se ocultan los campos propios de una sola línea.
+    expect(dialogo.queryByLabelText('Costo unitario')).not.toBeInTheDocument();
+    await usuario.click(dialogo.getByRole('button', { name: 'Agregar línea' }));
+
+    expect(await screen.findByText('2 líneas agregadas')).toBeInTheDocument();
+    expect(cuerpos).toHaveLength(2);
+    expect(cuerpos.map((c) => c.perfilId).sort()).toEqual([1, 2]);
+    expect(cuerpos[0]).toMatchObject({ seccion: 'MANO_OBRA', cantidad: '1', unidad: 'H-H' });
   });
 
   it('descarga el PDF de la versión con el token en Authorization', async () => {
