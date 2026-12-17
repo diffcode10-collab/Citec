@@ -15,7 +15,12 @@ import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { whereEstadoLiquidacion } from '../control-solgas/estado.js';
 import { exigirBase, filtroBase, ROLES_ADMIN, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { EstadoHomologacion, EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
+import {
+  EstadoHomologacion,
+  EstadoServicio,
+  Rol,
+  TipoCatalogo,
+} from '../generated/prisma/enums.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
 import { exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
@@ -552,6 +557,10 @@ export class ServiciosService {
   // ───────────── Bolsa de servicios ─────────────
 
   async listar(filtro: FiltroBolsa, usuario: UsuarioSesion) {
+    // SOMA no ve los datos de Solgas (docs/03 §4.2): tampoco puede filtrar por ellos.
+    if (filtro.liquidacion && usuario.rol === Rol.SOMA) {
+      throw new ForbiddenException('Tu rol no puede filtrar por el estado de liquidación');
+    }
     const where: Prisma.ServicioWhereInput = {
       AND: [
         filtroBase(usuario),
