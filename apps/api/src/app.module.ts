@@ -24,6 +24,7 @@ import { PersonalModule } from './personal/personal.module.js';
 import { ProgramacionModule } from './programacion/programacion.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ServiciosModule } from './servicios/servicios.module.js';
+import { StockModule } from './stock/stock.module.js';
 import { ReportesModule } from './reportes/reportes.module.js';
 import { TableroModule } from './tablero/tablero.module.js';
 import { TarifarioModule } from './tarifario/tarifario.module.js';
@@ -49,6 +50,7 @@ import { UsuariosModule } from './usuarios/usuarios.module.js';
     TarifarioModule,
     ActividadesModule,
     MaterialesModule,
+    StockModule,
     ServiciosModule,
     ImportacionAsignadosModule,
     ValorizacionModule,

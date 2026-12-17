@@ -10,6 +10,7 @@ import { Notificacion, Prisma } from '../generated/prisma/client.js';
 import { EstadoNotificacion, Rol } from '../generated/prisma/enums.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { leerExistencias } from '../stock/stock.service.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import {
   cuerpoTexto,
@@ -36,6 +37,7 @@ export const TIPOS_NOTIFICACION = {
   VALORIZACION_12H: 'VALORIZACION_12H',
   ADICIONAL_PENDIENTE: 'ADICIONAL_PENDIENTE',
   FECHA_LIMITE: 'FECHA_LIMITE',
+  STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
   ESCALAMIENTO: 'ESCALAMIENTO',
   PRUEBA: 'PRUEBA',
 } as const;
@@ -77,6 +79,11 @@ function contar(resumen: ResumenNotificaciones, n: Notificacion | null) {
 /** Día de Lima (`AAAA-MM-DD`) de un instante. */
 const diaLima = (fecha: Date) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(fecha);
+
+const cantidad = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 4 });
+/** Cantidad para el texto del correo (solo presentación). */
+const formatoCantidad = (valor: { toString(): string }) =>
+  cantidad.format(Number(valor.toString()));
 
 const mensajeError = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, 1000);
@@ -446,6 +453,51 @@ export class NotificacionesService {
       );
     }
     return { hoy, revisados: servicios.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Stock bajo el mínimo ─────────────────────────────
+
+  /**
+   * REQ-067: un correo por base con los materiales activos cuyo stock vigente (último conteo; sin
+   * conteo cuenta como cero) está por debajo del stock mínimo. Uno al día por base: la clave
+   * incluye el día, así el aviso se repite mientras el material siga bajo el mínimo.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarStockBajoMinimo(hoy: string = hoyEnLima()) {
+    const bajos = (await leerExistencias(this.prisma)).filter((e) => e.bajoMinimo);
+    const porBase = new Map<number, typeof bajos>();
+    for (const e of bajos) porBase.set(e.baseId, [...(porBase.get(e.baseId) ?? []), e]);
+
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      const base = lista[0]!.base;
+      const items = lista.map(
+        (e) =>
+          `- ${e.material.codigo} · ${e.material.descripcion}: stock ` +
+          (e.stock === null
+            ? `sin conteo`
+            : `${formatoCantidad(e.stock)} ${e.material.unidad} (conteo del ${formatoDia(new Date(`${e.fechaConteo}T00:00:00Z`))})`) +
+          `, mínimo ${formatoCantidad(e.minimo!)} ${e.material.unidad}`,
+      );
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `STOCK_BAJO_MINIMO:${baseId}:${hoy}`,
+          tipo: TIPOS_NOTIFICACION.STOCK_BAJO_MINIMO,
+          asunto: `Stock bajo el mínimo: base ${base.nombre} (${lista.length})`,
+          parrafos: [
+            `Hay ${lista.length} material(es) de la base ${base.nombre} (${base.codigo}) con el ` +
+              'stock por debajo del mínimo.',
+            items.join('\n'),
+            'Solicita la reposición o registra el nuevo conteo en Maestros > Stock por base.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { hoy, bajoMinimo: bajos.length, notificaciones: resumen };
   }
 
   // ───────────────────────────── Escalamiento de reprogramaciones (REQ-064) ─────────────────────────────

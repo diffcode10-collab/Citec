@@ -23,6 +23,8 @@ Partida (código Anexo 2, descripción, unidad, rango de capacidad, contractual 
  └─ tiempo estándar
 
 Material (familia: válvulas, tanques, mangueras, manómetros, accesorios…) ── PrecioVigencia
+ ├─ ConteoStock (REQ-067: base, cantidad, fecha de conteo, registrado por; anulación con motivo; el último no anulado es el stock vigente)
+ └─ StockMinimo (REQ-067: base, mínimo; sin mínimo = no se vigila)
 TipoCambio (fecha, compra/venta, fuente oficial)
 
 LoteImportacion (L-AAAAMMDD-NN, archivo y su huella, usuario, contadores, detalle fila por fila) — REQ-050
@@ -90,6 +92,9 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | Actividad principal | Tipo de trabajo asignado por Solgas. Recertificación y emisiones acústicas son una sola actividad (REQ-053). |
 | Actividad «Otros» | Actividad principal sin actividades secundarias predeterminadas (ayuda memoria vacía): el analista agrega las líneas a mano y el código de servicio llega en el código de acta (REQ-053). No confundir con los «Otros» fuera del contrato. |
 | Kit de materiales | Materiales estándar que lleva cada tanque según la actividad principal y su rango de capacidad (REQ-063), con la cantidad por tanque y si se factura a Solgas; el mismo material puede facturarse en un kit y no en otro. La ficha lo propone en A. Suministros (cantidad × tanques) y el requerimiento de materiales lo suma. Lo no facturable entra como costo de CITEC, sin precio de venta. |
+| Stock por base | Stock contado de cada material en cada base (REQ-067). Cada conteo queda en el historial; el vigente es el de fecha de conteo más reciente (a igual fecha, el último registrado). Un conteo errado se corrige con otro o se anula con motivo. No es un kardex: los servicios no descuentan stock. |
+| Stock mínimo | Cantidad por debajo de la cual un material de una base se marca «bajo el mínimo» y se avisa por correo (REQ-067). Sin conteo, el stock cuenta como cero. |
+| Faltante | En el requerimiento de materiales: lo que piden los servicios de la base menos su stock vigente (nunca negativo), valorizado en USD con el costo vigente. «Solicitar» se marca si hay faltante o si, atendido el requerimiento, el saldo queda bajo el mínimo (REQ-067). |
 | Actividad secundaria / partida | Ítem del tarifario (Anexo 2 o no contractual) que compone el servicio. |
 | Escenario | Variante de alcance de una actividad (2–4 por actividad). |
 | Prevalorización PRELIMINAR | Monto estimado antes de ejecutar (versión 1). |

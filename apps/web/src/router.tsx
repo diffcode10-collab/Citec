@@ -22,6 +22,7 @@ import { PaginaCatalogos } from '@/pages/maestros/catalogos';
 import { PaginaCuadrillas } from '@/pages/maestros/cuadrillas';
 import { PaginaInstalaciones } from '@/pages/maestros/instalaciones';
 import { PaginaMateriales } from '@/pages/maestros/materiales';
+import { PaginaStock } from '@/pages/maestros/stock';
 import { PaginaParametros } from '@/pages/maestros/parametros';
 import { PaginaTipoCambio } from '@/pages/maestros/tipo-de-cambio';
 import { PaginaDetalleHomologacion } from '@/pages/homologacion/detalle';
@@ -219,6 +220,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
     pantalla('/maestros/cuadrillas', PaginaCuadrillas),
     pantalla('/maestros/actividades', PaginaActividades),
     pantalla('/maestros/materiales', PaginaMateriales),
+    pantalla('/maestros/stock', PaginaStock),
     pantalla('/maestros/catalogos', PaginaCatalogos),
     pantalla('/maestros/parametros', PaginaParametros),
     pantalla('/maestros/tipo-de-cambio', PaginaTipoCambio),

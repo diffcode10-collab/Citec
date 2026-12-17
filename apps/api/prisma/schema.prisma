@@ -168,6 +168,8 @@ model Base {
   instalaciones Instalacion[]
   servicios     Servicio[]
   asignaciones  AsignacionPersonal[]
+  conteosStock  ConteoStock[]
+  stockMinimos  StockMinimo[]
 
   @@map("base")
 }
@@ -205,6 +207,7 @@ model Usuario {
   asignacionesCreadas  AsignacionPersonal[]
   gastosDia            GastoDia[]              @relation("GastoDiaCreadoPor")
   sugerenciasMaterial  SugerenciaMaterial[]
+  conteosStock         ConteoStock[]
 
   @@map("usuario")
 }
@@ -582,8 +585,51 @@ model Material {
   gastosDia   GastoDia[]
   kits        KitMaterial[]
   sugerencias SugerenciaMaterial[]
+  conteos     ConteoStock[]
+  minimos     StockMinimo[]
 
   @@map("material")
+}
+
+/// Conteo físico del stock de un material en una base (REQ-067). Cada conteo queda en el
+/// historial; el stock vigente es el del último conteo no anulado (fecha de conteo más reciente
+/// y, a igual fecha, el último registrado). Un conteo errado se corrige con otro conteo o se anula
+/// con motivo. No es un kardex: los servicios no descuentan stock.
+model ConteoStock {
+  id              Int       @id @default(autoincrement())
+  materialId      Int
+  baseId          Int
+  cantidad        Decimal   @db.Decimal(14, 4)
+  fechaConteo     DateTime  @db.Date
+  registradoPorId Int?
+  creadoEn        DateTime  @default(now())
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  material      Material @relation(fields: [materialId], references: [id])
+  base          Base     @relation(fields: [baseId], references: [id])
+  registradoPor Usuario? @relation(fields: [registradoPorId], references: [id], onDelete: SetNull)
+
+  @@index([materialId, baseId, fechaConteo])
+  @@index([baseId])
+  @@map("conteo_stock")
+}
+
+/// Stock mínimo de un material en una base (REQ-067). `minimo = null`: sin mínimo (se quitó;
+/// el cambio queda en la bitácora). Por debajo del mínimo el material se marca y se avisa.
+model StockMinimo {
+  id            Int      @id @default(autoincrement())
+  materialId    Int
+  baseId        Int
+  minimo        Decimal? @db.Decimal(14, 4)
+  actualizadoEn DateTime @updatedAt
+
+  material Material @relation(fields: [materialId], references: [id])
+  base     Base     @relation(fields: [baseId], references: [id])
+
+  @@unique([materialId, baseId])
+  @@index([baseId])
+  @@map("stock_minimo")
 }
 
 /// Kit estándar de materiales (REQ-063): qué materiales lleva cada tanque según la actividad
