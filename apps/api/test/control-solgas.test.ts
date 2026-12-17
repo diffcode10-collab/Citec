@@ -540,6 +540,14 @@ describe('Acta de liquidación y control de Solgas (REQ-068)', { timeout: 120_00
         .query({ liquidacion: 'PAGADO' })
         .set(coordinacion.auth)
         .expect(400);
+      // SOMA no ve los datos de Solgas: tampoco filtra por ellos.
+      const soma = await crearUsuarioConToken(app, prisma, 'SOMA', [bases.CTS]);
+      await http()
+        .get('/api/servicios')
+        .query({ liquidacion: 'CON_HES' })
+        .set(soma.auth)
+        .expect(403);
+      await http().get('/api/servicios').query({ q: prefijo }).set(soma.auth).expect(200);
     });
 
     it('el panel muestra las actas por enviar y el monto por liquidar', async () => {
