@@ -21,6 +21,7 @@ Lo desarrolla **DIFFCODE S.A.C.** bajo el contrato DC-CONT-2026-CITEC-01 (Fase 1
 | [docs/11-skills-de-frontend.md](docs/11-skills-de-frontend.md) | Skills de frontend elegidas y su reparto por pantalla |
 | [docs/12-paleta-de-colores.md](docs/12-paleta-de-colores.md) | Paleta de la marca, tokens de interfaz y colores de estado validados |
 | [docs/13-estado-de-avance.md](docs/13-estado-de-avance.md) | Qué requerimientos están listos y qué falta, con la verificación automática |
+| [docs/16-fuera-de-contrato.md](docs/16-fuera-de-contrato.md) | Lo desarrollado fuera del contrato, para presentarlo en la adenda |
 
 ## Ramas
 
