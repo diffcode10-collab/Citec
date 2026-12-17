@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
@@ -170,6 +170,85 @@ describe('Actividades y partidas: tarifario y perfiles', () => {
         String(url).includes('/partidas/importar?simular=true'),
       ),
     ).toBe(true);
+  });
+
+  it('importa la ayuda memoria: valida, muestra errores por fila y carga al corregir', async () => {
+    const usuario = userEvent.setup();
+    const resultado = {
+      filas: 4,
+      nuevas: 1,
+      existentes: 3,
+      actualizadas: 1,
+      sinCambios: 1,
+      inactivadas: 1,
+      errores: [] as { fila: number; columna: string; mensaje: string }[],
+    };
+    let conErrores = true;
+    const simulacion = abrir(
+      { ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' },
+      {
+        'POST /actividades/ayuda-memoria/importar': ({ consulta }) => {
+          const simulado = consulta.get('simular') === 'true';
+          return {
+            status: 201,
+            cuerpo: {
+              ...resultado,
+              errores: conErrores
+                ? [
+                    {
+                      fila: 3,
+                      columna: 'Partida',
+                      mensaje: 'No existe una partida con el código X',
+                    },
+                  ]
+                : [],
+              simulado,
+              cargado: !simulado,
+            },
+          };
+        },
+      },
+    );
+
+    await usuario.click(await screen.findByRole('button', { name: /Importar ayuda memoria/ }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Importar ayuda memoria' }));
+    const archivo = (nombre: string) =>
+      new File(['x'], nombre, {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+    await usuario.upload(dialogo.getByLabelText('Archivo Excel (.xlsx)'), archivo('am.xlsx'));
+    await usuario.click(dialogo.getByRole('button', { name: 'Validar' }));
+
+    const errores = within(await dialogo.findByRole('region', { name: 'Errores por fila' }));
+    expect(errores.getByText('No existe una partida con el código X')).toBeInTheDocument();
+    expect(dialogo.getByText('Partidas por agregar: 1')).toBeInTheDocument();
+    expect(dialogo.getByText('Partidas por quitar (se inactivan): 1')).toBeInTheDocument();
+    expect(dialogo.getByRole('button', { name: 'Cargar' })).toBeDisabled();
+
+    // Con el archivo corregido, la validación pasa y se puede cargar.
+    conErrores = false;
+    await usuario.upload(dialogo.getByLabelText('Archivo Excel (.xlsx)'), archivo('am-2.xlsx'));
+    await usuario.click(dialogo.getByRole('button', { name: 'Validar' }));
+    const cargar = dialogo.getByRole('button', { name: 'Cargar' });
+    await waitFor(() => expect(cargar).toBeEnabled());
+    await usuario.click(cargar);
+
+    expect(await screen.findByText(/Ayuda memoria importada: 1 agregadas/)).toBeInTheDocument();
+    expect(dialogo.getByText('Importación realizada')).toBeInTheDocument();
+    expect(dialogo.getByText('Partidas actualizadas: 1')).toBeInTheDocument();
+    const rutas = simulacion.mock.calls.map(([url]) => String(url));
+    expect(
+      rutas.filter((url) => url.includes('/ayuda-memoria/importar?simular=true')),
+    ).toHaveLength(2);
+    expect(rutas.some((url) => url.includes('/ayuda-memoria/importar?simular=false'))).toBe(true);
+  });
+
+  it('un analista no ve «Importar ayuda memoria»', async () => {
+    abrir();
+    expect(await screen.findByRole('table', { name: /Actividades/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Importar ayuda memoria/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('lista los perfiles de mano de obra y permite crearlos a Gerencia', async () => {

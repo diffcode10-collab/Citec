@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import ExcelJS from 'exceljs';
+import { z } from 'zod';
 import { Prisma } from '../generated/prisma/client.js';
 import { Moneda } from '../generated/prisma/enums.js';
 import { aDia, aFecha } from '../tarifario/utiles.js';
@@ -32,6 +33,15 @@ export const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsh
 export const MAX_BYTES_IMPORTACION = 5 * 1024 * 1024;
 export const MAX_FILAS_IMPORTACION = 2000;
 
+/** `?simular=` de las rutas de importación. Por seguridad, si no se indica, solo se simula. */
+export const consultaImportar = z.object({
+  simular: z
+    .enum(['true', 'false'], 'Usa true o false')
+    .default('true')
+    .transform((v) => v === 'true'),
+});
+export type ConsultaImportar = z.infer<typeof consultaImportar>;
+
 const normalizar = (texto: string) =>
   texto
     .normalize('NFD')
@@ -59,6 +69,8 @@ function valorCelda(valor: ExcelJS.CellValue): string | number | boolean | Date 
 
 /** Lee y valida las celdas de una fila; acumula los errores en la lista compartida. */
 export class FilaExcel {
+  private cantidadErrores = 0;
+
   constructor(
     readonly fila: number,
     private readonly celdas: Map<string, string | number | boolean | Date | null>,
@@ -69,7 +81,13 @@ export class FilaExcel {
 
   error(columna: string, mensaje: string): undefined {
     this.errores.push({ fila: this.fila, columna, mensaje });
+    this.cantidadErrores++;
     return undefined;
+  }
+
+  /** `true` si ya se registró algún error en esta fila. */
+  get conErrores(): boolean {
+    return this.cantidadErrores > 0;
   }
 
   private crudo(columna: string) {
@@ -112,9 +130,11 @@ export class FilaExcel {
     return new Prisma.Decimal(texto);
   }
 
-  siNo(columna: string): boolean | undefined {
+  /** Sí o No. Si no es `requerido` y la celda está vacía, devuelve `undefined` sin error. */
+  siNo(columna: string, requerido = true): boolean | undefined {
     const valor = this.crudo(columna);
-    if (valor === null) return this.error(columna, 'Dato obligatorio: Sí o No');
+    if (valor === null)
+      return requerido ? this.error(columna, 'Dato obligatorio: Sí o No') : undefined;
     if (typeof valor === 'boolean') return valor;
     const texto = normalizar(String(valor));
     if (texto === 'si') return true;
@@ -230,17 +250,21 @@ export async function leerExcel(
   return { filas, errores };
 }
 
-/** Marca como error los códigos repetidos dentro del mismo archivo. */
+/**
+ * Marca como error los códigos repetidos dentro del mismo archivo. `codigo` puede ser una clave
+ * compuesta; `mensaje` describe la repetición (se le agrega la fila donde apareció primero).
+ */
 export function marcarRepetidos(
   filas: { fila: FilaExcel; codigo: string | undefined }[],
   columna: string,
+  mensaje = 'Código repetido en el archivo',
 ): void {
   const vistos = new Map<string, number>();
   for (const { fila, codigo } of filas) {
     if (!codigo) continue;
     const clave = codigo.toLowerCase();
     const anterior = vistos.get(clave);
-    if (anterior) fila.error(columna, `Código repetido en el archivo (fila ${anterior})`);
+    if (anterior) fila.error(columna, `${mensaje} (fila ${anterior})`);
     else vistos.set(clave, fila.fila);
   }
 }
