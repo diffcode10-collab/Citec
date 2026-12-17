@@ -932,6 +932,21 @@
         "Al confirmar, crea los vínculos nuevos y actualiza los existentes en una sola transacción, con registro en la bitácora",
         "Nada se borra: un vínculo que se quiere quitar se inactiva con motivo"
       ]
+    },
+    {
+      "codigo": "REQ-062",
+      "nombre": "Corregir el monto y la fecha de una tarifa o precio",
+      "descripcion": "CITEC pidió que los precios y las fechas de vigencia se puedan editar (respuestas L1, L2, L7 y L8 del 17/12/2026 al levantamiento de actividades). Hoy el precio se cambia en cada ficha o con una nueva vigencia que empieza después de la actual, pero no se puede corregir el monto ni la fecha de inicio de una tarifa de partida o de un precio de material ya registrados, por ejemplo cuando se cargó con una fecha o un monto equivocados.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "En Maestros, cada vigencia de la tarifa de una partida y del precio de un material se puede corregir: monto, moneda y fecha de inicio",
+        "La corrección pide un motivo y queda en la bitácora con el valor anterior y el nuevo",
+        "Una fecha corregida no se cruza con otra vigencia: el fin de la vigencia anterior se ajusta y no se acepta un inicio igual o posterior al de la siguiente",
+        "Lo ya valorizado no cambia: las líneas de las valorizaciones conservan el precio con que se calcularon",
+        "Solo Gerencia y Coordinación pueden corregir; nada se borra"
+      ]
     }
   ]
 }
