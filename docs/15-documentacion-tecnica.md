@@ -98,7 +98,7 @@ Reglas transversales del esquema:
 
 - **Dinero y cantidades** en `numeric` (`Decimal` de Prisma); en JSON viajan como texto. Nunca `float`.
 - **Nada se borra:** no hay rutas `DELETE` ni borrado en cascada sobre entidades de negocio; se inactiva (`activo`) o se anula (`anuladoEn` + motivo).
-- **Vigencias:** tarifas y precios no se sobrescriben; un cambio cierra la vigencia y abre otra. Lo valorizado guarda una copia de tarifa, costo, factor y tipo de cambio.
+- **Vigencias:** tarifas y precios no se sobrescriben; un cambio cierra la vigencia y abre otra. Una vigencia mal cargada se corrige con motivo (`PATCH /partidas/:id/tarifas/:tarifaId`, `PATCH /materiales/:id/precios/:precioId`, REQ-062): si cambia el inicio, se ajusta el fin de la anterior y no se aceptan cruces. Lo valorizado guarda una copia de tarifa, costo, factor y tipo de cambio, así que una corrección no lo altera.
 
 ## 6. Seguridad
 
