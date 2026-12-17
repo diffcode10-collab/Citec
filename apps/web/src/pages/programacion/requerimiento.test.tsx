@@ -21,6 +21,10 @@ const RESULTADO = {
   baseId: null,
   totalServicios: 3,
   serviciosSinValorizacion: 1,
+  fechaCosto: '2026-11-23',
+  tipoCambio: null,
+  valorFaltanteUsd: '626.25',
+  materialesSinPrecio: 0,
   items: [
     {
       materialId: 1,
@@ -35,6 +39,7 @@ const RESULTADO = {
           codigoActa: '60000001MPVINTCTL50000001',
           instalacion: '60000001',
           razonSocial: 'Cliente Uno S.A.C.',
+          baseId: 1,
           base: 'CTL',
           fechaProgramada: '2026-11-24',
           versionNumero: 1,
@@ -46,6 +51,7 @@ const RESULTADO = {
           codigoActa: '60000002MCPINTCTL50000002',
           instalacion: '60000002',
           razonSocial: 'Cliente Dos S.A.C.',
+          baseId: 1,
           base: 'CTL',
           fechaProgramada: '2026-11-25',
           versionNumero: 2,
@@ -57,11 +63,30 @@ const RESULTADO = {
           codigoActa: '60000003MPVINTCTL50000003',
           instalacion: '60000003',
           razonSocial: 'Cliente Tres S.A.C.',
+          baseId: 1,
           base: 'CTL',
           fechaProgramada: '2026-11-26',
           versionNumero: null,
           origen: 'KIT',
           cantidad: '12.5',
+        },
+      ],
+      stockBase: '1000',
+      faltante: '250.5',
+      valorFaltanteUsd: '626.25',
+      solicitar: true,
+      porBase: [
+        {
+          baseId: 1,
+          base: 'CTL',
+          requerido: '1250.5',
+          stock: '1000',
+          fechaConteo: '2026-11-20',
+          minimo: '100',
+          faltante: '250.5',
+          valorFaltanteUsd: '626.25',
+          bajoMinimo: true,
+          solicitar: true,
         },
       ],
     },
@@ -78,6 +103,7 @@ const RESULTADO = {
           codigoActa: '60000002MCPINTCTL50000002',
           instalacion: '60000002',
           razonSocial: 'Cliente Dos S.A.C.',
+          baseId: 1,
           base: 'CTL',
           fechaProgramada: '2026-11-25',
           versionNumero: 2,
@@ -85,6 +111,11 @@ const RESULTADO = {
           cantidad: '2',
         },
       ],
+      stockBase: null,
+      faltante: null,
+      valorFaltanteUsd: null,
+      solicitar: false,
+      porBase: [],
     },
   ],
 };
@@ -163,5 +194,36 @@ describe('Requerimiento de materiales', () => {
     const filaKit = detalle.getByRole('link', { name: '60000003MPVINTCTL50000003' }).closest('tr')!;
     expect(within(filaKit).getByText('Kit de materiales')).toBeInTheDocument();
     expect(within(filaKit).getByText('12.5')).toBeInTheDocument();
+  });
+
+  it('compara con el stock de la base: faltante, su valor en USD y «Solicitar» (REQ-067)', async () => {
+    abrir();
+    const usuario = userEvent.setup();
+    const tabla = within(
+      await screen.findByRole('table', { name: 'Materiales requeridos, agrupados por material' }),
+    );
+    for (const columna of ['Stock base', 'Faltante', 'Valor faltante (USD)', 'Solicitar']) {
+      expect(tabla.getByRole('columnheader', { name: columna })).toBeInTheDocument();
+    }
+    const fila = tabla.getByText('Manguera ficticia 1/2"').closest('tr')!;
+    expect(within(fila).getByText('1,000')).toBeInTheDocument();
+    expect(within(fila).getByText('250.5')).toBeInTheDocument();
+    expect(within(fila).getByText('626.25')).toBeInTheDocument();
+    expect(within(fila).getByText('Solicitar')).toBeInTheDocument();
+    // Una línea sin material del maestro no se compara con el stock.
+    const libre = tabla.getByText('Válvula ficticia').closest('tr')!;
+    expect(within(libre).queryByText('Solicitar')).not.toBeInTheDocument();
+    expect(screen.getByText(/1 por solicitar/)).toBeInTheDocument();
+    expect(screen.getByText('USD 626.25')).toBeInTheDocument();
+
+    // El detalle muestra el stock de cada base.
+    await usuario.click(tabla.getByRole('button', { name: /servicios de Manguera/ }));
+    const porBase = within(
+      tabla.getByRole('table', { name: 'Stock de Manguera ficticia 1/2" por base' }),
+    );
+    const filaBase = porBase.getByText('CTL').closest('tr')!;
+    expect(within(filaBase).getByText('20/11/2026')).toBeInTheDocument();
+    expect(within(filaBase).getByText('100')).toBeInTheDocument();
+    expect(within(filaBase).getByText('Sí')).toBeInTheDocument();
   });
 });

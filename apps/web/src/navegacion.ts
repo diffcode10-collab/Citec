@@ -19,6 +19,7 @@ import {
   SlidersHorizontalIcon,
   UserCogIcon,
   UsersIcon,
+  WarehouseIcon,
   type LucideIcon,
 } from 'lucide-react';
 import { ROLES_HOMOLOGACION } from '@/lib/permisos';
@@ -113,6 +114,7 @@ export const MENU: GrupoMenu[] = [
         roles: SIN_SOMA,
       },
       { titulo: 'Materiales', ruta: '/maestros/materiales', icono: PackageIcon, roles: SIN_SOMA },
+      { titulo: 'Stock por base', ruta: '/maestros/stock', icono: WarehouseIcon, roles: SIN_SOMA },
       { titulo: 'Catálogos', ruta: '/maestros/catalogos', icono: BookOpenIcon, roles: SIN_SOMA },
       {
         titulo: 'Parámetros',

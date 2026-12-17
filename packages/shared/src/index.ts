@@ -10,5 +10,6 @@ export * from './prioridad';
 export * from './programacion-dias';
 export * from './registro-diario';
 export * from './servicio';
+export * from './stock-materiales';
 export * from './tablero';
 export * from './valorizacion';

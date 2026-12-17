@@ -9,6 +9,7 @@ import {
 import { useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -37,7 +38,7 @@ import {
   type FiltroRequerimiento,
   type ItemRequerimiento,
 } from '@/lib/ejecucion';
-import { formatearFecha, hoyISO } from '@/lib/formato';
+import { formatearDinero, formatearFecha, hoyISO } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 
 /** Valor del selector para sumar todas las bases que el usuario puede ver. */
@@ -54,6 +55,16 @@ function semanaDe(dia: string): { desde: string; hasta: string } {
 
 function contar(n: number, singular: string, plural: string): string {
   return `${n} ${n === 1 ? singular : plural}`;
+}
+
+/** REQ-067: «Solicitar» cuando falta en alguna base o el saldo queda bajo el mínimo. */
+function MarcaSolicitar({ item }: { item: ItemRequerimiento }) {
+  if (item.materialId === null) return <span className="text-muted-foreground">—</span>;
+  return item.solicitar ? (
+    <Badge variant="destructive">Solicitar</Badge>
+  ) : (
+    <span className="text-xs text-muted-foreground">No</span>
+  );
 }
 
 /** Clave estable de un material del resultado (por material o por descripción y unidad). */
@@ -98,12 +109,106 @@ function FilaMaterial({
         <TableCell className="cifras text-right font-medium">
           {formatearCantidad(item.cantidadTotal)}
         </TableCell>
+        <TableCell className="cifras text-right">
+          {item.materialId === null ? (
+            '—'
+          ) : item.stockBase === null ? (
+            <span className="text-xs text-muted-foreground">Sin conteo</span>
+          ) : (
+            formatearCantidad(item.stockBase)
+          )}
+        </TableCell>
+        <TableCell
+          className={cn(
+            'cifras text-right',
+            item.faltante !== null && Number(item.faltante) > 0 && 'font-medium text-error',
+          )}
+        >
+          {item.faltante === null ? '—' : formatearCantidad(item.faltante)}
+        </TableCell>
+        <TableCell className="cifras text-right">
+          {item.materialId === null ? (
+            '—'
+          ) : item.valorFaltanteUsd === null ? (
+            <span className="text-xs text-muted-foreground">Sin precio</span>
+          ) : (
+            formatearDinero(item.valorFaltanteUsd)
+          )}
+        </TableCell>
+        <TableCell>
+          <MarcaSolicitar item={item} />
+        </TableCell>
         <TableCell className="cifras text-right">{item.servicios.length}</TableCell>
       </TableRow>
       <TableRow id={detalleId} hidden={!abierta} className="bg-muted/30 hover:bg-muted/30">
-        <TableCell colSpan={6} className="p-0">
+        <TableCell colSpan={10} className="p-0">
           {abierta ? (
-            <div className="py-2 pr-2 pl-12">
+            <div className="flex flex-col gap-3 py-2 pr-2 pl-12">
+              {item.porBase.length > 0 ? (
+                <table className="w-full text-sm">
+                  <caption className="sr-only">Stock de {item.descripcion} por base</caption>
+                  <thead>
+                    <tr className="text-xs text-muted-foreground">
+                      <th scope="col" className="px-2 py-1 text-left font-medium">
+                        Base
+                      </th>
+                      <th scope="col" className="px-2 py-1 text-right font-medium">
+                        Requerido
+                      </th>
+                      <th scope="col" className="px-2 py-1 text-right font-medium">
+                        Stock
+                      </th>
+                      <th scope="col" className="px-2 py-1 text-left font-medium">
+                        Fecha de conteo
+                      </th>
+                      <th scope="col" className="px-2 py-1 text-right font-medium">
+                        Mínimo
+                      </th>
+                      <th scope="col" className="px-2 py-1 text-right font-medium">
+                        Faltante
+                      </th>
+                      <th scope="col" className="px-2 py-1 text-right font-medium">
+                        Valor (USD)
+                      </th>
+                      <th scope="col" className="px-2 py-1 text-left font-medium">
+                        Solicitar
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {item.porBase.map((b) => (
+                      <tr key={b.baseId} className="border-t">
+                        <td className="px-2 py-1">{b.base}</td>
+                        <td className="cifras px-2 py-1 text-right">
+                          {formatearCantidad(b.requerido)}
+                        </td>
+                        <td className="cifras px-2 py-1 text-right">
+                          {b.stock === null ? 'Sin conteo' : formatearCantidad(b.stock)}
+                        </td>
+                        <td className="cifras px-2 py-1">{formatearFecha(b.fechaConteo)}</td>
+                        <td className="cifras px-2 py-1 text-right">
+                          {formatearCantidad(b.minimo)}
+                        </td>
+                        <td className="cifras px-2 py-1 text-right">
+                          {formatearCantidad(b.faltante)}
+                        </td>
+                        <td className="cifras px-2 py-1 text-right">
+                          {b.valorFaltanteUsd === null
+                            ? 'Sin precio'
+                            : formatearDinero(b.valorFaltanteUsd)}
+                        </td>
+                        <td className="px-2 py-1">
+                          {b.solicitar
+                            ? b.bajoMinimo && Number(b.faltante) === 0
+                              ? 'Sí (bajo el mínimo)'
+                              : 'Sí'
+                            : 'No'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : null}
               <table className="w-full text-sm">
                 <caption className="sr-only">Servicios que requieren {item.descripcion}</caption>
                 <thead>
@@ -200,6 +305,7 @@ export function PaginaRequerimientoMateriales() {
   const consulta = useRequerimientoMateriales(filtro);
   const datos = consulta.data;
   const items = datos?.items ?? [];
+  const aSolicitar = items.filter((i) => i.solicitar).length;
 
   function alternar(clave: string) {
     setAbiertos((previos) => {
@@ -228,7 +334,7 @@ export function PaginaRequerimientoMateriales() {
     <>
       <PageHeader
         titulo="Requerimiento de materiales"
-        descripcion="Suministros de la prevalorización cerrada y kit de materiales de los servicios programados en el rango, agrupados por material."
+        descripcion="Suministros de la prevalorización cerrada y kit de materiales de los servicios programados en el rango, agrupados por material y comparados con el stock de cada base."
         acciones={
           <Button
             variant="outline"
@@ -330,6 +436,20 @@ export function PaginaRequerimientoMateriales() {
             <span className="cifras">{formatearFecha(datos.desde)}</span> al{' '}
             <span className="cifras">{formatearFecha(datos.hasta)}</span> ·{' '}
             {contar(items.length, 'material', 'materiales')}
+            {aSolicitar > 0 ? (
+              <>
+                {' · '}
+                <span className="font-medium text-foreground">
+                  {contar(aSolicitar, 'por solicitar', 'por solicitar')}
+                </span>{' '}
+                (faltante valorizado{' '}
+                <span className="cifras">USD {formatearDinero(datos.valorFaltanteUsd)}</span>
+                {datos.materialesSinPrecio > 0
+                  ? `; ${contar(datos.materialesSinPrecio, 'material sin precio', 'materiales sin precio')}`
+                  : ''}
+                )
+              </>
+            ) : null}
           </p>
 
           {datos.serviciosSinValorizacion > 0 ? (
@@ -379,6 +499,10 @@ export function PaginaRequerimientoMateriales() {
                     <TableHead>Material</TableHead>
                     <TableHead>Unidad</TableHead>
                     <TableHead className="text-right">Cantidad total</TableHead>
+                    <TableHead className="text-right">Stock base</TableHead>
+                    <TableHead className="text-right">Faltante</TableHead>
+                    <TableHead className="text-right">Valor faltante (USD)</TableHead>
+                    <TableHead>Solicitar</TableHead>
                     <TableHead className="text-right">Servicios</TableHead>
                   </TableRow>
                 </TableHeader>

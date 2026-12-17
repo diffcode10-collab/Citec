@@ -253,6 +253,7 @@ export const TIPOS_NOTIFICACION: Record<string, string> = {
   VALORIZACION_12H: 'Plazo de valorización (12 h)',
   ADICIONAL_PENDIENTE: 'Adicional pendiente',
   FECHA_LIMITE: 'Fecha límite',
+  STOCK_BAJO_MINIMO: 'Stock bajo el mínimo',
   PRUEBA: 'Correo de prueba',
 };
 
@@ -326,6 +327,11 @@ export const PROCESOS_NOTIFICACION = [
     codigo: 'fechas-limite',
     nombre: 'Fechas límite',
     descripcion: 'Avisa de los servicios por vencer o vencidos.',
+  },
+  {
+    codigo: 'stock-bajo-minimo',
+    nombre: 'Stock bajo el mínimo',
+    descripcion: 'Avisa a cada base de sus materiales bajo el stock mínimo.',
   },
   {
     codigo: 'reintentos',

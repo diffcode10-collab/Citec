@@ -48,6 +48,16 @@ export class NotificacionesCron {
     return this.ejecutar('fecha límite', () => this.notificaciones.avisarFechasLimite());
   }
 
+  /** REQ-067: lunes a viernes a las 07:45. */
+  @Cron('0 45 7 * * 1-5', {
+    name: 'notificaciones-stock-bajo-minimo',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  stockBajoMinimo() {
+    return this.ejecutar('stock bajo el mínimo', () => this.notificaciones.avisarStockBajoMinimo());
+  }
+
   /** Reintento de los envíos fallidos: a los minutos 5 y 35 de cada hora. */
   @Cron('0 5,35 * * * *', {
     name: 'notificaciones-reintentos',
