@@ -1403,6 +1403,8 @@ export class ValorizacionService {
   async generarSugerenciasMateriales(versionId: number, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+      // Bloquea la versión: dos «Sugerir materiales» a la vez no deben duplicar las propuestas.
+      await tx.$queryRaw`SELECT id FROM version_valorizacion WHERE id = ${versionId} FOR UPDATE`;
       const pendientes = await tx.sugerenciaMaterial.count({
         where: { versionId, aceptada: null },
       });
@@ -1497,6 +1499,22 @@ export class ValorizacionService {
       for (const item of datos.items) {
         const sugerencia = porId.get(item.sugerenciaId)!;
         const cantidad = item.aceptada ? (item.cantidad ?? sugerencia.cantidadPropuesta) : null;
+        // Actualización condicional: si otra solicitud la resolvió entre la lectura y aquí, la
+        // fila ya no cumple `aceptada: null` y no se crea la línea dos veces.
+        const { count } = await tx.sugerenciaMaterial.updateMany({
+          where: { id: sugerencia.id, aceptada: null },
+          data: {
+            aceptada: item.aceptada,
+            cantidadAceptada: cantidad,
+            usuarioId: autor.id,
+            resueltoEn: ahora,
+          },
+        });
+        if (count !== 1) {
+          throw new ConflictException(
+            `La sugerencia de «${sugerencia.material.descripcion}» ya se resolvió`,
+          );
+        }
         if (item.aceptada && cantidad) {
           const linea: AgregarLinea = {
             seccion: SeccionLinea.SUMINISTRO,
@@ -1521,15 +1539,6 @@ export class ValorizacionService {
             },
           });
         }
-        await tx.sugerenciaMaterial.update({
-          where: { id: sugerencia.id },
-          data: {
-            aceptada: item.aceptada,
-            cantidadAceptada: cantidad,
-            usuarioId: autor.id,
-            resueltoEn: ahora,
-          },
-        });
       }
       await this.recalcular(tx, versionId);
       await this.bitacora.registrar(
