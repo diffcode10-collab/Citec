@@ -177,7 +177,7 @@ export function DataTable<TFila extends RowData>({
       >
         <Table aria-busy={cargando}>
           <caption className="sr-only">{titulo}</caption>
-          <TableHeader className="bg-muted">
+          <TableHeader className="bg-primary-50">
             {tabla.getHeaderGroups().map((grupo) => (
               <TableRow key={grupo.id} className="hover:bg-transparent">
                 {grupo.headers.map((encabezado) => {

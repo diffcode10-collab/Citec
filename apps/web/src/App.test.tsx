@@ -125,11 +125,16 @@ describe('menú y permisos por rol', () => {
         await screen.findByRole('heading', { name: 'No tienes acceso a esta pantalla' }),
       ).toBeInTheDocument();
       const menu = screen.getByRole('navigation', { name: 'Principal' });
-      expect(within(menu).queryByRole('link', { name: 'Usuarios' })).not.toBeInTheDocument();
-      expect(within(menu).queryByRole('link', { name: 'Bitácora' })).not.toBeInTheDocument();
-      expect(within(menu).queryByRole('link', { name: 'Notificaciones' })).not.toBeInTheDocument();
+      // `hidden: true`: también cuenta lo que está en un grupo contraído, que no debe existir.
+      const enMenu = { hidden: true } as const;
+      expect(within(menu).queryByRole('link', { name: 'Usuarios', ...enMenu })).toBeNull();
+      expect(within(menu).queryByRole('link', { name: 'Bitácora', ...enMenu })).toBeNull();
+      expect(within(menu).queryByRole('link', { name: 'Notificaciones', ...enMenu })).toBeNull();
+      expect(within(menu).queryByRole('button', { name: 'Administración' })).toBeNull();
       // Los maestros y parámetros los lee cualquier rol: siguen en el menú.
-      expect(within(menu).getByRole('link', { name: 'Parámetros' })).toBeInTheDocument();
+      expect(
+        within(menu).getByRole('link', { name: 'Parámetros', hidden: true }),
+      ).toBeInTheDocument();
       expect(api.mock.calls.some(([url]) => String(url).includes('/bitacora'))).toBe(false);
     },
   );
@@ -138,6 +143,7 @@ describe('menú y permisos por rol', () => {
     abrirComo('COORDINACION', '/servicios');
 
     const menu = await screen.findByRole('navigation', { name: 'Principal' });
+    await userEvent.click(await within(menu).findByRole('button', { name: 'Administración' }));
     expect(await within(menu).findByRole('link', { name: 'Usuarios' })).toBeInTheDocument();
     expect(within(menu).getByRole('link', { name: 'Bitácora' })).toBeInTheDocument();
     expect(within(menu).getByRole('link', { name: 'Notificaciones' })).toBeInTheDocument();
@@ -157,6 +163,39 @@ describe('menú y permisos por rol', () => {
     expect(within(menu).getByRole('link', { name: 'Programación' })).not.toHaveAttribute(
       'aria-current',
     );
+  });
+
+  it('en Importar de Solgas solo se resalta esa entrada, no también «Operaciones»', async () => {
+    abrirComo('COORDINACION', '/operaciones/importar');
+
+    const menu = await screen.findByRole('navigation', { name: 'Principal' });
+    expect(await within(menu).findByRole('link', { name: 'Importar de Solgas' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(menu).getByRole('link', { name: 'Operaciones' })).not.toHaveAttribute(
+      'aria-current',
+    );
+    expect(menu.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+  });
+
+  it('las categorías arrancan contraídas salvo la de la pantalla actual y se despliegan a mano', async () => {
+    abrirComo('COORDINACION', '/servicios');
+
+    const menu = await screen.findByRole('navigation', { name: 'Principal' });
+    const gestion = await within(menu).findByRole('button', { name: 'Gestión de servicios' });
+    const maestros = within(menu).getByRole('button', { name: 'Maestros' });
+    expect(gestion).toHaveAttribute('aria-expanded', 'true');
+    expect(maestros).toHaveAttribute('aria-expanded', 'false');
+    expect(within(menu).queryByRole('link', { name: 'Materiales' })).toBeNull();
+
+    await userEvent.click(maestros);
+    expect(maestros).toHaveAttribute('aria-expanded', 'true');
+    expect(within(menu).getByRole('link', { name: 'Materiales' })).toBeInTheDocument();
+
+    await userEvent.click(gestion);
+    expect(gestion).toHaveAttribute('aria-expanded', 'false');
+    expect(within(menu).queryByRole('link', { name: 'Servicios' })).toBeNull();
   });
 
   it('las iniciales del avatar solo toman letras', async () => {

@@ -479,7 +479,7 @@ function SheetHistorial({
             >
               <Table>
                 <caption className="sr-only">Historial de conteos</caption>
-                <TableHeader className="bg-muted">
+                <TableHeader className="bg-primary-50">
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="h-9 px-3 text-xs font-semibold">
                       Fecha de conteo

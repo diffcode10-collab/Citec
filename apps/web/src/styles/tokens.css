@@ -32,6 +32,9 @@
   /* Tokens de interfaz (shadcn/ui) */
   --radius: 0.375rem;
   --background: #ffffff;
+  /* Marco de la aplicación (REQ-070): paneles, tarjetas y tablas van en blanco encima. */
+  --canvas: var(--primary-100);
+  --canvas-header: var(--primary-50);
   --foreground: var(--neutral-900);
   --card: #ffffff;
   --card-foreground: var(--neutral-900);

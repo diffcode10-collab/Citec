@@ -152,3 +152,18 @@ Ambas son libres (Google Fonts, licencia OFL) y se **alojan en el propio servido
 4. **Modo oscuro: no se incluye en la Fase 1.** Los colores de estado no pasan la validación sobre un fondo oscuro. Si se pide más adelante, se define y valida una variante oscura aparte.
 5. **Logo:** se usa el `.webp` de 512 px de la web (CITEC lo confirmó, ver I-10). Si aparece una versión vectorial, se reemplaza para los PDF impresos.
 6. **El ámbar de «Pendiente» (`#E7A510`) es casi el de la marca.** La regla 1 se mantiene: en los datos, el ámbar significa «Pendiente».
+
+## Fondos con color (REQ-070)
+
+La interfaz ya no va sobre blanco puro. Se usan solo tonos de la paleta:
+
+| Uso | Token | Valor |
+|---|---|---|
+| Marco de la aplicación (fondo de las pantallas) | `--canvas` = primary-100 | `#E2EEFE` |
+| Cabecera superior | `--canvas-header` = primary-50 | `#F2F7FE` |
+| Paneles, tarjetas, tablas y campos | `--card` / `--background` | `#FFFFFF` |
+| Encabezados de tabla | primary-50 | `#F2F7FE` |
+| Bordes de tarjeta | primary-200 | `#C5DDFE` |
+| Indicadores del panel de inicio | primary-700 (blanco), primary-200, `--advertencia-fondo`, `--error-fondo`, `--exito-fondo` | — |
+
+Sobre el marco, el texto secundario usa neutral-700 (`#51565C`) para mantener un contraste mayor a 4.5 : 1.

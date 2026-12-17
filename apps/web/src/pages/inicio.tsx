@@ -103,6 +103,8 @@ interface DefinicionTarjeta {
   icono: LucideIcon;
   /** Color del ícono para las tarjetas de alerta. Por defecto, el de texto tenue. */
   acento?: string;
+  /** Fondo, borde y texto secundario de la tarjeta (REQ-070): un tinte de la paleta por tarjeta. */
+  tono: string;
   /** Alcance de la tarjeta, debajo del número. */
   nota: (tablero: Tablero) => string;
   /** Texto de la lista vacía. */
@@ -116,6 +118,7 @@ interface DefinicionTarjeta {
 const TARJETAS: DefinicionTarjeta[] = [
   {
     tarjeta: 'PENDIENTES',
+    tono: 'border-primary-700 bg-primary-700 text-white [--muted-foreground:var(--primary-100)] hover:bg-primary-800',
     titulo: 'Pendientes',
     icono: HourglassIcon,
     nota: (t) =>
@@ -124,6 +127,7 @@ const TARJETAS: DefinicionTarjeta[] = [
   },
   {
     tarjeta: 'PROGRAMADOS_HOY',
+    tono: 'border-primary-300 bg-primary-200 [--muted-foreground:var(--neutral-700)] hover:bg-primary-300',
     titulo: 'Programados para hoy',
     icono: CalendarCheckIcon,
     nota: () => 'Aún por ejecutar hoy',
@@ -131,6 +135,7 @@ const TARJETAS: DefinicionTarjeta[] = [
   },
   {
     tarjeta: 'VENCEN_HOY',
+    tono: 'border-advertencia/30 bg-advertencia-fondo [--muted-foreground:var(--neutral-700)] hover:brightness-95',
     titulo: 'Vencen hoy',
     icono: CalendarClockIcon,
     acento: 'text-advertencia',
@@ -139,6 +144,7 @@ const TARJETAS: DefinicionTarjeta[] = [
   },
   {
     tarjeta: 'VENCIDOS',
+    tono: 'border-error/30 bg-error-fondo [--muted-foreground:var(--neutral-700)] hover:brightness-95',
     titulo: 'Vencido acumulado',
     icono: TriangleAlertIcon,
     acento: 'text-alerta-vencido',
@@ -151,6 +157,7 @@ const TARJETAS: DefinicionTarjeta[] = [
   },
   {
     tarjeta: 'EJECUTADOS_HOY',
+    tono: 'border-exito/30 bg-exito-fondo [--muted-foreground:var(--neutral-700)] hover:brightness-95',
     titulo: 'Ejecutados hoy',
     icono: CircleCheckIcon,
     acento: 'text-exito',
@@ -175,14 +182,17 @@ function TarjetasDelDia({
       aria-label="Tarjetas del día"
       className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
     >
-      {TARJETAS.map(({ tarjeta, titulo, icono: Icono, acento, nota }) => (
+      {TARJETAS.map(({ tarjeta, titulo, icono: Icono, acento, nota, tono }) => (
         <button
           key={tarjeta}
           type="button"
           aria-haspopup="dialog"
           onClick={() => onAbrir(tarjeta)}
           data-tarjeta={tarjeta}
-          className="group flex flex-col gap-1.5 rounded-xl border bg-card px-4 py-4 text-left sm:px-5 text-card-foreground shadow-sm transition-colors hover:border-ring/60 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className={cn(
+            'group flex flex-col gap-1.5 rounded-xl border px-4 py-4 text-left shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-5',
+            tono,
+          )}
         >
           <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <Icono

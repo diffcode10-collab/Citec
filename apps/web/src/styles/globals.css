@@ -12,6 +12,8 @@
   --font-display: 'Poppins', system-ui, sans-serif;
 
   --color-background: var(--background);
+  --color-canvas: var(--canvas);
+  --color-canvas-header: var(--canvas-header);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -125,6 +127,11 @@
   table,
   .cifras {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Las tablas con scroll (región con foco) van sobre blanco aunque el marco tenga color. */
+  [role='region'][tabindex='0'] {
+    background-color: var(--card);
   }
 
   button:not(:disabled),

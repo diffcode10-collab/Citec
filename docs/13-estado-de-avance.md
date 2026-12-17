@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 17/12/2026. `test` tiene hasta REQ-061 (desplegado el 16/12/2026); `dev` suma REQ-062 a REQ-068 (17/12/2026). Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 17/12/2026. `test` tiene hasta REQ-068 (desplegado el 17/12/2026); `dev` está igual. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -8,16 +8,16 @@ Corte del 17/12/2026. `test` tiene hasta REQ-061 (desplegado el 16/12/2026); `de
 |---|---|---|
 | Backlog inicial | REQ-001 a 041 | 41 implementados |
 | Ajustes de la reunión del 28/11 | REQ-042 a 060 | 18 implementados y 1 parcial (REQ-048) |
-| Levantamiento de actividades 2026 | REQ-061 y 062 | 2 implementados (REQ-062 solo en `dev`) |
-| Planificador de CITEC (fuera del contrato: adenda, ver [16](16-fuera-de-contrato.md)) | REQ-063 a 068 | 6 implementados (solo en `dev`) |
+| Levantamiento de actividades 2026 | REQ-061 y 062 | 2 implementados |
+| Planificador de CITEC (fuera del contrato: adenda, ver [16](16-fuera-de-contrato.md)) | REQ-063 a 068 | 6 implementados |
 | **Total** | **68** | **67 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Al día. Tiene REQ-062 a 068, que aún no pasan a `test` |
-| Pruebas | `test` | Desplegado en el VPS el 16/12/2026 con REQ-001 a 061 y todas las migraciones. El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex (ver `docs/09`, P16) |
+| Desarrollo | `dev` | Al día, igual que `test` |
+| Pruebas | `test` | Desplegado en el VPS el 17/12/2026 con REQ-001 a 068 y todas las migraciones (respaldo previo `2026-12-17_1101`). El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex; después del despliegue, el plan de acción de los 14 motivos de reprogramación (3 con una propuesta de DIFFCODE, porque no están en el planificador), 127 filas de kits y 361 conteos de stock de Lima y Sur (ver `docs/09`, P16) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
 - El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
@@ -97,7 +97,7 @@ La homologación, la programación por días y el armado de cuadrilla se formali
 | Requerimiento | Estado | Qué se hizo |
 |---|---|---|
 | REQ-061 Importar la ayuda memoria desde Excel | Implementado | Maestros → Actividades y partidas → «Importar ayuda memoria». Plantilla con actividad, partida, capacidad mín. y máx., cantidad sugerida, por tanque, obligatoria, activo y motivo. Primero simula y muestra los errores por fila; luego carga todo en una transacción con bitácora. Un vínculo por actividad y partida: si existe se actualiza; con Activo = No se inactiva con motivo |
-| REQ-062 Corregir el monto y la fecha de una tarifa o precio | Implementado en `dev` | Pedido de CITEC en las respuestas L1, L2, L7 y L8. En Maestros → Partidas (panel «Tarifas») y Maestros → Materiales (panel «Precios», nuevo) cada vigencia tiene «Corregir»: monto o costo, moneda, fecha de inicio y, en tarifas, referencia, con motivo. Si cambia el inicio, el fin de la vigencia anterior se ajusta; no se acepta un inicio que se cruce con la anterior o la siguiente. Queda en la bitácora («Corrección de tarifa» / «Corrección de precio»). Las líneas ya valorizadas conservan su precio. Solo Gerencia y Coordinación |
+| REQ-062 Corregir el monto y la fecha de una tarifa o precio | Implementado | Pedido de CITEC en las respuestas L1, L2, L7 y L8. En Maestros → Partidas (panel «Tarifas») y Maestros → Materiales (panel «Precios», nuevo) cada vigencia tiene «Corregir»: monto o costo, moneda, fecha de inicio y, en tarifas, referencia, con motivo. Si cambia el inicio, el fin de la vigencia anterior se ajusta; no se acepta un inicio que se cruce con la anterior o la siguiente. Queda en la bitácora («Corrección de tarifa» / «Corrección de precio»). Las líneas ya valorizadas conservan su precio. Solo Gerencia y Coordinación |
 
 ## Planificador de CITEC (REQ-063 a 068)
 
@@ -105,12 +105,12 @@ Mejoras tomadas del planificador en Excel que CITEC usa hoy. Están fuera del co
 
 | Requerimiento | Estado | Qué se hizo |
 |---|---|---|
-| REQ-063 Kit de materiales por actividad y capacidad | Implementado en `dev` | Maestros → Actividades: kit por actividad y rango de capacidad, con importación Excel. En la prevalorización, «Sugerir materiales» propone cantidad por tanque × tanques del rango; el analista acepta o descarta. El requerimiento de materiales suma el kit de los servicios sin ficha cerrada |
-| REQ-064 Plan de acción y escalamiento | Implementado en `dev` | Cada motivo de reprogramación tiene categoría, responsable, acción sugerida y plazo. Reprogramar exige la acción tomada. Desde la 2.ª reprogramación se avisa a Coordinación y a los analistas de la base; desde la 3.ª, también a Gerencia (parámetros). Pantalla Programación → Plan de acción |
-| REQ-065 Capacidad de cuadrillas y carga semanal | Implementado en `dev` | Capacidad por cuadrilla (o la general: 2 por día, 6 días). El Gantt muestra servicios por día frente a la capacidad, % de uso, sobrecarga y servicios por asignar. Superar la capacidad avisa, no bloquea |
-| REQ-066 Indicadores de cumplimiento | Implementado en `dev` | Inicio: programados, ejecutados, % de cumplimiento, % a tiempo, pendientes, reprogramaciones y vencido acumulado del mes, avance semanal y reprogramaciones por causa. Cada indicador abre su lista de servicios |
-| REQ-067 Stock de materiales por base | Implementado en `dev` | Maestros → Stock por base: conteos, stock mínimo e importación Excel. El requerimiento de materiales muestra stock, faltante, valor y «Solicitar». Aviso diario de stock bajo el mínimo. No es un kardex: los servicios no descuentan stock |
-| REQ-068 Acta de liquidación y control de Solgas | Implementado en `dev` | Ficha → Valorización: datos de Solgas (envío, AFI, Solped, orden de compra, HES) con motivo al corregir, y acta de liquidación en PDF desde la versión FINAL. Filtro de la bolsa por estado de liquidación y actas por enviar en Inicio |
+| REQ-063 Kit de materiales por actividad y capacidad | Implementado | Maestros → Actividades: kit por actividad y rango de capacidad, con importación Excel. En la prevalorización, «Sugerir materiales» propone cantidad por tanque × tanques del rango; el analista acepta o descarta. El requerimiento de materiales suma el kit de los servicios sin ficha cerrada |
+| REQ-064 Plan de acción y escalamiento | Implementado | Cada motivo de reprogramación tiene categoría, responsable, acción sugerida y plazo. Reprogramar exige la acción tomada. Desde la 2.ª reprogramación se avisa a Coordinación y a los analistas de la base; desde la 3.ª, también a Gerencia (parámetros). Pantalla Programación → Plan de acción |
+| REQ-065 Capacidad de cuadrillas y carga semanal | Implementado | Capacidad por cuadrilla (o la general: 2 por día, 6 días). El Gantt muestra servicios por día frente a la capacidad, % de uso, sobrecarga y servicios por asignar. Superar la capacidad avisa, no bloquea |
+| REQ-066 Indicadores de cumplimiento | Implementado | Inicio: programados, ejecutados, % de cumplimiento, % a tiempo, pendientes, reprogramaciones y vencido acumulado del mes, avance semanal y reprogramaciones por causa. Cada indicador abre su lista de servicios |
+| REQ-067 Stock de materiales por base | Implementado | Maestros → Stock por base: conteos, stock mínimo e importación Excel. El requerimiento de materiales muestra stock, faltante, valor y «Solicitar». Aviso diario de stock bajo el mínimo. No es un kardex: los servicios no descuentan stock |
+| REQ-068 Acta de liquidación y control de Solgas | Implementado | Ficha → Valorización: datos de Solgas (envío, AFI, Solped, orden de compra, HES) con motivo al corregir, y acta de liquidación en PDF desde la versión FINAL. Filtro de la bolsa por estado de liquidación y actas por enviar en Inicio |
 
 Revisión de código (17/12/2026), corregida en los PR #36 a #39:
 
@@ -119,7 +119,7 @@ Revisión de código (17/12/2026), corregida en los PR #36 a #39:
 - REQ-065: reasignar la cuadrilla no avisaba si la nueva superaba su capacidad.
 - REQ-068: la API dejaba al SOMA filtrar la bolsa por estado de liquidación.
 
-Pendiente: revisar las pantallas en el navegador y, después del despliegue a `test`, cargar el plan de acción de los motivos, los kits (127 filas) y el stock (361 conteos de Lima y Sur).
+Desplegados en `test` el 17/12/2026, con el plan de acción de los motivos, los kits (127 filas) y el stock (361 conteos de Lima y Sur) ya cargados.
 
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
@@ -138,7 +138,7 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 
 ### Para pasar a producción
 
-- **Validación de CITEC en `test`** de los ajustes REQ-042 a 060.
+- **Validación de CITEC en `test`** de los ajustes REQ-042 a 060 y de REQ-061 a 068.
 - **PR `test` → `main`**: despliega producción y actualiza el Portal DIFFCODE. Después del primer ingreso del admin de producción hay que quitar la clave inicial del `.env` del servidor.
 
 ### Depende de CITEC

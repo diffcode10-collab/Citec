@@ -617,7 +617,7 @@ export function PaginaBolsa({
           >
             <Table aria-busy={consulta.isFetching}>
               <caption className="sr-only">Bolsa de servicios</caption>
-              <TableHeader className="bg-muted">
+              <TableHeader className="bg-primary-50">
                 <TableRow className="hover:bg-transparent">
                   {/* Bajo 1536 px, la base y las reprogramaciones se muestran dentro de otra
                       celda (instalación y estado) para que la tabla quepa. */}
