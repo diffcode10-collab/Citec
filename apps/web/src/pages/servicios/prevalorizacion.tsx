@@ -1365,7 +1365,7 @@ function SeccionPanel({
         >
           <Table>
             <caption className="sr-only">{titulo}</caption>
-            <TableHeader className="bg-muted">
+            <TableHeader className="bg-primary-50">
               <TableRow className="hover:bg-transparent">
                 {conRealizada ? (
                   <TableHead className="h-9 px-3 text-xs font-semibold">Realizada</TableHead>

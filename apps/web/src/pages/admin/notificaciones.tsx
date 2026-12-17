@@ -479,7 +479,7 @@ export function PaginaNotificaciones() {
             className="overflow-auto rounded-md border"
           >
             <Table aria-labelledby={tituloTablaId}>
-              <TableHeader className="bg-muted">
+              <TableHeader className="bg-primary-50">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="h-9 px-3 text-xs font-semibold">Fecha</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>

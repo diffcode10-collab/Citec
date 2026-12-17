@@ -99,7 +99,7 @@ function EnlaceMenu({
       onClick={onNavegar}
       aria-label={colapsado ? titulo : undefined}
       className={cn(
-        'relative flex h-9 items-center gap-3 rounded-md px-3 text-sm text-primary-200 outline-none',
+        'relative flex h-9 items-center gap-3 rounded-lg px-3 text-sm text-primary-200 outline-none',
         'hover:bg-sidebar-hover hover:text-white focus-visible:ring-[3px] focus-visible:ring-primary-400',
         'data-[activa=true]:bg-sidebar-active data-[activa=true]:font-medium data-[activa=true]:text-white',
         // Indicador ámbar de la entrada activa: único uso del acento de marca en el menú.
@@ -178,7 +178,7 @@ function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: 
               aria-expanded={abierto}
               aria-controls={panelId}
               onClick={() => setManual((previo) => ({ ...previo, [titulo]: !abierto }))}
-              className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-sm font-medium text-white outline-none hover:bg-sidebar-hover focus-visible:ring-[3px] focus-visible:ring-primary-400"
+              className="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-white outline-none hover:bg-sidebar-hover focus-visible:ring-[3px] focus-visible:ring-primary-400"
             >
               {GrupoIcono ? <GrupoIcono aria-hidden="true" className="size-4 shrink-0" /> : null}
               <span className="min-w-0 flex-1 truncate">{titulo}</span>
@@ -302,7 +302,7 @@ export function AppShell() {
   if (!usuario) return null;
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background">
+    <div className="flex h-dvh overflow-hidden bg-canvas">
       <a
         href="#contenido"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary focus:shadow-md"
@@ -321,7 +321,7 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-3">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-primary-200 bg-canvas-header px-2 md:px-3">
           <Sheet open={menuMovil} onOpenChange={setMenuMovil}>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" className="md:hidden" aria-label="Abrir el menú">
@@ -357,7 +357,11 @@ export function AppShell() {
           </div>
         </header>
 
-        <main id="contenido" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
+        <main
+          id="contenido"
+          tabIndex={-1}
+          className="flex-1 overflow-y-auto [--muted-foreground:var(--neutral-700)] outline-none"
+        >
           <div className="mx-auto w-full max-w-[1600px] px-4 py-5 md:px-6 md:py-6">
             <Outlet />
           </div>

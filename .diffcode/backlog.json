@@ -1052,6 +1052,21 @@
         "Con el menú contraído a íconos se siguen viendo todas las pantallas con su descripción emergente",
         "Se maneja con teclado y el lector de pantalla anuncia si el grupo está abierto o cerrado"
       ]
+    },
+    {
+      "codigo": "REQ-070",
+      "nombre": "Rediseño visual: fondos con color y tarjetas",
+      "descripcion": "El cliente pidió que la interfaz no se vea solo sobre fondo blanco. Se aplica la propuesta A del rediseño (consola ejecutiva): marco azul claro con paneles blancos, cabecera tintada, indicadores del panel de inicio sobre tintes y encabezados de tabla en azul suave, con los mismos colores de la paleta. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "media",
+      "categoria": "diseño",
+      "modulo": "Interfaz",
+      "criterios_aceptacion": [
+        "El fondo de la aplicación es un azul claro de la paleta y los paneles, tarjetas y tablas se ven sobre blanco",
+        "Los cuatro indicadores del panel de inicio tienen un tinte propio (azul, azul medio, rojo suave y ámbar suave) con texto que cumple el contraste",
+        "Los encabezados de las tablas usan el azul suave de la paleta",
+        "El texto secundario mantiene un contraste de al menos 4.5 a 1 sobre el fondo con color",
+        "Los colores nuevos quedan documentados en docs/12-paleta-de-colores.md"
+      ]
     }
   ]
 }

@@ -117,7 +117,7 @@ function TablaLineas({
         >
           <Table>
             <caption className="sr-only">{titulo}</caption>
-            <TableHeader className="bg-muted">
+            <TableHeader className="bg-primary-50">
               <TableRow className="hover:bg-transparent">
                 {cabeceras.map((cabecera, i) => (
                   <TableHead
