@@ -159,7 +159,7 @@ export function PaginaHomologacion() {
           >
             <Table aria-busy={consulta.isFetching}>
               <caption className="sr-only">Servicios que requieren homologación</caption>
-              <TableHeader className="bg-muted">
+              <TableHeader className="bg-primary-50">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="h-9 px-3 text-xs font-semibold">Código de acta</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Instalación</TableHead>

@@ -1216,7 +1216,7 @@ export function PaginaInstalaciones() {
         <div className="flex flex-col gap-3">
           <div className="rounded-md border">
             <Table>
-              <TableHeader className="bg-muted">
+              <TableHeader className="bg-primary-50">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="h-9 px-3 text-xs font-semibold">Número</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Razón social</TableHead>

@@ -556,7 +556,7 @@ function SheetPrecios({
                     <caption className="sr-only">
                       Historial de precios, del más reciente al más antiguo.
                     </caption>
-                    <TableHeader className="bg-muted">
+                    <TableHeader className="bg-primary-50">
                       <TableRow className="hover:bg-transparent">
                         <TableHead className="h-9 px-3 text-xs font-semibold">Desde</TableHead>
                         <TableHead className="h-9 px-3 text-xs font-semibold">Hasta</TableHead>
