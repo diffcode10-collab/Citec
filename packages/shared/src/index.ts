@@ -4,6 +4,7 @@ export * from './estados-servicio';
 export * from './homologacion';
 export * from './horas-trabajadas';
 export * from './importacion-asignados';
+export * from './kit-materiales';
 export * from './personal-dias';
 export * from './prioridad';
 export * from './programacion-dias';

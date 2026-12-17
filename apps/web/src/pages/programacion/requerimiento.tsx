@@ -121,7 +121,7 @@ function FilaMaterial({
                       Días programados
                     </th>
                     <th scope="col" className="px-2 py-1 text-left font-medium">
-                      Versión
+                      Origen
                     </th>
                     <th scope="col" className="px-2 py-1 text-right font-medium">
                       Cantidad
@@ -130,7 +130,7 @@ function FilaMaterial({
                 </thead>
                 <tbody>
                   {item.servicios.map((servicio) => (
-                    <tr key={servicio.servicioId} className="border-t">
+                    <tr key={`${servicio.servicioId}-${servicio.origen}`} className="border-t">
                       <td className="px-2 py-1">
                         <Link
                           to="/servicios/$servicioId"
@@ -153,7 +153,14 @@ function FilaMaterial({
                           ? servicio.dias.map((dia) => formatearFecha(dia)).join(', ')
                           : formatearFecha(servicio.fechaProgramada)}
                       </td>
-                      <td className="cifras px-2 py-1">v{servicio.versionNumero}</td>
+                      <td className="px-2 py-1 whitespace-nowrap">
+                        {/* REQ-063: lo que la ficha aún no refleja sale del kit de materiales. */}
+                        {servicio.origen === 'KIT' ? (
+                          'Kit de materiales'
+                        ) : (
+                          <span className="cifras">Ficha v{servicio.versionNumero}</span>
+                        )}
+                      </td>
                       <td className="cifras px-2 py-1 text-right">
                         {formatearCantidad(servicio.cantidad)}
                       </td>
@@ -221,7 +228,7 @@ export function PaginaRequerimientoMateriales() {
     <>
       <PageHeader
         titulo="Requerimiento de materiales"
-        descripcion="Suministros de la prevalorización cerrada de los servicios programados en el rango, agrupados por material."
+        descripcion="Suministros de la prevalorización cerrada y kit de materiales de los servicios programados en el rango, agrupados por material."
         acciones={
           <Button
             variant="outline"
@@ -340,8 +347,8 @@ export function PaginaRequerimientoMateriales() {
                   )}
                 </span>
                 <span className="text-foreground/80">
-                  : no tienen la prevalorización cerrada y sus materiales no se suman. Ciérrala para
-                  incluirlos.
+                  : no tienen la prevalorización cerrada; de ellos solo se suma el kit de materiales
+                  de su actividad. Ciérrala para incluir sus demás suministros.
                 </span>
               </p>
             </div>

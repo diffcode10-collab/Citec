@@ -228,6 +228,35 @@ export class ValorizacionController {
   ) {
     return this.valorizacion.resolverSugerencias(versionId, datos, autor);
   }
+
+  // ── Materiales del kit en A. Suministros (REQ-063) ──
+
+  @Get('valorizaciones/:versionId/sugerencias-materiales')
+  listarSugerenciasMateriales(
+    @Param('versionId', ParseIntPipe) versionId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.valorizacion.listarSugerenciasMateriales(versionId, usuario);
+  }
+
+  @Post('valorizaciones/:versionId/sugerencias-materiales')
+  @Roles(...ROLES_OPERACION)
+  generarSugerenciasMateriales(
+    @Param('versionId', ParseIntPipe) versionId: number,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.valorizacion.generarSugerenciasMateriales(versionId, autor);
+  }
+
+  @Post('valorizaciones/:versionId/sugerencias-materiales/resolver')
+  @Roles(...ROLES_OPERACION)
+  resolverSugerenciasMateriales(
+    @Param('versionId', ParseIntPipe) versionId: number,
+    @Body(new ZodPipe(resolverSugerencias)) datos: ResolverSugerencias,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.valorizacion.resolverSugerenciasMateriales(versionId, datos, autor);
+  }
 }
 
 @Module({

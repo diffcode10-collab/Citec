@@ -28,6 +28,7 @@ const RESULTADO = {
       descripcion: 'Manguera ficticia 1/2"',
       unidad: 'M',
       cantidadTotal: '1250.5',
+      cantidadKit: '12.5',
       servicios: [
         {
           servicioId: 10,
@@ -37,6 +38,7 @@ const RESULTADO = {
           base: 'CTL',
           fechaProgramada: '2026-11-24',
           versionNumero: 1,
+          origen: 'FICHA',
           cantidad: '1000',
         },
         {
@@ -47,7 +49,19 @@ const RESULTADO = {
           base: 'CTL',
           fechaProgramada: '2026-11-25',
           versionNumero: 2,
-          cantidad: '250.5',
+          origen: 'FICHA',
+          cantidad: '238',
+        },
+        {
+          servicioId: 12,
+          codigoActa: '60000003MPVINTCTL50000003',
+          instalacion: '60000003',
+          razonSocial: 'Cliente Tres S.A.C.',
+          base: 'CTL',
+          fechaProgramada: '2026-11-26',
+          versionNumero: null,
+          origen: 'KIT',
+          cantidad: '12.5',
         },
       ],
     },
@@ -57,6 +71,7 @@ const RESULTADO = {
       descripcion: 'Válvula ficticia',
       unidad: 'UND',
       cantidadTotal: '2',
+      cantidadKit: '0',
       servicios: [
         {
           servicioId: 11,
@@ -66,6 +81,7 @@ const RESULTADO = {
           base: 'CTL',
           fechaProgramada: '2026-11-25',
           versionNumero: 2,
+          origen: 'FICHA',
           cantidad: '2',
         },
       ],
@@ -140,6 +156,12 @@ describe('Requerimiento de materiales', () => {
     expect(detalle.getByRole('columnheader', { name: 'Código de acta' })).toBeInTheDocument();
     expect(detalle.queryByRole('columnheader', { name: 'OT' })).not.toBeInTheDocument();
     expect(detalle.getByText('1,000')).toBeInTheDocument();
-    expect(detalle.getByText('250.5')).toBeInTheDocument();
+    expect(detalle.getByText('238')).toBeInTheDocument();
+    // REQ-063: el origen dice si la cantidad sale de la ficha o del kit de materiales.
+    expect(detalle.getByRole('columnheader', { name: 'Origen' })).toBeInTheDocument();
+    expect(detalle.getByText('Ficha v1')).toBeInTheDocument();
+    const filaKit = detalle.getByRole('link', { name: '60000003MPVINTCTL50000003' }).closest('tr')!;
+    expect(within(filaKit).getByText('Kit de materiales')).toBeInTheDocument();
+    expect(within(filaKit).getByText('12.5')).toBeInTheDocument();
   });
 });
