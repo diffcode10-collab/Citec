@@ -320,16 +320,11 @@ describe('Homologación (REQ-056)', () => {
 
   it('el estado de la homologación sigue al más urgente de sus requisitos (REQ-072)', async () => {
     const servicio = await servicioConPreliminar(true);
-    const [a, b] = await Promise.all(
-      ['Póliza de responsabilidad civil', 'Examen médico'].map(
-        async (descripcion) =>
-          (
-            await post(`/homologacion/${servicio.id}/requisitos`, analista, { descripcion }).expect(
-              201,
-            )
-          ).body as { id: number },
-      ),
-    );
+    const crear = async (descripcion: string) =>
+      (await post(`/homologacion/${servicio.id}/requisitos`, analista, { descripcion }).expect(201))
+        .body as { id: number };
+    const a = await crear('Póliza de responsabilidad civil');
+    const b = await crear('Examen médico');
     const estado = (id: number, estadoNuevo: string, comentario?: string) =>
       post(`/homologacion/requisitos/${id}/estado`, soma, { estado: estadoNuevo, comentario });
     const actual = async () =>
