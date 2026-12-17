@@ -22,7 +22,13 @@ import {
   UsuarioSesion,
 } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
-import { ArchivoSubido, MAX_BYTES_IMPORTACION, TIPO_XLSX } from '../comun/excel.js';
+import {
+  ArchivoSubido,
+  ConsultaImportar,
+  consultaImportar,
+  MAX_BYTES_IMPORTACION,
+  TIPO_XLSX,
+} from '../comun/excel.js';
 import {
   ConsultaPartidas,
   consultaPartidas,
@@ -34,15 +40,6 @@ import {
   nuevaTarifa,
   TarifarioService,
 } from './tarifario.service.js';
-
-/** Por seguridad, si no se indica, la importación solo se simula. */
-const consultaImportar = z.object({
-  simular: z
-    .enum(['true', 'false'], 'Usa true o false')
-    .default('true')
-    .transform((v) => v === 'true'),
-});
-type ConsultaImportar = z.infer<typeof consultaImportar>;
 
 // El SOMA no ve montos (REQ-056).
 @Controller('partidas')

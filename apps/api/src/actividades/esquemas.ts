@@ -49,10 +49,9 @@ const rangoValido = (d: {
   capacidadMinGal?: Prisma.Decimal | null;
   capacidadMaxGal?: Prisma.Decimal | null;
 }) => !d.capacidadMinGal || !d.capacidadMaxGal || d.capacidadMinGal.lte(d.capacidadMaxGal);
-const mensajeRango = {
-  message: 'La capacidad mínima no puede ser mayor que la máxima',
-  path: ['capacidadMaxGal'],
-};
+// Constante aparte: `refine` de Zod 4 modifica el objeto de opciones (quita `message`).
+export const MENSAJE_RANGO = 'La capacidad mínima no puede ser mayor que la máxima';
+const mensajeRango = { message: MENSAJE_RANGO, path: ['capacidadMaxGal'] };
 
 export const vincularPartida = z
   .object({

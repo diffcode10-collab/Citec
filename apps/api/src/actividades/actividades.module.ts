@@ -8,7 +8,18 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ArchivoSubido,
+  ConsultaImportar,
+  consultaImportar,
+  MAX_BYTES_IMPORTACION,
+  TIPO_XLSX,
+} from '../comun/excel.js';
 import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { TarifarioModule } from '../tarifario/tarifario.module.js';
@@ -37,6 +48,29 @@ export class ActividadesController {
   @Get()
   listar(@Query(new ZodPipe(filtroActividades)) filtro: FiltroActividades) {
     return this.actividades.listar(filtro);
+  }
+
+  // ── Ayuda memoria desde Excel (antes de `:id` para no confundirla con un identificador) ──
+
+  @Get('ayuda-memoria/plantilla')
+  @Roles(...ROLES_ADMIN)
+  async plantillaAyudaMemoria() {
+    const archivo = await this.actividades.plantillaAyudaMemoria();
+    return new StreamableFile(archivo, {
+      type: TIPO_XLSX,
+      disposition: 'attachment; filename="plantilla-ayuda-memoria.xlsx"',
+    });
+  }
+
+  @Post('ayuda-memoria/importar')
+  @Roles(...ROLES_ADMIN)
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_IMPORTACION } }))
+  importarAyudaMemoria(
+    @UploadedFile() archivo: ArchivoSubido | undefined,
+    @Query(new ZodPipe(consultaImportar)) consulta: ConsultaImportar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.importarAyudaMemoria(archivo, consulta.simular, autor);
   }
 
   @Get(':id')
