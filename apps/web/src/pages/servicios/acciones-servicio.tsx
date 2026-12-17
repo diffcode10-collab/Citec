@@ -429,12 +429,16 @@ export function DialogoReasignar({
   async function enviar(valores: ValoresReasignar) {
     setError(null);
     try {
-      await api.post(`/servicios/${servicio.id}/reasignar`, {
-        cuadrillaId: Number(valores.cuadrillaId),
-        motivoId: Number(valores.motivoId),
-        comentario: valores.comentario || undefined,
-      });
+      const respuesta = await api.post<{ advertencias?: string[] }>(
+        `/servicios/${servicio.id}/reasignar`,
+        {
+          cuadrillaId: Number(valores.cuadrillaId),
+          motivoId: Number(valores.motivoId),
+          comentario: valores.comentario || undefined,
+        },
+      );
       toast.success('Servicio reasignado');
+      for (const aviso of respuesta?.advertencias ?? []) toast.warning(aviso);
       await refrescar(queryClient, servicio.id);
       onCerrar();
     } catch (causa) {

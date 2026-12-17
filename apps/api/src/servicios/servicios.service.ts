@@ -18,7 +18,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { EstadoHomologacion, EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
-import { exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
+import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
 import { anularDiasPendientes } from '../programacion/resumen.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import {
@@ -389,6 +389,18 @@ export class ServiciosService {
       const servicio = await validarProgramable(tx, id, autor, 'reasignar');
       await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REASIGNACION');
       await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
+      // REQ-065: igual que al programar, avisa (sin bloquear) si la nueva cuadrilla ya está llena
+      // en alguno de los días que quedan por ejecutar.
+      const pendientes = await tx.servicioDia.findMany({
+        where: { servicioId: id, estado: 'PROGRAMADO' },
+        select: { fecha: true },
+      });
+      const advertencias = await avisosDeCapacidad(tx, {
+        cuadrillaId: datos.cuadrillaId,
+        servicioId: id,
+        fechas: pendientes.map((d) => d.fecha),
+        capacidad: await this.programacion.capacidadDe(tx, datos.cuadrillaId),
+      });
       const despues = await tx.servicio.update({
         where: { id },
         data: { cuadrillaId: datos.cuadrillaId },
@@ -398,12 +410,12 @@ export class ServiciosService {
         servicioId: id,
         tipo: 'REASIGNACION',
         motivoId: datos.motivoId,
-        comentario: datos.comentario,
+        comentario: [datos.comentario, ...advertencias].filter(Boolean).join('. ') || undefined,
         antes: { cuadrillaId: servicio.cuadrillaId },
         despues: { cuadrillaId: datos.cuadrillaId },
         autor,
       });
-      return despues;
+      return { ...despues, advertencias };
     });
   }
 

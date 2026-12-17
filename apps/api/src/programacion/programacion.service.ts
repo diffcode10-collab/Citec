@@ -164,7 +164,7 @@ export class ProgramacionService {
    * Capacidad diaria de la cuadrilla (REQ-065): la suya o, si no la tiene, el parámetro
    * «Servicios por cuadrilla por día». Superarla se avisa, no se bloquea.
    */
-  private async capacidadDe(tx: Tx, cuadrillaId: number): Promise<Prisma.Decimal> {
+  async capacidadDe(tx: Tx, cuadrillaId: number): Promise<Prisma.Decimal> {
     const cuadrilla = await tx.cuadrilla.findUnique({
       where: { id: cuadrillaId },
       select: { capacidadDia: true },

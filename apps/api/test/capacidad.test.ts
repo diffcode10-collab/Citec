@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EstadoServicio } from '../src/generated/prisma/enums.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { hoyEnLima } from '../src/tipo-cambio/tipo-cambio.module.js';
-import { asegurarBases, crearApp, crearUsuarioConToken, unico } from './util.js';
+import { asegurarBases, crearApp, crearItemCatalogo, crearUsuarioConToken, unico } from './util.js';
 
 type Usuario = Awaited<ReturnType<typeof crearUsuarioConToken>>;
 
@@ -183,6 +183,22 @@ describe('Capacidad de las cuadrillas (REQ-065)', { timeout: 60_000 }, () => {
     expect(tercero.body.advertencias).toEqual([
       `La cuadrilla ya tiene 2 servicio(s) el ${dia(2).slice(8, 10)}/${dia(2).slice(5, 7)} y supera su capacidad de 2`,
     ]);
+
+    // Reasignar a una cuadrilla llena también avisa (sin bloquear) y queda en el historial.
+    const otro = await crearServicio(baseId);
+    await programar(otro, general, [dia(1)]).expect(201);
+    const motivoId = await crearItemCatalogo(prisma, 'MOTIVO_REASIGNACION', 'Carga');
+    const reasignado = await post(`/servicios/${otro}/reasignar`, {
+      cuadrillaId: unaPorDia,
+      motivoId,
+    }).expect(201);
+    const aviso = `La cuadrilla ya tiene 2 servicio(s) el ${ddmm} y supera su capacidad de 1`;
+    expect(reasignado.body.advertencias).toEqual([aviso]);
+    expect(reasignado.body.cuadrillaId).toBe(unaPorDia);
+    const historial = await prisma.historialServicio.findFirstOrThrow({
+      where: { servicioId: otro, tipo: 'REASIGNACION' },
+    });
+    expect(historial.comentario).toBe(aviso);
   });
 
   // ───────────── Capacidad semanal ─────────────
