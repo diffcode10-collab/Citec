@@ -63,6 +63,9 @@ export const ROLES_HOMOLOGACION: Rol[] = [
 /** Roles que cambian el estado de la homologación y subsanan sus requisitos. */
 export const ROLES_GESTION_HOMOLOGACION: Rol[] = [Rol.GERENCIA, Rol.COORDINACION, Rol.SOMA];
 
+/** Reabren lo concluido (requisito u homologación), con motivo (REQ-072). */
+export const ROLES_REABRIR_HOMOLOGACION: Rol[] = [Rol.GERENCIA, Rol.COORDINACION];
+
 /** Roles que registran, corrigen y anulan los requisitos de homologación (el analista). */
 export const ROLES_REQUISITOS_HOMOLOGACION: Rol[] = ROLES_OPERACION;
 

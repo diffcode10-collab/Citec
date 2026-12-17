@@ -2,6 +2,7 @@
  * REQ-056 · Módulo de Homologación con rol SOMA.
  *
  * - El analista registra los requisitos; el SOMA los subsana y mueve el estado.
+ * - REQ-072: cada requisito tiene su estado y el de la homologación se calcula con ellos.
  * - Transiciones válidas (función compartida) y «Observado» con comentario.
  * - Regla nueva: un servicio que requiere homologación no se programa, reprograma ni reasigna
  *   hasta que esté concluida.
@@ -175,14 +176,26 @@ describe('Homologación (REQ-056)', () => {
       descripcion: 'Requisito duplicado',
     }).expect(201);
 
+    const estadoRequisito = (id: number, usuario: Usuario, cuerpo: object) =>
+      post(`/homologacion/requisitos/${id}/estado`, usuario, cuerpo);
+    const detalle = async () => (await get(`/homologacion/${servicio.id}`, soma).expect(200)).body;
+
     // El analista no mueve el estado; el SOMA sí, solo por transiciones válidas.
     await post(`/homologacion/${servicio.id}/estado`, analista, {
       estado: 'PENDIENTE_HOMOLOGACION',
     }).expect(403);
     await post(`/homologacion/${servicio.id}/estado`, soma, { estado: 'CONCLUIDO' }).expect(409);
+    // «Enviar a homologación» pasa los requisitos elaborados a pendientes (REQ-072).
     await post(`/homologacion/${servicio.id}/estado`, soma, {
       estado: 'PENDIENTE_HOMOLOGACION',
     }).expect(201);
+    let actual = await detalle();
+    expect(actual.estadoHomologacion).toBe('PENDIENTE_HOMOLOGACION');
+    expect(actual.requisitos.map((r: { estado: string }) => r.estado)).toEqual([
+      'PENDIENTE_HOMOLOGACION',
+      'PENDIENTE_HOMOLOGACION',
+      'PENDIENTE_HOMOLOGACION',
+    ]);
 
     // «Observado» exige comentario.
     const sinComentario = await post(`/homologacion/${servicio.id}/estado`, soma, {
@@ -196,57 +209,86 @@ describe('Homologación (REQ-056)', () => {
     await post(`/homologacion/${servicio.id}/estado`, soma, {
       estado: 'LEVANTAMIENTO_OBSERVACIONES',
     }).expect(201);
+    actual = await detalle();
+    expect(
+      actual.requisitos.every(
+        (r: { estado: string }) => r.estado === 'LEVANTAMIENTO_OBSERVACIONES',
+      ),
+    ).toBe(true);
 
-    // No concluye con requisitos por subsanar.
+    // No concluye a mano con requisitos sin concluir.
     const faltan = await post(`/homologacion/${servicio.id}/estado`, soma, {
       estado: 'CONCLUIDO',
     }).expect(409);
     expect(faltan.body.message).toBe('Faltan subsanar 3 requisitos antes de concluir');
 
-    // El analista no subsana; el SOMA sí, con sustento y observación.
-    await post(`/homologacion/requisitos/${sctr.body.id}/subsanar`, analista, {
-      subsanado: true,
-    }).expect(403);
+    // El analista no cambia el estado de un requisito; el SOMA sí, con sustento y observación.
+    await estadoRequisito(sctr.body.id, analista, { estado: 'CONCLUIDO' }).expect(403);
     const conSustento = await http()
       .post(`/api/homologacion/requisitos/${sctr.body.id}/sustento`)
       .set(soma.auth)
       .attach('archivo', PDF, { filename: 'sctr.pdf', contentType: 'application/pdf' })
       .expect(201);
     expect(conSustento.body.sustento.nombreOriginal).toBe('sctr.pdf');
-    await post(`/homologacion/requisitos/${sctr.body.id}/subsanar`, soma, {
+    const concluidoSctr = await estadoRequisito(sctr.body.id, soma, {
+      estado: 'CONCLUIDO',
+      comentario: 'SCTR renovado',
+    }).expect(201);
+    expect(concluidoSctr.body).toMatchObject({
+      estado: 'CONCLUIDO',
       subsanado: true,
       observacion: 'SCTR renovado',
+    });
+    await estadoRequisito(charla.body.id, soma, { estado: 'CONCLUIDO' }).expect(201);
+    // Con un requisito sin concluir, la homologación sigue en su estado.
+    expect((await detalle()).estadoHomologacion).toBe('LEVANTAMIENTO_OBSERVACIONES');
+
+    await post(`/homologacion/${servicio.id}/comentarios`, soma, {
+      comentario: 'Documentación enviada al cliente',
     }).expect(201);
-    await post(`/homologacion/requisitos/${charla.body.id}/subsanar`, soma, {
-      subsanado: true,
-    }).expect(201);
-    // Nada se borra: el requisito sobrante se anula con motivo y deja de contar.
+
+    // Nada se borra: el requisito sobrante se anula con motivo y deja de contar. Con eso todos
+    // los vigentes quedan concluidos y la homologación concluye sola.
     await post(`/homologacion/requisitos/${duplicado.body.id}/anular`, soma, {
       motivo: 'Duplicado',
     }).expect(403);
     await post(`/homologacion/requisitos/${duplicado.body.id}/anular`, analista, {
       motivo: 'Duplicado',
     }).expect(201);
-    await post(`/homologacion/${servicio.id}/comentarios`, soma, {
-      comentario: 'Documentación enviada al cliente',
-    }).expect(201);
-
-    const concluido = await post(`/homologacion/${servicio.id}/estado`, soma, {
-      estado: 'CONCLUIDO',
-    }).expect(201);
-    expect(concluido.body.estadoHomologacion).toBe('CONCLUIDO');
-    expect(concluido.body.requisitos).toHaveLength(3);
+    const concluido = await detalle();
+    expect(concluido.estadoHomologacion).toBe('CONCLUIDO');
+    expect(concluido.requisitos).toHaveLength(3);
     expect(
-      concluido.body.requisitos.find((r: { id: number }) => r.id === duplicado.body.id).anuladoEn,
+      concluido.requisitos.find((r: { id: number }) => r.id === duplicado.body.id).anuladoEn,
     ).not.toBeNull();
 
-    // Concluida, ya no admite cambios de requisitos ni de estado.
+    // Concluida, no admite cambios de requisitos ni de estado, y el SOMA no la reabre.
     await post(`/homologacion/${servicio.id}/requisitos`, analista, {
       descripcion: 'Otro requisito',
     }).expect(409);
     await post(`/homologacion/${servicio.id}/estado`, soma, {
-      estado: 'PENDIENTE_HOMOLOGACION',
+      estado: 'LEVANTAMIENTO_OBSERVACIONES',
+      comentario: 'Reabrir',
     }).expect(409);
+    const noReabre = await estadoRequisito(sctr.body.id, soma, {
+      estado: 'LEVANTAMIENTO_OBSERVACIONES',
+      comentario: 'Otro SCTR',
+    }).expect(409);
+    expect(noReabre.body.message).toMatch(/Gerencia o Coordinación/);
+
+    // Gerencia reabre un requisito, con motivo: la homologación sale de «Concluido» y se
+    // vuelve a bloquear la programación; al concluirlo otra vez, concluye sola.
+    await estadoRequisito(sctr.body.id, gerencia, { estado: 'LEVANTAMIENTO_OBSERVACIONES' }).expect(
+      409,
+    );
+    await estadoRequisito(sctr.body.id, gerencia, {
+      estado: 'LEVANTAMIENTO_OBSERVACIONES',
+      comentario: 'Solgas pidió otro SCTR',
+    }).expect(201);
+    expect((await detalle()).estadoHomologacion).toBe('LEVANTAMIENTO_OBSERVACIONES');
+    await programar(servicio.id).expect(409);
+    await estadoRequisito(sctr.body.id, soma, { estado: 'CONCLUIDO' }).expect(201);
+    expect((await detalle()).estadoHomologacion).toBe('CONCLUIDO');
 
     // Cada cambio de estado queda en el historial y en la bitácora.
     const historial = await prisma.historialServicio.findMany({
@@ -261,15 +303,54 @@ describe('Homologación (REQ-056)', () => {
       'OBSERVADO',
       'LEVANTAMIENTO_OBSERVACIONES',
       'CONCLUIDO',
+      'LEVANTAMIENTO_OBSERVACIONES',
+      'CONCLUIDO',
     ]);
     expect(historial.some((h) => h.comentario === 'El SCTR está vencido')).toBe(true);
     expect(historial.some((h) => h.comentario === 'Documentación enviada al cliente')).toBe(true);
+    expect(historial.some((h) => h.comentario?.includes('Solgas pidió otro SCTR'))).toBe(true);
     const bitacora = await prisma.bitacora.count({
       where: { entidad: 'Servicio', entidadId: String(servicio.id), accion: 'HOMOLOGACION_ESTADO' },
     });
-    expect(bitacora).toBe(4);
+    expect(bitacora).toBe(6);
 
     // Concluida: ya se programa.
+    await programar(servicio.id).expect(201);
+  });
+
+  it('el estado de la homologación sigue al más urgente de sus requisitos (REQ-072)', async () => {
+    const servicio = await servicioConPreliminar(true);
+    const [a, b] = await Promise.all(
+      ['Póliza de responsabilidad civil', 'Examen médico'].map(
+        async (descripcion) =>
+          (
+            await post(`/homologacion/${servicio.id}/requisitos`, analista, { descripcion }).expect(
+              201,
+            )
+          ).body as { id: number },
+      ),
+    );
+    const estado = (id: number, estadoNuevo: string, comentario?: string) =>
+      post(`/homologacion/requisitos/${id}/estado`, soma, { estado: estadoNuevo, comentario });
+    const actual = async () =>
+      (await get(`/homologacion/${servicio.id}`, soma).expect(200)).body.estadoHomologacion;
+
+    // Saltos que no están en el flujo, y «Observado» sin comentario.
+    await estado(a.id, 'CONCLUIDO').expect(409);
+    await estado(a.id, 'PENDIENTE_HOMOLOGACION').expect(201);
+    expect(await actual()).toBe('PENDIENTE_HOMOLOGACION');
+    await estado(a.id, 'OBSERVADO').expect(409);
+    await estado(a.id, 'OBSERVADO', 'Falta la póliza').expect(201);
+    expect(await actual()).toBe('OBSERVADO');
+
+    // Uno concluido y el otro observado: gana el observado. Al levantarse y concluir, concluye todo.
+    await estado(b.id, 'PENDIENTE_HOMOLOGACION').expect(201);
+    await estado(b.id, 'CONCLUIDO').expect(201);
+    expect(await actual()).toBe('OBSERVADO');
+    await estado(a.id, 'LEVANTAMIENTO_OBSERVACIONES').expect(201);
+    expect(await actual()).toBe('LEVANTAMIENTO_OBSERVACIONES');
+    await estado(a.id, 'CONCLUIDO').expect(201);
+    expect(await actual()).toBe('CONCLUIDO');
     await programar(servicio.id).expect(201);
   });
 

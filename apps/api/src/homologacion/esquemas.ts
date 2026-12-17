@@ -45,12 +45,15 @@ export const editarRequisito = z
   .refine((v) => v.descripcion !== undefined || v.observacion !== undefined, 'No hay cambios');
 export type EditarRequisito = z.infer<typeof editarRequisito>;
 
-/** El SOMA marca el requisito como subsanado (o lo reabre), con una observación opcional. */
-export const subsanarRequisito = z.object({
-  subsanado: z.boolean('Indica si el requisito queda subsanado'),
-  observacion: textoOpcional(1000),
+/**
+ * El SOMA cambia el estado de un requisito. El comentario queda como observación del requisito;
+ * es obligatorio para «Observado» y para reabrir uno concluido (lo valida la regla compartida).
+ */
+export const cambiarEstadoRequisito = z.object({
+  estado: estadoHomologacion,
+  comentario: textoOpcional(1000),
 });
-export type SubsanarRequisito = z.infer<typeof subsanarRequisito>;
+export type CambiarEstadoRequisito = z.infer<typeof cambiarEstadoRequisito>;
 
 export const anularRequisito = z.object({
   motivo: z.string('Indica el motivo').trim().min(3, 'Indica el motivo').max(300),

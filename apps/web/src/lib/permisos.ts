@@ -41,6 +41,11 @@ export function puedeGestionarHomologacion(rol: Rol | undefined): boolean {
   return rol !== undefined && ROLES_GESTION_HOMOLOGACION.includes(rol);
 }
 
+/** `true` si el rol reabre lo concluido, con motivo: Gerencia y Coordinación (REQ-072). */
+export function puedeReabrirHomologacion(rol: Rol | undefined): boolean {
+  return rol === 'GERENCIA' || rol === 'COORDINACION';
+}
+
 /** `true` si el rol registra, corrige y anula requisitos de homologación (el analista). */
 export function puedeRegistrarRequisitos(rol: Rol | undefined): boolean {
   return puedeOperar(rol);

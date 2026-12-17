@@ -43,6 +43,9 @@ export interface RequisitoHomologacion {
   servicioId: number;
   descripcion: string;
   observacion: string | null;
+  /** Estado propio del requisito (REQ-072). */
+  estado: EstadoHomologacion;
+  /** `true` si está Concluido. */
   subsanado: boolean;
   subsanadoEn: string | null;
   creadoEn: string;
