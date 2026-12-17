@@ -1,6 +1,25 @@
 # Estado de avance (Fase 1)
 
-Corte del 30/11/2026 en la rama `dev` (incluye los ajustes de la primera presentación). Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento.
+Corte del 16/12/2026. Las ramas `dev` y `test` están iguales; el último cambio de código entró el 01/12/2026. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+
+## Resumen
+
+| | Requerimientos | Estado |
+|---|---|---|
+| Backlog inicial | REQ-001 a 041 | 41 implementados |
+| Ajustes de la reunión del 28/11 | REQ-042 a 060 | 18 implementados y 1 parcial (REQ-048) |
+| **Total** | **60** | **59 implementados y 1 parcial** |
+
+## Ambientes
+
+| Ambiente | Rama | Estado |
+|---|---|---|
+| Desarrollo | `dev` | Al día. No hay PR abiertos ni ramas pendientes |
+| Pruebas | `test` | Desplegado en el VPS el 01/12/2026 con los 60 requerimientos y todas las migraciones. Tiene datos ficticios de demostración |
+| Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
+
+- El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
+- Los dominios son temporales (`*.sslip.io`) hasta que CITEC tenga los suyos.
 
 ## Verificación automática
 
@@ -8,15 +27,16 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 
 | Comando | Resultado |
 |---|---|
-| `pnpm lint` · `pnpm typecheck` · `pnpm build` | 13/13 tareas |
-| `pnpm test` | **252 pruebas** · `@citec/api` 104 · `@citec/web` 117 · `@citec/shared` 31 |
+| `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
+| `pnpm test` | **467 pruebas** · `@citec/api` 175 · `@citec/web` 179 · `@citec/shared` 113 |
 
 > Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
 
 - Las pruebas de la API corren contra una base PostgreSQL real (`*_test`).
 - `apps/api/test/reglas-obligatorias.test.ts` recorre el ciclo completo de un servicio y comprueba las **5 reglas obligatorias** (R1 a R5). Si una falla, el CI falla y no se despliega.
+- El despliegue a `test` y a producción vuelve a correr toda la CI (`ci.yml`) antes de publicar.
 
-## Implementado (41 de 41 requerimientos del backlog inicial)
+## Implementado: backlog inicial (REQ-001 a 041)
 
 | Bloque | Requerimientos | Contenido |
 |---|---|---|
@@ -31,9 +51,11 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Infraestructura | REQ-037, 038 | Imágenes Docker, compose de producción con Caddy (HTTPS) y PostgreSQL, despliegue por GitHub Actions, respaldo y restauración. Ver [14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md) |
 | Calidad | REQ-039, 040 | Prueba de las 5 reglas en el CI; manual de usuario y documentación técnica ([15-documentacion-tecnica.md](15-documentacion-tecnica.md), `docs/manual/`) |
 
-## Ajustes de la primera presentación (28/11) — REQ-042 a 049
+## Ajustes de la reunión del 28/11 (REQ-042 a 060)
 
-Observaciones de Gerencia en la primera presentación del sistema. Se agregaron al backlog como REQ-042 a REQ-049 (módulo «Ajustes reunión 28/11»), sin modificar los REQ-001 a 041.
+Observaciones de Gerencia en la primera presentación y requerimientos que la jefatura comparó con el backlog. Están en el módulo «Ajustes reunión 28/11», sin modificar los REQ-001 a 041. Cada uno entró a `dev` por su rama y su PR.
+
+### Panel de inicio (REQ-042 a 049)
 
 | Requerimiento | Estado | Qué se hizo |
 |---|---|---|
@@ -43,12 +65,30 @@ Observaciones de Gerencia en la primera presentación del sistema. Se agregaron 
 | REQ-045 Comparativa por base | Implementado | Una columna por base y el total: actas cargadas, prevalorizado, ejecutados con su ingreso, valorizado y diferencia. Respeta el lote y las bases del usuario |
 | REQ-046 Prevalorizado vs. valorizado | Implementado | Gráfico de los últimos 6 meses y diferencia % resaltada si supera la tolerancia de Parámetros |
 | REQ-047 Horas trabajadas | Implementado | Bloque «Horas trabajadas» del panel, con el lote, el mes y la base. **Ejecutadas**: suma de las horas de los días ejecutados (registro diario); **estimadas**: días del plan vigente (sin reprogramados ni anulados); **horas-hombre**: personas × horas registradas. Por actividad principal, promedio real frente al estimado por servicio y desviación %, solo de los servicios que terminaron su plan. Cálculo en `resumirHoras` (`@citec/shared`); `GET /tablero` devuelve `horas` |
-| REQ-048 Buscar instalación por razón social | **En espera** | Postergado por decisión del equipo |
+| REQ-048 Buscar instalación por razón social | **Parcial** | El alta guiada de Operaciones (REQ-052) busca por número o razón social. El formulario clásico de servicio sigue buscando solo por número: quedó en espera por decisión del equipo |
 | REQ-049 Etiquetas del Gantt | Implementado | La barra muestra hora y duración, N.° de instalación, razón social y distintivos con texto (Vencido, retraso, Homolog.) |
 
 - El cálculo de la producción vive en `packages/shared/src/tablero.ts` (con pruebas) y lo usa la API.
-- Las definiciones de lote, tarjetas e indicadores las fijó la jefatura el 01/12/2026 (`docs/09`, P14).
+- Las definiciones de lote, tarjetas, indicadores y horas las fijó la jefatura el 01/12/2026 (`docs/09`, P14).
 - Los analistas ven los montos de producción (ingreso) de su base. Si CITEC confirma que los montos son solo para Gerencia y Coordinación (`docs/09`, P12.12), hay que ocultarlos para ese rol.
+
+### Servicios, Operaciones y ejecución (REQ-050 a 060)
+
+| Requerimiento | Estado | Qué se hizo |
+|---|---|---|
+| REQ-050 Importación de asignados de Solgas | Implementado | Carga el Excel de asignados como un **lote** (`L-AAAAMMDD-nn`) con vista previa antes de confirmar. Los servicios nuevos quedan pendientes y sin ficha. Al reimportar, los que cambiaron se actualizan y se marcan; los STAND_BY no se cargan hasta que cambien. La base se elige a mano. Catálogos de servicio Solgas, alcance, rubro y clasificación |
+| REQ-051 Código de acta como identificador | Implementado | El código de acta de Solgas es único y reemplaza a la OT. Se lee para sugerir la base y el tanque (`leerCodigoActa` en `@citec/shared`), sin rechazar formatos nuevos |
+| REQ-052 Operaciones: alta guiada | Implementado | Instalación → actividades principales → códigos de acta (los importados sin ficha o uno pegado a mano) → actividades secundarias de la ayuda memoria → una ficha por acta |
+| REQ-053 «Otros» y Recertificación / Emisiones acústicas | Implementado | «Otros» lleva líneas y código manuales; Recertificación y Emisiones acústicas son una sola actividad principal |
+| REQ-054 Fecha límite faltante | Implementado | La fecha límite es opcional y la completa el analista (edición normal, sin motivo, queda en el historial). Sin fecha no hay semáforo, alertas ni vencidos |
+| REQ-055 Prioridad | Implementado | Baja, Media o Alta al programar; las prioridades numéricas anteriores pasaron a Media |
+| REQ-056 Homologación con rol SOMA | Implementado · cambio de alcance | El analista registra los requisitos y el SOMA concluye la homologación. Mientras esté abierta no se puede programar, reprogramar ni reasignar. El SOMA no ve montos |
+| REQ-057 Programación por días | Implementado · cambio de alcance | Cada día del servicio tiene cuadrilla, hora y duración; reprogramar un día cuenta como reprogramación. El plazo de 12 h corre desde el cierre del último día. Aviso si el plan pasa la fecha límite |
+| REQ-058 Registro diario | Implementado | Por cada día: lo realizado, horas, horas-hombre, movilización, repuestos, grúa y otros. Alimenta la valorización; no se puede enviar a validación con días pendientes |
+| REQ-059 Armado de cuadrilla | Implementado · cambio de alcance | Al programar se elige el personal disponible del día (ocupado = horas que se cruzan). `GET /programacion/disponibilidad` |
+| REQ-060 Requerimiento de materiales | Implementado | Cada servicio se identifica por su código de acta y la instalación (API, Excel y web), en lugar de la OT |
+
+La homologación, la programación por días y el armado de cuadrilla se formalizaron como **cambio de alcance**.
 
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
@@ -63,15 +103,24 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 - Inicio: «Servicios del día» cuenta los de hoy; «Por ejecutar hoy», los que faltan.
 - Montos a 2 decimales, etiquetas legibles en parámetros y bitácora, ajustes de ancho en la bolsa y la prevalorización.
 
-## Pendiente de validar (no cubierto por las pruebas automáticas)
+## Pendiente
 
-- **Revisión visual en navegador** de lo corregido después de las capturas: prevalorización y bolsa a 1440 px, diálogo de programar, Mi cuenta, partidas y perfiles. Las pruebas corren en jsdom.
-- **Manual de usuario**: congelado por indicación del usuario; su sección de limitaciones describe defectos que ya se corrigieron.
-- **HTTPS real y despliegue**: requiere el VPS de Hostinger a nombre de CITEC, los subdominios y los secretos de GitHub (lista en `docs/14`).
+### Para pasar a producción
+
+- **Validación de CITEC en `test`** de los ajustes REQ-042 a 060.
+- **PR `test` → `main`**: despliega producción y actualiza el Portal DIFFCODE. Después del primer ingreso del admin de producción hay que quitar la clave inicial del `.env` del servidor.
+
+### Depende de CITEC
+
+- **Dominios definitivos**: hoy se usan los temporales `*.sslip.io`.
 - **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
-- **Datos reales**: catálogo de actividades y materiales, archivo de ejemplo de la descarga de instalaciones y formato del N.° de cotización (pendientes de CITEC en `docs/09`).
+- **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona): está en análisis para cargar la ayuda memoria, las partidas y los perfiles (`docs/09`, I-2b).
+- **Respaldo fuera del VPS**: copia de los respaldos a una cuenta de CITEC.
+- **Manual de usuario**: congelado por indicación del usuario; no cubre REQ-042 a 060 y su sección de limitaciones describe defectos que ya se corrigieron.
 
 ## Decisiones de diseño tomadas durante el desarrollo (a confirmar con CITEC)
+
+Backlog inicial:
 
 - Un adicional autorizado con una versión de actualización ya abierta entra en la **siguiente** versión.
 - Después de FINAL se puede abrir otra versión mientras no se haya registrado el monto presentado.
@@ -80,11 +129,21 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 - Las líneas no realizadas quedan con subtotal cero (se conserva la cantidad registrada).
 - El aviso de fecha límite se envía una vez por umbral (14, 7, 3 y 1 días) y al vencer (solo vencidos de hasta 7 días, para no enviar correos masivos de servicios antiguos).
 
+Ajustes del 28/11:
+
+- **Programación por días**: agregar un día no cuenta como reprogramación. Un día fuera del inicio o fin tentativo solo genera un aviso. La web no permite programar días pasados.
+- **Registro diario**: horas-hombre y movilización son cobrables; grúa y «otros» no lo son por defecto. Los gastos de un día anulado no entran en la valorización. «Lo realizado» es obligatorio solo en la web.
+- **Horas trabajadas**: el mes es el de asignación; los promedios solo cuentan servicios que terminaron su plan.
+- **Homologación**: falta confirmar si Gerencia puede reabrir una homologación concluida y si el SOMA ve Parámetros y Catálogos.
+- **Importación de Solgas**: falta confirmar qué indica la columna «Activo» del Excel de asignados. Según el levantamiento de actas 2026, las actas de Recertificación / Emisiones acústicas llegan con los códigos de servicio RCT y RCI.
+
 ## Deuda técnica conocida
 
 - La obligación de cambiar la contraseña la aplica la web; la API todavía no bloquea otras rutas mientras `debeCambiarClave` sea verdadero.
+- **Error 500 intermitente al programar**: apareció una vez en unas 6 corridas locales de la suite completa y nunca en el CI. El aviso de `pg` («client.query() when the client is already executing») sale del intérprete interno de Prisma. Se retomará si vuelve a ocurrir.
+- Las pantallas nuevas (Operaciones, importación, homologación, programación por días, registro diario) no pasaron todavía por la revisión de diseño (`impeccable`: `audit` y `polish`) prevista antes de producción.
 - La API de perfiles de mano de obra vive en el módulo de valorización (`src/valorizacion/perfiles.ts`); encajaría mejor en el tarifario.
 - El costo de un perfil de mano de obra no tiene historial de vigencias (lo ya valorizado conserva su costo porque la línea lo congela).
-
-- El trabajo entró a `dev` sin una rama por requerimiento. Los commits llevan su código `REQ-…`; los PR por tarea se ordenan al cerrar, como se acordó.
-- El paquete JS de la web pesa unos 650 kB (sin división por ruta todavía).
+- La ayuda memoria solo se arma vínculo por vínculo en Maestros: no tiene importación desde Excel.
+- Los REQ-001 a 041 entraron a `dev` sin una rama por requerimiento (los commits llevan su código `REQ-…`). Desde REQ-042 cada requerimiento tiene su rama y su PR.
+- El paquete JS de la web no está dividido por ruta todavía.
