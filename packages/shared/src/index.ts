@@ -5,6 +5,7 @@ export * from './homologacion';
 export * from './horas-trabajadas';
 export * from './importacion-asignados';
 export * from './personal-dias';
+export * from './plan-accion';
 export * from './prioridad';
 export * from './programacion-dias';
 export * from './registro-diario';

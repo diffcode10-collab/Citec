@@ -49,6 +49,7 @@ import { esErrorR1 } from '@/lib/ejecucion';
 import { formatearFecha, hoyISO } from '@/lib/formato';
 import type { Integrante } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
+import { CampoAccionTomada, esquemaAccionTomada, PlanDelMotivo } from './accion-reprogramacion';
 import { CalendarioDias, nombreDia } from './calendario-dias';
 import { SelectorPersonal } from './selector-personal';
 import type { ServicioRef } from './servicio-comun';
@@ -207,6 +208,7 @@ function PieDialogo({
 const esquemaReprogramar = z.object({
   fechaProgramada: z.string().min(1, 'Indica la nueva fecha'),
   motivoId: z.string().min(1, 'Elige el motivo'),
+  accionTomada: esquemaAccionTomada,
   comentario: z.string().trim().max(500, 'Máximo 500 caracteres'),
 });
 type ValoresReprogramar = z.infer<typeof esquemaReprogramar>;
@@ -222,9 +224,11 @@ export function DialogoReprogramar({
   const motivos = useCatalogoItems('MOTIVO_REPROGRAMACION');
   const form = useForm<ValoresReprogramar>({
     resolver: zodResolver(esquemaReprogramar),
-    defaultValues: { fechaProgramada: '', motivoId: '', comentario: '' },
+    defaultValues: { fechaProgramada: '', motivoId: '', accionTomada: '', comentario: '' },
   });
   const [error, setError] = useState<ErrorAccion | null>(null);
+  const motivoId = form.watch('motivoId');
+  const motivoElegido = motivos.data?.find((motivo) => String(motivo.id) === motivoId);
 
   async function enviar(valores: ValoresReprogramar) {
     setError(null);
@@ -234,6 +238,7 @@ export function DialogoReprogramar({
         {
           fechaProgramada: valores.fechaProgramada,
           motivoId: Number(valores.motivoId),
+          accionTomada: valores.accionTomada,
           comentario: valores.comentario || undefined,
         },
       );
@@ -296,6 +301,8 @@ export function DialogoReprogramar({
                 </FormItem>
               )}
             />
+            <PlanDelMotivo motivo={motivoElegido} />
+            <CampoAccionTomada disabled={enviando} />
             <CampoComentario disabled={enviando} />
             <ErrorRaiz error={error} servicioId={servicio.id} />
             <PieDialogo enviando={enviando} onCerrar={onCerrar} textoConfirmar="Reprogramar" />

@@ -74,6 +74,8 @@ export function reprogramarDia(
     horaInicio?: string;
     horaFin?: string;
     motivoId: number;
+    /** REQ-064: acción tomada o compromiso (obligatoria). */
+    accionTomada: string;
     comentario?: string;
   },
 ) {
