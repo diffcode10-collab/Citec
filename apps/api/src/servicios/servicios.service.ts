@@ -41,6 +41,8 @@ const catalogo = { select: { id: true, codigo: true, nombre: true } } as const;
 
 const seleccionLista = {
   id: true,
+  instalacionId: true,
+  actividadId: true,
   baseId: true,
   codigoActa: true,
   estado: true,
@@ -258,6 +260,7 @@ export class ServiciosService {
           throw new BadRequestException('La condición horaria indicada no existe o está inactiva');
         }
       }
+      const vinculo = await this.validarVinculo(tx, antes, datos, autor);
       const requiereHomologacion = datos.requiereHomologacion ?? antes.requiereHomologacion;
       const cambiaHomologacion = requiereHomologacion !== antes.requiereHomologacion;
       // REQ-056: con la homologación ya en curso, solo Gerencia o Coordinación quitan la marca
@@ -281,6 +284,7 @@ export class ServiciosService {
       const despues = await tx.servicio.update({
         where: { id },
         data: {
+          ...vinculo,
           fechaLimite: datos.fechaLimite,
           codigoActa: datos.codigoActa,
           ingenieroSolgas: datos.ingenieroSolgas,
@@ -295,6 +299,11 @@ export class ServiciosService {
       });
       // Solo los campos que cambiaron quedan en el historial de la ficha.
       const camposEditables = [
+        'instalacionId',
+        'baseId',
+        'actividadId',
+        'tanqueId',
+        'fechaAsignacion',
         'fechaLimite',
         'codigoActa',
         'ingenieroSolgas',
@@ -332,6 +341,74 @@ export class ServiciosService {
       );
       return despues;
     });
+  }
+
+  /**
+   * REQ-071: valida el cambio de instalación, base, actividad, tanque o fecha de asignación al
+   * editar y devuelve solo lo que cambia. El tanque debe ser de la instalación final y, si la
+   * actividad se hace sobre un tanque, no puede quedar vacío.
+   */
+  private async validarVinculo(
+    tx: Tx,
+    antes: { instalacionId: number; baseId: number; actividadId: number; tanqueId: number | null },
+    datos: EditarServicio,
+    autor: UsuarioSesion,
+  ) {
+    const instalacionId = datos.instalacionId ?? antes.instalacionId;
+    const actividadId = datos.actividadId ?? antes.actividadId;
+    const baseId = datos.baseId ?? antes.baseId;
+    // Si cambia la instalación y no se indica tanque, el anterior deja de valer.
+    const tanqueId =
+      datos.tanqueId !== undefined
+        ? datos.tanqueId
+        : instalacionId !== antes.instalacionId
+          ? null
+          : antes.tanqueId;
+    const cambia =
+      instalacionId !== antes.instalacionId ||
+      actividadId !== antes.actividadId ||
+      baseId !== antes.baseId ||
+      tanqueId !== antes.tanqueId;
+    if (cambia) {
+      const instalacion = await tx.instalacion.findUnique({
+        where: { id: instalacionId },
+        select: { id: true, activo: true },
+      });
+      if (!instalacion) throw new BadRequestException('La instalación indicada no existe');
+      if (instalacionId !== antes.instalacionId && !instalacion.activo) {
+        throw new BadRequestException('La instalación está inactiva: actívala antes de usarla');
+      }
+      if (baseId !== antes.baseId) {
+        const base = await tx.base.findFirst({ where: { id: baseId, activo: true } });
+        if (!base) throw new BadRequestException('La base indicada no existe o está inactiva');
+        exigirBase(autor, baseId);
+      }
+      const actividad = await tx.actividadPrincipal.findUnique({
+        where: { id: actividadId },
+        select: { activo: true, usaSerieTanque: true },
+      });
+      if (!actividad || (!actividad.activo && actividadId !== antes.actividadId)) {
+        throw new BadRequestException('La actividad indicada no existe o está inactiva');
+      }
+      if (tanqueId != null) {
+        const tanque = await tx.tanque.findUnique({
+          where: { id: tanqueId },
+          select: { instalacionId: true },
+        });
+        if (!tanque || tanque.instalacionId !== instalacionId) {
+          throw new BadRequestException('El tanque indicado no pertenece a la instalación');
+        }
+      } else if (actividad.usaSerieTanque) {
+        throw new BadRequestException('Esta actividad se hace sobre un tanque: indica el tanque');
+      }
+    }
+    return {
+      ...(instalacionId !== antes.instalacionId && { instalacionId }),
+      ...(baseId !== antes.baseId && { baseId }),
+      ...(actividadId !== antes.actividadId && { actividadId }),
+      ...(tanqueId !== antes.tanqueId && { tanqueId }),
+      ...(datos.fechaAsignacion !== undefined && { fechaAsignacion: datos.fechaAsignacion }),
+    };
   }
 
   // ───────────── Cambios de estado (con motivo del catálogo e historial) ─────────────

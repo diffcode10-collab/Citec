@@ -224,7 +224,31 @@ function abrir(
         { id: 2, codigo: 'CTN', nombre: 'Base Norte' },
       ],
     },
-    'GET /actividades': { status: 200, cuerpo: [] },
+    'GET /actividades': {
+      status: 200,
+      cuerpo: [
+        {
+          id: 7,
+          codigo: 'MANT',
+          nombre: 'Mantenimiento preventivo',
+          usaSerieTanque: false,
+          codigoServicioId: 21,
+          activoActaId: 31,
+        },
+      ],
+    },
+    'GET /instalaciones/por-numero/60000001': {
+      status: 200,
+      cuerpo: {
+        id: 3,
+        numero: '60000001',
+        razonSocial: 'Cliente Ficticio S.A.',
+        activo: true,
+        base: { id: 1, codigo: 'CTL', nombre: 'Base Central' },
+        tipo: null,
+        tanques: [],
+      },
+    },
     'GET /condiciones-horarias': { status: 200, cuerpo: [] },
     'PATCH /servicios/10': ({ cuerpo }) => {
       parches.push(cuerpo as Record<string, unknown>);
@@ -300,13 +324,14 @@ describe('Ficha del servicio', () => {
     ).toHaveLength(0);
   });
 
-  it('edita solo los campos que la API deja cambiar', async () => {
+  it('edita el servicio y envía también la instalación, la base, la actividad y el tanque', async () => {
     abrir();
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
     const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
-    // La instalación se muestra fija y la OT ya no existe.
+    // La instalación y la actividad se pueden corregir (REQ-071) y la OT ya no existe.
+    expect(dialogo.getByLabelText('N.° de instalación')).toHaveValue('60000001');
     expect(dialogo.queryByLabelText('OT')).not.toBeInTheDocument();
     expect(dialogo.getByLabelText('Código de acta')).toHaveValue('60000001-MPV-INT-CTL-50000001');
     const ingeniero = dialogo.getByLabelText('Ingeniero de Solgas');
@@ -317,6 +342,11 @@ describe('Ficha del servicio', () => {
     expect(await screen.findByText('Cambios guardados')).toBeInTheDocument();
     expect(parches).toHaveLength(1);
     expect(parches[0]).toMatchObject({
+      instalacionId: 3,
+      baseId: 1,
+      actividadId: 7,
+      tanqueId: null,
+      fechaAsignacion: '2026-03-01',
       codigoActa: '60000001-MPV-INT-CTL-50000001',
       fechaLimite: '2099-12-31',
       ingenieroSolgas: 'Ing. Nuevo',

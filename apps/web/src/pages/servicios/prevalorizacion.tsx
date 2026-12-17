@@ -82,6 +82,7 @@ import {
   type SugerenciaPartida,
   type VersionValorizacion,
 } from '@/lib/valorizacion';
+import { SelectorMultiple, type OpcionSelector } from '@/components/selector-multiple';
 import { DialogoEnviarValidacion } from './detalle/valorizacion/dialogos';
 import {
   BotonesDescarga,
@@ -202,7 +203,7 @@ function Dato({ etiqueta, valor }: { etiqueta: string; valor: string | null }) {
 // ───────────── Formulario de línea (alta y edición) ─────────────
 
 const esquemaLinea = z.object({
-  descripcion: z.string().trim().min(1, 'Indica la descripción').max(400, 'Máximo 400 caracteres'),
+  descripcion: z.string().trim().max(400, 'Máximo 400 caracteres'),
   unidad: z.string().trim().max(20, 'Máximo 20 caracteres'),
   cantidad: z.string().trim(),
   moneda: z.enum(['USD', 'PEN']),
@@ -214,6 +215,8 @@ const esquemaLinea = z.object({
   materialId: z.string(),
   partidaId: z.string(),
   perfilId: z.string(),
+  /** Alta: ids marcados en el selector (materiales, perfiles o partidas). Varios = varias líneas. */
+  seleccion: z.array(z.string()),
 });
 type ValoresLinea = z.infer<typeof esquemaLinea>;
 
@@ -226,8 +229,12 @@ function validarLinea(seccion: Seccion, editando: boolean) {
         message: 'Indica una cantidad mayor que cero',
       });
     }
-    if (!editando && seccion === 'ACTIVIDAD_SECUNDARIA' && v.partidaId === '') {
-      ctx.addIssue({ path: ['partidaId'], code: 'custom', message: 'Elige la partida' });
+    const varias = v.seleccion.length > 1;
+    if (!varias && v.descripcion === '') {
+      ctx.addIssue({ path: ['descripcion'], code: 'custom', message: 'Indica la descripción' });
+    }
+    if (!editando && seccion === 'ACTIVIDAD_SECUNDARIA' && v.seleccion.length === 0) {
+      ctx.addIssue({ path: ['seleccion'], code: 'custom', message: 'Elige al menos una partida' });
     }
     const costoManual =
       seccion === 'MANO_OBRA' ||
@@ -235,7 +242,7 @@ function validarLinea(seccion: Seccion, editando: boolean) {
       seccion === 'GRUA' ||
       seccion === 'OTRO' ||
       (seccion === 'SUMINISTRO' && v.materialId === SIN);
-    if (!editando && costoManual && v.costoUnitario === '') {
+    if (!editando && !varias && costoManual && v.costoUnitario === '') {
       ctx.addIssue({
         path: ['costoUnitario'],
         code: 'custom',
@@ -310,6 +317,7 @@ function DialogoLinea({
       materialId: SIN,
       partidaId: '',
       perfilId: SIN,
+      seleccion: [],
     },
   });
 
@@ -346,7 +354,111 @@ function DialogoLinea({
     }
   }
 
+  /** Opciones del selector con búsqueda según la sección (solo al agregar). */
+  const opcionesSelector: OpcionSelector[] =
+    seccion === 'SUMINISTRO'
+      ? materiales.map((m) => ({
+          id: String(m.id),
+          etiqueta: `${m.codigo} · ${m.descripcion}`,
+          detalle: m.precioVigente
+            ? formatearDinero(m.precioVigente.costo, m.precioVigente.moneda)
+            : undefined,
+        }))
+      : seccion === 'MANO_OBRA'
+        ? perfiles.map((p) => ({
+            id: String(p.id),
+            etiqueta: p.nombre,
+            detalle: `${formatearDinero(p.costo, p.moneda)} / ${p.unidad}`,
+          }))
+        : partidas.map((p) => ({
+            id: String(p.id),
+            etiqueta: `${p.codigo} · ${p.descripcion}`,
+            detalle: p.tarifaVigente
+              ? formatearDinero(p.tarifaVigente.monto, p.tarifaVigente.moneda)
+              : undefined,
+          }));
+
+  /** Con uno solo se propone todo (como antes); con varios, cada línea toma lo suyo. */
+  function cambiarSeleccion(ids: string[]) {
+    form.setValue('seleccion', ids, { shouldValidate: form.formState.isSubmitted });
+    const unico = ids.length === 1 ? (ids[0] ?? SIN) : null;
+    if (seccion === 'SUMINISTRO') {
+      if (unico) elegirMaterial(unico);
+      else form.setValue('materialId', SIN);
+    } else if (seccion === 'MANO_OBRA') {
+      if (unico) elegirPerfil(unico);
+      else form.setValue('perfilId', SIN);
+    } else if (seccion === 'ACTIVIDAD_SECUNDARIA') {
+      if (unico) elegirPartida(unico);
+      else form.setValue('partidaId', '');
+    }
+  }
+
+  /** Valores de una línea para un elemento del selector, con la cantidad y opciones comunes. */
+  function valoresDe(id: string, comunes: ValoresLinea): ValoresLinea {
+    const base = { ...comunes, seleccion: [id], precioUnitario: '', costoUnitario: '' };
+    if (seccion === 'SUMINISTRO') {
+      const m = materiales.find((x) => String(x.id) === id);
+      return {
+        ...base,
+        materialId: id,
+        descripcion: m ? `${m.codigo} · ${m.descripcion}` : '',
+        unidad: m?.unidad ?? '',
+        moneda: m?.precioVigente?.moneda ?? comunes.moneda,
+      };
+    }
+    if (seccion === 'MANO_OBRA') {
+      const p = perfiles.find((x) => String(x.id) === id);
+      return {
+        ...base,
+        perfilId: id,
+        descripcion: p?.nombre ?? '',
+        unidad: p?.unidad ?? '',
+        moneda: p?.moneda ?? comunes.moneda,
+        costoUnitario: p?.costo ?? '',
+      };
+    }
+    const partida = partidas.find((x) => String(x.id) === id);
+    return {
+      ...base,
+      partidaId: id,
+      descripcion: partida ? `${partida.codigo} · ${partida.descripcion}` : '',
+      unidad: partida?.unidad ?? '',
+      moneda: partida?.tarifaVigente?.moneda ?? comunes.moneda,
+    };
+  }
+
+  async function agregarVarias(valores: ValoresLinea) {
+    let version: Version | null = null;
+    let agregadas = 0;
+    try {
+      for (const id of valores.seleccion) {
+        version = await api.post<Version>(
+          `/valorizaciones/${versionId}/lineas`,
+          cuerpoAgregar(seccion, valoresDe(id, valores)),
+        );
+        agregadas += 1;
+      }
+    } catch (error) {
+      if (version) guardarVersionEnCache(queryClient, servicioId, version);
+      void refrescarValorizacion(queryClient, servicioId);
+      toast.error(
+        `Se agregaron ${agregadas} de ${valores.seleccion.length} líneas. ${mensajeDeError(error)}`,
+      );
+      if (agregadas > 0) onCerrar();
+      return;
+    }
+    if (version) guardarVersionEnCache(queryClient, servicioId, version);
+    void refrescarValorizacion(queryClient, servicioId);
+    toast.success(`${agregadas} líneas agregadas`);
+    onCerrar();
+  }
+
   async function enviar(valores: ValoresLinea) {
+    if (!editando && valores.seleccion.length > 1) {
+      await agregarVarias(valores);
+      return;
+    }
     try {
       let version: Version;
       if (editando) {
@@ -384,6 +496,8 @@ function DialogoLinea({
   const conMaterial = seccion === 'SUMINISTRO' && materialId !== SIN;
   const esActividad = seccion === 'ACTIVIDAD_SECUNDARIA';
   const muestraCosto = !esActividad && !conMaterial;
+  const seleccionadas = form.watch('seleccion');
+  const varias = !editando && seleccionadas.length > 1;
 
   return (
     <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
@@ -400,127 +514,79 @@ function DialogoLinea({
             noValidate
             className="flex flex-col gap-4"
           >
-            {!editando && esActividad ? (
+            {!editando && (esActividad || seccion === 'SUMINISTRO' || seccion === 'MANO_OBRA') ? (
               <FormField
                 control={form.control}
-                name="partidaId"
-                render={({ field }) => (
+                name="seleccion"
+                render={() => (
                   <FormItem>
-                    <FormLabel>Partida del contrato</FormLabel>
-                    <Select value={field.value} onValueChange={elegirPartida} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Elige la partida" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {partidas.map((partida) => (
-                          <SelectItem key={partida.id} value={String(partida.id)}>
-                            {partida.codigo} · {partida.descripcion}
-                            {partida.tarifaVigente
-                              ? ` — ${formatearDinero(partida.tarifaVigente.monto, partida.tarifaVigente.moneda)}`
-                              : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormDescription>
-                      El precio toma la tarifa vigente del contrato.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-
-            {!editando && seccion === 'SUMINISTRO' ? (
-              <FormField
-                control={form.control}
-                name="materialId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Material del catálogo</FormLabel>
-                    <Select value={field.value} onValueChange={elegirMaterial} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value={SIN}>Sin material (costo manual)</SelectItem>
-                        {materiales.map((material) => (
-                          <SelectItem key={material.id} value={String(material.id)}>
-                            {material.codigo} · {material.descripcion}
-                            {material.precioVigente
-                              ? ` — ${formatearDinero(material.precioVigente.costo, material.precioVigente.moneda)}`
-                              : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormDescription>
-                      Al elegir un material se toma su precio vigente como costo.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-
-            {!editando && seccion === 'MANO_OBRA' ? (
-              <FormField
-                control={form.control}
-                name="perfilId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Perfil de mano de obra</FormLabel>
-                    <Select value={field.value} onValueChange={elegirPerfil} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value={SIN}>Sin perfil (costo manual)</SelectItem>
-                        {perfiles.map((perfil) => (
-                          <SelectItem key={perfil.id} value={String(perfil.id)}>
-                            {perfil.nombre} — {formatearDinero(perfil.costo, perfil.moneda)} /{' '}
-                            {perfil.unidad}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormDescription>
-                      Propone la unidad y el costo del perfil; puedes ajustarlos. El costo queda
-                      congelado en la línea.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-
-            <FormField
-              control={form.control}
-              name="descripcion"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Descripción</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      rows={2}
-                      maxLength={400}
-                      autoComplete="off"
+                    <FormLabel>
+                      {esActividad
+                        ? 'Partidas del contrato'
+                        : seccion === 'SUMINISTRO'
+                          ? 'Materiales del catálogo'
+                          : seccion === 'MANO_OBRA'
+                            ? 'Perfiles de mano de obra'
+                            : ''}
+                    </FormLabel>
+                    <SelectorMultiple
+                      etiqueta={
+                        esActividad
+                          ? 'Partidas'
+                          : seccion === 'SUMINISTRO'
+                            ? 'Materiales'
+                            : 'Perfiles'
+                      }
+                      placeholder={
+                        esActividad
+                          ? 'Buscar por código o descripción'
+                          : seccion === 'SUMINISTRO'
+                            ? 'Buscar por código, descripción o marca'
+                            : 'Buscar perfil'
+                      }
+                      opciones={opcionesSelector}
+                      seleccion={seleccionadas}
+                      onCambiar={cambiarSeleccion}
                       disabled={enviando}
-                      {...field}
                     />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+                    <FormDescription>
+                      {varias
+                        ? 'Se agrega una línea por cada elemento, con su precio vigente y la misma cantidad.'
+                        : esActividad
+                          ? 'El precio toma la tarifa vigente del contrato. Puedes marcar varias.'
+                          : seccion === 'SUMINISTRO'
+                            ? 'Marca uno o varios; con uno se toma su precio vigente como costo. Sin marcar, el costo es manual.'
+                            : 'Marca uno o varios; con uno propone la unidad y el costo del perfil. Sin marcar, el costo es manual.'}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            {varias ? null : (
+              <FormField
+                control={form.control}
+                name="descripcion"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Descripción</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        rows={2}
+                        maxLength={400}
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            <div className="grid items-start gap-4 sm:grid-cols-3">
               <FormField
                 control={form.control}
                 name="cantidad"
@@ -539,53 +605,57 @@ function DialogoLinea({
                   </FormItem>
                 )}
               />
-              <FormField
-                control={form.control}
-                name="unidad"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Unidad</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        placeholder="UND, HH…"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="moneda"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Moneda</FormLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={field.onChange}
-                      disabled={enviando || (esActividad && !editando)}
-                    >
+              {varias ? null : (
+                <FormField
+                  control={form.control}
+                  name="unidad"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Unidad</FormLabel>
                       <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
+                        <Input
+                          autoComplete="off"
+                          placeholder="UND, HH…"
+                          disabled={enviando}
+                          {...field}
+                        />
                       </FormControl>
-                      <SelectContent>
-                        <SelectItem value="USD">USD</SelectItem>
-                        <SelectItem value="PEN">PEN</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
+              {varias ? null : (
+                <FormField
+                  control={form.control}
+                  name="moneda"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Moneda</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando || (esActividad && !editando)}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="USD">USD</SelectItem>
+                          <SelectItem value="PEN">PEN</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
             </div>
 
-            {muestraCosto || editando ? (
-              <div className="grid gap-4 sm:grid-cols-2">
+            {(muestraCosto || editando) && !varias ? (
+              <div className="grid items-start gap-4 sm:grid-cols-2">
                 <FormField
                   control={form.control}
                   name="costoUnitario"
@@ -653,7 +723,7 @@ function DialogoLinea({
               />
             ) : null}
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid items-start gap-4 sm:grid-cols-2">
               <FormField
                 control={form.control}
                 name="cobrable"
