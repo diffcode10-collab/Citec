@@ -41,15 +41,16 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `actividades` | Actividades principales, ayuda memoria (partidas sugeridas por capacidad) y kit de materiales por rango de capacidad (`/actividades/:id/kit-materiales`; importación `POST /actividades/kit-materiales/importar?simular=true\|false` y plantilla `GET /actividades/kit-materiales/plantilla`, solo Gerencia y Coordinación; el SOMA no lo ve) | REQ-009, REQ-035, REQ-061, REQ-063 |
 | `materiales` | Materiales y precios con vigencia | REQ-011 |
 | `tipo-cambio` | Tipo de cambio diario (BCRP y manual) y consulta del vigente | REQ-013 |
-| `servicios` | Registro del servicio con el código de acta de Solgas (único: 409 si se repite; sugiere base, tanque y código de servicio a partir del código), edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa (filtros por lote, «por revisar», base por confirmar y sin ficha), `POST /servicios/:id/revision-importacion` y `POST /servicios/:id/confirmar-base` | REQ-014, REQ-015, REQ-016, REQ-050 |
+| `servicios` | Registro del servicio con el código de acta de Solgas (único: 409 si se repite; sugiere base, tanque y código de servicio a partir del código), edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa (filtros por lote, «por revisar», base por confirmar, sin ficha y estado de liquidación `?liquidacion=`), `POST /servicios/:id/revision-importacion` y `POST /servicios/:id/confirmar-base` | REQ-014, REQ-015, REQ-016, REQ-050, REQ-068 |
+| `control-solgas` | Datos de cobro de Solgas por servicio (`GET`/`PATCH /servicios/:id/control-solgas`: fecha de envío, AFI o gasto, tipo de trabajo, Solped, OC y HES; solo con valorización FINAL, motivo para corregir, bitácora `CONTROL_SOLGAS`), acta de liquidación en PDF (`GET /servicios/:id/acta-liquidacion/pdf`) y estado de liquidación (`estado.ts`, compartido con la bolsa y el tablero) | REQ-068 |
 | `importacion-asignados` | Importación del Excel de asignados de Solgas por lote: `POST /importaciones/asignados?simular=true\|false` (vista previa y carga en una sola transacción; solo Gerencia y Coordinación), `GET /importaciones/lotes` y `GET /importaciones/lotes/:id` (roles globales) | REQ-050 |
 | `valorizacion` | Versiones (BORRADOR → PRELIMINAR → actualización → POR_VALIDAR → FINAL/OBSERVADA), líneas, sugerencias de partidas y de materiales del kit (`/valorizaciones/:id/sugerencias-materiales`: lo no facturable entra como costo de CITEC sin ingreso), validación, comparación, montos y diferencias; también perfiles de mano de obra (`/perfiles-mano-obra`) | REQ-017 a REQ-020, REQ-031, REQ-032, REQ-035, REQ-063 |
 | `programacion` | Programar y desprogramar (regla R1, capacidad, horario contractual; no se desprograma lo iniciado, ejecutado o cancelado) y agenda por rango. Plan de acción de las reprogramaciones: `GET /programacion/plan-accion?baseId=` (todos los roles, en sus bases; sin montos) y escalamiento por parámetros al reprogramar | REQ-022, REQ-064 |
 | `alertas` | Semáforo de fecha límite | REQ-023 |
-| `tablero` | Indicadores del panel de inicio | REQ-026 |
+| `tablero` | Indicadores del panel de inicio (con actas por enviar y monto por liquidar) | REQ-026, REQ-068 |
 | `ejecucion` | Inicio y culminación (reloj de 12 h), adicionales con sustento y autorización, requerimiento de materiales (suministros de la versión cerrada más el kit que la ficha aún no refleja, con su origen) | REQ-027, REQ-028, REQ-030, REQ-063 |
 | `archivos` | Documentos de sustento: subida validada (tipo real y tamaño ≤ 20 MB), descarga y anulación | REQ-029 |
-| `documentos` | PDF (Chromium) y Excel de la prevalorización y formatos FO-OP-07/08 | REQ-021, REQ-041 |
+| `documentos` | PDF (Chromium) y Excel de la prevalorización, formatos FO-OP-07/08 y acta de liquidación (`acta-liquidacion.ts` arma el acta desde la última versión FINAL) | REQ-021, REQ-041, REQ-068 |
 | `reportes` | Reportes en Excel: servicios, valorizaciones, diferencias, cumplimiento 12 h | REQ-034 |
 | `notificaciones` | Correos de alerta con registro, deduplicación y reintentos; tareas programadas. Aviso de escalamiento por reprogramaciones (tipo `ESCALAMIENTO`, uno por servicio y nivel) | REQ-033, REQ-064 |
 | `health` | `GET /api/health` (público) | — |
@@ -80,6 +81,7 @@ El token de acceso vive **solo en memoria** (nunca en `localStorage`); al recarg
 | `plan-accion.ts` | Plan de acción de las reprogramaciones (REQ-064): categorías del motivo, nivel de escalamiento por umbrales, qué servicio requiere acción (vencido, programación vencida, reprogramado), fecha máxima para reprogramar, totales y reprogramaciones por causa |
 | `estados-servicio.ts` | Estados del servicio y su orden |
 | `bases.ts` | Bases (CTN, CTL, CTS) |
+| `control-solgas.ts` | Datos de Solgas (campos, etiquetas y largos), estado de liquidación (`estadoLiquidacion`: por enviar, enviado, con orden de compra, con HES) y grupos del acta de liquidación (`grupoActa`, `entraEnActa`) |
 
 ## 5. Modelo de datos (resumen)
 
@@ -93,7 +95,7 @@ Esquema completo en `apps/api/prisma/schema.prisma`; el dominio se explica en [0
 | Instalaciones | `instalacion`, `tanque` |
 | Tarifario | `actividad_principal`, `partida`, `tarifa_partida` (vigencias), `actividad_partida` (ayuda memoria), `kit_material` (kit por actividad y rango de capacidad), `material`, `precio_material`, `perfil_mano_obra` |
 | Servicio | `servicio` (código de acta único; datos de Solgas, lote, `baseConfirmada` y `revisarImportacion`; programación, ejecución y montos de control), `historial_servicio`, `lote_importacion` (L-AAAAMMDD-NN con el detalle fila por fila) |
-| Valorización | `version_valorizacion` (snapshot de tipo de cambio, factor, recargo e IGV), `linea_valorizacion` (valores congelados), `sugerencia_partida`, `sugerencia_material`, `adicional`, `diferencia`, `archivo` |
+| Valorización | `version_valorizacion` (snapshot de tipo de cambio, factor, recargo e IGV), `linea_valorizacion` (valores congelados), `sugerencia_partida`, `sugerencia_material`, `adicional`, `diferencia`, `archivo`, `control_solgas` (datos de cobro de Solgas, uno por servicio, REQ-068) |
 | Alertas | `notificacion` (clave única para no repetir avisos) |
 
 Reglas transversales del esquema:
@@ -189,7 +191,7 @@ Cada aviso tiene una clave única en `notificacion`: no se envía dos veces.
 
 ## 12. PDF y Excel
 
-- **PDF** (`documentos/pdf.service.ts`): plantillas HTML con CSS y logo embebidos (`documentos/plantillas/`), impresas con Chromium headless de Playwright. El navegador se lanza bajo demanda y se reutiliza; un render a la vez (el VPS tiene 2 vCPU); cada render usa un contexto nuevo **sin JavaScript y sin red** y tiene un tope de 30 s. Formatos: prevalorización por versión (`GET /api/valorizaciones/:id/pdf`), FO-OP-07 semanal y FO-OP-08 diaria (`GET /api/programacion/formatos/semanal.pdf` y `diaria.pdf`).
+- **PDF** (`documentos/pdf.service.ts`): plantillas HTML con CSS y logo embebidos (`documentos/plantillas/`), impresas con Chromium headless de Playwright. El navegador se lanza bajo demanda y se reutiliza; un render a la vez (el VPS tiene 2 vCPU); cada render usa un contexto nuevo **sin JavaScript y sin red** y tiene un tope de 30 s. Formatos: prevalorización por versión (`GET /api/valorizaciones/:id/pdf`), FO-OP-07 semanal y FO-OP-08 diaria (`GET /api/programacion/formatos/semanal.pdf` y `diaria.pdf`) y acta de liquidación con la última versión FINAL (`GET /api/servicios/:id/acta-liquidacion/pdf`, REQ-068).
 - **Excel** (ExcelJS): prevalorización por versión (`/valorizaciones/:id/excel`), reportes (`/reportes/*.xlsx`, con `reportes/excel-tabla.ts`), requerimiento de materiales y plantillas de importación (instalaciones, partidas, materiales, ayuda memoria, kit de materiales).
 - Chromium vive dentro de `node_modules` (`PLAYWRIGHT_BROWSERS_PATH=0`). Instalación: `pnpm --filter @citec/api exec playwright install chromium-headless-shell`.
 

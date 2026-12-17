@@ -1,5 +1,6 @@
 export * from './alertas';
 export * from './bases';
+export * from './control-solgas';
 export * from './estados-servicio';
 export * from './homologacion';
 export * from './horas-trabajadas';

@@ -1,6 +1,12 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { ESTADOS_HOMOLOGACION, ESTADOS_SERVICIO } from '@citec/shared';
+import {
+  ESTADOS_HOMOLOGACION,
+  ESTADOS_LIQUIDACION,
+  ESTADOS_SERVICIO,
+  ETIQUETAS_LIQUIDACION,
+  type EstadoLiquidacion,
+} from '@citec/shared';
 import {
   CalendarOffIcon,
   CalendarPlusIcon,
@@ -46,7 +52,7 @@ import {
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useActividades, useBases, useLotesImportacion } from '@/lib/datos';
-import { esRolGlobal, puedeOperar } from '@/lib/permisos';
+import { esRolGlobal, puedeOperar, puedeVerMontos } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { DialogoServicio } from './formulario-servicio';
@@ -205,9 +211,17 @@ function AccionesFila({
 
 // ───────────── Página ─────────────
 
-export function PaginaBolsa() {
+export function PaginaBolsa({
+  liquidacionInicial,
+}: {
+  /** Estado de liquidación con que se abre (enlace del panel de inicio, REQ-068). */
+  liquidacionInicial?: EstadoLiquidacion;
+} = {}) {
   const { usuario } = useAuth();
   const operar = puedeOperar(usuario?.rol);
+  // REQ-068: el estado de liquidación depende de la valorización FINAL; el SOMA no ve montos.
+  const verLiquidacion = puedeVerMontos(usuario?.rol);
+  const navigate = useNavigate();
 
   const bases = useBases();
   const actividades = useActividades();
@@ -232,6 +246,10 @@ export function PaginaBolsa() {
   const [sinFicha, setSinFicha] = useState(false);
   // REQ-056: «requiere homologación» (o no) y, si la requiere, en qué estado va.
   const [homologacion, setHomologacion] = useState<string>(TODOS);
+  // REQ-068: por enviar, enviado, con orden de compra o con HES.
+  const [liquidacion, setLiquidacion] = useState<string>(
+    verLiquidacion && liquidacionInicial ? liquidacionInicial : TODOS,
+  );
   const [pagina, setPagina] = useState(1);
 
   const [nuevo, setNuevo] = useState(false);
@@ -254,6 +272,7 @@ export function PaginaBolsa() {
         baseSinConfirmar,
         sinFicha,
         homologacion,
+        liquidacion,
         pagina,
       },
     ],
@@ -273,6 +292,7 @@ export function PaginaBolsa() {
           baseSinConfirmar: baseSinConfirmar ? true : undefined,
           sinFicha: sinFicha ? true : undefined,
           ...filtroHomologacion(homologacion),
+          liquidacion: liquidacion === TODOS ? undefined : liquidacion,
           pagina,
           porPagina: POR_PAGINA,
         },
@@ -287,6 +307,11 @@ export function PaginaBolsa() {
   function aplicarFiltro(cambio: () => void) {
     cambio();
     setPagina(1);
+  }
+
+  /** El filtro que trajo el enlace ya se aplicó: al cambiarlo, la URL deja de fijarlo. */
+  function soltarEnlace() {
+    if (liquidacionInicial) void navigate({ to: '/servicios', search: {}, replace: true });
   }
 
   function abrirAccion(tipo: AccionTipo, servicio: ServicioRef) {
@@ -306,7 +331,8 @@ export function PaginaBolsa() {
     porRevisar ||
     baseSinConfirmar ||
     sinFicha ||
-    homologacion !== TODOS;
+    homologacion !== TODOS ||
+    liquidacion !== TODOS;
 
   return (
     <>
@@ -418,6 +444,30 @@ export function PaginaBolsa() {
             </SelectContent>
           </Select>
         </div>
+        {verLiquidacion ? (
+          <div className="grid gap-1.5">
+            <Label htmlFor="serv-liquidacion">Liquidación</Label>
+            <Select
+              value={liquidacion}
+              onValueChange={(valor) => {
+                aplicarFiltro(() => setLiquidacion(valor));
+                soltarEnlace();
+              }}
+            >
+              <SelectTrigger id="serv-liquidacion" className="w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={TODOS}>Cualquier liquidación</SelectItem>
+                {ESTADOS_LIQUIDACION.map((e) => (
+                  <SelectItem key={e} value={e}>
+                    {ETIQUETAS_LIQUIDACION[e]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
         <div className="grid gap-1.5">
           <Label htmlFor="serv-desde">Límite desde</Label>
           <Input
@@ -543,6 +593,8 @@ export function PaginaBolsa() {
                 setBaseSinConfirmar(false);
                 setSinFicha(false);
                 setHomologacion(TODOS);
+                setLiquidacion(TODOS);
+                soltarEnlace();
               })
             }
           >

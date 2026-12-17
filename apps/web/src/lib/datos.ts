@@ -349,6 +349,11 @@ export interface Tablero {
   horas: ResumenHoras;
   /** Tolerancia entre preliminar y final (%), de Parámetros. */
   toleranciaPorcentaje: string;
+  /**
+   * Liquidación con Solgas (REQ-068): actas por enviar y su monto final (USD sin IGV, texto
+   * Decimal). Acumulado: respeta la base y el lote, no el mes.
+   */
+  liquidacion?: { actasPorEnviar: number; montoPorLiquidarUsd: string };
 }
 
 /** Filtro del panel de inicio. Sin un campo, no se filtra por él. */

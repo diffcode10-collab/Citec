@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
@@ -105,10 +105,46 @@ function valorizacion(
   };
 }
 
+/** `GET /servicios/10/control-solgas` (REQ-068): sin FINAL no hay acta ni datos de Solgas. */
+function controlSolgas(datos: Record<string, unknown> = {}) {
+  return {
+    servicioId: 10,
+    codigoActa: SERVICIO.codigoActa,
+    anulado: false,
+    valorizado: false,
+    montoFinal: null,
+    montoPresentado: null,
+    montoAprobado: null,
+    versionFinal: null,
+    clasificacion: null,
+    estado: null,
+    control: null,
+    ...datos,
+  };
+}
+
+const CONTROL_CON_FINAL = controlSolgas({
+  valorizado: true,
+  montoFinal: '130.00',
+  versionFinal: { id: 51, numero: 2, ingresoUsd: '130.00', validadoEn: '2026-03-04T15:00:00.000Z' },
+  clasificacion: { codigo: 'AFI', nombre: 'AFI' },
+  estado: 'CON_ORDEN_COMPRA',
+  control: {
+    fechaEnvio: '2026-03-10',
+    numeroAfiGasto: 'AFI-DEMO-01',
+    tipoTrabajo: null,
+    solped: null,
+    ordenCompra: 'OC-DEMO-1',
+    hes: null,
+    actualizadoEn: '2026-03-11T15:00:00.000Z',
+  },
+});
+
 function abrir(rutas: Parameters<typeof simularApi>[0], usuario: unknown = USUARIO_DE_PRUEBA) {
   const simulacion = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /servicios/10': { status: 200, cuerpo: SERVICIO },
+    'GET /servicios/10/control-solgas': { status: 200, cuerpo: controlSolgas() },
     'GET /cuadrillas': { status: 200, cuerpo: [] },
     'GET /servicios/10/valorizacion/comparar': {
       status: 200,
@@ -368,5 +404,139 @@ describe('Pestaña Valorización', () => {
     expect(lista.getByText('Registro diario · Día 2')).toBeInTheDocument();
     expect(lista.getByText('USD 208.00', { exact: false })).toBeInTheDocument();
     expect(lista.getByText('(no realizada)', { exact: false })).toBeInTheDocument();
+  });
+});
+
+describe('Liquidación con Solgas (REQ-068)', () => {
+  const conFinal = {
+    'GET /servicios/10/valorizacion': {
+      status: 200,
+      cuerpo: valorizacion('FINAL', { montoFinal: '130.00' }),
+    },
+  };
+
+  it('sin valorización FINAL no ofrece el acta ni los datos de Solgas', async () => {
+    abrir({
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: valorizacion('EN_ACTUALIZACION') },
+    });
+
+    const bloque = within(await screen.findByRole('region', { name: 'Liquidación con Solgas' }));
+    expect(
+      await bloque.findByText(/se habilitan cuando Coordinación valida la valorización FINAL/),
+    ).toBeInTheDocument();
+    expect(bloque.queryByRole('button', { name: /acta de liquidación/ })).toBeNull();
+    expect(bloque.queryByRole('button', { name: /datos de Solgas/ })).toBeNull();
+  });
+
+  it('muestra el estado y los datos, y corrige la orden de compra con motivo', async () => {
+    const cuerpos: unknown[] = [];
+    abrir({
+      ...conFinal,
+      'GET /servicios/10/control-solgas': { status: 200, cuerpo: CONTROL_CON_FINAL },
+      'PATCH /servicios/10/control-solgas': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 200, cuerpo: CONTROL_CON_FINAL };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const region = await screen.findByRole('region', { name: /Liquidación con Solgas/ });
+    const bloque = within(region);
+    expect(await bloque.findByText('Con orden de compra')).toBeInTheDocument();
+    expect(bloque.getByText('10/03/2026')).toBeInTheDocument();
+    expect(bloque.getByText('N.° de AFI o gasto (AFI)')).toBeInTheDocument();
+    expect(bloque.getByText('AFI-DEMO-01')).toBeInTheDocument();
+    expect(bloque.getByText('OC-DEMO-1')).toBeInTheDocument();
+    expect(bloque.getAllByText('Sin registrar')).toHaveLength(3);
+    expect(bloque.getByText('El acta usa la versión FINAL 2.')).toBeInTheDocument();
+
+    await usuario.click(bloque.getByRole('button', { name: 'Editar datos de Solgas' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Datos de Solgas' }));
+    // Agregar un dato nuevo no pide motivo; corregir uno registrado sí.
+    await usuario.type(dialogo.getByLabelText('Hoja de entrada (HES)'), ' HES-9 ');
+    expect(dialogo.queryByLabelText('Motivo de la corrección')).toBeNull();
+    const oc = dialogo.getByLabelText('Orden de compra');
+    await usuario.clear(oc);
+    await usuario.type(oc, 'OC-DEMO-2');
+    expect(
+      dialogo.getByText(/corriges o quitas un dato ya registrado \(Orden de compra\)/),
+    ).toBeInTheDocument();
+
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar' }));
+    expect(
+      await dialogo.findByText('Escribe el motivo de la corrección (al menos 3 caracteres).'),
+    ).toBeInTheDocument();
+    expect(cuerpos).toHaveLength(0);
+
+    await usuario.type(dialogo.getByLabelText('Motivo de la corrección'), 'Solgas reemitió la OC');
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar' }));
+
+    expect(await screen.findByText('Datos de Solgas guardados')).toBeInTheDocument();
+    expect(cuerpos).toEqual([
+      { ordenCompra: 'OC-DEMO-2', hes: 'HES-9', motivo: 'Solgas reemitió la OC' },
+    ]);
+  });
+
+  it('muestra el error de la API sin cerrar el diálogo', async () => {
+    abrir({
+      ...conFinal,
+      'GET /servicios/10/control-solgas': { status: 200, cuerpo: CONTROL_CON_FINAL },
+      'PATCH /servicios/10/control-solgas': {
+        status: 400,
+        cuerpo: { statusCode: 400, message: 'La fecha de envío no puede ser posterior a hoy' },
+      },
+    });
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Editar datos de Solgas' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Datos de Solgas' }));
+    await usuario.type(dialogo.getByLabelText('Solped'), '1000');
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar' }));
+
+    expect(await dialogo.findByRole('alert')).toHaveTextContent(
+      'La fecha de envío no puede ser posterior a hoy',
+    );
+  });
+
+  it('descarga el acta de liquidación en PDF', async () => {
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn(() => 'blob:prueba'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const simulacion = abrir({
+      ...conFinal,
+      'GET /servicios/10/control-solgas': { status: 200, cuerpo: CONTROL_CON_FINAL },
+      'GET /servicios/10/acta-liquidacion/pdf': { status: 200, cuerpo: 'pdf' },
+    });
+    const usuario = userEvent.setup();
+
+    await usuario.click(
+      await screen.findByRole('button', { name: 'Descargar acta de liquidación' }),
+    );
+
+    await vi.waitFor(() => expect(clic).toHaveBeenCalledTimes(1));
+    expect(
+      simulacion.mock.calls.some(([url]) =>
+        String(url).endsWith('/servicios/10/acta-liquidacion/pdf'),
+      ),
+    ).toBe(true);
+    clic.mockRestore();
+  });
+
+  it('Administración ve el bloque pero no edita los datos de Solgas', async () => {
+    abrir(
+      {
+        ...conFinal,
+        'GET /servicios/10/control-solgas': { status: 200, cuerpo: CONTROL_CON_FINAL },
+      },
+      { ...USUARIO_DE_PRUEBA, rol: 'ADMINISTRACION' },
+    );
+
+    expect(
+      await screen.findByRole('button', { name: 'Descargar acta de liquidación' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar datos de Solgas' })).toBeNull();
   });
 });

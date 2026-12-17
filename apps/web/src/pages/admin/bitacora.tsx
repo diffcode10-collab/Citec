@@ -109,6 +109,7 @@ const NOMBRE_ACCION: Record<string, string> = {
   MONTO_FINAL: 'Monto final',
   MONTO_PRESENTADO: 'Monto presentado',
   MONTO_APROBADO: 'Monto aprobado',
+  CONTROL_SOLGAS: 'Datos de Solgas',
   SUGERENCIAS_GENERADAS: 'Sugerencias generadas',
   SUGERENCIAS_RESUELTAS: 'Sugerencias resueltas',
   CAMBIO_PRECIO: 'Cambio de precio',
