@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { z } from 'zod';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { UsuarioSesion } from '../comun/sesion.js';
@@ -21,7 +26,10 @@ import {
   fechaDia,
   hoy,
   moneda,
+  motivoObligatorio,
   presentarVigencia,
+  revisarInicioCorregido,
+  SIN_CAMBIOS_VIGENCIA,
   soloDia,
   vigenteEn,
 } from './utiles.js';
@@ -41,6 +49,31 @@ export const nuevaTarifa = z.object({
 });
 export type NuevaTarifa = z.infer<typeof nuevaTarifa>;
 
+/**
+ * Corrección de una vigencia ya registrada (REQ-062): monto, moneda, fecha de inicio o
+ * referencia mal cargados. Estricto: el fin de la vigencia no se envía, lo fija la siguiente.
+ */
+export const correccionTarifa = z.strictObject(
+  {
+    monto: dinero().optional(),
+    moneda: moneda.optional(),
+    vigenteDesde: fechaDia.optional(),
+    referencia: z
+      .string()
+      .trim()
+      .max(160)
+      .nullish()
+      .transform((v) => (v === '' ? null : v)),
+    motivo: motivoObligatorio,
+  },
+  {
+    error:
+      'Solo se pueden corregir el monto, la moneda, la fecha de inicio y la referencia, ' +
+      'con el motivo',
+  },
+);
+export type CorreccionTarifa = z.infer<typeof correccionTarifa>;
+
 const camposPartida = {
   codigo,
   descripcion: z.string({ error: 'Indica la descripción' }).trim().min(3).max(400),
@@ -54,17 +87,20 @@ const rangoValido = (d: {
   capacidadMinGal?: Prisma.Decimal | null;
   capacidadMaxGal?: Prisma.Decimal | null;
 }) => !d.capacidadMinGal || !d.capacidadMaxGal || d.capacidadMinGal.lte(d.capacidadMaxGal);
-const mensajeRango = {
-  message: 'La capacidad mínima no puede ser mayor que la máxima',
-  path: ['capacidadMaxGal'],
-};
+// Constante aparte: `refine` de Zod 4 modifica el objeto de opciones (quita `message`), así que
+// `mensajeRango.message` queda `undefined` después de armar los esquemas.
+export const MENSAJE_RANGO = 'La capacidad mínima no puede ser mayor que la máxima';
+const mensajeRango = { message: MENSAJE_RANGO, path: ['capacidadMaxGal'] };
 
 export const crearPartida = z
   .object({ ...camposPartida, tarifa: nuevaTarifa.optional() })
   .refine(rangoValido, mensajeRango);
 export type CrearPartida = z.infer<typeof crearPartida>;
 
-/** Estricto a propósito: el monto solo cambia con una nueva vigencia (`POST :id/tarifas`). */
+/**
+ * Estricto a propósito: el monto cambia con una nueva vigencia (`POST :id/tarifas`) o, si se
+ * cargó mal, corrigiendo esa vigencia (`PATCH :id/tarifas/:tarifaId`).
+ */
 export const editarPartida = z
   .strictObject(
     {
@@ -219,7 +255,7 @@ export class TarifarioService {
     return this.prisma.$transaction(async (tx) => {
       const antes = await tx.partida.findUniqueOrThrow({ where: { id } });
       const fusion = { ...antes, ...datos };
-      if (!rangoValido(fusion)) throw new BadRequestException(mensajeRango.message);
+      if (!rangoValido(fusion)) throw new BadRequestException(MENSAJE_RANGO);
       if (datos.codigo && datos.codigo !== antes.codigo) {
         const otra = await tx.partida.findUnique({ where: { codigo: datos.codigo } });
         if (otra) throw new ConflictException('Ya existe una partida con ese código');
@@ -264,7 +300,7 @@ export class TarifarioService {
 
   /**
    * Registra una tarifa nueva: cierra la vigencia anterior el día previo y abre la nueva.
-   * Las tarifas anteriores no se editan ni se borran.
+   * Las tarifas anteriores no se borran (un error de carga se corrige con `corregirTarifa`).
    */
   async cambiarTarifa(partidaId: number, datos: NuevaTarifa, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
@@ -314,6 +350,81 @@ export class TarifarioService {
     });
   }
 
+  /**
+   * Corrige una vigencia mal registrada (REQ-062): monto, moneda, fecha de inicio o referencia.
+   * Si cambia el inicio, el fin de la vigencia anterior pasa al día previo y el nuevo inicio no
+   * puede cruzarse con la anterior ni con la siguiente. Nada se borra: queda en la bitácora con
+   * el antes, el después y el motivo. Las líneas ya valorizadas guardan su propio precio, así
+   * que la corrección no las cambia.
+   */
+  async corregirTarifa(
+    partidaId: number,
+    tarifaId: number,
+    datos: CorreccionTarifa,
+    autor: UsuarioSesion,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // Mismo bloqueo que `cambiarTarifa`: una corrección y un cambio no se pisan.
+      await tx.$queryRaw`SELECT id FROM partida WHERE id = ${partidaId} FOR UPDATE`;
+      await tx.partida.findUniqueOrThrow({ where: { id: partidaId } });
+      const antes = await tx.tarifaPartida.findFirst({ where: { id: tarifaId, partidaId } });
+      if (!antes) throw new NotFoundException('La tarifa no existe o no es de esta partida');
+
+      const cambios: Prisma.TarifaPartidaUpdateInput = {};
+      if (datos.monto && !datos.monto.eq(antes.monto)) cambios.monto = datos.monto;
+      if (datos.moneda && datos.moneda !== antes.moneda) cambios.moneda = datos.moneda;
+      if (datos.referencia !== undefined && datos.referencia !== antes.referencia) {
+        cambios.referencia = datos.referencia;
+      }
+      const desde = datos.vigenteDesde ? soloDia(datos.vigenteDesde) : null;
+      const cambiaInicio = desde !== null && desde.getTime() !== antes.vigenteDesde.getTime();
+      if (cambiaInicio) cambios.vigenteDesde = desde;
+      if (Object.keys(cambios).length === 0) throw new BadRequestException(SIN_CAMBIOS_VIGENCIA);
+
+      let anteriorAntes: TarifaPartidaModel | null = null;
+      let anteriorDespues: TarifaPartidaModel | null = null;
+      if (cambiaInicio) {
+        const anterior = await tx.tarifaPartida.findFirst({
+          where: { partidaId, vigenteDesde: { lt: antes.vigenteDesde } },
+          orderBy: { vigenteDesde: 'desc' },
+        });
+        const siguiente = await tx.tarifaPartida.findFirst({
+          where: { partidaId, vigenteDesde: { gt: antes.vigenteDesde } },
+          orderBy: { vigenteDesde: 'asc' },
+        });
+        revisarInicioCorregido(desde, { anterior, siguiente, propia: antes });
+        if (anterior) {
+          anteriorAntes = anterior;
+          anteriorDespues = await tx.tarifaPartida.update({
+            where: { id: anterior.id },
+            data: { vigenteHasta: diaAnterior(desde) },
+          });
+        }
+      }
+      const despues = await tx.tarifaPartida.update({ where: { id: tarifaId }, data: cambios });
+
+      await this.bitacora.registrar(
+        {
+          entidad: 'Partida',
+          entidadId: partidaId,
+          accion: 'CORREGIR_TARIFA',
+          antes: {
+            ...presentarVigencia(antes),
+            ...(anteriorAntes && { vigenciaAnterior: presentarVigencia(anteriorAntes) }),
+          },
+          despues: {
+            ...presentarVigencia(despues),
+            ...(anteriorDespues && { vigenciaAnterior: presentarVigencia(anteriorDespues) }),
+          },
+          motivo: datos.motivo,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.obtener(partidaId, tx);
+    });
+  }
+
   // ───────────── Importación desde Excel ─────────────
 
   plantilla(): Promise<Buffer> {
@@ -346,7 +457,7 @@ export class TarifarioService {
       const capacidadMinGal = fila.decimal('Capacidad mín (gal)', 8, 2, false);
       const capacidadMaxGal = fila.decimal('Capacidad máx (gal)', 8, 2, false);
       if (capacidadMinGal && capacidadMaxGal && capacidadMinGal.gt(capacidadMaxGal)) {
-        fila.error('Capacidad máx (gal)', mensajeRango.message);
+        fila.error('Capacidad máx (gal)', MENSAJE_RANGO);
       }
       return {
         fila,

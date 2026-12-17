@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { z } from 'zod';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import {
@@ -9,6 +14,7 @@ import {
   ResultadoImportacion,
 } from '../comun/excel.js';
 import { UsuarioSesion } from '../comun/sesion.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import type { PrecioMaterialModel } from '../generated/prisma/models.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import {
@@ -19,7 +25,10 @@ import {
   fechaDia,
   hoy,
   moneda,
+  motivoObligatorio,
   presentarVigencia,
+  revisarInicioCorregido,
+  SIN_CAMBIOS_VIGENCIA,
   soloDia,
   vigenteEn,
 } from '../tarifario/utiles.js';
@@ -38,6 +47,21 @@ export const nuevoPrecio = z.object({
 });
 export type NuevoPrecio = z.infer<typeof nuevoPrecio>;
 
+/**
+ * Corrección de un precio ya registrado (REQ-062): costo, moneda o fecha de inicio mal
+ * cargados. Estricto: el fin de la vigencia no se envía, lo fija la siguiente.
+ */
+export const correccionPrecio = z.strictObject(
+  {
+    costo: dinero().optional(),
+    moneda: moneda.optional(),
+    vigenteDesde: fechaDia.optional(),
+    motivo: motivoObligatorio,
+  },
+  { error: 'Solo se pueden corregir el costo, la moneda y la fecha de inicio, con el motivo' },
+);
+export type CorreccionPrecio = z.infer<typeof correccionPrecio>;
+
 const camposMaterial = {
   codigo,
   descripcion: z.string({ error: 'Indica la descripción' }).trim().min(3).max(300),
@@ -49,7 +73,10 @@ const camposMaterial = {
 export const crearMaterial = z.object({ ...camposMaterial, precio: nuevoPrecio.optional() });
 export type CrearMaterial = z.infer<typeof crearMaterial>;
 
-/** Estricto a propósito: el precio solo cambia con una nueva vigencia (`POST :id/precios`). */
+/**
+ * Estricto a propósito: el precio cambia con una nueva vigencia (`POST :id/precios`) o, si se
+ * cargó mal, corrigiendo esa vigencia (`PATCH :id/precios/:precioId`).
+ */
 export const editarMaterial = z.strictObject(
   {
     codigo: camposMaterial.codigo.optional(),
@@ -268,7 +295,7 @@ export class MaterialesService {
 
   /**
    * Registra un precio nuevo: cierra la vigencia anterior el día previo y abre la nueva.
-   * Los precios anteriores no se editan ni se borran.
+   * Los precios anteriores no se borran (un error de carga se corrige con `corregirPrecio`).
    */
   async cambiarPrecio(materialId: number, datos: NuevoPrecio, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
@@ -309,6 +336,77 @@ export class MaterialesService {
           accion: 'CAMBIO_PRECIO',
           antes: cerrada ? presentarVigencia(cerrada) : null,
           despues: presentarVigencia(nuevo),
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.obtener(materialId, tx);
+    });
+  }
+
+  /**
+   * Corrige un precio mal registrado (REQ-062): costo, moneda o fecha de inicio. Mismas reglas
+   * que `TarifarioService.corregirTarifa`: el fin de la vigencia anterior pasa al día previo del
+   * nuevo inicio, no se cruza con las vecinas, nada se borra y queda en la bitácora. Las líneas
+   * ya valorizadas y los gastos del registro diario guardan su propio costo.
+   */
+  async corregirPrecio(
+    materialId: number,
+    precioId: number,
+    datos: CorreccionPrecio,
+    autor: UsuarioSesion,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // Mismo bloqueo que `cambiarPrecio`: una corrección y un cambio no se pisan.
+      await tx.$queryRaw`SELECT id FROM material WHERE id = ${materialId} FOR UPDATE`;
+      await tx.material.findUniqueOrThrow({ where: { id: materialId } });
+      const antes = await tx.precioMaterial.findFirst({ where: { id: precioId, materialId } });
+      if (!antes) throw new NotFoundException('El precio no existe o no es de este material');
+
+      const cambios: Prisma.PrecioMaterialUpdateInput = {};
+      if (datos.costo && !datos.costo.eq(antes.costo)) cambios.costo = datos.costo;
+      if (datos.moneda && datos.moneda !== antes.moneda) cambios.moneda = datos.moneda;
+      const desde = datos.vigenteDesde ? soloDia(datos.vigenteDesde) : null;
+      const cambiaInicio = desde !== null && desde.getTime() !== antes.vigenteDesde.getTime();
+      if (cambiaInicio) cambios.vigenteDesde = desde;
+      if (Object.keys(cambios).length === 0) throw new BadRequestException(SIN_CAMBIOS_VIGENCIA);
+
+      let anteriorAntes: PrecioMaterialModel | null = null;
+      let anteriorDespues: PrecioMaterialModel | null = null;
+      if (cambiaInicio) {
+        const anterior = await tx.precioMaterial.findFirst({
+          where: { materialId, vigenteDesde: { lt: antes.vigenteDesde } },
+          orderBy: { vigenteDesde: 'desc' },
+        });
+        const siguiente = await tx.precioMaterial.findFirst({
+          where: { materialId, vigenteDesde: { gt: antes.vigenteDesde } },
+          orderBy: { vigenteDesde: 'asc' },
+        });
+        revisarInicioCorregido(desde, { anterior, siguiente, propia: antes });
+        if (anterior) {
+          anteriorAntes = anterior;
+          anteriorDespues = await tx.precioMaterial.update({
+            where: { id: anterior.id },
+            data: { vigenteHasta: diaAnterior(desde) },
+          });
+        }
+      }
+      const despues = await tx.precioMaterial.update({ where: { id: precioId }, data: cambios });
+
+      await this.bitacora.registrar(
+        {
+          entidad: 'Material',
+          entidadId: materialId,
+          accion: 'CORREGIR_PRECIO',
+          antes: {
+            ...presentarVigencia(antes),
+            ...(anteriorAntes && { vigenciaAnterior: presentarVigencia(anteriorAntes) }),
+          },
+          despues: {
+            ...presentarVigencia(despues),
+            ...(anteriorDespues && { vigenciaAnterior: presentarVigencia(anteriorDespues) }),
+          },
+          motivo: datos.motivo,
           usuarioId: autor.id,
         },
         tx,

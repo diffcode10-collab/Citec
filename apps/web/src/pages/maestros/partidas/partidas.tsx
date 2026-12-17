@@ -1,12 +1,16 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon, PlusIcon, TagIcon, UploadIcon } from 'lucide-react';
+import { LoaderCircleIcon, PencilIcon, PlusIcon, TagIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm, useFormContext } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
+import {
+  CorregirVigenciaDialog,
+  type CorreccionVigencia,
+} from '@/components/corregir-vigencia-dialog';
 import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -59,7 +63,8 @@ import { formatearCantidad, formatearFecha, formatearTarifa, hoyISO } from '@/li
 
 /**
  * Partidas del tarifario (actividades secundarias del contrato) y sus tarifas con vigencia.
- * Una tarifa nunca se edita: se registra una vigencia nueva y la anterior queda cerrada.
+ * Un cambio de tarifa se registra como una vigencia nueva y la anterior queda cerrada. Una
+ * vigencia mal cargada se corrige con motivo (REQ-062): nada se borra y queda en la bitácora.
  */
 
 type Moneda = 'USD' | 'PEN';
@@ -632,7 +637,9 @@ function SheetTarifas({
   admin: boolean;
   onCerrar: () => void;
 }) {
+  const queryClient = useQueryClient();
   const [nueva, setNueva] = useState(false);
+  const [corrigiendo, setCorrigiendo] = useState<Tarifa | null>(null);
   const consulta = useQuery({
     queryKey: ['partida', partidaId],
     queryFn: () => api.get<PartidaDetalle>(`/partidas/${partidaId}`),
@@ -641,12 +648,24 @@ function SheetTarifas({
   const partida = consulta.data;
   const hoy = hoyISO();
 
+  async function guardarCorreccion(correccion: CorreccionVigencia) {
+    if (!partida || !corrigiendo) return;
+    const actualizada = await api.patch<PartidaDetalle>(
+      `/partidas/${partida.id}/tarifas/${corrigiendo.id}`,
+      correccion,
+    );
+    queryClient.setQueryData(['partida', partida.id], actualizada);
+    await refrescarPartidas(queryClient);
+    toast.success('Tarifa corregida');
+  }
+
   return (
     <Sheet
       open={partidaId !== null}
       onOpenChange={(abierto) => {
         if (!abierto) {
           setNueva(false);
+          setCorrigiendo(null);
           onCerrar();
         }
       }}
@@ -706,7 +725,7 @@ function SheetTarifas({
                 >
                   <Table>
                     <caption className="sr-only">
-                      Historial de tarifas. Las vigencias cerradas no se editan.
+                      Historial de tarifas, de la más reciente a la más antigua.
                     </caption>
                     <TableHeader className="bg-muted">
                       <TableRow className="hover:bg-transparent">
@@ -717,6 +736,11 @@ function SheetTarifas({
                         </TableHead>
                         <TableHead className="h-9 px-3 text-xs font-semibold">Referencia</TableHead>
                         <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
+                        {admin ? (
+                          <TableHead className="h-9 px-3">
+                            <span className="sr-only">Acciones</span>
+                          </TableHead>
+                        ) : null}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -741,6 +765,19 @@ function SheetTarifas({
                                 {estado}
                               </Badge>
                             </TableCell>
+                            {admin ? (
+                              <TableCell className="px-3 text-right">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Corregir la tarifa desde el ${formatearFecha(tarifa.vigenteDesde)}`}
+                                  onClick={() => setCorrigiendo(tarifa)}
+                                >
+                                  <PencilIcon aria-hidden="true" />
+                                  Corregir
+                                </Button>
+                              </TableCell>
+                            ) : null}
                           </TableRow>
                         );
                       })}
@@ -751,6 +788,18 @@ function SheetTarifas({
             </>
           ) : null}
         </div>
+
+        {admin ? (
+          <CorregirVigenciaDialog
+            vigencia={corrigiendo}
+            historial={partida?.tarifas ?? []}
+            titulo="Corregir tarifa"
+            descripcion={partida ? `${partida.codigo} · ${partida.descripcion}` : ''}
+            conReferencia
+            onCerrar={() => setCorrigiendo(null)}
+            onGuardar={guardarCorreccion}
+          />
+        ) : null}
       </SheetContent>
     </Sheet>
   );

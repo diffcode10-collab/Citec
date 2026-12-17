@@ -87,12 +87,87 @@ describe('Actividades y partidas: tarifario y perfiles', () => {
     expect(screen.queryByRole('button', { name: /Nueva partida/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Importar/ })).not.toBeInTheDocument();
 
-    // El historial se puede consultar, pero sin «Nueva tarifa».
+    // El historial se puede consultar, pero sin «Nueva tarifa» ni «Corregir».
     await usuario.click(tabla.getByRole('button', { name: /Tarifas/ }));
     const historial = within(await screen.findByRole('region', { name: 'Historial de vigencias' }));
     expect(historial.getByText('Adenda ficticia 1')).toBeInTheDocument();
     expect(historial.getByText('Cerrada')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Nueva tarifa/ })).not.toBeInTheDocument();
+    expect(historial.queryByRole('button', { name: /Corregir/ })).not.toBeInTheDocument();
+  });
+
+  it('Coordinación corrige el monto y la fecha de una tarifa con motivo (REQ-062)', async () => {
+    const cuerpos: unknown[] = [];
+    const usuario = userEvent.setup();
+    abrir(
+      { ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' },
+      {
+        'PATCH /partidas/5/tarifas/2': ({ cuerpo: recibido }) => {
+          cuerpos.push(recibido);
+          return {
+            status: 200,
+            cuerpo: {
+              ...PARTIDA,
+              tarifas: [
+                { ...TARIFA_VIGENTE, monto: '12.5', vigenteDesde: '2026-05-15' },
+                { ...TARIFA_ANTERIOR, vigenteHasta: '2026-05-14' },
+              ],
+            },
+          };
+        },
+      },
+    );
+
+    await usuario.click(await screen.findByRole('tab', { name: 'Partidas y tarifas' }));
+    await usuario.click(await screen.findByRole('button', { name: /Tarifas/ }));
+    const historial = within(await screen.findByRole('region', { name: 'Historial de vigencias' }));
+    await usuario.click(
+      historial.getByRole('button', { name: 'Corregir la tarifa desde el 01/06/2026' }),
+    );
+
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Corregir tarifa' }));
+    const monto = dialogo.getByLabelText('Monto');
+    const desde = dialogo.getByLabelText('Vigente desde');
+    expect(monto).toHaveValue('12.3456');
+    expect(desde).toHaveValue('2026-06-01');
+    // La anterior empieza el 01/01/2026: el nuevo inicio debe quedar después.
+    expect(desde).toHaveAttribute('min', '2026-01-02');
+    expect(desde).not.toHaveAttribute('max');
+
+    // Sin motivo, o sin cambiar nada, no se envía.
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar corrección' }));
+    expect(
+      await dialogo.findByText('Escribe el motivo (al menos 3 caracteres).'),
+    ).toBeInTheDocument();
+    await usuario.type(dialogo.getByLabelText('Motivo de la corrección'), 'Se cargó mal');
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar corrección' }));
+    expect(await dialogo.findByRole('alert')).toHaveTextContent(/No cambiaste ningún dato/);
+
+    // Un inicio que se cruza con la vigencia anterior se avisa antes de enviar.
+    await usuario.clear(desde);
+    await usuario.type(desde, '2026-01-01');
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar corrección' }));
+    expect(
+      await dialogo.findByText(
+        /Debe ser posterior al 01\/01\/2026, inicio de la vigencia anterior/,
+      ),
+    ).toBeInTheDocument();
+    expect(cuerpos).toHaveLength(0);
+
+    await usuario.clear(monto);
+    await usuario.type(monto, '12.5');
+    await usuario.clear(desde);
+    await usuario.type(desde, '2026-05-15');
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar corrección' }));
+
+    expect(await screen.findByText('Tarifa corregida')).toBeInTheDocument();
+    // Solo viaja lo que cambió, con el motivo.
+    expect(cuerpos).toEqual([
+      { monto: '12.5', vigenteDesde: '2026-05-15', motivo: 'Se cargó mal' },
+    ]);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Corregir tarifa' })).not.toBeInTheDocument(),
+    );
   });
 
   it('Coordinación registra una tarifa nueva con vigencia y referencia', async () => {

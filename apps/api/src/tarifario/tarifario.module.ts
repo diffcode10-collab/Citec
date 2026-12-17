@@ -32,6 +32,8 @@ import {
 import {
   ConsultaPartidas,
   consultaPartidas,
+  CorreccionTarifa,
+  correccionTarifa,
   CrearPartida,
   crearPartida,
   EditarPartida,
@@ -108,7 +110,7 @@ export class TarifarioController {
     return this.tarifario.cambiarEstado(id, true, datos.motivo, autor);
   }
 
-  // Una tarifa no se sobrescribe: se registra una nueva vigencia.
+  // Un cambio de tarifa no sobrescribe la anterior: se registra una nueva vigencia.
   @Post(':id/tarifas')
   @Roles(...ROLES_ADMIN)
   cambiarTarifa(
@@ -117,6 +119,18 @@ export class TarifarioController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.tarifario.cambiarTarifa(id, datos, autor);
+  }
+
+  // Corrige una vigencia mal cargada (REQ-062); queda en la bitácora con el motivo.
+  @Patch(':id/tarifas/:tarifaId')
+  @Roles(...ROLES_ADMIN)
+  corregirTarifa(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('tarifaId', ParseIntPipe) tarifaId: number,
+    @Body(new ZodPipe(correccionTarifa)) datos: CorreccionTarifa,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.tarifario.corregirTarifa(id, tarifaId, datos, autor);
   }
 
   @Post('importar')

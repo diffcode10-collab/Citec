@@ -1,11 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon, PlusIcon, TagIcon } from 'lucide-react';
+import { LoaderCircleIcon, PencilIcon, PlusIcon, TagIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
+import {
+  CorregirVigenciaDialog,
+  type CorreccionVigencia,
+} from '@/components/corregir-vigencia-dialog';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -37,15 +41,38 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useCatalogoItems, type RefCatalogo } from '@/lib/datos';
-import { formatearFecha } from '@/lib/formato';
+import { formatearFecha, formatearTarifa, hoyISO } from '@/lib/formato';
 import { puedeAdministrar } from '@/lib/permisos';
+
+/**
+ * Materiales y sus precios con vigencia. Un cambio de precio se registra como una vigencia nueva
+ * y la anterior queda cerrada. Una vigencia mal cargada se corrige con motivo (REQ-062): nada se
+ * borra y queda en la bitácora.
+ */
 
 type Moneda = 'USD' | 'PEN';
 
-interface PrecioVigente {
+interface Precio {
   id: number;
   materialId: number;
   costo: string;
@@ -64,7 +91,11 @@ interface Material {
   activo: boolean;
   creadoEn: string;
   familia: RefCatalogo | null;
-  precioVigente: PrecioVigente | null;
+  precioVigente: Precio | null;
+}
+
+interface MaterialDetalle extends Material {
+  precios: Precio[];
 }
 
 type Estado = 'todos' | 'activos' | 'inactivos';
@@ -157,7 +188,7 @@ function DialogoMaterial({
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar material' : 'Nuevo material'}</DialogTitle>
           <DialogDescription>
-            El precio se registra aparte, con vigencia, en «Cambiar precio».
+            El precio se registra aparte, con vigencia, en «Precios».
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -286,7 +317,20 @@ function DialogoMaterial({
   );
 }
 
-// ───────────── Cambio de precio (nueva vigencia) ─────────────
+// ───────────── Precios: historial de vigencias, nuevo precio y corrección ─────────────
+
+function estadoVigencia(precio: Precio, hoy: string): 'Vigente' | 'Cerrada' | 'Programada' {
+  if (precio.vigenteDesde > hoy) return 'Programada';
+  if (precio.vigenteHasta && precio.vigenteHasta < hoy) return 'Cerrada';
+  return 'Vigente';
+}
+
+async function refrescarMateriales(queryClient: ReturnType<typeof useQueryClient>) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['materiales'] }),
+    queryClient.invalidateQueries({ queryKey: ['material'] }),
+  ]);
+}
 
 const esquemaPrecio = z.object({
   costo: z
@@ -298,40 +342,34 @@ const esquemaPrecio = z.object({
 });
 type ValoresPrecio = z.infer<typeof esquemaPrecio>;
 
-function DialogoPrecio({
+function FormularioNuevoPrecio({
   material,
-  onCerrar,
+  onRegistrado,
 }: {
-  material: Material | null;
-  onCerrar: () => void;
+  material: MaterialDetalle;
+  onRegistrado: () => void;
 }) {
   const queryClient = useQueryClient();
   const form = useForm<ValoresPrecio>({
     resolver: zodResolver(esquemaPrecio),
-    defaultValues: { costo: '', moneda: 'PEN', vigenteDesde: '' },
+    defaultValues: {
+      costo: '',
+      moneda: material.precioVigente?.moneda ?? 'PEN',
+      vigenteDesde: hoyISO(),
+    },
   });
 
-  useEffect(() => {
-    if (material) {
-      form.reset({
-        costo: '',
-        moneda: material.precioVigente?.moneda ?? 'PEN',
-        vigenteDesde: '',
-      });
-    }
-  }, [material, form]);
-
   async function enviar(valores: ValoresPrecio) {
-    if (!material) return;
     try {
-      await api.post(`/materiales/${material.id}/precios`, {
+      const actualizado = await api.post<MaterialDetalle>(`/materiales/${material.id}/precios`, {
         costo: valores.costo,
         moneda: valores.moneda,
         vigenteDesde: valores.vigenteDesde,
       });
+      queryClient.setQueryData(['material', material.id], actualizado);
+      await refrescarMateriales(queryClient);
       toast.success('Precio registrado');
-      await queryClient.invalidateQueries({ queryKey: ['materiales'] });
-      onCerrar();
+      onRegistrado();
     } catch (error) {
       toast.error(mensajeDeError(error));
     }
@@ -340,99 +378,255 @@ function DialogoPrecio({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog
-      open={material !== null}
-      onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}
-    >
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Cambiar precio</DialogTitle>
-          <DialogDescription>
-            {material ? `${material.codigo} · ${material.descripcion}` : ''}
-          </DialogDescription>
-        </DialogHeader>
-        {material?.precioVigente ? (
-          <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-            Precio vigente: {material.precioVigente.moneda} {material.precioVigente.costo} desde el{' '}
-            {formatearFecha(material.precioVigente.vigenteDesde)}
-          </p>
-        ) : null}
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <div className="grid grid-cols-2 gap-3">
-              <FormField
-                control={form.control}
-                name="costo"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Costo</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="moneda"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Moneda</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="PEN">PEN</SelectItem>
-                        <SelectItem value="USD">USD</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <FormField
-              control={form.control}
-              name="vigenteDesde"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Vigente desde</FormLabel>
+    <Form {...form}>
+      <form
+        onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+        noValidate
+        className="flex flex-col gap-4 rounded-md border p-3"
+        aria-label="Nuevo precio"
+      >
+        <p className="text-sm font-medium">Nuevo precio</p>
+        <div className="grid grid-cols-2 gap-3">
+          <FormField
+            control={form.control}
+            name="costo"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Costo</FormLabel>
+                <FormControl>
+                  <Input inputMode="decimal" autoComplete="off" disabled={enviando} {...field} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="moneda"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Moneda</FormLabel>
+                <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
                   <FormControl>
-                    <Input type="date" disabled={enviando} {...field} />
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
                   </FormControl>
-                  <FormDescription>
-                    El precio anterior se cierra el día previo. Las vigencias pasadas no se tocan.
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
+                  <SelectContent>
+                    <SelectItem value="PEN">PEN</SelectItem>
+                    <SelectItem value="USD">USD</SelectItem>
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+        <FormField
+          control={form.control}
+          name="vigenteDesde"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Vigente desde</FormLabel>
+              <FormControl>
+                <Input type="date" disabled={enviando} {...field} />
+              </FormControl>
+              <FormDescription>
+                El precio anterior se cierra el día previo. Las vigencias pasadas no se tocan.
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" disabled={enviando} onClick={onRegistrado}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={enviando}>
+            {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
+            Registrar precio
+          </Button>
+        </div>
+      </form>
+    </Form>
+  );
+}
+
+function SheetPrecios({
+  materialId,
+  admin,
+  onCerrar,
+}: {
+  materialId: number | null;
+  admin: boolean;
+  onCerrar: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [nuevo, setNuevo] = useState(false);
+  const [corrigiendo, setCorrigiendo] = useState<Precio | null>(null);
+  const consulta = useQuery({
+    queryKey: ['material', materialId],
+    queryFn: () => api.get<MaterialDetalle>(`/materiales/${materialId}`),
+    enabled: materialId !== null,
+  });
+  const material = consulta.data;
+  const hoy = hoyISO();
+  // El diálogo de corrección es común a tarifas y precios: el costo viaja como «monto».
+  const vigenciaCorregida = useMemo(
+    () => (corrigiendo ? { ...corrigiendo, monto: corrigiendo.costo } : null),
+    [corrigiendo],
+  );
+
+  async function guardarCorreccion({ monto, ...resto }: CorreccionVigencia) {
+    if (!material || !corrigiendo) return;
+    const actualizado = await api.patch<MaterialDetalle>(
+      `/materiales/${material.id}/precios/${corrigiendo.id}`,
+      { ...resto, ...(monto !== undefined && { costo: monto }) },
+    );
+    queryClient.setQueryData(['material', material.id], actualizado);
+    await refrescarMateriales(queryClient);
+    toast.success('Precio corregido');
+  }
+
+  return (
+    <Sheet
+      open={materialId !== null}
+      onOpenChange={(abierto) => {
+        if (!abierto) {
+          setNuevo(false);
+          setCorrigiendo(null);
+          onCerrar();
+        }
+      }}
+    >
+      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+        <SheetHeader>
+          <SheetTitle>Precios del material</SheetTitle>
+          <SheetDescription>
+            {material ? `${material.codigo} · ${material.descripcion}` : 'Cargando…'}
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="flex flex-col gap-4 px-4 pb-6">
+          {consulta.isLoading ? (
+            <Skeleton className="h-32 w-full" />
+          ) : consulta.isError ? (
+            <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+              {mensajeDeError(consulta.error)}
+            </div>
+          ) : material ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm">
+                  <span className="text-muted-foreground">Vigente hoy: </span>
+                  {material.precioVigente ? (
+                    <span className="cifras font-medium">
+                      {formatearTarifa(material.precioVigente.costo, material.precioVigente.moneda)}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">sin precio</span>
+                  )}
+                </p>
+                {admin && !nuevo ? (
+                  <Button size="sm" onClick={() => setNuevo(true)}>
+                    <PlusIcon aria-hidden="true" />
+                    Nuevo precio
+                  </Button>
+                ) : null}
+              </div>
+
+              {admin && nuevo ? (
+                <FormularioNuevoPrecio material={material} onRegistrado={() => setNuevo(false)} />
+              ) : null}
+
+              <Separator />
+              <p className="text-sm font-medium">Historial de vigencias</p>
+              {material.precios.length === 0 ? (
+                <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                  El material aún no tiene precios.
+                </p>
+              ) : (
+                <div
+                  role="region"
+                  aria-label="Historial de vigencias"
+                  tabIndex={0}
+                  className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  <Table>
+                    <caption className="sr-only">
+                      Historial de precios, del más reciente al más antiguo.
+                    </caption>
+                    <TableHeader className="bg-muted">
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="h-9 px-3 text-xs font-semibold">Desde</TableHead>
+                        <TableHead className="h-9 px-3 text-xs font-semibold">Hasta</TableHead>
+                        <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                          Costo
+                        </TableHead>
+                        <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
+                        {admin ? (
+                          <TableHead className="h-9 px-3">
+                            <span className="sr-only">Acciones</span>
+                          </TableHead>
+                        ) : null}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {material.precios.map((precio) => {
+                        const estado = estadoVigencia(precio, hoy);
+                        return (
+                          <TableRow key={precio.id}>
+                            <TableCell className="cifras px-3">
+                              {formatearFecha(precio.vigenteDesde)}
+                            </TableCell>
+                            <TableCell className="cifras px-3">
+                              {precio.vigenteHasta ? formatearFecha(precio.vigenteHasta) : '—'}
+                            </TableCell>
+                            <TableCell className="cifras px-3 text-right whitespace-nowrap">
+                              {formatearTarifa(precio.costo, precio.moneda)}
+                            </TableCell>
+                            <TableCell className="px-3">
+                              <Badge variant={estado === 'Vigente' ? 'default' : 'outline'}>
+                                {estado}
+                              </Badge>
+                            </TableCell>
+                            {admin ? (
+                              <TableCell className="px-3 text-right">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Corregir el precio desde el ${formatearFecha(precio.vigenteDesde)}`}
+                                  onClick={() => setCorrigiendo(precio)}
+                                >
+                                  <PencilIcon aria-hidden="true" />
+                                  Corregir
+                                </Button>
+                              </TableCell>
+                            ) : null}
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
               )}
-            />
-            <DialogFooter className="mt-1">
-              <Button type="button" variant="outline" disabled={enviando} onClick={onCerrar}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                Registrar precio
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+            </>
+          ) : null}
+        </div>
+
+        {admin ? (
+          <CorregirVigenciaDialog
+            vigencia={vigenciaCorregida}
+            historial={material?.precios ?? []}
+            titulo="Corregir precio"
+            descripcion={material ? `${material.codigo} · ${material.descripcion}` : ''}
+            etiquetaMonto="Costo"
+            onCerrar={() => setCorrigiendo(null)}
+            onGuardar={guardarCorreccion}
+          />
+        ) : null}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -447,7 +641,7 @@ export function PaginaMateriales() {
     abierto: false,
     material: null,
   });
-  const [precio, setPrecio] = useState<Material | null>(null);
+  const [precios, setPrecios] = useState<number | null>(null);
   const [cambioEstado, setCambioEstado] = useState<{ material: Material; activar: boolean } | null>(
     null,
   );
@@ -525,36 +719,41 @@ export function PaginaMateriales() {
         meta: { className: 'w-28' },
       }),
     ];
-    if (!admin) return base;
     return [
       ...base,
       col.display({
         id: 'acciones',
         header: '',
-        meta: { alineacion: 'derecha', className: 'w-60' },
+        meta: { alineacion: 'derecha', className: admin ? 'w-64' : 'w-28' },
         cell: (ctx) => {
           const material = ctx.row.original;
           return (
             <div className="flex justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setDialogo({ abierto: true, material })}
-              >
-                Editar
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setPrecio(material)}>
+              {admin ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setDialogo({ abierto: true, material })}
+                >
+                  Editar
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="sm" onClick={() => setPrecios(material.id)}>
                 <TagIcon aria-hidden="true" />
-                Precio
+                Precios
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={material.activo ? 'text-destructive hover:text-destructive' : undefined}
-                onClick={() => setCambioEstado({ material, activar: !material.activo })}
-              >
-                {material.activo ? 'Inactivar' : 'Activar'}
-              </Button>
+              {admin ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={
+                    material.activo ? 'text-destructive hover:text-destructive' : undefined
+                  }
+                  onClick={() => setCambioEstado({ material, activar: !material.activo })}
+                >
+                  {material.activo ? 'Inactivar' : 'Activar'}
+                </Button>
+              ) : null}
             </div>
           );
         },
@@ -637,7 +836,7 @@ export function PaginaMateriales() {
         onAbiertoChange={(abierto) => setDialogo((actual) => ({ ...actual, abierto }))}
       />
 
-      <DialogoPrecio material={precio} onCerrar={() => setPrecio(null)} />
+      <SheetPrecios materialId={precios} admin={admin} onCerrar={() => setPrecios(null)} />
 
       <MotivoDialog
         abierto={cambioEstado !== null}
