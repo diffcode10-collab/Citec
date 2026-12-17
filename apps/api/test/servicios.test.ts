@@ -340,6 +340,54 @@ describe('Servicios (registro, estados y bolsa)', () => {
     expect(detalle.body).toHaveProperty('horaProgramada');
   });
 
+  it('al editar se corrigen la instalación, la actividad y la fecha de asignación, y queda en el historial (REQ-071)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const otra = await escenario();
+    const creado = await request(app.getHttpServer())
+      .post('/api/servicios')
+      .set(coordinacion.auth)
+      .send({
+        codigoActa: unico('ACTA'),
+        instalacionId: e.instalacionId,
+        actividadId: e.actividadId,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/api/servicios/${creado.body.id}`)
+      .set(coordinacion.auth)
+      .send({
+        instalacionId: otra.instalacionId,
+        actividadId: otra.actividadId,
+        fechaAsignacion: '2026-10-01',
+      })
+      .expect(200);
+
+    const detalle = await request(app.getHttpServer())
+      .get(`/api/servicios/${creado.body.id}`)
+      .set(coordinacion.auth)
+      .expect(200);
+    expect(detalle.body.instalacion.id).toBe(otra.instalacionId);
+    expect(detalle.body.actividad.id).toBe(otra.actividadId);
+    const edicion = detalle.body.historial.find((h: { tipo: string }) => h.tipo === 'EDICION');
+    expect(Object.keys(edicion.despues).sort()).toEqual([
+      'actividadId',
+      'fechaAsignacion',
+      'instalacionId',
+    ]);
+
+    // Un tanque de otra instalación se rechaza.
+    const tanque = await prisma.tanque.create({
+      data: { instalacionId: e.instalacionId, serie: unico('TQ'), capacidadGal: 500 },
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/servicios/${creado.body.id}`)
+      .set(coordinacion.auth)
+      .send({ tanqueId: tanque.id })
+      .expect(400);
+  });
+
   it('registra sin fecha límite y el analista la completa sin motivo; luego no se puede vaciar (REQ-054)', async () => {
     const e = await escenario(bases.CTL);
     const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);

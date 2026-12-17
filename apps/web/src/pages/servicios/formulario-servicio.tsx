@@ -42,7 +42,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { api, ApiError, mensajeDeError } from '@/lib/api';
 import { useActividades, useBases, useCondicionesHorarias } from '@/lib/datos';
-import { formatearFecha, hoyISO } from '@/lib/formato';
+import { hoyISO } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import {
   ETIQUETA_HOMOLOGACION,
@@ -353,23 +353,30 @@ export function DialogoServicio(props: PropsDialogoServicio) {
   });
 
   // ── Búsqueda de la instalación por número ──
-  const [numeroBuscado, setNumeroBuscado] = useState<string | null>(null);
+  const [numeroBuscado, setNumeroBuscado] = useState<string | null>(
+    servicio ? servicio.instalacion.numero : null,
+  );
   const busqueda = useQuery({
     queryKey: ['instalaciones', 'por-numero', numeroBuscado],
     queryFn: () =>
       api.get<InstalacionEncontrada>(
         `/instalaciones/por-numero/${encodeURIComponent(numeroBuscado ?? '')}`,
       ),
-    enabled: creando && numeroBuscado !== null,
+    enabled: numeroBuscado !== null,
     retry: false,
   });
-  const instalacion = creando && numeroBuscado !== null ? (busqueda.data ?? null) : null;
+  const instalacion = numeroBuscado !== null ? (busqueda.data ?? null) : null;
 
   useEffect(() => {
-    if (!creando || numeroBuscado === null) return;
+    if (numeroBuscado === null) return;
     if (busqueda.data) {
       const activos = busqueda.data.tanques.filter((t) => t.activo);
       form.setValue('instalacionId', String(busqueda.data.id));
+      // Al editar, la instalación original conserva su tanque.
+      if (servicio && busqueda.data.id === servicio.instalacion.id) {
+        form.clearErrors('numeroInstalacion');
+        return;
+      }
       // Con un solo tanque activo, se propone ese.
       form.setValue('tanqueId', activos.length === 1 ? String(activos[0]?.id) : SIN);
       form.clearErrors('numeroInstalacion');
@@ -377,7 +384,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
       form.setValue('instalacionId', '');
       form.setError('numeroInstalacion', { message: mensajeDeError(busqueda.error) });
     }
-  }, [creando, numeroBuscado, busqueda.data, busqueda.isError, busqueda.error, form]);
+  }, [servicio, numeroBuscado, busqueda.data, busqueda.isError, busqueda.error, form]);
 
   function buscarInstalacion() {
     const numero = form.getValues('numeroInstalacion').trim();
@@ -403,14 +410,16 @@ export function DialogoServicio(props: PropsDialogoServicio) {
   const actividad = listaActividades.find((a) => String(a.id) === actividadId) ?? null;
   const usaSerieTanque = actividad?.usaSerieTanque === true;
 
-  // El tanque solo se valida al crear: al editar no se puede cambiar.
   useEffect(() => {
-    form.setValue('usaSerieTanque', creando && usaSerieTanque);
-  }, [form, creando, usaSerieTanque]);
+    form.setValue('usaSerieTanque', usaSerieTanque);
+  }, [form, usaSerieTanque]);
 
   const tanquesActivos = useMemo(
-    () => (instalacion?.tanques ?? []).filter((t) => t.activo),
-    [instalacion],
+    () =>
+      (instalacion?.tanques ?? []).filter(
+        (t) => t.activo || (servicio !== null && t.id === servicio.tanqueId),
+      ),
+    [instalacion, servicio],
   );
 
   // Lo que se lee del código sirve solo para sugerir: nunca bloquea un código de Solgas.
@@ -424,8 +433,8 @@ export function DialogoServicio(props: PropsDialogoServicio) {
     creando && lectura ? tanquePorIdentificador(lectura.identificador, tanquesActivos) : null;
 
   // La base y el tanque siguen a la sugerencia hasta que el usuario los cambie a mano.
-  const [baseManual, setBaseManual] = useState(false);
-  const [tanqueManual, setTanqueManual] = useState(false);
+  const [baseManual, setBaseManual] = useState(!creando);
+  const [tanqueManual, setTanqueManual] = useState(!creando);
   const idBaseSugerida = baseSugerida ? String(baseSugerida.id) : '';
   useEffect(() => {
     if (!creando || baseManual) return;
@@ -447,6 +456,12 @@ export function DialogoServicio(props: PropsDialogoServicio) {
       if (servicio) {
         await api.patch(`/servicios/${servicio.id}`, {
           // Vacía solo puede quedar si nunca se registró: entonces no se envía.
+          instalacionId: Number(valores.instalacionId),
+          baseId: Number(valores.baseId),
+          actividadId: Number(valores.actividadId),
+          tanqueId:
+            valores.tanqueId === SIN || valores.tanqueId === '' ? null : Number(valores.tanqueId),
+          fechaAsignacion: valores.fechaAsignacion,
           fechaLimite: valores.fechaLimite || undefined,
           codigoActa: normalizarCodigoActa(valores.codigoActa),
           condicionHorariaId,
@@ -517,7 +532,7 @@ export function DialogoServicio(props: PropsDialogoServicio) {
           <DialogDescription>
             {creando
               ? 'Busca la instalación, elige la actividad principal y copia el código de acta de Solgas: la base y el tanque se sugieren solos.'
-              : 'La instalación, la base, la actividad y el tanque no cambian. Para corregirlos, anula el servicio y regístralo de nuevo.'}
+              : 'Puedes corregir la instalación, la base, la actividad, el tanque y los plazos. Cada cambio queda en el historial del servicio.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -529,127 +544,102 @@ export function DialogoServicio(props: PropsDialogoServicio) {
             className="flex flex-col gap-6"
           >
             <Grupo titulo="Instalación y actividad">
-              {servicio ? (
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border bg-muted px-3 py-2.5 sm:grid-cols-3">
-                  <DatoFijo etiqueta="Instalación">
-                    <span className="cifras">{servicio.instalacion.numero}</span> ·{' '}
-                    {servicio.instalacion.razonSocial}
-                  </DatoFijo>
-                  <DatoFijo etiqueta="Base">{servicio.base.nombre}</DatoFijo>
-                  <DatoFijo etiqueta="Actividad principal">
-                    {servicio.actividad.codigo} · {servicio.actividad.nombre}
-                  </DatoFijo>
-                  <DatoFijo etiqueta="Tanque">
-                    {servicio.tanque
-                      ? `${servicio.tanque.serie} · ${servicio.tanque.capacidadGal} gal`
-                      : 'Sin tanque'}
-                  </DatoFijo>
-                  <DatoFijo etiqueta="Fecha de asignación">
-                    <span className="cifras">{formatearFecha(servicio.fechaAsignacion)}</span>
-                  </DatoFijo>
-                </dl>
-              ) : (
-                <>
-                  <FormField
-                    control={form.control}
-                    name="numeroInstalacion"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>N.° de instalación</FormLabel>
-                        <div className="flex gap-2">
-                          <FormControl>
-                            <Input
-                              autoComplete="off"
-                              autoCorrect="off"
-                              autoCapitalize="none"
-                              spellCheck={false}
-                              enterKeyHint="search"
-                              placeholder="Ej.: 60012345"
-                              autoFocus
-                              required
-                              disabled={enviando}
-                              className="cifras"
-                              {...field}
-                              onChange={(evento) => {
-                                field.onChange(evento);
-                                // Si cambia el número, la instalación encontrada deja de valer.
-                                if (numeroBuscado !== null) {
-                                  setNumeroBuscado(null);
-                                  form.setValue('instalacionId', '');
-                                }
-                              }}
-                              onBlur={() => {
-                                // Con número, se busca; el resultado decide el error.
-                                if (field.value.trim()) buscarInstalacion();
-                                else field.onBlur();
-                              }}
-                              onKeyDown={(evento) => {
-                                if (evento.key === 'Enter' && !evento.nativeEvent.isComposing) {
-                                  evento.preventDefault();
-                                  buscarInstalacion();
-                                }
-                              }}
-                            />
-                          </FormControl>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={enviando || busqueda.isFetching}
-                            onClick={buscarInstalacion}
-                          >
-                            {busqueda.isFetching ? (
-                              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-                            ) : (
-                              <SearchIcon aria-hidden="true" />
-                            )}
-                            Buscar
-                          </Button>
-                        </div>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  {instalacion ? <FichaInstalacion instalacion={instalacion} /> : null}
-                </>
-              )}
-
-              {creando ? (
+              <>
                 <FormField
                   control={form.control}
-                  name="actividadId"
+                  name="numeroInstalacion"
                   render={({ field }) => (
-                    <FormItem className="sm:max-w-[calc(50%-0.5rem)]">
-                      <FormLabel>Actividad principal</FormLabel>
-                      <Select
-                        value={field.value}
-                        onValueChange={(valor) => {
-                          field.onChange(valor);
-                          field.onBlur();
-                        }}
-                        disabled={enviando || actividades.isLoading}
-                      >
+                    <FormItem>
+                      <FormLabel>N.° de instalación</FormLabel>
+                      <div className="flex gap-2">
                         <FormControl>
-                          <SelectTrigger className="w-full">
-                            <SelectValue
-                              placeholder={
-                                actividades.isLoading ? 'Cargando…' : 'Elige la actividad'
+                          <Input
+                            autoComplete="off"
+                            autoCorrect="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            enterKeyHint="search"
+                            placeholder="Ej.: 60012345"
+                            autoFocus={creando}
+                            required
+                            disabled={enviando}
+                            className="cifras"
+                            {...field}
+                            onChange={(evento) => {
+                              field.onChange(evento);
+                              // Si cambia el número, la instalación encontrada deja de valer.
+                              if (numeroBuscado !== null) {
+                                setNumeroBuscado(null);
+                                form.setValue('instalacionId', '');
                               }
-                            />
-                          </SelectTrigger>
+                            }}
+                            onBlur={() => {
+                              // Con número, se busca; el resultado decide el error.
+                              if (field.value.trim()) buscarInstalacion();
+                              else field.onBlur();
+                            }}
+                            onKeyDown={(evento) => {
+                              if (evento.key === 'Enter' && !evento.nativeEvent.isComposing) {
+                                evento.preventDefault();
+                                buscarInstalacion();
+                              }
+                            }}
+                          />
                         </FormControl>
-                        <SelectContent>
-                          {listaActividades.map((a) => (
-                            <SelectItem key={a.id} value={String(a.id)}>
-                              {a.codigo} · {a.nombre}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={enviando || busqueda.isFetching}
+                          onClick={buscarInstalacion}
+                        >
+                          {busqueda.isFetching ? (
+                            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                          ) : (
+                            <SearchIcon aria-hidden="true" />
+                          )}
+                          Buscar
+                        </Button>
+                      </div>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-              ) : null}
+                {instalacion ? <FichaInstalacion instalacion={instalacion} /> : null}
+              </>
+
+              <FormField
+                control={form.control}
+                name="actividadId"
+                render={({ field }) => (
+                  <FormItem className="sm:max-w-[calc(50%-0.5rem)]">
+                    <FormLabel>Actividad principal</FormLabel>
+                    <Select
+                      value={field.value}
+                      onValueChange={(valor) => {
+                        field.onChange(valor);
+                        field.onBlur();
+                      }}
+                      disabled={enviando || actividades.isLoading}
+                    >
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue
+                            placeholder={actividades.isLoading ? 'Cargando…' : 'Elige la actividad'}
+                          />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {listaActividades.map((a) => (
+                          <SelectItem key={a.id} value={String(a.id)}>
+                            {a.codigo} · {a.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
               <FormField
                 control={form.control}
@@ -693,111 +683,104 @@ export function DialogoServicio(props: PropsDialogoServicio) {
                 )}
               />
 
-              {creando ? (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField
-                    control={form.control}
-                    name="baseId"
-                    render={({ field }) => (
-                      <FormItem>
-                        <Radios
-                          leyenda="Base del servicio"
-                          name="baseId"
-                          valor={field.value}
-                          onCambiar={(valor) => {
-                            setBaseManual(true);
-                            field.onChange(valor);
-                          }}
-                          disabled={enviando || bases.isLoading}
-                          opciones={listaBases.map((base) => ({
-                            valor: String(base.id),
-                            etiqueta: base.nombre,
-                          }))}
-                        />
-                        <FormDescription aria-live="polite">
-                          {baseManual
-                            ? 'Elegida a mano.'
-                            : baseDelActa
-                              ? `Sugerida por el código de acta (${baseDelActa.codigo}). Confírmala.`
-                              : instalacion
-                                ? 'La de la instalación: el código de acta no indica otra. Confírmala.'
-                                : 'Se sugiere con el código de acta o la instalación.'}
-                        </FormDescription>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="tanqueId"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          Tanque
-                          {usaSerieTanque ? (
-                            <span className="font-normal text-muted-foreground">
-                              {' '}
-                              (obligatorio)
-                            </span>
-                          ) : null}
-                        </FormLabel>
-                        <Select
-                          value={field.value}
-                          onValueChange={(valor) => {
-                            setTanqueManual(true);
-                            field.onChange(valor);
-                            field.onBlur();
-                          }}
-                          disabled={enviando || instalacion === null}
-                        >
-                          <FormControl>
-                            <SelectTrigger className="w-full">
-                              <SelectValue placeholder="Elige el tanque" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value={SIN}>Sin tanque</SelectItem>
-                            {tanquesActivos.map((t) => (
-                              <SelectItem key={t.id} value={String(t.id)}>
-                                {t.serie} · {t.capacidadGal} gal
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormDescription aria-live="polite">
-                          {instalacion === null
-                            ? 'Primero busca la instalación.'
-                            : tanqueDelActa && !tanqueManual
-                              ? `Según el código de acta: ${tanqueDelActa.serie} · ${tanqueDelActa.capacidadGal} gal.`
-                              : usaSerieTanque
-                                ? 'Esta actividad se hace sobre un tanque.'
-                                : 'Opcional.'}
-                        </FormDescription>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-              ) : null}
+              <div className="grid items-start gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="baseId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <Radios
+                        leyenda="Base del servicio"
+                        name="baseId"
+                        valor={field.value}
+                        onCambiar={(valor) => {
+                          setBaseManual(true);
+                          field.onChange(valor);
+                        }}
+                        disabled={enviando || bases.isLoading}
+                        opciones={listaBases.map((base) => ({
+                          valor: String(base.id),
+                          etiqueta: base.nombre,
+                        }))}
+                      />
+                      <FormDescription aria-live="polite">
+                        {baseManual
+                          ? 'Elegida a mano.'
+                          : baseDelActa
+                            ? `Sugerida por el código de acta (${baseDelActa.codigo}). Confírmala.`
+                            : instalacion
+                              ? 'La de la instalación: el código de acta no indica otra. Confírmala.'
+                              : 'Se sugiere con el código de acta o la instalación.'}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="tanqueId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        Tanque
+                        {usaSerieTanque ? (
+                          <span className="font-normal text-muted-foreground"> (obligatorio)</span>
+                        ) : null}
+                      </FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={(valor) => {
+                          setTanqueManual(true);
+                          field.onChange(valor);
+                          field.onBlur();
+                        }}
+                        disabled={enviando || instalacion === null}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="Elige el tanque" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value={SIN}>Sin tanque</SelectItem>
+                          {tanquesActivos.map((t) => (
+                            <SelectItem key={t.id} value={String(t.id)}>
+                              {t.serie} · {t.capacidadGal} gal
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormDescription aria-live="polite">
+                        {instalacion === null
+                          ? 'Primero busca la instalación.'
+                          : tanqueDelActa && !tanqueManual
+                            ? `Según el código de acta: ${tanqueDelActa.serie} · ${tanqueDelActa.capacidadGal} gal.`
+                            : usaSerieTanque
+                              ? 'Esta actividad se hace sobre un tanque.'
+                              : 'Opcional.'}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
             </Grupo>
 
             <Grupo titulo="Plazos y condición">
-              <div className="grid gap-4 sm:grid-cols-3">
-                {creando ? (
-                  <FormField
-                    control={form.control}
-                    name="fechaAsignacion"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Fecha de asignación</FormLabel>
-                        <FormControl>
-                          <Input type="date" required disabled={enviando} {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                ) : null}
+              <div className="grid items-start gap-4 sm:grid-cols-3">
+                <FormField
+                  control={form.control}
+                  name="fechaAsignacion"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Fecha de asignación</FormLabel>
+                      <FormControl>
+                        <Input type="date" required disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
                 <FormField
                   control={form.control}
                   name="fechaLimite"

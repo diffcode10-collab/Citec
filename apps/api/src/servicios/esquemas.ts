@@ -73,6 +73,12 @@ export const crearServicio = z.object({
 export type CrearServicio = z.infer<typeof crearServicio>;
 
 export const editarServicio = z.object({
+  /** REQ-071: el vínculo del servicio también se corrige al editar (queda en el historial). */
+  instalacionId: id.optional(),
+  baseId: id.optional(),
+  actividadId: id.optional(),
+  tanqueId: id.nullish(),
+  fechaAsignacion: fecha.optional(),
   /**
    * Completa la fecha límite que faltaba o la cambia (queda en el historial). Una fecha límite
    * registrada no se puede dejar vacía.
