@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 16/12/2026. `test` tiene el código del 01/12/2026; `dev` suma REQ-061 (16/12/2026). Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 16/12/2026. Las ramas `dev` y `test` están iguales; REQ-061 pasó a `test` el 16/12/2026. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -8,15 +8,15 @@ Corte del 16/12/2026. `test` tiene el código del 01/12/2026; `dev` suma REQ-061
 |---|---|---|
 | Backlog inicial | REQ-001 a 041 | 41 implementados |
 | Ajustes de la reunión del 28/11 | REQ-042 a 060 | 18 implementados y 1 parcial (REQ-048) |
-| Levantamiento de actividades 2026 | REQ-061 | Implementado en `dev` |
+| Levantamiento de actividades 2026 | REQ-061 | Implementado |
 | **Total** | **61** | **60 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Al día. Tiene REQ-061, que aún no pasa a `test` |
-| Pruebas | `test` | Desplegado en el VPS el 01/12/2026 con REQ-001 a 060 y todas las migraciones. Tiene datos ficticios de demostración y, desde el 16/12, las partidas, tarifas, perfiles y ayuda memoria del levantamiento de actividades 2026 (provisional, ver `docs/09` P15) |
+| Desarrollo | `dev` | Al día. No hay PR abiertos ni ramas pendientes |
+| Pruebas | `test` | Desplegado en el VPS el 16/12/2026 con REQ-001 a 061 y todas las migraciones. El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
 - El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
@@ -95,7 +95,7 @@ La homologación, la programación por días y el armado de cuadrilla se formali
 
 | Requerimiento | Estado | Qué se hizo |
 |---|---|---|
-| REQ-061 Importar la ayuda memoria desde Excel | Implementado en `dev` | Maestros → Actividades y partidas → «Importar ayuda memoria». Plantilla con actividad, partida, capacidad mín. y máx., cantidad sugerida, por tanque, obligatoria, activo y motivo. Primero simula y muestra los errores por fila; luego carga todo en una transacción con bitácora. Un vínculo por actividad y partida: si existe se actualiza; con Activo = No se inactiva con motivo |
+| REQ-061 Importar la ayuda memoria desde Excel | Implementado | Maestros → Actividades y partidas → «Importar ayuda memoria». Plantilla con actividad, partida, capacidad mín. y máx., cantidad sugerida, por tanque, obligatoria, activo y motivo. Primero simula y muestra los errores por fila; luego carga todo en una transacción con bitácora. Un vínculo por actividad y partida: si existe se actualiza; con Activo = No se inactiva con motivo |
 
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
@@ -121,7 +121,7 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 
 - **Dominios definitivos**: hoy se usan los temporales `*.sslip.io`.
 - **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
-- **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona) y se cargó en `test` con criterios provisionales: 153 partidas con tarifa, 4 perfiles de mano de obra y 184 vínculos de ayuda memoria. Las consultas para regularizarlo (L1 a L24) están en `docs/09`, P15.
+- **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona) y se cargó en `test`. El 17/12 CITEC respondió las consultas L1 a L24 y se aplicaron: 101 partidas con tarifa, 52 materiales como suministro, 5 perfiles de mano de obra y 131 vínculos de ayuda memoria. Quedan pendientes L9, L11, L14 y L15 (`docs/09`, P15).
 - **Respaldo fuera del VPS**: copia de los respaldos a una cuenta de CITEC.
 - **Manual de usuario**: congelado por indicación del usuario; no cubre REQ-042 a 060 y su sección de limitaciones describe defectos que ya se corrigieron.
 
