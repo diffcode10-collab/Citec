@@ -1069,6 +1069,22 @@
       ]
     },
     {
+      "codigo": "REQ-071",
+      "nombre": "Formularios de costos y de servicio: alineación, búsqueda y selección múltiple",
+      "descripcion": "Observaciones del cliente en pruebas. (1) Los campos de los formularios se desalinean cuando uno lleva texto de ayuda. (2) Al agregar suministros, mano de obra y actividades secundarias, el listado desborda el formulario: debe ser un selector con búsqueda que filtra al escribir y permite elegir varios para agregarlos de una vez. (3) Al editar un servicio se pueden corregir la instalación, la base, la actividad, el tanque y la fecha de asignación (queda en el historial). Fuera de contrato: se presenta en la adenda (docs/16).",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Servicios",
+      "criterios_aceptacion": [
+        "Fecha límite y Condición horaria, y los campos de costo y precio de todas las secciones de la prevalorización, quedan alineados aunque uno tenga texto de ayuda",
+        "El selector de materiales, perfiles de mano de obra y partidas queda dentro del formulario, sin desbordarlo",
+        "Escribir en el selector filtra la lista por código y descripción",
+        "Se pueden marcar varios elementos y se agrega una línea por cada uno con su precio vigente",
+        "Al editar un servicio se pueden cambiar instalación, base, actividad, tanque y fecha de asignación, y el cambio queda en el historial",
+        "Un tanque que no pertenece a la instalación se rechaza"
+      ]
+    },
+    {
       "codigo": "REQ-072",
       "nombre": "Homologación: estado propio por requisito y estado calculado",
       "descripcion": "Ajuste de REQ-056 pedido por Gerencia el 17/12/2026. Hoy un requisito solo está subsanado o por subsanar y el estado de la homologación es independiente de sus requisitos. Cada requisito pasa a tener su propio estado (Elaborado, Pendiente de homologación, Observado, Levantamiento de observaciones, Concluido) y el estado de la homologación se calcula con ellos; también se puede cambiar a mano con las mismas reglas.",
