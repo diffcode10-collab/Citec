@@ -1098,6 +1098,10 @@ model RequisitoHomologacion {
   observacion     String?   @db.VarChar(1000)
   /// Archivo de sustento (módulo de archivos del servicio).
   sustentoId      Int?      @unique
+  /// Estado propio del requisito (REQ-072): el mismo flujo que la homologación. El de la
+  /// homologación se calcula con los de sus requisitos.
+  estado          EstadoHomologacion @default(ELABORADO)
+  /// `subsanado` es «estado = CONCLUIDO»; se mantiene junto con el estado.
   subsanado       Boolean   @default(false)
   subsanadoEn     DateTime?
   subsanadoPorId  Int?

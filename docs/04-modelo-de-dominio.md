@@ -34,7 +34,7 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  ├─ datos de Solgas (REQ-050): servicio de Solgas, clasificación (AFI/GASTO), alcance, lote que lo creó; marca «por revisar» si un lote posterior cambió esos datos
  ├─ actividad, escenario, condición horaria (normal / nocturno / domingo-feriado)
  ├─ ingeniero Solgas, requiere homologación sí/no + estado de homologación (REQ-056: Elaborado → Pendiente → Observado → Levantamiento → Concluido)
- ├─ RequisitoHomologacion (descripción, observación, sustento = Archivo, subsanado por/en, anulación con motivo) — REQ-056
+ ├─ RequisitoHomologacion (descripción, observación, estado propio, sustento = Archivo, concluido por/en, anulación con motivo) — REQ-056, REQ-072
  ├─ Plan de días (REQ-057): inicio y fin tentativos, cantidad de días, último día
  │     └─ ServicioDia (n.°, fecha, hora inicio/fin, horas estimadas, estado PROGRAMADO / EN_CURSO / EJECUTADO / REPROGRAMADO / ANULADO,
  │                     inicio y fin reales, horas ejecutadas, lo realizado, cerrado por, reprogramado de → día anterior,
