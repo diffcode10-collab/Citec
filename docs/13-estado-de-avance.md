@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 16/12/2026. Las ramas `dev` y `test` están iguales; el último cambio de código entró el 01/12/2026. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 16/12/2026. `test` tiene el código del 01/12/2026; `dev` suma REQ-061 (16/12/2026). Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -8,14 +8,15 @@ Corte del 16/12/2026. Las ramas `dev` y `test` están iguales; el último cambio
 |---|---|---|
 | Backlog inicial | REQ-001 a 041 | 41 implementados |
 | Ajustes de la reunión del 28/11 | REQ-042 a 060 | 18 implementados y 1 parcial (REQ-048) |
-| **Total** | **60** | **59 implementados y 1 parcial** |
+| Levantamiento de actividades 2026 | REQ-061 | Implementado en `dev` |
+| **Total** | **61** | **60 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Al día. No hay PR abiertos ni ramas pendientes |
-| Pruebas | `test` | Desplegado en el VPS el 01/12/2026 con los 60 requerimientos y todas las migraciones. Tiene datos ficticios de demostración |
+| Desarrollo | `dev` | Al día. Tiene REQ-061, que aún no pasa a `test` |
+| Pruebas | `test` | Desplegado en el VPS el 01/12/2026 con REQ-001 a 060 y todas las migraciones. Tiene datos ficticios de demostración y, desde el 16/12, las partidas, tarifas, perfiles y ayuda memoria del levantamiento de actividades 2026 (provisional, ver `docs/09` P15) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
 - El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
@@ -28,7 +29,7 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Comando | Resultado |
 |---|---|
 | `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
-| `pnpm test` | **467 pruebas** · `@citec/api` 175 · `@citec/web` 179 · `@citec/shared` 113 |
+| `pnpm test` | **474 pruebas** · `@citec/api` 180 · `@citec/web` 181 · `@citec/shared` 113 |
 
 > Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
 
@@ -90,6 +91,12 @@ Observaciones de Gerencia en la primera presentación y requerimientos que la je
 
 La homologación, la programación por días y el armado de cuadrilla se formalizaron como **cambio de alcance**.
 
+## Levantamiento de actividades 2026 (REQ-061)
+
+| Requerimiento | Estado | Qué se hizo |
+|---|---|---|
+| REQ-061 Importar la ayuda memoria desde Excel | Implementado en `dev` | Maestros → Actividades y partidas → «Importar ayuda memoria». Plantilla con actividad, partida, capacidad mín. y máx., cantidad sugerida, por tanque, obligatoria, activo y motivo. Primero simula y muestra los errores por fila; luego carga todo en una transacción con bitácora. Un vínculo por actividad y partida: si existe se actualiza; con Activo = No se inactiva con motivo |
+
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
 Al tomar las capturas del manual se recorrió la app con datos ficticios y se corrigió:
@@ -144,6 +151,6 @@ Ajustes del 28/11:
 - Las pantallas nuevas (Operaciones, importación, homologación, programación por días, registro diario) no pasaron todavía por la revisión de diseño (`impeccable`: `audit` y `polish`) prevista antes de producción.
 - La API de perfiles de mano de obra vive en el módulo de valorización (`src/valorizacion/perfiles.ts`); encajaría mejor en el tarifario.
 - El costo de un perfil de mano de obra no tiene historial de vigencias (lo ya valorizado conserva su costo porque la línea lo congela).
-- La ayuda memoria solo se arma vínculo por vínculo en Maestros: la importación desde Excel es REQ-061 (en desarrollo).
+- En la importación de partidas, el mensaje de error de rango de capacidad sale vacío (`refine` de Zod 4 descarta el `message` del objeto). Se corrigió en actividades (REQ-061); falta en `tarifario.service.ts`.
 - Los REQ-001 a 041 entraron a `dev` sin una rama por requerimiento (los commits llevan su código `REQ-…`). Desde REQ-042 cada requerimiento tiene su rama y su PR.
 - El paquete JS de la web no está dividido por ruta todavía.
