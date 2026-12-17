@@ -144,8 +144,13 @@ export class NotificacionesService {
   /**
    * Guarda la notificación y luego intenta enviarla. Devuelve `null` si su clave ya existía
    * (no se repite). Sin destinatarios o sin SMTP queda OMITIDA; si el envío falla, ERROR.
+   * Con `enSegundoPlano`, el envío no se espera: quien llama responde sin depender del SMTP
+   * (la notificación ya quedó guardada y un error se reintenta como cualquier otro).
    */
-  async notificar(nueva: NuevaNotificacion): Promise<Notificacion | null> {
+  async notificar(
+    nueva: NuevaNotificacion,
+    { enSegundoPlano = false }: { enSegundoPlano?: boolean } = {},
+  ): Promise<Notificacion | null> {
     const existe = await this.prisma.notificacion.findUnique({
       where: { clave: nueva.clave },
       select: { id: true },
@@ -171,6 +176,14 @@ export class NotificacionesService {
         return null;
       }
       throw error;
+    }
+    if (enSegundoPlano) {
+      void this.intentarEnvio(creada).catch((error: unknown) =>
+        this.logger.error(
+          `No se pudo enviar la notificación ${creada.clave}: ${mensajeError(error)}`,
+        ),
+      );
+      return creada;
     }
     return this.intentarEnvio(creada);
   }
@@ -550,34 +563,38 @@ export class NotificacionesService {
       nivel === 'GERENCIA'
         ? 'Corresponde escalarlo a Gerencia.'
         : 'Coordinación debe escalarlo al supervisor de Solgas.';
-    return this.notificar({
-      clave: `ESCALAMIENTO:${servicio.id}:${nivel}`,
-      tipo: TIPOS_NOTIFICACION.ESCALAMIENTO,
-      asunto: `${TEXTO_ESCALAMIENTO[nivel]}: acta ${servicio.codigoActa} (${servicio.reprogramaciones} reprogramaciones)`,
-      parrafos: [
-        `El servicio lleva ${servicio.reprogramaciones} reprogramaciones. ${quien}`,
-        lineasServicio(servicio),
-        [
-          `Último motivo: ${ultima?.motivo?.nombre ?? 'sin motivo'}`,
-          accion
-            ? `Categoría: ${NOMBRE_CATEGORIA_MOTIVO[accion.categoria]} · responsable: ${accion.responsable}`
-            : null,
-          accion ? `Acción sugerida: ${accion.accionSugerida}` : null,
-          typeof despues.accionTomada === 'string'
-            ? `Acción tomada o compromiso: ${despues.accionTomada}`
-            : null,
-          typeof despues.fechaProgramada === 'string'
-            ? `Nueva fecha programada: ${formatoDia(new Date(`${despues.fechaProgramada}T00:00:00Z`))}`
-            : null,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-        'Revisa el servicio en el Plan de acción de la programación.',
-      ],
-      destinatarios: await this.destinatarios(servicio.baseId, gerencia),
-      entidad: 'Servicio',
-      entidadId: servicio.id,
-    });
+    return this.notificar(
+      {
+        clave: `ESCALAMIENTO:${servicio.id}:${nivel}`,
+        tipo: TIPOS_NOTIFICACION.ESCALAMIENTO,
+        asunto: `${TEXTO_ESCALAMIENTO[nivel]}: acta ${servicio.codigoActa} (${servicio.reprogramaciones} reprogramaciones)`,
+        parrafos: [
+          `El servicio lleva ${servicio.reprogramaciones} reprogramaciones. ${quien}`,
+          lineasServicio(servicio),
+          [
+            `Último motivo: ${ultima?.motivo?.nombre ?? 'sin motivo'}`,
+            accion
+              ? `Categoría: ${NOMBRE_CATEGORIA_MOTIVO[accion.categoria]} · responsable: ${accion.responsable}`
+              : null,
+            accion ? `Acción sugerida: ${accion.accionSugerida}` : null,
+            typeof despues.accionTomada === 'string'
+              ? `Acción tomada o compromiso: ${despues.accionTomada}`
+              : null,
+            typeof despues.fechaProgramada === 'string'
+              ? `Nueva fecha programada: ${formatoDia(new Date(`${despues.fechaProgramada}T00:00:00Z`))}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          'Revisa el servicio en el Plan de acción de la programación.',
+        ],
+        destinatarios: await this.destinatarios(servicio.baseId, gerencia),
+        entidad: 'Servicio',
+        entidadId: servicio.id,
+      },
+      // La reprogramación ya se guardó: el usuario no espera al servidor de correo.
+      { enSegundoPlano: true },
+    );
   }
 
   // ───────────────────────────── Consulta y prueba ─────────────────────────────
