@@ -195,7 +195,24 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     'LISTA_NUMEROS',
     '14,7,3,1',
   ],
-  ['CAPACIDAD_CUADRILLA_DIA', 'programacion', 'Servicios por cuadrilla por día', 'NUMERO', '2'],
+  [
+    'CAPACIDAD_CUADRILLA_DIA',
+    'programacion',
+    'Servicios por cuadrilla por día',
+    'NUMERO',
+    '2',
+    'Capacidad diaria de una cuadrilla que no tiene la suya. Superarla se avisa, no se bloquea',
+  ],
+  // REQ-065: capacidad semanal de las cuadrillas. La migración 20261217120000_capacidad_cuadrillas
+  // lo crea en las bases ya desplegadas.
+  [
+    'DIAS_LABORABLES_SEMANA',
+    'programacion',
+    'Días laborables por semana',
+    'NUMERO',
+    '6',
+    'Días de trabajo de la semana desde el lunes (6 = lunes a sábado). Con ellos se calcula la capacidad semanal de cada cuadrilla',
+  ],
   // REQ-064: escalamiento de las reprogramaciones. La migración 20261217110000_plan_de_accion
   // los crea en las bases ya desplegadas.
   [

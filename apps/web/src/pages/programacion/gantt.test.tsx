@@ -107,16 +107,75 @@ const TRES_BASES = [
   { id: 3, codigo: 'CTS', nombre: 'Sur' },
 ];
 
+/** Días de la semana de hoy, de lunes a domingo. */
+function diasDeLaSemana(): string[] {
+  const lunes = Date.parse(`${lunesDeHoy()}T00:00:00Z`);
+  return Array.from({ length: 7 }, (_, i) =>
+    new Date(lunes + i * 86_400_000).toISOString().slice(0, 10),
+  );
+}
+
+/**
+ * REQ-065: capacidad de la semana (como la arma la API) con `serviciosLunes` servicios de la
+ * cuadrilla CTL-01 el lunes, capacidad general 2 y 6 días laborables.
+ */
+function capacidadSemanal(serviciosLunes = 0, porAsignar: unknown[] = []) {
+  const dias = diasDeLaSemana();
+  const porDia = dias.map((fecha, indice) => {
+    const servicios = indice === 0 ? serviciosLunes : 0;
+    const laborable = indice < 6;
+    const nivel = !laborable
+      ? 'NO_LABORABLE'
+      : servicios > 2
+        ? 'SOBRECARGA'
+        : servicios === 2
+          ? 'LLENO'
+          : 'LIBRE';
+    return { fecha, servicios, capacidad: laborable ? 2 : 0, laborable, nivel };
+  });
+  const utilizacion = Math.round((serviciosLunes / 12) * 1000) / 10;
+  return {
+    semana: { desde: dias[0], hasta: dias[6], dias },
+    capacidadPorDefecto: 2,
+    diasLaborables: 6,
+    cuadrillas: [
+      {
+        id: 20,
+        codigo: 'CTL-01',
+        nombre: 'Alfa',
+        capacidadDia: null,
+        activo: true,
+        capacidad: 2,
+        porDia,
+        total: serviciosLunes,
+        capacidadSemana: 12,
+        utilizacion,
+        sobrecarga: serviciosLunes > 2,
+      },
+    ],
+    totales: {
+      total: serviciosLunes,
+      capacidadSemana: 12,
+      utilizacion,
+      cuadrillasConSobrecarga: serviciosLunes > 2 ? 1 : 0,
+      porAsignar: porAsignar.length,
+    },
+    porAsignar,
+  };
+}
+
 function abrir(
   usuario: typeof USUARIO_DE_PRUEBA | Record<string, unknown> = USUARIO_DE_PRUEBA,
   agenda: unknown[] = AGENDA,
   bases: unknown[] = BASES,
+  capacidad: { status: number; cuerpo: unknown } = { status: 200, cuerpo: capacidadSemanal() },
 ) {
   const fetchSimulado = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /bases': { status: 200, cuerpo: bases },
     'GET /cuadrillas': { status: 200, cuerpo: CUADRILLAS },
     'GET /programacion': { status: 200, cuerpo: agenda },
+    'GET /programacion/capacidad': capacidad,
     'GET /programacion/formatos/semanal.pdf': { status: 200, cuerpo: 'pdf' },
   });
   const router = crearRouter({
@@ -335,5 +394,87 @@ describe('Gantt de programación', () => {
     );
     expect(new Headers(llamada?.[1]?.headers).get('Authorization')).toBe('Bearer token');
     expect(crearUrl).toHaveBeenCalledTimes(1);
+  });
+  it('REQ-065: muestra los servicios por día frente a la capacidad y resalta la sobrecarga', async () => {
+    const fetchSimulado = abrir(USUARIO_DE_PRUEBA, AGENDA, BASES, {
+      status: 200,
+      cuerpo: capacidadSemanal(3),
+    });
+
+    expect(await screen.findByText(/Uso de la capacidad en la semana/)).toHaveTextContent(
+      'Uso de la capacidad en la semana: 3 de 12 servicios-día (25 %)',
+    );
+    expect(screen.getByText('1 cuadrilla con sobrecarga')).toBeInTheDocument();
+    expect(screen.getByText(/Capacidad general:/)).toHaveTextContent(
+      'Capacidad general: 2 servicios por cuadrilla por día, 6 días laborables',
+    );
+
+    // El lunes pasa la capacidad: se marca con ícono y texto, no solo con color.
+    const lunes = screen.getByTitle(/3 servicio\(s\) de una capacidad de 2, sobrecarga$/);
+    expect(lunes).toHaveTextContent('3/2');
+    expect(lunes).toHaveClass('text-advertencia');
+    // Los demás días laborables, libres; el domingo sin servicios no muestra nada.
+    expect(screen.getAllByTitle(/: 0 servicio\(s\) de una capacidad de 2$/)).toHaveLength(5);
+    expect(screen.queryByText(/no laborable/)).not.toBeInTheDocument();
+
+    // Total y % de la semana bajo el nombre de la cuadrilla.
+    const fila = screen.getByRole('rowheader', { name: /CTL-01/ });
+    expect(fila).toHaveTextContent('Semana 3/12');
+    expect(fila).toHaveTextContent('25 %');
+    expect(fila).toHaveTextContent('capacidad de 2 por día (general); con sobrecarga');
+
+    const llamada = fetchSimulado.mock.calls.find(([url]) =>
+      String(url).includes('/programacion/capacidad'),
+    );
+    expect(String(llamada?.[0])).toBe(
+      `/api/programacion/capacidad?baseId=2&semana=${lunesDeHoy()}`,
+    );
+  });
+
+  it('REQ-065: lista aparte los servicios programados sin cuadrilla («por asignar»)', async () => {
+    const lunes = lunesDeHoy();
+    abrir(USUARIO_DE_PRUEBA, AGENDA, BASES, {
+      status: 200,
+      cuerpo: capacidadSemanal(1, [
+        {
+          id: 12,
+          codigoActa: 'ACTA-CTL-99999999',
+          estado: 'PROGRAMADO',
+          prioridad: null,
+          fechaLimite: '2099-12-31T00:00:00.000Z',
+          fechaProgramada: `${lunes}T00:00:00.000Z`,
+          instalacion: { id: 5, numero: '000999', razonSocial: 'Cliente Sin Cuadrilla S.A.' },
+          actividad: { codigo: 'MANT', nombre: 'Mantenimiento' },
+          fechas: [lunes],
+        },
+      ]),
+    });
+
+    const seccion = await screen.findByRole('region', { name: 'Por asignar (1)' });
+    const enlace = within(seccion).getByRole('link', { name: 'ACTA-CTL-99999999' });
+    expect(enlace).toHaveAttribute('href', '/servicios/12');
+    expect(within(seccion).getByText('Cliente Sin Cuadrilla S.A.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Por asignar (1)' })).toBeInTheDocument();
+    // Sin sobrecarga no hay aviso.
+    expect(screen.queryByText(/con sobrecarga/)).not.toBeInTheDocument();
+  });
+
+  it('REQ-065: sin servicios por asignar lo dice', async () => {
+    abrir();
+    expect(
+      await screen.findByText('No hay servicios por asignar en la semana.'),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-065: si la capacidad no carga, el Gantt se muestra igual', async () => {
+    abrir(USUARIO_DE_PRUEBA, AGENDA, BASES, {
+      status: 500,
+      cuerpo: { statusCode: 500, message: 'Error de prueba' },
+    });
+    expect(await screen.findByText('000777')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/No se pudo cargar la capacidad de las cuadrillas/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Por asignar/ })).not.toBeInTheDocument();
   });
 });

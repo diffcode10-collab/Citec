@@ -179,6 +179,12 @@ Con la valorización FINAL el servicio se liquida con Solgas: se le envía el ac
 
 - **Bolsa de servicios:** una fila por servicio (instalación + actividad). Hoy hay 511: Norte 275, Sur 140 y Lima 96.
 - **Capacidad:** 2 servicios por día por cuadrilla, 6 días por semana (parámetro).
+- **Capacidad de las cuadrillas (REQ-065, fuera del contrato):**
+  - Cada cuadrilla puede tener su **capacidad en servicios por día** (1 a 20, en Maestros → Cuadrillas, con bitácora); sin ella usa el parámetro «Servicios por cuadrilla por día» (`CAPACIDAD_CUADRILLA_DIA`, 2). Los **días laborables por semana** son otro parámetro (`DIAS_LABORABLES_SEMANA`, 6: de lunes a sábado; con 5, de lunes a viernes).
+  - Un servicio **cuenta en cada día** que tiene programado, en curso o ejecutado (no los reprogramados ni anulados, ni los servicios anulados o cancelados).
+  - Al programar, agregar o reprogramar un día en que la cuadrilla **ya llegó a su capacidad**, se **avisa y no se bloquea** (la advertencia queda en la respuesta y en el historial).
+  - La **programación semanal** (Gantt) muestra por cuadrilla y día los servicios frente a la capacidad («2/2»), el **total de la semana** frente a la capacidad semanal (capacidad diaria × días laborables) y el **% de uso**, y resalta la **sobrecarga** (un día por encima de la capacidad, o la semana por encima de la capacidad semanal). Un día no laborable no suma capacidad: sus servicios se cuentan y se muestran aparte.
+  - Los servicios abiertos con fecha programada (o un día por trabajar) en la semana y **sin cuadrilla** se listan aparte como **«por asignar»**; no cuentan en la capacidad de ninguna cuadrilla.
 - **Horario contractual:** lunes a sábado de 7:00 a 18:00. Fuera de ese horario se marca como «coordinado con Solgas».
 - **Cuadrilla:** pertenece a una base y tiene un líder. Un servicio con fecha y sin cuadrilla queda «por asignar».
 - **Semáforo:** vencido / programación vencida / vence en ≤ 7 días / vence en ≤ 30 días / sin fecha límite.

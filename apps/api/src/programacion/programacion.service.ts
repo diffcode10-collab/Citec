@@ -160,6 +160,20 @@ export class ProgramacionService {
     private readonly notificaciones: NotificacionesService,
   ) {}
 
+  /**
+   * Capacidad diaria de la cuadrilla (REQ-065): la suya o, si no la tiene, el parámetro
+   * «Servicios por cuadrilla por día». Superarla se avisa, no se bloquea.
+   */
+  private async capacidadDe(tx: Tx, cuadrillaId: number): Promise<Prisma.Decimal> {
+    const cuadrilla = await tx.cuadrilla.findUnique({
+      where: { id: cuadrillaId },
+      select: { capacidadDia: true },
+    });
+    return cuadrilla?.capacidadDia != null
+      ? new Prisma.Decimal(cuadrilla.capacidadDia)
+      : this.parametros.numero('CAPACIDAD_CUADRILLA_DIA', tx);
+  }
+
   /** Umbrales de escalamiento de las reprogramaciones (parámetros, REQ-064). */
   async umbralesEscalamiento(tx?: Tx): Promise<UmbralesEscalamiento> {
     const [supervisor, gerencia] = await Promise.all([
@@ -247,7 +261,7 @@ export class ProgramacionService {
           cuadrillaId: datos.cuadrillaId,
           servicioId,
           fechas: dias.map((d) => aFechaDia(d.fecha)),
-          capacidad: await this.parametros.numero('CAPACIDAD_CUADRILLA_DIA', tx),
+          capacidad: await this.capacidadDe(tx, datos.cuadrillaId),
         })),
       );
 
@@ -450,7 +464,7 @@ export class ProgramacionService {
           cuadrillaId: servicio.cuadrillaId,
           servicioId,
           fechas: [aFechaDia(datos.fecha)],
-          capacidad: await this.parametros.numero('CAPACIDAD_CUADRILLA_DIA', tx),
+          capacidad: await this.capacidadDe(tx, servicio.cuadrillaId),
         })),
       );
       // REQ-059: sin personal indicado, el del último día del plan (o la plantilla).
@@ -609,7 +623,7 @@ export class ProgramacionService {
           cuadrillaId: servicio.cuadrillaId,
           servicioId,
           fechas: [aFechaDia(datos.fecha)],
-          capacidad: await this.parametros.numero('CAPACIDAD_CUADRILLA_DIA', tx),
+          capacidad: await this.capacidadDe(tx, servicio.cuadrillaId),
         })),
       );
     }
