@@ -6,6 +6,7 @@ import {
   redirect,
   type RouterHistory,
 } from '@tanstack/react-router';
+import { esEstadoLiquidacion, type EstadoLiquidacion } from '@citec/shared';
 import type { ReactNode } from 'react';
 import { AppShell } from '@/layouts/app-shell';
 import { useAuth } from '@/lib/auth';
@@ -153,6 +154,26 @@ const rutaFichaServicio = createRoute({
 });
 
 /**
+ * Bolsa de servicios. `?liquidacion=POR_ENVIAR` (u otro estado de liquidación) la abre ya
+ * filtrada: así enlaza el panel de inicio con las actas por enviar (REQ-068).
+ */
+const rutaBolsa = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/servicios',
+  // El router mezcla la búsqueda cruda con la validada: un valor desconocido se pisa con
+  // `undefined` en vez de omitirse.
+  validateSearch: (busqueda: Record<string, unknown>): { liquidacion?: EstadoLiquidacion } => ({
+    liquidacion: esEstadoLiquidacion(busqueda.liquidacion) ? busqueda.liquidacion : undefined,
+  }),
+  component: function RutaBolsa() {
+    const { usuario } = useAuth();
+    const { liquidacion } = rutaBolsa.useSearch();
+    if (usuario && !rolPuedeVer(usuario.rol, '/servicios')) return <AccesoRestringido />;
+    return <PaginaBolsa liquidacionInicial={liquidacion} />;
+  },
+});
+
+/**
  * Inicio. El SOMA no ve el tablero (montos): su inicio es el módulo de Homologación (REQ-056).
  */
 const rutaInicio = createRoute({
@@ -182,7 +203,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
   rutaApp.addChildren([
     rutaInicio,
     rutaCuenta,
-    pantalla('/servicios', PaginaBolsa),
+    rutaBolsa,
     pantalla('/homologacion', PaginaHomologacion),
     rutaDetalleHomologacion,
     pantalla('/operaciones', PaginaAltaGuiada),

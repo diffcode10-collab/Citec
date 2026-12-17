@@ -801,6 +801,8 @@ model Servicio {
   diferencias            Diferencia[]
   requisitosHomologacion RequisitoHomologacion[]
   dias                   ServicioDia[]
+  /// Datos de cobro de Solgas y envío del acta de liquidación (REQ-068).
+  controlSolgas          ControlSolgas?
 
   @@index([instalacionId])
   @@index([instalacionId, actividadId])
@@ -1126,6 +1128,28 @@ model Diferencia {
 
   @@unique([servicioId, tipo])
   @@map("diferencia")
+}
+
+/// Control Solgas del servicio valorizado (REQ-068, fuera del contrato: adenda de la Fase 4):
+/// envío del acta de liquidación y datos de cobro de Solgas. Uno por servicio; se crea al
+/// registrar el primer dato. Cada cambio queda en la bitácora (entidad Servicio, CONTROL_SOLGAS).
+model ControlSolgas {
+  id             Int       @id @default(autoincrement())
+  servicioId     Int       @unique
+  /// Día en que se envió el acta de liquidación o el informe a Solgas.
+  fechaEnvio     DateTime? @db.Date
+  numeroAfiGasto String?   @db.VarChar(40)
+  tipoTrabajo    String?   @db.VarChar(120)
+  solped         String?   @db.VarChar(40)
+  ordenCompra    String?   @db.VarChar(40)
+  /// Hoja de entrada de servicio emitida por Solgas.
+  hes            String?   @db.VarChar(40)
+  creadoEn       DateTime  @default(now())
+  actualizadoEn  DateTime  @updatedAt
+
+  servicio Servicio @relation(fields: [servicioId], references: [id])
+
+  @@map("control_solgas")
 }
 
 model Archivo {

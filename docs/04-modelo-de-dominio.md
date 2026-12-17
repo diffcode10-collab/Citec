@@ -53,7 +53,7 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  ├─ Otro (tipo, costo est./real, margen, precio, cobrable, aprobación Solgas, cotizaciones ≥2, requisitos especiales)
  ├─ Montos (preliminar, final, presentado, aprobado) + Diferencia (Δ1, Δ2, Δ3, motivo, comentario)
  ├─ Documento/Adjunto (16 tipos de sustento)
- └─ ControlSolgas (AFI, tipo de trabajo, Solped, OC, HES)          ← Fase 4
+ └─ ControlSolgas (fecha de envío del acta, AFI o gasto, tipo de trabajo, Solped, OC, HES; 1 por servicio)  ← Fase 4, adelantado en REQ-068 (adenda)
 
 Programación (Fase 2, ahora priorizada)
  ├─ ProgramacionSemanal (FO-OP-07) / ProgramacionDiaria (FO-OP-08)

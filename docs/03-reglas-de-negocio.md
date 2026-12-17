@@ -102,7 +102,7 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
   - B.5 otros adicionales
 - **Totales:** total en USD sin IGV, IGV y total con IGV.
 - **Documentos de sustento** (16 tipos marcables): O/S de Solgas, presupuesto, informe técnico, memoria fotográfica, acta de entrega operativa, acta de hermeticidad, guía de remisión, pantalla Osinergmin, etc.
-- **Control Solgas:** N.° AFI / gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES).
+- **Control Solgas:** N.° AFI / gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES). Implementado en REQ-068 (sección 4.2).
 
 ### 4.1 Registro diario que alimenta la valorización (REQ-058)
 
@@ -140,6 +140,32 @@ Ejemplo de dos días (valores ficticios; factor 1.3, tipo de cambio 3.8). PRELIM
 | 2 | Grúa S/ 900, no cobrable | B.4 «Día 2 (21/11): Grúa…» | solo costo |
 
 Al cerrar el día 1 se abre la versión 2 con las tres primeras líneas, y el técnico y la movilización estimados pasan a no realizados; al cerrar el día 2 la grúa entra en la misma versión 2 y empieza el reloj de 12 h.
+
+### 4.2 Acta de liquidación y control Solgas (REQ-068)
+
+Con la valorización FINAL el servicio se liquida con Solgas: se le envía el acta (o el informe) y Solgas emite la orden de compra y la hoja de entrada (HES).
+
+- **Datos de Solgas por servicio:** fecha de envío del acta o informe, N.° de AFI o gasto, tipo de trabajo, Solped, orden de compra y HES. Todos son opcionales y se registran a medida que Solgas los emite.
+  - Solo con **valorización FINAL** (monto final registrado): antes no hay acta ni datos (409). Un servicio anulado no se edita.
+  - Los registran los roles de operación (Gerencia, Coordinación, supervisor y analista), los mismos que registran los montos presentado y aprobado. Administración los ve; el SOMA no (no ve montos).
+  - La fecha de envío no puede ser posterior a hoy. Los códigos: hasta 40 caracteres (tipo de trabajo, 120), sin saltos de línea; un texto vacío quita el dato.
+  - **Corregir o quitar un dato ya registrado pide motivo** (agregar uno nuevo, no). Cada cambio queda en la bitácora (acción «Datos de Solgas») con el antes, el después, el motivo y el usuario.
+- **Estado de liquidación** (la etapa más avanzada; los filtros no se superponen):
+
+  | Estado | Cuándo |
+  |---|---|
+  | Por enviar | Valorización FINAL, no cancelado y sin fecha de envío, orden de compra ni HES |
+  | Enviado | Con fecha de envío, sin orden de compra ni HES |
+  | Con orden de compra | Con orden de compra, sin HES |
+  | Con HES | Con HES |
+
+  La bolsa de servicios filtra por este estado. El panel de inicio muestra las **actas por enviar** y el **monto por liquidar** (suma del monto final de esas actas, USD sin IGV). Es un acumulado: respeta la base y el lote, pero no el mes; no cuenta anulados ni cancelados.
+- **Acta de liquidación (PDF):** se arma con la **última versión FINAL** (la que fijó el monto final), con los precios, el tipo de cambio y las líneas tal como quedaron congelados en ella.
+  - Cabecera: fecha de emisión (la de envío si está registrada; si no, hoy), base, N.° de instalación, cuadrilla, código de acta, fecha de ejecución, cliente a facturar (SOLGAS S.A.), cliente atendido, capacidad y serie de los tanques, dirección, distrito, actividad, INF/ACTA (los documentos adjuntos cuyo tipo empieza por «Informe» o «Acta») y zona de movilización.
+  - Cuerpo en USD, solo lo que se cobra (cobrable y no marcado como no realizado), en cinco grupos: servicios (partidas del contrato), materiales facturables (los de la prevalorización), materiales adicionales (agregados después), movilización (B.2) y adicionales (mano de obra, grúa, otros, partidas adicionales autorizadas y el recargo horario). La suma es el ingreso de la versión.
+  - Totales: total sin IGV en US$, tipo de cambio de la versión, total sin IGV en soles y el monto liquidado registrado (el presentado).
+  - Documentos de sustento: todos los tipos activos del catálogo, marcados los que tienen un archivo vigente adjunto.
+  - Firmas: CITEC (responsable, DNI y cargo en blanco, para llenar a mano: el sistema no imprime datos personales) y SOLGAS S.A. con la clasificación (AFI o gasto), el N.° de AFI o gasto, el tipo de trabajo, la Solped, la orden de compra y la HES.
 
 ## 5. Otros (no contractual)
 
