@@ -9,6 +9,7 @@ import {
   Query,
   StreamableFile,
 } from '@nestjs/common';
+import { ActividadesModule } from '../actividades/actividades.module.js';
 import { ArchivosModule } from '../archivos/archivos.module.js';
 import { TIPO_XLSX } from '../comun/excel.js';
 import {
@@ -197,6 +198,7 @@ export class RequerimientoMaterialesController {
 
 @Module({
   imports: [
+    ActividadesModule,
     ArchivosModule,
     TarifarioModule,
     TipoCambioModule,

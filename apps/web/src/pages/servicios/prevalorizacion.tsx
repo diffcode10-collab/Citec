@@ -60,6 +60,7 @@ import { cn } from '@/lib/utils';
 import {
   accionesValorizacion,
   claveSugerencias,
+  claveSugerenciasMateriales,
   claveValorizacion,
   DECIMAL_4,
   esCeroDecimal,
@@ -69,6 +70,7 @@ import {
   guardarVersionEnCache,
   refrescarValorizacion,
   useSugerencias,
+  useSugerenciasMateriales,
   useValorizacion,
   useVersionValorizacion,
   type ItemResolucion,
@@ -76,6 +78,7 @@ import {
   type Moneda,
   type ResumenVersion,
   type SeccionLinea,
+  type SugerenciaMaterial,
   type SugerenciaPartida,
   type VersionValorizacion,
 } from '@/lib/valorizacion';
@@ -1051,6 +1054,257 @@ function PanelSugerencias({
   );
 }
 
+// ───────────── Materiales del kit (REQ-063) ─────────────
+
+/**
+ * Propone en A. Suministros los materiales del kit de la actividad según los tanques del servicio
+ * (cantidad por tanque × tanques de cada rango). Igual que las partidas: cada material se acepta
+ * (con la cantidad corregida) o se descarta, y «Aplicar» vuelve líneas SUGERIDA los aceptados.
+ * Un material no facturable entra como costo de CITEC, sin ingreso. Sin precio vigente no se
+ * puede aceptar: se registra el precio en Materiales o se descarta.
+ */
+function PanelKit({
+  servicioId,
+  versionId,
+  actividadId,
+}: {
+  servicioId: number;
+  versionId: number;
+  actividadId: number;
+}) {
+  const queryClient = useQueryClient();
+  const consulta = useSugerenciasMateriales(servicioId, versionId, true);
+  // Kit de la actividad (activo, sin filtrar por capacidad): solo importa si está vacío.
+  const kit = useQuery({
+    queryKey: ['actividad', actividadId, 'kit-materiales', { activo: true }],
+    queryFn: () =>
+      api.get<unknown[]>(`/actividades/${actividadId}/kit-materiales`, {
+        query: { activo: true },
+      }),
+  });
+  const [generando, setGenerando] = useState(false);
+  const [aplicando, setAplicando] = useState(false);
+  const [generado, setGenerado] = useState(false);
+  const [decisiones, setDecisiones] = useState<Record<number, Decision>>({});
+  const [cantidades, setCantidades] = useState<Record<number, string>>({});
+  const [error, setError] = useState<string | undefined>();
+
+  const pendientes = (consulta.data ?? []).filter((s) => s.aceptada === null);
+  const sinKit = kit.data?.length === 0 && pendientes.length === 0;
+  const cantidadDe = (s: SugerenciaMaterial) => cantidades[s.id] ?? s.cantidadPropuesta;
+
+  function alternar(id: number, decision: Decision) {
+    setError(undefined);
+    setDecisiones((previas) => {
+      const nuevas = { ...previas };
+      if (nuevas[id] === decision) delete nuevas[id];
+      else nuevas[id] = decision;
+      return nuevas;
+    });
+  }
+
+  async function sugerir() {
+    setGenerando(true);
+    setError(undefined);
+    try {
+      const lista = await accionesValorizacion.generarSugerenciasMateriales(versionId);
+      queryClient.setQueryData(claveSugerenciasMateriales(servicioId, versionId), lista);
+      setGenerado(true);
+    } catch (fallo) {
+      toast.error(mensajeDeError(fallo));
+    } finally {
+      setGenerando(false);
+    }
+  }
+
+  async function aplicar() {
+    const items: ItemResolucion[] = [];
+    for (const sugerencia of pendientes) {
+      const decision = decisiones[sugerencia.id];
+      if (decision === 'aceptar') {
+        const cantidad = cantidadDe(sugerencia).trim();
+        if (!DECIMAL_4.test(cantidad) || esCeroDecimal(cantidad)) {
+          setError(
+            `Indica una cantidad mayor que cero (hasta 4 decimales) para ${sugerencia.material.codigo}.`,
+          );
+          return;
+        }
+        items.push({ sugerenciaId: sugerencia.id, aceptada: true, cantidad });
+      } else if (decision === 'descartar') {
+        items.push({ sugerenciaId: sugerencia.id, aceptada: false });
+      }
+    }
+    if (items.length === 0) {
+      setError('Acepta o descarta al menos un material antes de aplicar.');
+      return;
+    }
+    setAplicando(true);
+    setError(undefined);
+    try {
+      const resultado = await accionesValorizacion.resolverSugerenciasMateriales(versionId, items);
+      queryClient.setQueryData(
+        claveSugerenciasMateriales(servicioId, versionId),
+        resultado.sugerencias,
+      );
+      guardarVersionEnCache(queryClient, servicioId, resultado.version);
+      setDecisiones({});
+      setCantidades({});
+      const aceptadas = items.filter((item) => item.aceptada).length;
+      toast.success(aceptadas === 1 ? '1 material agregado' : `${aceptadas} materiales agregados`);
+      await refrescarValorizacion(queryClient, servicioId);
+    } catch (fallo) {
+      setError(mensajeDeError(fallo));
+    } finally {
+      setAplicando(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-md border border-dashed p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Materiales del kit</p>
+          <p className="text-xs text-muted-foreground">
+            Según la actividad y los tanques del servicio: cantidad por tanque × tanques. Lo que no
+            se factura a Solgas entra como costo de CITEC, sin precio de venta.
+          </p>
+        </div>
+        {sinKit ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={generando || aplicando || consulta.isLoading || kit.isLoading}
+            onClick={() => void sugerir()}
+          >
+            {generando ? (
+              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+            ) : (
+              <SparklesIcon aria-hidden="true" />
+            )}
+            Sugerir materiales
+          </Button>
+        )}
+      </div>
+
+      {sinKit ? (
+        <p
+          role="status"
+          className="flex gap-1.5 rounded-md bg-info-fondo px-3 py-2 text-sm text-info"
+        >
+          <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            Esta actividad no tiene kit de materiales: agrega los suministros con «Agregar línea».
+          </span>
+        </p>
+      ) : null}
+
+      {consulta.isError ? (
+        <p className="text-xs text-error">
+          No se pudieron cargar los materiales del kit: {mensajeDeError(consulta.error)}
+        </p>
+      ) : null}
+
+      {pendientes.length === 0 ? (
+        generado ? (
+          <p className="text-sm text-muted-foreground">
+            No hay materiales por sugerir: los del kit ya están en la versión o no aplican a la
+            capacidad de los tanques.
+          </p>
+        ) : null
+      ) : (
+        <>
+          <ul
+            aria-label="Materiales del kit sugeridos"
+            className="flex flex-col divide-y rounded-md border"
+          >
+            {pendientes.map((sugerencia) => {
+              const decision = decisiones[sugerencia.id];
+              const codigo = sugerencia.material.codigo;
+              return (
+                <li
+                  key={sugerencia.id}
+                  className={cn(
+                    'grid gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-center',
+                    decision === 'descartar' && 'text-muted-foreground',
+                  )}
+                >
+                  <div className="min-w-0">
+                    <p className={cn('text-sm', decision === 'descartar' && 'line-through')}>
+                      <span className="cifras font-medium">{codigo}</span> ·{' '}
+                      {sugerencia.material.descripcion}
+                    </p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                      {sugerencia.facturable ? (
+                        <Badge variant="outline">Facturable</Badge>
+                      ) : (
+                        <Badge variant="secondary">Costo CITEC (no facturable)</Badge>
+                      )}
+                      {sugerencia.sinPrecio ? (
+                        <span className="text-error">
+                          Sin precio vigente: regístralo en Materiales o descártalo.
+                        </span>
+                      ) : null}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      aria-label={`Cantidad de ${codigo}`}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      className="h-8"
+                      value={cantidadDe(sugerencia)}
+                      disabled={aplicando || decision === 'descartar'}
+                      onChange={(evento) =>
+                        setCantidades((previas) => ({
+                          ...previas,
+                          [sugerencia.id]: evento.target.value,
+                        }))
+                      }
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      {sugerencia.material.unidad}
+                    </span>
+                  </div>
+                  <div role="group" aria-label={`Decisión sobre ${codigo}`} className="flex gap-1">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={decision === 'aceptar' ? 'default' : 'outline'}
+                      aria-pressed={decision === 'aceptar'}
+                      disabled={aplicando || sugerencia.sinPrecio}
+                      onClick={() => alternar(sugerencia.id, 'aceptar')}
+                    >
+                      Aceptar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={decision === 'descartar' ? 'secondary' : 'outline'}
+                      aria-pressed={decision === 'descartar'}
+                      disabled={aplicando}
+                      onClick={() => alternar(sugerencia.id, 'descartar')}
+                    >
+                      Descartar
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <ErrorRaiz mensaje={error} />
+          <div className="flex justify-end">
+            <Button type="button" size="sm" disabled={aplicando} onClick={() => void aplicar()}>
+              {aplicando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
+              Aplicar
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ───────────── Panel de una sección ─────────────
 
 function SeccionPanel({
@@ -1390,6 +1644,13 @@ function EditorVersion({
           >
             {editable && seccion === 'ACTIVIDAD_SECUNDARIA' ? (
               <PanelSugerencias
+                servicioId={servicio.id}
+                versionId={version.id}
+                actividadId={servicio.actividad.id}
+              />
+            ) : null}
+            {editable && seccion === 'SUMINISTRO' ? (
+              <PanelKit
                 servicioId={servicio.id}
                 versionId={version.id}
                 actividadId={servicio.actividad.id}

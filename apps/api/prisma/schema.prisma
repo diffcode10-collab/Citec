@@ -204,6 +204,7 @@ model Usuario {
   diasCreados          ServicioDia[]           @relation("DiaCreadoPor")
   asignacionesCreadas  AsignacionPersonal[]
   gastosDia            GastoDia[]              @relation("GastoDiaCreadoPor")
+  sugerenciasMaterial  SugerenciaMaterial[]
 
   @@map("usuario")
 }
@@ -470,6 +471,7 @@ model ActividadPrincipal {
   codigoServicio  CatalogoItem?      @relation("ActividadCodigoServicio", fields: [codigoServicioId], references: [id])
   activoActa      CatalogoItem?      @relation("ActividadActivoActa", fields: [activoActaId], references: [id])
   partidas        ActividadPartida[]
+  kitMateriales   KitMaterial[]
   servicios       Servicio[]
   serviciosSolgas CatalogoItem[]     @relation("ServicioSolgasActividad")
 
@@ -543,12 +545,38 @@ model Material {
   activo      Boolean  @default(true)
   creadoEn    DateTime @default(now())
 
-  familia   CatalogoItem?       @relation("MaterialFamilia", fields: [familiaId], references: [id])
-  precios   PrecioMaterial[]
-  lineas    LineaValorizacion[]
-  gastosDia GastoDia[]
+  familia     CatalogoItem?        @relation("MaterialFamilia", fields: [familiaId], references: [id])
+  precios     PrecioMaterial[]
+  lineas      LineaValorizacion[]
+  gastosDia   GastoDia[]
+  kits        KitMaterial[]
+  sugerencias SugerenciaMaterial[]
 
   @@map("material")
+}
+
+/// Kit estándar de materiales (REQ-063): qué materiales lleva cada tanque según la actividad
+/// principal y el rango de capacidad, con la cantidad por tanque y si se factura a Solgas (el
+/// mismo material puede facturarse en un kit y no en otro). Rangos inclusivos (`null` = sin
+/// límite) que no se cruzan para un mismo material de la actividad. No se borra: se inactiva
+/// con motivo (queda en la bitácora).
+model KitMaterial {
+  id                Int      @id @default(autoincrement())
+  actividadId       Int
+  materialId        Int
+  capacidadMinGal   Decimal? @db.Decimal(10, 2)
+  capacidadMaxGal   Decimal? @db.Decimal(10, 2)
+  cantidadPorTanque Decimal  @db.Decimal(12, 4)
+  facturable        Boolean  @default(true)
+  activo            Boolean  @default(true)
+  creadoEn          DateTime @default(now())
+
+  actividad ActividadPrincipal @relation(fields: [actividadId], references: [id])
+  material  Material           @relation(fields: [materialId], references: [id])
+
+  @@index([actividadId])
+  @@index([materialId])
+  @@map("kit_material")
 }
 
 model PrecioMaterial {
@@ -898,11 +926,13 @@ model VersionValorizacion {
   cerradoEn     DateTime?
   validadoEn    DateTime?
 
-  servicio    Servicio            @relation(fields: [servicioId], references: [id])
-  creadoPor   Usuario?            @relation("VersionCreadaPor", fields: [creadoPorId], references: [id])
-  validadoPor Usuario?            @relation("VersionValidadaPor", fields: [validadoPorId], references: [id])
-  lineas      LineaValorizacion[]
-  sugerencias SugerenciaPartida[]
+  servicio            Servicio             @relation(fields: [servicioId], references: [id])
+  creadoPor           Usuario?             @relation("VersionCreadaPor", fields: [creadoPorId], references: [id])
+  validadoPor         Usuario?             @relation("VersionValidadaPor", fields: [validadoPorId], references: [id])
+  lineas              LineaValorizacion[]
+  sugerencias         SugerenciaPartida[]
+  /// Materiales del kit propuestos en Suministros (REQ-063).
+  sugerenciasMaterial SugerenciaMaterial[]
 
   @@unique([servicioId, numero])
   @@map("version_valorizacion")
@@ -1091,6 +1121,29 @@ model SugerenciaPartida {
 
   @@index([versionId])
   @@map("sugerencia_partida")
+}
+
+/// Material del kit propuesto en A. Suministros de una versión (REQ-063): qué se propuso y qué
+/// aceptó o corrigió la persona. Si el kit no lo factura a Solgas, la línea entra como costo de
+/// CITEC (no cobrable).
+model SugerenciaMaterial {
+  id                Int       @id @default(autoincrement())
+  versionId         Int
+  materialId        Int
+  cantidadPropuesta Decimal   @db.Decimal(12, 4)
+  facturable        Boolean
+  aceptada          Boolean?
+  cantidadAceptada  Decimal?  @db.Decimal(12, 4)
+  usuarioId         Int?
+  creadoEn          DateTime  @default(now())
+  resueltoEn        DateTime?
+
+  version  VersionValorizacion @relation(fields: [versionId], references: [id])
+  material Material            @relation(fields: [materialId], references: [id])
+  usuario  Usuario?            @relation(fields: [usuarioId], references: [id])
+
+  @@index([versionId])
+  @@map("sugerencia_material")
 }
 
 enum EstadoNotificacion {

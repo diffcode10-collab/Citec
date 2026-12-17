@@ -74,6 +74,10 @@ function abrir(rutas: Parameters<typeof simularApi>[0], usuario: unknown = USUAR
     // Ayuda memoria de la actividad: con al menos una partida se ofrece «Sugerir partidas».
     'GET /actividades/7/sugerencias': { status: 200, cuerpo: [{ id: 1, partidaId: 101 }] },
     'GET /valorizaciones/50/sugerencias': { status: 200, cuerpo: [] },
+    // Kit de materiales (REQ-063): con al menos una fila se ofrece «Sugerir materiales».
+    'GET /actividades/7/kit-materiales': { status: 200, cuerpo: [{ id: 1 }] },
+    'GET /actividades/8/kit-materiales': { status: 200, cuerpo: [] },
+    'GET /valorizaciones/50/sugerencias-materiales': { status: 200, cuerpo: [] },
     ...rutas,
   });
   const router = crearRouter({
@@ -119,6 +123,27 @@ function sugerencia(id: number, codigo: string, cantidadPropuesta: string) {
     creadoEn: '2026-03-03T12:00:00.000Z',
     resueltoEn: null,
     partida: { codigo, descripcion: `Partida ficticia ${codigo}`, unidad: 'UND' },
+  };
+}
+
+function sugerenciaMaterial(
+  id: number,
+  codigo: string,
+  cantidadPropuesta: string,
+  opciones: { facturable?: boolean; sinPrecio?: boolean } = {},
+) {
+  return {
+    id,
+    materialId: 200 + id,
+    cantidadPropuesta,
+    facturable: opciones.facturable ?? true,
+    aceptada: null,
+    cantidadAceptada: null,
+    usuarioId: null,
+    creadoEn: '2026-03-03T12:00:00.000Z',
+    resueltoEn: null,
+    sinPrecio: opciones.sinPrecio ?? false,
+    material: { codigo, descripcion: `Material ficticio ${codigo}`, unidad: 'GLN' },
   };
 }
 
@@ -253,6 +278,91 @@ describe('Ficha de prevalorización', () => {
     ]);
     expect(items).toContainEqual({ sugerenciaId: 2, aceptada: false });
     expect(items.some((item) => item.sugerenciaId === 3)).toBe(false);
+  });
+
+  it('kit de materiales: propone en Suministros, marca lo no facturable y aplica lo decidido', async () => {
+    let cuerpo: { items: Record<string, unknown>[] } | undefined;
+    const sugerencias = [
+      sugerenciaMaterial(1, 'MAT-001', '1.25', { facturable: false }),
+      sugerenciaMaterial(2, 'MAT-002', '6'),
+      sugerenciaMaterial(3, 'MAT-003', '2', { sinPrecio: true }),
+    ];
+    const simulacion = abrir({
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+      'POST /valorizaciones/50/sugerencias-materiales': { status: 201, cuerpo: sugerencias },
+      'POST /valorizaciones/50/sugerencias-materiales/resolver': ({ cuerpo: recibido }) => {
+        cuerpo = recibido as typeof cuerpo;
+        return {
+          status: 201,
+          cuerpo: {
+            version: versionBase('BORRADOR', null),
+            sugerencias: [
+              { ...sugerencias[0], aceptada: true, cantidadAceptada: '1.5' },
+              { ...sugerencias[1], aceptada: false },
+              { ...sugerencias[2], aceptada: false },
+            ],
+          },
+        };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const seccion = within(
+      (await screen.findByRole('heading', { name: 'A. Suministros' })).closest('section')!,
+    );
+    await usuario.click(await seccion.findByRole('button', { name: /Sugerir materiales/ }));
+    const lista = within(
+      await seccion.findByRole('list', { name: 'Materiales del kit sugeridos' }),
+    );
+    expect(lista.getByText('Costo CITEC (no facturable)')).toBeInTheDocument();
+    expect(lista.getAllByText('Facturable')).toHaveLength(2);
+    // Sin precio vigente no se puede aceptar: solo descartar.
+    expect(lista.getByText(/Sin precio vigente/)).toBeInTheDocument();
+    const decisionSinPrecio = within(lista.getByRole('group', { name: 'Decisión sobre MAT-003' }));
+    expect(decisionSinPrecio.getByRole('button', { name: 'Aceptar' })).toBeDisabled();
+
+    const cantidad = lista.getByLabelText('Cantidad de MAT-001');
+    expect(cantidad).toHaveValue('1.25');
+    await usuario.clear(cantidad);
+    await usuario.type(cantidad, '1.5');
+    await usuario.click(
+      within(lista.getByRole('group', { name: 'Decisión sobre MAT-001' })).getByRole('button', {
+        name: 'Aceptar',
+      }),
+    );
+    await usuario.click(
+      within(lista.getByRole('group', { name: 'Decisión sobre MAT-002' })).getByRole('button', {
+        name: 'Descartar',
+      }),
+    );
+    await usuario.click(decisionSinPrecio.getByRole('button', { name: 'Descartar' }));
+    await usuario.click(seccion.getByRole('button', { name: 'Aplicar' }));
+
+    expect(await screen.findByText('1 material agregado')).toBeInTheDocument();
+    expect(cuerpo?.items).toEqual([
+      { sugerenciaId: 1, aceptada: true, cantidad: '1.5' },
+      { sugerenciaId: 2, aceptada: false },
+      { sugerenciaId: 3, aceptada: false },
+    ]);
+    expect(
+      simulacion.mock.calls.some(([url]) =>
+        String(url).endsWith('/valorizaciones/50/sugerencias-materiales/resolver'),
+      ),
+    ).toBe(true);
+  });
+
+  it('kit de materiales: sin kit en la actividad avisa que los suministros se agregan a mano', async () => {
+    abrir({
+      'GET /actividades/7/kit-materiales': { status: 200, cuerpo: [] },
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+    });
+    const seccion = within(
+      (await screen.findByRole('heading', { name: 'A. Suministros' })).closest('section')!,
+    );
+    expect(await seccion.findByRole('status')).toHaveTextContent(
+      'Esta actividad no tiene kit de materiales',
+    );
+    expect(seccion.queryByRole('button', { name: /Sugerir materiales/ })).not.toBeInTheDocument();
   });
 
   it('«Otros» (sin ayuda memoria): avisa que las líneas se agregan a mano y deja agregarlas', async () => {
