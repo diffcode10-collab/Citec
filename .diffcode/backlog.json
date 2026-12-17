@@ -917,6 +917,21 @@
         "El requerimiento muestra el nombre de la instalación y el código de acta",
         "No aparece la OT"
       ]
+    },
+    {
+      "codigo": "REQ-061",
+      "nombre": "Importar la ayuda memoria desde Excel",
+      "descripcion": "La ayuda memoria (qué actividades secundarias se proponen por actividad principal y capacidad del tanque) hoy se arma vínculo por vínculo en Maestros. CITEC la mantiene en Excel (levantamiento de actividades de actas 2026) y la irá depurando, así que necesita cargarla y actualizarla en bloque con una plantilla, igual que las partidas y las instalaciones.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Se descarga una plantilla con actividad principal, partida, capacidad mínima y máxima, cantidad sugerida, por tanque y obligatoria",
+        "La simulación muestra las filas nuevas, las que cambian y los errores por fila sin grabar nada",
+        "Una actividad o partida que no existe se informa como error de la fila",
+        "Al confirmar, crea los vínculos nuevos y actualiza los existentes en una sola transacción, con registro en la bitácora",
+        "Nada se borra: un vínculo que se quiere quitar se inactiva con motivo"
+      ]
     }
   ]
 }
