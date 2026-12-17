@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
   AgregarDia,
@@ -25,16 +26,34 @@ import {
   filtroAgenda,
   FiltroDisponibilidad,
   filtroDisponibilidad,
+  FiltroPlanAccion,
+  filtroPlanAccion,
   Programar,
   programar,
   ReprogramarDia,
   reprogramarDia,
 } from './esquemas.js';
+import { PlanAccionService } from './plan-accion.service.js';
 import { ProgramacionService } from './programacion.service.js';
 
 @Controller()
 export class ProgramacionController {
-  constructor(private readonly programacion: ProgramacionService) {}
+  constructor(
+    private readonly programacion: ProgramacionService,
+    private readonly planAccion: PlanAccionService,
+  ) {}
+
+  /**
+   * Plan de acción de las reprogramaciones (REQ-064): servicios abiertos que requieren acción,
+   * totales y reprogramaciones por causa. Sin montos: lo ven todos los roles, en sus bases.
+   */
+  @Get('programacion/plan-accion')
+  planDeAccion(
+    @Query(new ZodPipe(filtroPlanAccion)) filtro: FiltroPlanAccion,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.planAccion.listar(filtro, usuario);
+  }
 
   /** Un elemento por día programado en el rango (REQ-057). */
   @Get('programacion')
@@ -128,9 +147,9 @@ export class ProgramacionController {
 }
 
 @Module({
-  imports: [ParametrosModule],
+  imports: [ParametrosModule, NotificacionesModule],
   controllers: [ProgramacionController],
-  providers: [ProgramacionService],
+  providers: [ProgramacionService, PlanAccionService],
   exports: [ProgramacionService],
 })
 export class ProgramacionModule {}

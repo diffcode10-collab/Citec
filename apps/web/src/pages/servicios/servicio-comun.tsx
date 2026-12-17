@@ -3,6 +3,7 @@ import {
   bloqueaProgramacionPorHomologacion,
   type EstadoServicio,
   homologacionLista,
+  type NivelEscalamiento,
   NOMBRE_ESTADO_HOMOLOGACION,
   type Prioridad,
 } from '@citec/shared';
@@ -98,6 +99,8 @@ export interface ServicioDetalle extends ServicioLista {
   clasificacion?: RefCorta | null;
   alcance?: RefCorta | null;
   historial: HistorialEntrada[];
+  /** REQ-064: escalamiento por reprogramaciones según los umbrales vigentes (parámetros). */
+  escalamiento?: NivelEscalamiento | null;
 }
 
 /** Referencia mínima del servicio que necesitan los diálogos de acción. */

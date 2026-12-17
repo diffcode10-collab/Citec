@@ -63,7 +63,8 @@ Programación (Fase 2, ahora priorizada)
 
 Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración, SOMA) ── Base(s)
 Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
-Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla, recargos 20 %/50 %, factor de rentabilidad)
+Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla, recargos 20 %/50 %, factor de rentabilidad, escalamiento de reprogramaciones)
+MotivoAccion (REQ-064): plan de acción del motivo de reprogramación (categoría, responsable, acción sugerida, plazo en días), 1:1 con su valor del catálogo
 Catálogos que se alimentan solos con la importación de Solgas (REQ-050): servicio de Solgas (mapeado a la actividad principal), alcance, rubro (de la instalación) y clasificación
 ```
 

@@ -921,11 +921,13 @@ async function main() {
   await post(lima, `/servicios/${l9}/reprogramar`, {
     fechaProgramada: '2026-12-01',
     motivoId: await motivo('MOTIVO_REPROGRAMACION', 'ACCESO'),
+    accionTomada: 'Se coordinó con el encargado del local la nueva fecha.',
     comentario: 'El local estuvo cerrado.',
   });
   await post(lima, `/servicios/${l9}/reprogramar`, {
     fechaProgramada: '2026-12-03',
     motivoId: await motivo('MOTIVO_REPROGRAMACION', 'CLIENTE'),
+    accionTomada: 'El cliente confirmó la nueva fecha por teléfono.',
     comentario: 'El cliente pidió cambiar la fecha.',
   });
 

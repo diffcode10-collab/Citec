@@ -1,5 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { semaforoFechaLimite } from '@citec/shared';
+import {
+  NOMBRE_CATEGORIA_MOTIVO,
+  type NivelEscalamiento,
+  semaforoFechaLimite,
+  TEXTO_ESCALAMIENTO,
+} from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Notificacion, Prisma } from '../generated/prisma/client.js';
 import { EstadoNotificacion, Rol } from '../generated/prisma/enums.js';
@@ -33,6 +38,7 @@ export const TIPOS_NOTIFICACION = {
   ADICIONAL_PENDIENTE: 'ADICIONAL_PENDIENTE',
   FECHA_LIMITE: 'FECHA_LIMITE',
   STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
+  ESCALAMIENTO: 'ESCALAMIENTO',
   PRUEBA: 'PRUEBA',
 } as const;
 
@@ -492,6 +498,86 @@ export class NotificacionesService {
       );
     }
     return { hoy, bajoMinimo: bajos.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Escalamiento de reprogramaciones (REQ-064) ─────────────────────────────
+
+  /**
+   * Avisa que un servicio alcanzó un umbral de escalamiento por sus reprogramaciones. El supervisor
+   * de Solgas no es usuario del sistema: desde su umbral se avisa a Coordinación (y a los
+   * analistas de la base) para que escalen; desde el de Gerencia, también a Gerencia. Un aviso por
+   * servicio y nivel (la clave no se repite).
+   */
+  async avisarEscalamiento(servicioId: number, nivel: NivelEscalamiento) {
+    const servicio = await this.prisma.servicio.findUnique({
+      where: { id: servicioId },
+      select: {
+        ...seleccionServicio,
+        reprogramaciones: true,
+        historial: {
+          where: { tipo: 'REPROGRAMACION' },
+          orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: {
+            despues: true,
+            motivo: {
+              select: {
+                nombre: true,
+                accion: { select: { categoria: true, responsable: true, accionSugerida: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!servicio) return null;
+    const ultima = servicio.historial[0];
+    const despues = (ultima?.despues ?? {}) as {
+      accionTomada?: unknown;
+      fechaProgramada?: unknown;
+    };
+    const accion = ultima?.motivo?.accion;
+    const gerencia =
+      nivel === 'GERENCIA'
+        ? (
+            await this.prisma.usuario.findMany({
+              where: { rol: Rol.GERENCIA, activo: true },
+              select: { id: true },
+            })
+          ).map((u) => u.id)
+        : [];
+    const quien =
+      nivel === 'GERENCIA'
+        ? 'Corresponde escalarlo a Gerencia.'
+        : 'Coordinación debe escalarlo al supervisor de Solgas.';
+    return this.notificar({
+      clave: `ESCALAMIENTO:${servicio.id}:${nivel}`,
+      tipo: TIPOS_NOTIFICACION.ESCALAMIENTO,
+      asunto: `${TEXTO_ESCALAMIENTO[nivel]}: acta ${servicio.codigoActa} (${servicio.reprogramaciones} reprogramaciones)`,
+      parrafos: [
+        `El servicio lleva ${servicio.reprogramaciones} reprogramaciones. ${quien}`,
+        lineasServicio(servicio),
+        [
+          `Último motivo: ${ultima?.motivo?.nombre ?? 'sin motivo'}`,
+          accion
+            ? `Categoría: ${NOMBRE_CATEGORIA_MOTIVO[accion.categoria]} · responsable: ${accion.responsable}`
+            : null,
+          accion ? `Acción sugerida: ${accion.accionSugerida}` : null,
+          typeof despues.accionTomada === 'string'
+            ? `Acción tomada o compromiso: ${despues.accionTomada}`
+            : null,
+          typeof despues.fechaProgramada === 'string'
+            ? `Nueva fecha programada: ${formatoDia(new Date(`${despues.fechaProgramada}T00:00:00Z`))}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        'Revisa el servicio en el Plan de acción de la programación.',
+      ],
+      destinatarios: await this.destinatarios(servicio.baseId, gerencia),
+      entidad: 'Servicio',
+      entidadId: servicio.id,
+    });
   }
 
   // ───────────────────────────── Consulta y prueba ─────────────────────────────

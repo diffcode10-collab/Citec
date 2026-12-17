@@ -290,9 +290,40 @@ model CatalogoItem {
   diferenciasMotivo      Diferencia[]
   diasMotivo             ServicioDia[]
   gastosDiaTipoOtro      GastoDia[]           @relation("GastoDiaTipoOtro")
+  /// Solo en MOTIVO_REPROGRAMACION: su plan de acción (REQ-064).
+  accion                 MotivoAccion?
 
   @@unique([tipo, codigo])
   @@map("catalogo_item")
+}
+
+/// Categoría del motivo de reprogramación (REQ-064). Los nombres visibles están en `@citec/shared`.
+enum CategoriaMotivo {
+  CLIENTE_FINAL
+  SOLGAS
+  CITEC_INTERNO
+  SEGURIDAD
+  EXTERNO
+  OTRO
+}
+
+/// Plan de acción de un motivo de reprogramación (REQ-064, fuera del contrato): 1:1 con el valor
+/// del catálogo MOTIVO_REPROGRAMACION. Se edita en Maestros → Catálogos con bitácora; no se borra
+/// (el motivo se inactiva).
+model MotivoAccion {
+  catalogoItemId Int             @id
+  categoria      CategoriaMotivo
+  /// Quién actúa: «Coordinador CITEC», «Ejecutivo comercial Solgas»… (texto libre).
+  responsable    String          @db.VarChar(120)
+  accionSugerida String          @db.VarChar(500)
+  /// Días calendario para reprogramar, desde la fecha que se movió.
+  plazoDias      Int
+  creadoEn       DateTime        @default(now())
+  actualizadoEn  DateTime        @updatedAt
+
+  motivo CatalogoItem @relation(fields: [catalogoItemId], references: [id])
+
+  @@map("motivo_accion")
 }
 
 /// Parámetros del cálculo y de las alertas (factor de rentabilidad, tolerancia, días de alerta…).

@@ -40,13 +40,14 @@ const SERVICIO = {
   activoActa: { id: 31, codigo: 'INT', nombre: 'Instalación' },
   condicionHoraria: null,
   cuadrilla: { id: 5, codigo: 'CTL-01', nombre: null },
+  escalamiento: null,
   historial: [
     {
       id: 2,
       tipo: 'REPROGRAMACION',
       comentario: 'El cliente pidió otra fecha',
       antes: { fechaProgramada: '2026-03-10' },
-      despues: { fechaProgramada: '2026-03-15' },
+      despues: { fechaProgramada: '2026-03-15', accionTomada: 'Se coordinó con el cliente' },
       fecha: '2026-03-05T15:00:00.000Z',
       motivo: { id: 40, codigo: 'CLI', nombre: 'Cliente no disponible' },
       usuario: { id: 1, nombre: 'Ana Lista Demo' },
@@ -193,7 +194,18 @@ function abrir(
     'GET /catalogos/MOTIVO_REPROGRAMACION': {
       status: 200,
       cuerpo: [
-        { id: 40, tipo: 'MOTIVO_REPROGRAMACION', codigo: 'CLI', nombre: 'Cliente no disponible' },
+        {
+          id: 40,
+          tipo: 'MOTIVO_REPROGRAMACION',
+          codigo: 'CLI',
+          nombre: 'Cliente no disponible',
+          accion: {
+            categoria: 'CLIENTE_FINAL',
+            responsable: 'Coordinador CITEC',
+            accionSugerida: 'Coordinar una nueva fecha con el cliente',
+            plazoDias: 3,
+          },
+        },
       ],
     },
     'POST /servicios/10/reprogramar': { status: 200, cuerpo: SERVICIO },
@@ -237,6 +249,9 @@ describe('Ficha del servicio', () => {
     expect(historial.getByText('Reprogramación')).toBeInTheDocument();
     expect(historial.getByText('Cliente no disponible')).toBeInTheDocument();
     expect(historial.getByText('El cliente pidió otra fecha')).toBeInTheDocument();
+    // REQ-064: la acción tomada al reprogramar queda en el historial.
+    expect(historial.getByText('Se coordinó con el cliente')).toBeInTheDocument();
+    expect(historial.getByText('Acción tomada:')).toBeInTheDocument();
     // La fecha anterior nunca se pierde.
     expect(historial.getByText('10/03/2026')).toBeInTheDocument();
     expect(historial.getByText('15/03/2026')).toBeInTheDocument();
@@ -244,7 +259,16 @@ describe('Ficha del servicio', () => {
     expect(historial.getByText('Registro')).toBeInTheDocument();
   });
 
-  it('reprogramar desde la ficha exige el motivo', async () => {
+  it('REQ-064: el escalamiento lo indica la API según los parámetros', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO,
+      reprogramaciones: 2,
+      escalamiento: 'GERENCIA',
+    });
+    expect(await screen.findByText('Escalar a Gerencia')).toBeInTheDocument();
+  });
+
+  it('reprogramar desde la ficha exige el motivo y la acción tomada', async () => {
     const simulacion = abrir();
     const usuario = userEvent.setup();
 
@@ -262,6 +286,15 @@ describe('Ficha del servicio', () => {
       'aria-invalid',
       'true',
     );
+    expect(dialogo.getByLabelText('Acción tomada o compromiso')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(
+      dialogo.getByText('Indica la acción tomada o el compromiso', {
+        selector: '[data-slot="form-message"]',
+      }),
+    ).toBeInTheDocument();
     expect(
       simulacion.mock.calls.filter(([url]) => String(url).endsWith('/reprogramar')),
     ).toHaveLength(0);
@@ -550,6 +583,14 @@ describe('Ficha del servicio', () => {
     expect(dialogo.getByRole('status')).toHaveTextContent('Pasa la fecha límite (31/12/2099)');
     await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
     await usuario.click(await screen.findByRole('option', { name: 'Cliente no disponible' }));
+    // REQ-064: el motivo muestra su plan de acción como guía.
+    expect(dialogo.getByText('Cliente final · Coordinador CITEC')).toBeInTheDocument();
+    expect(dialogo.getByText('Coordinar una nueva fecha con el cliente')).toBeInTheDocument();
+    expect(dialogo.getByText(/Plazo para reprogramar: 3 días/)).toBeInTheDocument();
+    await usuario.type(
+      dialogo.getByLabelText('Acción tomada o compromiso'),
+      'El cliente confirmó la nueva fecha',
+    );
     await usuario.type(dialogo.getByLabelText('Comentario'), 'Falta el repuesto');
     await usuario.click(dialogo.getByRole('button', { name: 'Reprogramar día' }));
 
@@ -564,6 +605,7 @@ describe('Ficha del servicio', () => {
           horaInicio: '08:00',
           horaFin: '12:00',
           motivoId: 40,
+          accionTomada: 'El cliente confirmó la nueva fecha',
           comentario: 'Falta el repuesto',
         },
       },

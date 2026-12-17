@@ -537,6 +537,7 @@ describe('Armado de cuadrilla con el personal disponible (REQ-059)', () => {
     await post(`/servicios/${servicio.id}/dias/${dia!.id}/reprogramar`, {
       fecha: '2026-12-11',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
       personal: [
         { personaId: lider, esLider: true },
         { personaId: tecnico, esLider: false },
@@ -547,6 +548,7 @@ describe('Armado de cuadrilla con el personal disponible (REQ-059)', () => {
     const respuesta = await post(`/servicios/${servicio.id}/dias/${dia!.id}/reprogramar`, {
       fecha: '2026-12-11',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(201);
     expect(respuesta.body.advertencias).toEqual([
       expect.stringMatching(/^No se asignó a Técnico .*asignado a otra actividad el 11\/12/),

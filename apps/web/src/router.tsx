@@ -32,6 +32,7 @@ import { NoEncontrada } from '@/pages/no-encontrada';
 import { PaginaImportarAsignados } from '@/pages/operaciones/importar-asignados';
 import { PaginaProgramacion } from '@/pages/programacion/gantt';
 import { PaginaNotaDiaria } from '@/pages/programacion/nota';
+import { PaginaPlanAccion } from '@/pages/programacion/plan-accion';
 import { PaginaRequerimientoMateriales } from '@/pages/programacion/requerimiento';
 import { PaginaReportes } from '@/pages/reportes';
 import { PaginaBolsa } from '@/pages/servicios/bolsa';
@@ -190,6 +191,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
     rutaPrevalorizacion,
     pantalla('/operaciones/importar', PaginaImportarAsignados),
     pantalla('/programacion', PaginaProgramacion),
+    pantalla('/programacion/plan-accion', PaginaPlanAccion),
     pantalla('/programacion/nota', PaginaNotaDiaria),
     pantalla('/programacion/requerimiento', PaginaRequerimientoMateriales),
     pantalla('/reportes', PaginaReportes),
