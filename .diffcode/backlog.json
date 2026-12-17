@@ -1037,6 +1037,21 @@
         "Los servicios se pueden filtrar por estado de liquidación: por enviar, enviado, con orden de compra y con HES",
         "El panel muestra las actas por enviar y el monto por liquidar"
       ]
+    },
+    {
+      "codigo": "REQ-069",
+      "nombre": "Menú lateral agrupado y desplegable",
+      "descripcion": "El menú lateral mostraba todas las pantallas a la vez y marcaba dos entradas activas al estar en Importar de Solgas (Operaciones e Importar). Se agrupan las pantallas por categoría con grupos que se despliegan, y se corrige la selección doble. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Interfaz",
+      "criterios_aceptacion": [
+        "El menú agrupa las pantallas en Gestión de servicios, Planificación, Maestros y Administración, y cada grupo se despliega y se contrae",
+        "Al entrar a una pantalla se abre sola su categoría y las demás quedan contraídas",
+        "En cualquier pantalla solo una entrada del menú aparece seleccionada; en Importar de Solgas no se marca Operaciones",
+        "Con el menú contraído a íconos se siguen viendo todas las pantallas con su descripción emergente",
+        "Se maneja con teclado y el lector de pantalla anuncia si el grupo está abierto o cerrado"
+      ]
     }
   ]
 }

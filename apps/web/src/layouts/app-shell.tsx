@@ -1,13 +1,14 @@
-import { Link, Outlet } from '@tanstack/react-router';
+import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import {
   ChevronDownIcon,
+  ChevronRightIcon,
   KeyRoundIcon,
   LogOutIcon,
   MenuIcon,
   PanelLeftIcon,
   UserRoundIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Isotipo } from '@/components/logo';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,7 +31,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAuth } from '@/lib/auth';
 import { debeCambiarClave, NOMBRE_ROL, nombresDeBases, type Usuario } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
-import { menuPara } from '@/navegacion';
+import { entradaActivaDelMenu, menuPara, type EntradaMenu } from '@/navegacion';
 
 const CLAVE_COLAPSADO = 'citec.menu.colapsado';
 
@@ -74,11 +75,66 @@ function Marca({ colapsado }: { colapsado: boolean }) {
   );
 }
 
+function EnlaceMenu({
+  entrada,
+  activa,
+  colapsado,
+  anidada,
+  onNavegar,
+}: {
+  entrada: EntradaMenu;
+  activa: boolean;
+  colapsado: boolean;
+  anidada?: boolean;
+  onNavegar?: () => void;
+}) {
+  const { titulo, ruta, icono: Icono } = entrada;
+  const enlace = (
+    <Link
+      to={ruta}
+      // La marca de activa la decide el menú (solo la entrada más específica), no el router.
+      activeOptions={{ exact: true }}
+      aria-current={activa ? 'page' : undefined}
+      data-activa={activa ? 'true' : undefined}
+      onClick={onNavegar}
+      aria-label={colapsado ? titulo : undefined}
+      className={cn(
+        'relative flex h-9 items-center gap-3 rounded-md px-3 text-sm text-primary-200 outline-none',
+        'hover:bg-sidebar-hover hover:text-white focus-visible:ring-[3px] focus-visible:ring-primary-400',
+        'data-[activa=true]:bg-sidebar-active data-[activa=true]:font-medium data-[activa=true]:text-white',
+        // Indicador ámbar de la entrada activa: único uso del acento de marca en el menú.
+        'data-[activa=true]:before:absolute data-[activa=true]:before:inset-y-1.5 data-[activa=true]:before:left-0 data-[activa=true]:before:w-[3px] data-[activa=true]:before:rounded-full data-[activa=true]:before:bg-brand-accent',
+        colapsado && 'justify-center px-0',
+        anidada && !colapsado && 'h-8',
+      )}
+    >
+      <Icono aria-hidden="true" className="size-4 shrink-0" />
+      {colapsado ? null : <span className="truncate">{titulo}</span>}
+    </Link>
+  );
+  return colapsado ? (
+    <Tooltip>
+      <TooltipTrigger asChild>{enlace}</TooltipTrigger>
+      <TooltipContent side="right" sideOffset={6}>
+        {titulo}
+      </TooltipContent>
+    </Tooltip>
+  ) : (
+    enlace
+  );
+}
+
 function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: () => void }) {
   const { usuario } = useAuth();
+  const pathname = useRouterState({ select: (estado) => estado.location.pathname });
+  const idBase = useId();
   // Mientras deba cambiar la clave, el router solo deja estar en /cuenta: no se ofrece el menú.
   const bloqueado = debeCambiarClave(usuario);
   const menu = usuario && !bloqueado ? menuPara(usuario.rol) : [];
+  const activa = entradaActivaDelMenu(menu, pathname);
+  // Lo que el usuario abrió o cerró a mano; sin decisión, el grupo se abre solo si contiene la pantalla actual.
+  const [manual, setManual] = useState<Record<string, boolean>>({});
+
   return (
     <nav aria-label="Principal" className="flex-1 overflow-y-auto px-2 py-3">
       {bloqueado && !colapsado ? (
@@ -87,54 +143,67 @@ function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: 
           Cambia tu contraseña para usar el menú.
         </p>
       ) : null}
-      {menu.map((grupo, indice) => (
-        <div key={grupo.titulo ?? 'principal'} className={cn(indice > 0 && 'mt-4')}>
-          {grupo.titulo ? (
-            colapsado ? (
-              <div aria-hidden="true" className="mx-2 mb-2 border-t border-sidebar-border" />
-            ) : (
-              <p className="mb-1 px-3 text-xs font-medium text-sidebar-muted">{grupo.titulo}</p>
-            )
-          ) : null}
-          <ul className="flex flex-col gap-0.5">
-            {grupo.entradas.map(({ titulo, ruta, icono: Icono, exacta }) => {
-              const enlace = (
-                <Link
-                  to={ruta}
-                  activeOptions={{ exact: exacta ?? false }}
-                  onClick={onNavegar}
-                  aria-label={colapsado ? titulo : undefined}
-                  className={cn(
-                    'relative flex h-9 items-center gap-3 rounded-md px-3 text-sm text-primary-200 outline-none',
-                    'hover:bg-sidebar-hover hover:text-white focus-visible:ring-[3px] focus-visible:ring-primary-400',
-                    'data-[status=active]:bg-sidebar-active data-[status=active]:font-medium data-[status=active]:text-white',
-                    // Indicador ámbar de la entrada activa: único uso del acento de marca en el menú.
-                    'data-[status=active]:before:absolute data-[status=active]:before:inset-y-1.5 data-[status=active]:before:left-0 data-[status=active]:before:w-[3px] data-[status=active]:before:rounded-full data-[status=active]:before:bg-brand-accent',
-                    colapsado && 'justify-center px-0',
-                  )}
-                >
-                  <Icono aria-hidden="true" className="size-4 shrink-0" />
-                  {colapsado ? null : <span className="truncate">{titulo}</span>}
-                </Link>
-              );
-              return (
-                <li key={ruta}>
-                  {colapsado ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>{enlace}</TooltipTrigger>
-                      <TooltipContent side="right" sideOffset={6}>
-                        {titulo}
-                      </TooltipContent>
-                    </Tooltip>
-                  ) : (
-                    enlace
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      {menu.map((grupo, indice) => {
+        const titulo = grupo.titulo;
+        const contieneActiva = grupo.entradas.some((entrada) => entrada === activa);
+        const enlaces = grupo.entradas.map((entrada) => (
+          <li key={entrada.ruta}>
+            <EnlaceMenu
+              entrada={entrada}
+              activa={entrada === activa}
+              colapsado={colapsado}
+              anidada={titulo !== undefined}
+              onNavegar={onNavegar}
+            />
+          </li>
+        ));
+        // Entradas sueltas, o menú contraído a íconos: todo a la vista, con una línea entre grupos.
+        if (!titulo || colapsado) {
+          return (
+            <div key={titulo ?? grupo.entradas[0]?.ruta} className={cn(indice > 0 && 'mt-1')}>
+              {titulo && colapsado ? (
+                <div aria-hidden="true" className="mx-2 my-2 border-t border-sidebar-border" />
+              ) : null}
+              <ul className="flex flex-col gap-0.5">{enlaces}</ul>
+            </div>
+          );
+        }
+        const abierto = manual[titulo] ?? contieneActiva;
+        const GrupoIcono = grupo.icono;
+        const panelId = `${idBase}-${titulo}`;
+        return (
+          <div key={titulo} className="mt-1">
+            <button
+              type="button"
+              aria-expanded={abierto}
+              aria-controls={panelId}
+              onClick={() => setManual((previo) => ({ ...previo, [titulo]: !abierto }))}
+              className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-sm font-medium text-white outline-none hover:bg-sidebar-hover focus-visible:ring-[3px] focus-visible:ring-primary-400"
+            >
+              {GrupoIcono ? <GrupoIcono aria-hidden="true" className="size-4 shrink-0" /> : null}
+              <span className="min-w-0 flex-1 truncate">{titulo}</span>
+              {/* Grupo cerrado con la pantalla actual dentro: un punto ámbar avisa dónde está. */}
+              {contieneActiva && !abierto ? (
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-brand-accent" />
+              ) : null}
+              <ChevronRightIcon
+                aria-hidden="true"
+                className={cn(
+                  'size-4 shrink-0 text-sidebar-muted transition-transform duration-150',
+                  abierto && 'rotate-90',
+                )}
+              />
+            </button>
+            <ul
+              id={panelId}
+              hidden={!abierto}
+              className="mt-0.5 ml-5 flex flex-col gap-0.5 border-l border-sidebar-border pl-2"
+            >
+              {enlaces}
+            </ul>
+          </div>
+        );
+      })}
     </nav>
   );
 }
