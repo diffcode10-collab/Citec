@@ -48,6 +48,7 @@ import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
 import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import { HorasTrabajadas } from './inicio-horas';
+import { LiquidacionPendiente } from './inicio-liquidacion';
 import {
   IndicadoresProduccion,
   nombreMes,
@@ -609,6 +610,9 @@ export function PaginaInicio() {
         <div className="flex flex-col gap-5">
           <TarjetasDelDia tablero={tablero.data} onAbrir={setTarjetaAbierta} />
           <IndicadoresProduccion total={tablero.data.produccion.total} periodo={textoFiltro} />
+          {tablero.data.liquidacion ? (
+            <LiquidacionPendiente liquidacion={tablero.data.liquidacion} />
+          ) : null}
           <div className="grid gap-4 lg:grid-cols-2">
             <ProduccionPorBase
               produccion={tablero.data.produccion}
