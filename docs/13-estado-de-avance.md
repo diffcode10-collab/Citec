@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 16/12/2026. Las ramas `dev` y `test` están iguales; REQ-061 pasó a `test` el 16/12/2026. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 17/12/2026. `test` tiene hasta REQ-061 (desplegado el 16/12/2026); `dev` suma REQ-062 (17/12/2026). Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -8,14 +8,14 @@ Corte del 16/12/2026. Las ramas `dev` y `test` están iguales; REQ-061 pasó a `
 |---|---|---|
 | Backlog inicial | REQ-001 a 041 | 41 implementados |
 | Ajustes de la reunión del 28/11 | REQ-042 a 060 | 18 implementados y 1 parcial (REQ-048) |
-| Levantamiento de actividades 2026 | REQ-061 | Implementado |
-| **Total** | **61** | **60 implementados y 1 parcial** |
+| Levantamiento de actividades 2026 | REQ-061 y 062 | 2 implementados (REQ-062 solo en `dev`) |
+| **Total** | **62** | **61 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Al día. No hay PR abiertos ni ramas pendientes |
+| Desarrollo | `dev` | Al día. Tiene REQ-062, que aún no pasa a `test` |
 | Pruebas | `test` | Desplegado en el VPS el 16/12/2026 con REQ-001 a 061 y todas las migraciones. El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
@@ -29,7 +29,7 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Comando | Resultado |
 |---|---|
 | `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
-| `pnpm test` | **474 pruebas** · `@citec/api` 180 · `@citec/web` 181 · `@citec/shared` 113 |
+| `pnpm test` | **488 pruebas** · `@citec/api` 189 · `@citec/web` 186 · `@citec/shared` 113 |
 
 > Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
 
@@ -91,11 +91,12 @@ Observaciones de Gerencia en la primera presentación y requerimientos que la je
 
 La homologación, la programación por días y el armado de cuadrilla se formalizaron como **cambio de alcance**.
 
-## Levantamiento de actividades 2026 (REQ-061)
+## Levantamiento de actividades 2026 (REQ-061 y 062)
 
 | Requerimiento | Estado | Qué se hizo |
 |---|---|---|
 | REQ-061 Importar la ayuda memoria desde Excel | Implementado | Maestros → Actividades y partidas → «Importar ayuda memoria». Plantilla con actividad, partida, capacidad mín. y máx., cantidad sugerida, por tanque, obligatoria, activo y motivo. Primero simula y muestra los errores por fila; luego carga todo en una transacción con bitácora. Un vínculo por actividad y partida: si existe se actualiza; con Activo = No se inactiva con motivo |
+| REQ-062 Corregir el monto y la fecha de una tarifa o precio | Implementado en `dev` | Pedido de CITEC en las respuestas L1, L2, L7 y L8. En Maestros → Partidas (panel «Tarifas») y Maestros → Materiales (panel «Precios», nuevo) cada vigencia tiene «Corregir»: monto o costo, moneda, fecha de inicio y, en tarifas, referencia, con motivo. Si cambia el inicio, el fin de la vigencia anterior se ajusta; no se acepta un inicio que se cruce con la anterior o la siguiente. Queda en la bitácora («Corrección de tarifa» / «Corrección de precio»). Las líneas ya valorizadas conservan su precio. Solo Gerencia y Coordinación |
 
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
