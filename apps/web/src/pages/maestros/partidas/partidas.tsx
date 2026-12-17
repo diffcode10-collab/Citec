@@ -1,12 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DownloadIcon, LoaderCircleIcon, PlusIcon, TagIcon, UploadIcon } from 'lucide-react';
+import { LoaderCircleIcon, PlusIcon, TagIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm, useFormContext } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
+import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,7 +29,6 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -54,7 +54,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { api, mensajeDeError } from '@/lib/api';
-import { descargarArchivo, importarArchivo, type ResultadoImportacion } from '@/lib/archivos';
+import type { ResultadoImportacion } from '@/lib/archivos';
 import { formatearCantidad, formatearFecha, formatearTarifa, hoyISO } from '@/lib/formato';
 
 /**
@@ -760,155 +760,27 @@ function SheetTarifas({
 
 function DialogoImportarPartidas({ onCerrar }: { onCerrar: () => void }) {
   const queryClient = useQueryClient();
-  const [archivo, setArchivo] = useState<File | null>(null);
-  const [resultado, setResultado] = useState<ResultadoImportacion | null>(null);
-  const [descargando, setDescargando] = useState(false);
-
-  const mutacion = useMutation({
-    mutationFn: (datos: { archivo: File; simular: boolean }) =>
-      importarArchivo<ResultadoImportacion>('/partidas/importar', datos.archivo, datos.simular),
-    onSuccess: async (res) => {
-      setResultado(res);
-      if (res.cargado) {
+  return (
+    <ImportarDialog<ResultadoImportacion>
+      titulo="Importar partidas"
+      descripcion="Descarga la plantilla, complétala y súbela. Primero se valida (simulación) y luego se carga. Las partidas que ya existen no se tocan."
+      rutaImportar="/partidas/importar"
+      rutaPlantilla="/partidas/plantilla"
+      nombrePlantilla="plantilla-partidas.xlsx"
+      resumen={(res) => [
+        ['Nuevas', res.nuevas],
+        ['Ya existentes (sin tocar)', res.existentes],
+      ]}
+      onCargado={async (res) => {
         toast.success(
           res.nuevas === 1
             ? 'Se cargó 1 partida nueva.'
             : `Se cargaron ${res.nuevas} partidas nuevas.`,
         );
         await refrescarPartidas(queryClient);
-      }
-    },
-    onError: (error) => toast.error(mensajeDeError(error)),
-  });
-
-  async function descargarPlantilla() {
-    setDescargando(true);
-    try {
-      await descargarArchivo('/partidas/plantilla', 'plantilla-partidas.xlsx');
-    } catch (error) {
-      toast.error(mensajeDeError(error));
-    } finally {
-      setDescargando(false);
-    }
-  }
-
-  const sinErrores = resultado !== null && resultado.errores.length === 0;
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(abierto) => (abierto || mutacion.isPending ? undefined : onCerrar())}
-    >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Importar partidas</DialogTitle>
-          <DialogDescription>
-            Descarga la plantilla, complétala y súbela. Primero se valida (simulación) y luego se
-            carga. Las partidas que ya existen no se tocan.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-4">
-          <Button
-            variant="outline"
-            disabled={descargando}
-            onClick={() => void descargarPlantilla()}
-          >
-            {descargando ? (
-              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-            ) : (
-              <DownloadIcon aria-hidden="true" />
-            )}
-            Descargar plantilla
-          </Button>
-
-          <div className="grid gap-1.5">
-            <Label htmlFor="importar-partidas-archivo">Archivo Excel (.xlsx)</Label>
-            <Input
-              id="importar-partidas-archivo"
-              type="file"
-              accept=".xlsx"
-              disabled={mutacion.isPending}
-              onChange={(evento) => {
-                setArchivo(evento.target.files?.[0] ?? null);
-                setResultado(null);
-              }}
-            />
-          </div>
-
-          {resultado ? (
-            <div role="status" className="rounded-md border p-3 text-sm">
-              <p className="font-medium">
-                {resultado.cargado ? 'Importación realizada' : 'Resultado de la validación'}
-              </p>
-              <ul className="mt-1 text-muted-foreground">
-                <li>Filas con datos: {resultado.filas}</li>
-                <li>Nuevas: {resultado.nuevas}</li>
-                <li>Ya existentes (sin tocar): {resultado.existentes}</li>
-                <li>Errores: {resultado.errores.length}</li>
-              </ul>
-              {resultado.errores.length > 0 ? (
-                <div
-                  role="region"
-                  aria-label="Errores por fila"
-                  tabIndex={0}
-                  className="mt-3 max-h-48 overflow-y-auto rounded-md bg-error-fondo p-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                >
-                  <table className="w-full text-xs">
-                    <caption className="sr-only">Errores por fila</caption>
-                    <thead>
-                      <tr className="text-left text-error">
-                        <th scope="col" className="pr-2">
-                          Fila
-                        </th>
-                        <th scope="col" className="pr-2">
-                          Columna
-                        </th>
-                        <th scope="col">Problema</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {resultado.errores.map((e, indice) => (
-                        <tr key={indice} className="align-top text-error">
-                          <td className="cifras pr-2">{e.fila}</td>
-                          <td className="pr-2">{e.columna}</td>
-                          <td>{e.mensaje}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        <DialogFooter className="mt-1">
-          <Button variant="outline" disabled={mutacion.isPending} onClick={onCerrar}>
-            Cerrar
-          </Button>
-          <Button
-            variant="outline"
-            disabled={!archivo || mutacion.isPending}
-            onClick={() => archivo && mutacion.mutate({ archivo, simular: true })}
-          >
-            {mutacion.isPending ? (
-              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-            ) : null}
-            Validar
-          </Button>
-          <Button
-            disabled={!archivo || !sinErrores || mutacion.isPending || resultado?.cargado}
-            onClick={() => archivo && mutacion.mutate({ archivo, simular: false })}
-          >
-            {mutacion.isPending ? (
-              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-            ) : null}
-            Cargar
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      }}
+      onCerrar={onCerrar}
+    />
   );
 }
 

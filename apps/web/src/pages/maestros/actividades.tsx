@@ -1,12 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon, PlusIcon, SearchIcon } from 'lucide-react';
+import { LoaderCircleIcon, PlusIcon, SearchIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
+import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -48,6 +49,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, mensajeDeError } from '@/lib/api';
+import type { ResultadoImportacion } from '@/lib/archivos';
 import { useAuth } from '@/lib/auth';
 import { useCatalogoItems, type RefCatalogo } from '@/lib/datos';
 import { puedeAdministrar } from '@/lib/permisos';
@@ -116,6 +118,13 @@ interface Partida {
   descripcion: string;
   unidad: string;
   activo: boolean;
+}
+
+/** `existentes` = `actualizadas` + `sinCambios` + `inactivadas`. */
+interface ResultadoImportacionAyudaMemoria extends ResultadoImportacion {
+  actualizadas: number;
+  sinCambios: number;
+  inactivadas: number;
 }
 
 type Estado = 'todos' | 'activos' | 'inactivos';
@@ -899,6 +908,47 @@ function SheetAyudaMemoria({
   );
 }
 
+// ───────────── Importación de la ayuda memoria desde Excel ─────────────
+
+function DialogoImportarAyudaMemoria({ onCerrar }: { onCerrar: () => void }) {
+  const queryClient = useQueryClient();
+  return (
+    <ImportarDialog<ResultadoImportacionAyudaMemoria>
+      titulo="Importar ayuda memoria"
+      descripcion="Una fila por actividad y partida. Si la actividad aún no tiene la partida, se agrega; si ya la tiene, se actualizan su capacidad, cantidad, «por tanque» y «obligatoria». Para quitarla, pon Activo = No y el motivo: se inactiva, no se borra. Primero se valida (simulación) y luego se carga."
+      rutaImportar="/actividades/ayuda-memoria/importar"
+      rutaPlantilla="/actividades/ayuda-memoria/plantilla"
+      nombrePlantilla="plantilla-ayuda-memoria.xlsx"
+      resumen={(res) =>
+        res.cargado
+          ? [
+              ['Partidas agregadas', res.nuevas],
+              ['Partidas actualizadas', res.actualizadas],
+              ['Partidas quitadas (inactivadas)', res.inactivadas],
+              ['Sin cambios', res.sinCambios],
+            ]
+          : [
+              ['Partidas por agregar', res.nuevas],
+              ['Partidas que cambian', res.actualizadas],
+              ['Partidas por quitar (se inactivan)', res.inactivadas],
+              ['Sin cambios', res.sinCambios],
+            ]
+      }
+      onCargado={async (res) => {
+        toast.success(
+          `Ayuda memoria importada: ${res.nuevas} agregadas, ${res.actualizadas} actualizadas ` +
+            `y ${res.inactivadas} quitadas.`,
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['actividades'] }),
+          queryClient.invalidateQueries({ queryKey: ['actividad'] }),
+        ]);
+      }}
+      onCerrar={onCerrar}
+    />
+  );
+}
+
 export function PaginaActividades() {
   const { usuario } = useAuth();
   const admin = puedeAdministrar(usuario?.rol);
@@ -913,6 +963,7 @@ export function PaginaActividades() {
     actividad: null,
   });
   const [ayudaMemoria, setAyudaMemoria] = useState<number | null>(null);
+  const [importar, setImportar] = useState(false);
   const [cambioEstado, setCambioEstado] = useState<{
     actividad: Actividad;
     activar: boolean;
@@ -1042,10 +1093,16 @@ export function PaginaActividades() {
               prevalorización.
             </p>
             {admin ? (
-              <Button onClick={() => setDialogo({ abierto: true, actividad: null })}>
-                <PlusIcon aria-hidden="true" />
-                Nueva actividad
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setImportar(true)}>
+                  <UploadIcon aria-hidden="true" />
+                  Importar ayuda memoria
+                </Button>
+                <Button onClick={() => setDialogo({ abierto: true, actividad: null })}>
+                  <PlusIcon aria-hidden="true" />
+                  Nueva actividad
+                </Button>
+              </div>
             ) : null}
           </div>
 
@@ -1100,6 +1157,8 @@ export function PaginaActividades() {
         admin={admin}
         onCerrar={() => setAyudaMemoria(null)}
       />
+
+      {importar ? <DialogoImportarAyudaMemoria onCerrar={() => setImportar(false)} /> : null}
 
       <MotivoDialog
         abierto={cambioEstado !== null}
