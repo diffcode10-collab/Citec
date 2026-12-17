@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ESTADO_INICIAL_HOMOLOGACION, leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
+import { whereEstadoLiquidacion } from '../control-solgas/estado.js';
 import { exigirBase, filtroBase, ROLES_ADMIN, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { EstadoHomologacion, EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
@@ -566,6 +567,8 @@ export class ServiciosService {
         filtro.estadoHomologacion
           ? { requiereHomologacion: true, estadoHomologacion: filtro.estadoHomologacion }
           : {},
+        // REQ-068: estado de liquidación con Solgas.
+        filtro.liquidacion ? whereEstadoLiquidacion(filtro.liquidacion) : {},
         filtro.desde || filtro.hasta
           ? { fechaLimite: { gte: filtro.desde, lte: filtro.hasta } }
           : {},

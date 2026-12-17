@@ -35,6 +35,7 @@ import {
   UsuarioSesion,
 } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { whereEstadoLiquidacion } from '../control-solgas/estado.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ParametrosModule, ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -177,6 +178,8 @@ export class TableroService {
    * - `horas` (REQ-047): horas ejecutadas, estimadas y horas-hombre de los servicios del período,
    *   y por actividad principal el promedio real frente al estimado por servicio.
    * - `lotes`: los lotes con servicios visibles para el usuario, para el selector.
+   * - `liquidacion` (REQ-068): actas por enviar a Solgas y su monto final (el monto por liquidar),
+   *   acumulados como el vencido: respetan la base y el lote, no el mes.
    */
   async resumen(filtro: FiltroTablero, usuario: UsuarioSesion) {
     const servicios = await this.ambito(filtro, usuario);
@@ -227,6 +230,19 @@ export class TableroService {
     // Tendencia: los últimos meses hasta el elegido (o el actual), con el mismo lote y base.
     const meses = mesesHasta(mes ?? mesDe(hoy), MESES_TENDENCIA);
 
+    // REQ-068: actas por enviar a Solgas (acumulado de la base y el lote, sin el mes).
+    const porEnviar = await this.prisma.servicio.aggregate({
+      where: {
+        AND: [
+          filtroBase(usuario),
+          { baseId: filtro.baseId, loteId: filtro.loteId, anuladoEn: null },
+          whereEstadoLiquidacion('POR_ENVIAR'),
+        ],
+      },
+      _count: { _all: true },
+      _sum: { montoFinal: true },
+    });
+
     return {
       fecha: hoy,
       mes,
@@ -241,6 +257,11 @@ export class TableroService {
       tendencia: tendenciaMensual(servicios.map(aProduccion), meses),
       horas: resumirHoras(filasHoras.map(aHoras)),
       toleranciaPorcentaje: tolerancia.toString(),
+      liquidacion: {
+        actasPorEnviar: porEnviar._count._all,
+        /** Suma del monto final (USD sin IGV) de las actas por enviar. */
+        montoPorLiquidarUsd: (porEnviar._sum.montoFinal ?? new Prisma.Decimal(0)).toFixed(2),
+      },
     };
   }
 

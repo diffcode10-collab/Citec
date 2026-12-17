@@ -346,6 +346,8 @@ export async function refrescarValorizacion(queryClient: QueryClient, servicioId
     queryClient.invalidateQueries({ queryKey: ['servicio', servicioId] }),
     queryClient.invalidateQueries({ queryKey: ['servicios'] }),
     queryClient.invalidateQueries({ queryKey: ['alertas'] }),
+    // REQ-068: validar o registrar montos cambia el estado de liquidación y el acta.
+    queryClient.invalidateQueries({ queryKey: ['control-solgas', servicioId] }),
   ]);
 }
 
