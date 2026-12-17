@@ -2,10 +2,13 @@ import type { LinkProps } from '@tanstack/react-router';
 import {
   ArrowLeftRightIcon,
   BookOpenIcon,
+  BriefcaseIcon,
   Building2Icon,
+  CalendarDaysIcon,
   CalendarRangeIcon,
   ClipboardListIcon,
   ClipboardPlusIcon,
+  DatabaseIcon,
   FileSpreadsheetIcon,
   FileUpIcon,
   HistoryIcon,
@@ -16,6 +19,7 @@ import {
   MessageSquareShareIcon,
   PackageIcon,
   PackageOpenIcon,
+  SettingsIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
   UserCogIcon,
@@ -44,9 +48,34 @@ export interface EntradaMenu {
 }
 
 export interface GrupoMenu {
-  /** Sin título: entradas principales. */
+  /** Sin título: entradas sueltas, siempre visibles. */
   titulo?: string;
+  /** Con título, el grupo se despliega y se contrae en el menú. */
+  icono?: LucideIcon;
   entradas: EntradaMenu[];
+}
+
+/** `true` si la entrada es la pantalla de `pathname`: igual a su ruta, o colgada de ella salvo `exacta`. */
+export function entradaActiva(entrada: EntradaMenu, pathname: string): boolean {
+  const ruta: string = entrada.ruta;
+  if (pathname === ruta) return true;
+  return !entrada.exacta && ruta !== '/' && pathname.startsWith(`${ruta}/`);
+}
+
+/** Una sola entrada del grupo puede estar activa: la de la ruta más específica. */
+export function entradaActivaDelMenu(
+  grupos: GrupoMenu[],
+  pathname: string,
+): EntradaMenu | undefined {
+  let mejor: EntradaMenu | undefined;
+  for (const grupo of grupos) {
+    for (const entrada of grupo.entradas) {
+      if (entradaActiva(entrada, pathname) && (!mejor || entrada.ruta.length > mejor.ruta.length)) {
+        mejor = entrada;
+      }
+    }
+  }
+  return mejor;
 }
 
 /** Coincide con ROLES_ADMIN de la API: usuarios, bitácora y notificaciones solo los leen ellos. */
@@ -69,8 +98,12 @@ const SIN_SOMA: readonly Rol[] = ROLES.filter((rol) => rol !== 'SOMA');
  */
 export const MENU: GrupoMenu[] = [
   {
+    entradas: [{ titulo: 'Inicio', ruta: '/', icono: HouseIcon, exacta: true, roles: SIN_SOMA }],
+  },
+  {
+    titulo: 'Gestión de servicios',
+    icono: BriefcaseIcon,
     entradas: [
-      { titulo: 'Inicio', ruta: '/', icono: HouseIcon, exacta: true, roles: SIN_SOMA },
       { titulo: 'Servicios', ruta: '/servicios', icono: ClipboardListIcon },
       {
         titulo: 'Homologación',
@@ -78,6 +111,7 @@ export const MENU: GrupoMenu[] = [
         icono: ShieldCheckIcon,
         roles: ROLES_HOMOLOGACION,
       },
+      // «Importar de Solgas» cuelga de /operaciones: el menú solo marca la entrada más específica.
       { titulo: 'Operaciones', ruta: '/operaciones', icono: ClipboardPlusIcon, roles: OPERACION },
       {
         titulo: 'Importar de Solgas',
@@ -86,13 +120,14 @@ export const MENU: GrupoMenu[] = [
         // El archivo trae las tres bases: lo cargan Gerencia y Coordinación (REQ-050).
         roles: SOLO_ADMIN,
       },
-      {
-        titulo: 'Programación',
-        ruta: '/programacion',
-        icono: CalendarRangeIcon,
-        // «Plan de acción», «Nota diaria» y «Requerimiento» cuelgan de /programacion.
-        exacta: true,
-      },
+    ],
+  },
+  {
+    titulo: 'Planificación',
+    icono: CalendarDaysIcon,
+    entradas: [
+      // «Plan de acción», «Nota diaria» y «Requerimiento» cuelgan de /programacion.
+      { titulo: 'Programación', ruta: '/programacion', icono: CalendarRangeIcon, exacta: true },
       // REQ-064: servicios que requieren acción por reprogramaciones o vencimientos.
       { titulo: 'Plan de acción', ruta: '/programacion/plan-accion', icono: ListTodoIcon },
       { titulo: 'Nota diaria', ruta: '/programacion/nota', icono: MessageSquareShareIcon },
@@ -102,11 +137,16 @@ export const MENU: GrupoMenu[] = [
         icono: PackageOpenIcon,
         roles: SIN_SOMA,
       },
+    ],
+  },
+  {
+    entradas: [
       { titulo: 'Reportes', ruta: '/reportes', icono: FileSpreadsheetIcon, roles: SIN_SOMA },
     ],
   },
   {
     titulo: 'Maestros',
+    icono: DatabaseIcon,
     entradas: [
       { titulo: 'Instalaciones', ruta: '/maestros/instalaciones', icono: Building2Icon },
       { titulo: 'Cuadrillas y personal', ruta: '/maestros/cuadrillas', icono: UsersIcon },
@@ -135,6 +175,7 @@ export const MENU: GrupoMenu[] = [
   },
   {
     titulo: 'Administración',
+    icono: SettingsIcon,
     entradas: [
       { titulo: 'Usuarios', ruta: '/admin/usuarios', icono: UserCogIcon, roles: SOLO_ADMIN },
       { titulo: 'Bitácora', ruta: '/admin/bitacora', icono: HistoryIcon, roles: SOLO_ADMIN },
