@@ -9,7 +9,8 @@
 | Rev. 1 | 26/11/2026 | Preguntas iniciales |
 | Rev. 2 | 26/11/2026 | Respuestas de la segunda reunión **[R2]** y análisis del planificador actual **[XLS-PLAN]** |
 | Rev. 3 | 27/11/2026 | Respuestas complementarias de DIFFCODE sobre lo acordado con CITEC **[RESP]** y revisión de la web de CITEC **[WEB]** |
-| **Rev. 4** | **30/11/2026** | Observaciones de la primera presentación del sistema **[PRES1]** (P14) |
+| Rev. 4 | 30/11/2026 | Observaciones de la primera presentación del sistema **[PRES1]** (P14) |
+| **Rev. 5** | **16/12/2026** | Levantamiento de actividades de actas 2026 **[XLS-ACT26]** y consultas L1 a L24 (P15) |
 
 ## Cómo leer este documento
 
@@ -24,8 +25,8 @@
 
 | | Respondidas | Parciales | Pendientes |
 |---|---|---|---|
-| Información (I-x) | I-1, I-3, I-4, I-5, I-6, I-7, I-8, I-10, I-11 | — | I-2b, I-12 |
-| Preguntas (P-x) | P1, P2, P3, P4, P5, P7, P8, P9, P10, P11, P13 | P6, P12, P14 | — |
+| Información (I-x) | I-1, I-3, I-4, I-5, I-6, I-7, I-8, I-10, I-11 | I-2b | I-12 |
+| Preguntas (P-x) | P1, P2, P3, P4, P5, P7, P8, P9, P10, P11, P13 | P6, P12, P14 | P15 |
 
 ---
 
@@ -41,6 +42,8 @@
 | **[C351]** | Contrato N.° 351 Solgas – CITEC y sus anexos (Anexo 2: tarifas) | Solgas / CITEC |
 | **[XLS-OP]** | Excel «PROYECTO OPERACIONES CITEC.xlsx», hoja PROYECTO (ficha de control operativo, notas y mockups) | CITEC |
 | **[XLS-ACT]** | Excel «ACTIVIDADES CITEC.xlsx» (77 actas valorizadas, por actividad y capacidad) | CITEC |
+| **[XLS-ACT26]** | Excel «ACTIVIDADES CITEC 2026.xlsx»: levantamiento de actividades de actas 2026 (hoja RESUMEN con 295 combinaciones de actividad principal, capacidad y actividad secundaria; hoja ACTIVIDADES con el detalle de 77 actas) | CITEC |
+| **[CONS-L]** | Word «Consultas a CITEC - levantamiento de actividades 2026» (consultas L1 a L24, con los precios del archivo; no se versiona) | DIFFCODE |
 | **[XLS-PART]** | Excel «Partidas_Listado Mantenimiento revisado.xlsx» (hojas MANTENIMIENTO y PROYECTOS) | CITEC |
 | **[XLS-PLAN]** | Excel «Planificador_Servicios_Bases_CITEC_Cronogramas con personal.xlsx»: planificador actual con Gantt por base y personal de cuadrilla | CITEC |
 | **[VID]** | Video de la primera reunión con Gerencia (citec.mp4); se indica el minuto | Reunión CITEC – DIFFCODE |
@@ -79,7 +82,7 @@
 |---|---|---|
 | **I-1** | Archivo «Prevalorizaciones_Cambio_Valvulas_REAL.xlsx» | ✅ No hay otro archivo: las actividades reales están en [XLS-ACT] y el modelo en [XLS-OP] [R2 08:52–09:37] |
 | **I-2** | ~~Escenarios por actividad~~ | ✖ **Retirado:** ya no hay escenarios de alcance (P1). Lo reemplaza I-2b |
-| **I-2b** | **«Ayuda memoria» depurada:** actividades secundarias habituales por actividad principal y capacidad de tanque (Actividad · Capacidad · Actividad secundaria · Tipo · Unidad · Cantidad habitual · Precio USD) | ⬜ Fernando la reorganizará con los analistas [R2 29:39–30:23]. **Mientras tanto se usará [XLS-ACT].** Fecha de la versión depurada: ____ |
+| **I-2b** | **«Ayuda memoria» depurada:** actividades secundarias habituales por actividad principal y capacidad de tanque (Actividad · Capacidad · Actividad secundaria · Tipo · Unidad · Cantidad habitual · Precio USD) | 🟡 Llegó **[XLS-ACT26]** (16/12/2026). Se cargó en el ambiente de pruebas con criterios provisionales: 153 partidas con tarifa, 4 perfiles de mano de obra y 184 vínculos de ayuda memoria. Las dudas están en **P15** |
 | **I-3** | Catálogo de materiales (suministros) | ✅ **Carga progresiva por CITEC** desde el sistema [R2 17:48] · [RESP 03:22–03:36] |
 | **I-4** | Mano de obra: perfiles y costos | ✅ **Perfiles editables** desde el sistema y **costos configurables** en una sección de parámetros (CRUD completo) [RESP 03:40–04:33] |
 | **I-5** | Instalaciones y tanques (descarga de ManttOne; una instalación aparece varias veces, una por subtarea) | ✅ **DIFFCODE propone** el formato de importación y lo ajusta con la retroalimentación de CITEC en el primer avance [RESP 04:51–05:36]. *Si CITEC puede compartir un archivo de ejemplo, acelera el diseño, pero no bloquea.* |
@@ -211,6 +214,39 @@ En [PRES1 48:23–56:04] Gerencia pidió ajustes al panel de inicio. Se implemen
 | 14.5 | La **diferencia** entre valorizado y prevalorizado se compara con la tolerancia de Parámetros (10 %) | [PRES1 52:12–52:14] | ⬜ ☐ Correcto · Corrección: ____ |
 | 14.6 | **Decidido por la jefatura (01/12/2026):** las **horas trabajadas** son las **horas ejecutadas registradas día a día** (REQ-058), comparadas con las **estimadas al programar** (REQ-057). El panel muestra el total del filtro y, por actividad principal, el promedio real frente al estimado por servicio; las **horas-hombre** (personas × horas) se informan aparte | [PRES1 52:39–53:35] | ✅ |
 
+### P15. Levantamiento de actividades de actas 2026 ⬜
+
+[XLS-ACT26] se cargó en el ambiente de pruebas con el criterio provisional de cada consulta. El detalle, con precios y códigos de acta, está en [CONS-L], que se envía a CITEC. Cuando respondan, se corrige la carga: una tarifa corregida abre una nueva vigencia y no altera lo ya valorizado.
+
+| N.° | Consulta | Criterio provisional en pruebas | Estado |
+|---|---|---|---|
+| L1 | Qué fuente manda para el precio: Anexo 2 de [C351] o [XLS-ACT26] (es la P6.3) | Precios de [XLS-ACT26] | ⬜ |
+| L2 | Desde qué fecha rigen los precios | 01/01/2026 | ⬜ |
+| L3 | Códigos de las partidas | Correlativos AS-nnn (actividades secundarias) y TR-nnn (camión o unidad) | ⬜ |
+| L4 | Moneda e IGV | USD sin IGV | ⬜ |
+| L5 | Precios que dependen de la capacidad (pintado y prueba de hermeticidad de tanque) | Una partida por rango de capacidad | ⬜ |
+| L6 | Diferencias de redondeo en 3 partidas | El valor con más decimales | ⬜ |
+| L7 | 8 partidas con precios distintos sin regla clara | El más usado; si hay empate, el mayor. Lavado de tanque hasta 500 gal según P6.2 | ⬜ |
+| L8 | Dos tarifas por hora para técnico y ayudante | La más usada | ⬜ |
+| L9 | Si el precio por hora es lo que se cobra a Solgas o el costo de CITEC | Costo = precio del archivo ÷ factor de rentabilidad | ⬜ |
+| L10 | Supervisor, prevencionista e ingeniero de seguridad | Dos perfiles: Supervisor e Ingeniero de seguridad (prevencionista) | ⬜ |
+| L11 | Recargos por horario registrados como líneas | No se cargan como partidas; Parámetros sin cambios | ⬜ |
+| L12 | Alimentación y hospedaje cambian según el lugar | Partida con el precio más usado | ⬜ |
+| L13 | Un solo nombre por tramo de movilización | 6 nombres en lugar de 12 | ⬜ |
+| L14 | Si movilización, fletes, grúas y alquileres tienen precio fijo | Partidas con precio fijo, fuera de la ayuda memoria | ⬜ |
+| L15 | Unidades escritas de varias formas | UND, GLB, H-H, DÍA, HORA, ML, M3 y KM | ⬜ |
+| L16 | Capacidades con asterisco (`500–1,000 gal*`, `120–250 gal*`) | Se proponen para las dos capacidades del rango | ⬜ |
+| L17 | Actividades secundarias «Sin tanque» | Se proponen para cualquier capacidad | ⬜ |
+| L18 | Si los materiales se cobran como partida o como suministro | Partida no contractual con el precio del archivo | ⬜ |
+| L19 | 7 grupos de partidas que parecen la misma | Se mantienen separadas | ⬜ |
+| L20 | Actividades secundarias obligatorias (presentes en todas las actas) | Obligatorias, en actividades con 3 actas o más | ⬜ |
+| L21 | Cantidades que suben con el número de tanques (10 partidas) | Por tanque | ⬜ |
+| L22 | Cantidad habitual cuando cambia entre actas | La más frecuente; si hay empate, la mayor | ⬜ |
+| L23 | Inyecto asistido (1 acta) y Recertificación / emisiones acústicas (5) | Ayuda memoria del archivo | ⬜ |
+| L24 | Códigos de servicio: RCT y RCI (recertificación), MCP y MCE (correctivo) | Así se leen | ⬜ |
+
+- La API admite un vínculo de ayuda memoria por actividad y partida. Cuando el archivo trae cantidades distintas según la capacidad, el vínculo cubre todas esas capacidades y usa la cantidad más frecuente.
+
 ---
 
 ## 4. Decisiones
@@ -241,4 +277,4 @@ En [PRES1 48:23–56:04] Gerencia pidió ajustes al panel de inicio. Se implemen
 
 ---
 
-*Pendientes para CITEC: I-2b (fecha de la «ayuda memoria» depurada), I-12 (datos del contrato), P6.1 y P6.3 (tarifario) y los puntos 1, 4, 5, 7 y 12 de P12.*
+*Pendientes para CITEC: P15 (consultas L1 a L24 del levantamiento de actividades), I-12 (datos del contrato), P6.1 y P6.3 (tarifario) y los puntos 1, 4, 5, 7 y 12 de P12.*

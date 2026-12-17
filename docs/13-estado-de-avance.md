@@ -114,7 +114,7 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 
 - **Dominios definitivos**: hoy se usan los temporales `*.sslip.io`.
 - **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
-- **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona): está en análisis para cargar la ayuda memoria, las partidas y los perfiles (`docs/09`, I-2b).
+- **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona) y se cargó en `test` con criterios provisionales: 153 partidas con tarifa, 4 perfiles de mano de obra y 184 vínculos de ayuda memoria. Las consultas para regularizarlo (L1 a L24) están en `docs/09`, P15.
 - **Respaldo fuera del VPS**: copia de los respaldos a una cuenta de CITEC.
 - **Manual de usuario**: congelado por indicación del usuario; no cubre REQ-042 a 060 y su sección de limitaciones describe defectos que ya se corrigieron.
 
@@ -144,6 +144,6 @@ Ajustes del 28/11:
 - Las pantallas nuevas (Operaciones, importación, homologación, programación por días, registro diario) no pasaron todavía por la revisión de diseño (`impeccable`: `audit` y `polish`) prevista antes de producción.
 - La API de perfiles de mano de obra vive en el módulo de valorización (`src/valorizacion/perfiles.ts`); encajaría mejor en el tarifario.
 - El costo de un perfil de mano de obra no tiene historial de vigencias (lo ya valorizado conserva su costo porque la línea lo congela).
-- La ayuda memoria solo se arma vínculo por vínculo en Maestros: no tiene importación desde Excel.
+- La ayuda memoria solo se arma vínculo por vínculo en Maestros: la importación desde Excel es REQ-061 (en desarrollo).
 - Los REQ-001 a 041 entraron a `dev` sin una rama por requerimiento (los commits llevan su código `REQ-…`). Desde REQ-042 cada requerimiento tiene su rama y su PR.
 - El paquete JS de la web no está dividido por ruta todavía.
