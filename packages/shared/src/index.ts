@@ -2,6 +2,7 @@ export * from './alertas';
 export * from './bases';
 export * from './capacidad';
 export * from './control-solgas';
+export * from './cumplimiento';
 export * from './estados-servicio';
 export * from './homologacion';
 export * from './horas-trabajadas';

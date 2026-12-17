@@ -212,6 +212,15 @@ Con la valorización FINAL el servicio se liquida con Solgas: se le envía el ac
 - **Gantt por base:** Norte, Lima y Sur. Al hacer clic en la fecha de asignación se abre el Gantt de los servicios programados, en ejecución, vencidos o retrasados y reprogramados. Debe indicar si la instalación o el proyecto requiere **documentación de homologación**.
 - **Nota diaria para WhatsApp:** por cada acta y fecha registrada por el analista de cada base, se genera el texto de «PROGRAMACIÓN DIARIA». La estructura sale del correo de ejemplo: resumen por cuadrilla y, por servicio, hora, prioridad / duración, N.° de instalación, dirección, ubigeo, enlace de Maps, contacto, tanque (serie y capacidad), indicaciones, requerimiento de compra o alquiler, y alcance.
 - **Técnicos habilitados:** no se programa a un técnico con SCTR, examen médico (más de 6 meses) o inducción Solgas vencidos.
+- **Indicadores de cumplimiento en el panel de inicio (REQ-066, fuera del contrato):** por mes (el elegido en el panel; sin él, el actual) y base, con los filtros del panel (base y lote) y las bases del usuario. El mes es el de la **programación y la ejecución**, no el de asignación. Las fórmulas están en `packages/shared` (`cumplimiento.ts`):
+  - **Programados del mes:** servicios con algún día del plan en el mes (programado, en curso, ejecutado o **reprogramado**; no los anulados). Sin días (datos anteriores a REQ-057), su fecha programada. Cuentan una vez por mes aunque tengan varios días; no cuentan los cancelados ni los anulados. Un servicio reprogramado de un mes a otro cuenta en los dos.
+  - **Ejecutados:** de los programados del mes, los culminados (estado «Ejecutado») **en el mes** (día de Lima de la culminación). **% de cumplimiento** = ejecutados ÷ programados.
+  - **Ejecutados a tiempo:** culminados hasta su fecha límite; sin fecha límite no vencen y cuentan a tiempo. **% a tiempo** = a tiempo ÷ ejecutados.
+  - **Pendientes** = programados − ejecutados (programados del mes que no se ejecutaron en él, aunque se ejecuten después).
+  - **Reprogramaciones:** las del historial cuya **fecha movida** cae en el mes (sin ella, la fecha en que se registró). **Por causa**, de mayor a menor.
+  - **Vencido acumulado:** servicios de cualquier mes con la fecha límite pasada y sin culminar al **corte**: hoy en el mes actual (igual que la tarjeta del día) o el último día de un mes pasado.
+  - **Avance semanal:** por semana del mes (de lunes a domingo, recortada al mes), programado acumulado (por el primer día del plan en el mes) frente a ejecutado acumulado (por el día de culminación); las semanas que aún no empiezan no tienen ejecutado.
+  - Cada indicador abre la lista de sus servicios (los porcentajes, la de los servicios con que se calculan).
 
 ## 7. Plazos contractuales con Solgas (Contrato 351)
 

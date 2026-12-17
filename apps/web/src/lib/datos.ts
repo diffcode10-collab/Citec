@@ -420,6 +420,100 @@ export function useListaDeTarjeta(tarjeta: TarjetaPanel | null, filtro: FiltroTa
   });
 }
 
+// ───────────── Indicadores de cumplimiento (REQ-066) ─────────────
+
+export type IndicadorCumplimiento =
+  'PROGRAMADOS' | 'EJECUTADOS' | 'PENDIENTES' | 'REPROGRAMADOS' | 'VENCIDOS';
+
+export interface ResumenCumplimiento {
+  programados: number;
+  ejecutados: number;
+  /** % (un decimal) de ejecutados ÷ programados; `null` sin programados. */
+  cumplimiento: number | null;
+  aTiempo: number;
+  /** % (un decimal) de a tiempo ÷ ejecutados; `null` sin ejecutados. */
+  porcentajeATiempo: number | null;
+  pendientes: number;
+  reprogramaciones: number;
+  vencidos: number;
+}
+
+export interface SemanaAvance {
+  numero: number;
+  desde: string;
+  hasta: string;
+  programadoAcumulado: number;
+  /** `null` en las semanas que aún no empiezan. */
+  ejecutadoAcumulado: number | null;
+}
+
+export interface Cumplimiento {
+  /** Mes de los indicadores, `AAAA-MM`. */
+  mes: string;
+  /** Hoy (Lima). */
+  fecha: string;
+  /** Día de corte del vencido acumulado. */
+  corte: string;
+  total: ResumenCumplimiento;
+  porBase: (ResumenCumplimiento & { base: { id: number; codigo: string; nombre: string } })[];
+  semanas: SemanaAvance[];
+  porCausa: CausaReprogramacion[];
+}
+
+export interface ServicioDeCumplimiento {
+  id: number;
+  codigoActa: string;
+  estado: EstadoServicio;
+  fechaLimite: string | null;
+  fechaProgramada: string | null;
+  culminadoEn: string | null;
+  reprogramaciones: number;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  base: { id: number; codigo: string; nombre: string };
+  actividad: { codigo: string; nombre: string };
+  /** Primer día del plan en el mes. */
+  programadoEnMes: string | null;
+  /** Día de la culminación, si se ejecutó en el mes. */
+  ejecutadoEnMes: string | null;
+  aTiempo: boolean | null;
+  reprogramacionesDelMes: number;
+}
+
+export interface ListaDeCumplimiento {
+  indicador: IndicadorCumplimiento;
+  mes: string;
+  /** Cantidad total; la lista trae como máximo 500. */
+  total: number;
+  servicios: ServicioDeCumplimiento[];
+}
+
+/**
+ * Indicadores de cumplimiento del mes con los filtros del panel (base, lote). El `mes` es el de
+ * la programación; sin él, el actual.
+ */
+export function useCumplimiento(filtro: FiltroTablero) {
+  return useQuery({
+    queryKey: ['tablero', 'cumplimiento', claveFiltro(filtro)],
+    queryFn: () => api.get<Cumplimiento>('/tablero/cumplimiento', { query: { ...filtro } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Servicios con que se calcula un indicador de cumplimiento. `null` = no consultar. */
+export function useListaCumplimiento(
+  indicador: IndicadorCumplimiento | null,
+  filtro: FiltroTablero,
+) {
+  return useQuery({
+    queryKey: ['tablero', 'cumplimiento', indicador, claveFiltro(filtro)],
+    queryFn: () =>
+      api.get<ListaDeCumplimiento>(`/tablero/cumplimiento/${indicador}`, {
+        query: { ...filtro },
+      }),
+    enabled: indicador !== null,
+  });
+}
+
 /** Nivel del semáforo de una alerta, según la cercanía a la fecha límite. */
 export type SemaforoNivel = 'VENCIDO' | 'ALERTA' | 'NORMAL';
 

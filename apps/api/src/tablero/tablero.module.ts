@@ -13,6 +13,8 @@ import {
   ESTADOS_SERVICIO,
   type EstadoServicio,
   esMes,
+  INDICADORES_CUMPLIMIENTO,
+  type IndicadorCumplimiento,
   mesDe,
   mesesHasta,
   resumirHoras,
@@ -41,6 +43,7 @@ import { ParametrosModule, ParametrosService } from '../parametros/parametros.mo
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES } from '../programacion/resumen.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
+import { CumplimientoService } from './cumplimiento.service.js';
 
 /** Meses que muestra la tendencia de prevalorizado frente a valorizado (REQ-046). */
 const MESES_TENDENCIA = 6;
@@ -284,12 +287,16 @@ export class TableroService {
 }
 
 const parametroTarjeta = z.enum(TARJETAS_PANEL, 'La tarjeta no existe');
+const parametroIndicador = z.enum(INDICADORES_CUMPLIMIENTO, 'El indicador no existe');
 
 // El SOMA no ve montos ni el panel (REQ-056): aplica a `GET /tablero` y a sus tarjetas.
 @Controller('tablero')
 @Roles(...ROLES_CON_MONTOS)
 export class TableroController {
-  constructor(private readonly tablero: TableroService) {}
+  constructor(
+    private readonly tablero: TableroService,
+    private readonly cumplimiento: CumplimientoService,
+  ) {}
 
   @Get()
   resumen(
@@ -297,6 +304,29 @@ export class TableroController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     return this.tablero.resumen(filtro, usuario);
+  }
+
+  /**
+   * Indicadores de cumplimiento del mes (REQ-066): programados, ejecutados, % de cumplimiento,
+   * % a tiempo, pendientes, reprogramaciones y vencido acumulado, por base y en total; avance
+   * semanal y reprogramaciones por causa. `mes` es el de la programación (sin él, el actual).
+   */
+  @Get('cumplimiento')
+  resumenCumplimiento(
+    @Query(new ZodPipe(filtroTablero)) filtro: FiltroTablero,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.cumplimiento.resumen(filtro, usuario);
+  }
+
+  /** Servicios con que se calcula un indicador de cumplimiento, con el mismo filtro. */
+  @Get('cumplimiento/:indicador')
+  listaDeCumplimiento(
+    @Param('indicador', new ZodPipe(parametroIndicador)) indicador: IndicadorCumplimiento,
+    @Query(new ZodPipe(filtroTablero)) filtro: FiltroTablero,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.cumplimiento.lista(indicador, filtro, usuario);
   }
 
   @Get('tarjetas/:tarjeta')
@@ -312,7 +342,7 @@ export class TableroController {
 @Module({
   imports: [ParametrosModule],
   controllers: [TableroController],
-  providers: [TableroService],
+  providers: [TableroService, CumplimientoService],
   exports: [TableroService],
 })
 export class TableroModule {}

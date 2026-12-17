@@ -169,13 +169,123 @@ const LISTA_VENCIDOS = {
   ],
 };
 
+/** Indicadores de cumplimiento (REQ-066), como los calcula el servidor. Datos ficticios. */
+const resumenCumplimiento = (datos: Partial<Record<string, unknown>> = {}) => ({
+  programados: 40,
+  ejecutados: 30,
+  cumplimiento: 75,
+  aTiempo: 24,
+  porcentajeATiempo: 80,
+  pendientes: 10,
+  reprogramaciones: 6,
+  vencidos: 7,
+  ...datos,
+});
+
+const CUMPLIMIENTO = {
+  mes: '2026-12',
+  fecha: '2026-12-17',
+  corte: '2026-12-17',
+  total: resumenCumplimiento(),
+  porBase: [
+    { base: NORTE, ...resumenCumplimiento({ programados: 15, ejecutados: 12, cumplimiento: 80 }) },
+    { base: LIMA, ...resumenCumplimiento({ programados: 13, ejecutados: 9, cumplimiento: 69.2 }) },
+    { base: SUR, ...resumenCumplimiento({ programados: 12, ejecutados: 9, cumplimiento: 75 }) },
+  ],
+  semanas: [
+    {
+      numero: 1,
+      desde: '2026-12-01',
+      hasta: '2026-12-06',
+      programadoAcumulado: 10,
+      ejecutadoAcumulado: 9,
+    },
+    {
+      numero: 2,
+      desde: '2026-12-07',
+      hasta: '2026-12-13',
+      programadoAcumulado: 22,
+      ejecutadoAcumulado: 20,
+    },
+    {
+      numero: 3,
+      desde: '2026-12-14',
+      hasta: '2026-12-20',
+      programadoAcumulado: 31,
+      ejecutadoAcumulado: 30,
+    },
+    {
+      numero: 4,
+      desde: '2026-12-21',
+      hasta: '2026-12-27',
+      programadoAcumulado: 37,
+      ejecutadoAcumulado: null,
+    },
+    {
+      numero: 5,
+      desde: '2026-12-28',
+      hasta: '2026-12-31',
+      programadoAcumulado: 40,
+      ejecutadoAcumulado: null,
+    },
+  ],
+  porCausa: [
+    { motivoId: 3, nombre: 'Clima adverso', categoria: 'EXTERNO', cantidad: 4 },
+    { motivoId: 1, nombre: 'Cliente no disponible', categoria: 'CLIENTE_FINAL', cantidad: 2 },
+  ],
+};
+
+const LISTA_PROGRAMADOS = {
+  indicador: 'PROGRAMADOS',
+  mes: '2026-12',
+  total: 2,
+  servicios: [
+    {
+      ...LISTA_VENCIDOS.servicios[0],
+      id: 601,
+      codigoActa: 'ACTA-FICT-101',
+      estado: 'EJECUTADO',
+      fechaLimite: '2026-12-10T00:00:00.000Z',
+      culminadoEn: '2026-12-12T20:00:00.000Z',
+      reprogramaciones: 1,
+      programadoEnMes: '2026-12-09',
+      ejecutadoEnMes: '2026-12-12',
+      aTiempo: false,
+      reprogramacionesDelMes: 1,
+    },
+    {
+      ...LISTA_VENCIDOS.servicios[1],
+      id: 602,
+      codigoActa: 'ACTA-FICT-102',
+      estado: 'PROGRAMADO',
+      fechaLimite: null,
+      reprogramaciones: 0,
+      programadoEnMes: '2026-12-22',
+      ejecutadoEnMes: null,
+      aTiempo: null,
+      reprogramacionesDelMes: 0,
+    },
+  ],
+};
+
 function abrir(
   usuario: typeof USUARIO_DE_PRUEBA | Record<string, unknown>,
   tablero: typeof TABLERO_TODAS,
+  // El servidor solo devuelve las bases que el usuario ve.
+  cumplimiento: unknown = {
+    ...CUMPLIMIENTO,
+    porBase: CUMPLIMIENTO.porBase.filter((f) => tablero.bases.some((b) => b.id === f.base.id)),
+  },
 ) {
   const simulacion = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /tablero': { status: 200, cuerpo: tablero },
+    'GET /tablero/cumplimiento': { status: 200, cuerpo: cumplimiento },
+    'GET /tablero/cumplimiento/PROGRAMADOS': { status: 200, cuerpo: LISTA_PROGRAMADOS },
+    'GET /tablero/cumplimiento/VENCIDOS': {
+      status: 200,
+      cuerpo: { indicador: 'VENCIDOS', mes: '2026-12', total: 0, servicios: [] },
+    },
     'GET /tablero/tarjetas/VENCIDOS': { status: 200, cuerpo: LISTA_VENCIDOS },
     'GET /tablero/tarjetas/EJECUTADOS_HOY': {
       status: 200,
@@ -451,5 +561,107 @@ describe('Panel de inicio', () => {
     ]);
     expect(screen.queryByText('Norte')).not.toBeInTheDocument();
     expect(screen.queryByText('Sur')).not.toBeInTheDocument();
+  });
+  it('REQ-066: muestra los indicadores de cumplimiento del mes, por base y con su avance', async () => {
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS);
+
+    const seccion = within(
+      await screen.findByRole('region', { name: 'Cumplimiento de diciembre de 2026' }),
+    );
+    const boton = (nombre: RegExp) => seccion.getByRole('button', { name: nombre });
+    expect(boton(/^Programados/)).toHaveTextContent('40');
+    expect(boton(/^Ejecutados a tiempo/)).toHaveTextContent('80 %');
+    expect(boton(/^Ejecutados a tiempo/)).toHaveTextContent('24 de 30, hasta su fecha límite');
+    expect(boton(/^Ejecutados\s?30/)).toHaveTextContent('De los programados, culminados en el mes');
+    expect(boton(/^Cumplimiento/)).toHaveTextContent('75 %');
+    expect(boton(/^Cumplimiento/)).toHaveTextContent('30 de 40 programados');
+    expect(boton(/^Pendientes/)).toHaveTextContent('10');
+    expect(boton(/^Reprogramaciones/)).toHaveTextContent('6');
+    expect(boton(/^Vencido acumulado/)).toHaveTextContent('7');
+    expect(seccion.getAllByRole('button')).toHaveLength(7);
+    // Sin mes elegido, el actual.
+    expect(seccion.getByText(/mes actual; elige otro arriba/)).toBeInTheDocument();
+
+    // Avance semanal: tabla accesible; las semanas que no empiezan no tienen ejecutado.
+    const avance = within(seccion.getByRole('figure', { name: /Avance semanal/ }));
+    const filas = avance.getAllByRole('row');
+    expect(filas[1]).toHaveTextContent('Semana 1, 01/12 al 06/12109');
+    expect(filas[4]).toHaveTextContent('Aún no empieza');
+
+    // Reprogramaciones por causa, de mayor a menor.
+    const causas = within(seccion.getByRole('figure', { name: /Reprogramaciones por causa/ }));
+    expect(causas.getAllByRole('rowheader').map((c) => c.textContent)).toEqual([
+      'Clima adverso' + 'Externo',
+      'Cliente no disponible' + 'Cliente final',
+    ]);
+
+    // Por base: una columna por base y el total.
+    const porBase = within(seccion.getByRole('region', { name: 'Por base' }));
+    expect(porBase.getAllByRole('columnheader').map((c) => c.textContent)).toEqual([
+      'Indicador',
+      'Norte',
+      'Lima',
+      'Sur',
+      'Total',
+    ]);
+    expect(porBase.getByRole('row', { name: /^Cumplimiento/ })).toHaveTextContent(
+      'Cumplimiento80 %69.2 %75 %75 %',
+    );
+  });
+
+  it('REQ-066: cada indicador abre la lista de sus servicios con el mismo filtro', async () => {
+    const simulacion = abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS);
+    const seccion = within(
+      await screen.findByRole('region', { name: 'Cumplimiento de diciembre de 2026' }),
+    );
+
+    await userEvent.click(seccion.getByRole('button', { name: /^Cumplimiento/ }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Programados del mes' }));
+    expect(
+      await dialogo.findByText('2 servicios · Diciembre de 2026 · Todos los lotes · mes actual'),
+    ).toBeVisible();
+    expect(dialogo.getByText(/El % de cumplimiento se calcula con estos servicios/)).toBeVisible();
+    const fila = dialogo.getByRole('link', { name: 'ACTA-FICT-101' }).closest('tr')!;
+    expect(fila).toHaveTextContent('09/12/2026');
+    expect(fila).toHaveTextContent('10/12/2026');
+    expect(within(fila).getByText('No')).toHaveClass('text-alerta-vencido');
+    const sinFecha = dialogo.getByRole('link', { name: 'ACTA-FICT-102' }).closest('tr')!;
+    expect(sinFecha).toHaveTextContent('Sin fecha límite');
+    expect(pedidos(simulacion, '/tablero/cumplimiento/PROGRAMADOS')).toHaveLength(1);
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(seccion.getByRole('button', { name: /^Vencido acumulado/ }));
+    const vacia = within(await screen.findByRole('dialog', { name: 'Vencido acumulado' }));
+    expect(await vacia.findByText('No hay servicios vencidos al corte.')).toBeVisible();
+
+    // Con un lote elegido, el resumen y las listas lo usan.
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Lote' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'L-20261128-01' }));
+    await waitFor(() =>
+      expect(pedidos(simulacion, '/tablero/cumplimiento?loteId=7').length).toBe(1),
+    );
+  });
+
+  it('REQ-066: un analista ve su base sin la tabla por base', async () => {
+    abrir(USUARIO_DE_PRUEBA, TABLERO_ANALISTA, {
+      ...CUMPLIMIENTO,
+      porBase: [CUMPLIMIENTO.porBase[1]],
+      porCausa: [],
+      total: resumenCumplimiento({
+        programados: 0,
+        ejecutados: 0,
+        cumplimiento: null,
+        aTiempo: 0,
+        porcentajeATiempo: null,
+      }),
+    });
+    const seccion = within(
+      await screen.findByRole('region', { name: 'Cumplimiento de diciembre de 2026' }),
+    );
+    expect(seccion.getByRole('button', { name: /^Cumplimiento/ })).toHaveTextContent('—');
+    expect(seccion.queryByRole('region', { name: 'Por base' })).not.toBeInTheDocument();
+    expect(seccion.getByText('No hay reprogramaciones en el mes.')).toBeInTheDocument();
   });
 });
