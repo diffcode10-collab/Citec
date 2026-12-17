@@ -26,6 +26,8 @@ import { ZodPipe } from '../comun/zod.pipe.js';
 import {
   ConsultaMateriales,
   consultaMateriales,
+  CorreccionPrecio,
+  correccionPrecio,
   CrearMaterial,
   crearMaterial,
   EditarMaterial,
@@ -111,7 +113,7 @@ export class MaterialesController {
     return this.materiales.cambiarEstado(id, true, datos.motivo, autor);
   }
 
-  // Un precio no se sobrescribe: se registra una nueva vigencia.
+  // Un cambio de precio no sobrescribe el anterior: se registra una nueva vigencia.
   @Post(':id/precios')
   @Roles(...ROLES_ADMIN)
   cambiarPrecio(
@@ -120,6 +122,18 @@ export class MaterialesController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.materiales.cambiarPrecio(id, datos, autor);
+  }
+
+  // Corrige un precio mal cargado (REQ-062); queda en la bitácora con el motivo.
+  @Patch(':id/precios/:precioId')
+  @Roles(...ROLES_ADMIN)
+  corregirPrecio(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('precioId', ParseIntPipe) precioId: number,
+    @Body(new ZodPipe(correccionPrecio)) datos: CorreccionPrecio,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.materiales.corregirPrecio(id, precioId, datos, autor);
   }
 
   @Post('importar')

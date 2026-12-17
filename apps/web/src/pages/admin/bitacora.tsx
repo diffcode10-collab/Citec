@@ -113,6 +113,8 @@ const NOMBRE_ACCION: Record<string, string> = {
   SUGERENCIAS_RESUELTAS: 'Sugerencias resueltas',
   CAMBIO_PRECIO: 'Cambio de precio',
   CAMBIO_TARIFA: 'Cambio de tarifa',
+  CORREGIR_PRECIO: 'Corrección de precio',
+  CORREGIR_TARIFA: 'Corrección de tarifa',
   BLOQUEO: 'Bloqueo de la cuenta',
   CAMBIO_CLAVE: 'Cambio de contraseña',
   RESTABLECER_CLAVE: 'Contraseña restablecida',

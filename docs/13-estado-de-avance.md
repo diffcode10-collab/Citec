@@ -151,6 +151,5 @@ Ajustes del 28/11:
 - Las pantallas nuevas (Operaciones, importación, homologación, programación por días, registro diario) no pasaron todavía por la revisión de diseño (`impeccable`: `audit` y `polish`) prevista antes de producción.
 - La API de perfiles de mano de obra vive en el módulo de valorización (`src/valorizacion/perfiles.ts`); encajaría mejor en el tarifario.
 - El costo de un perfil de mano de obra no tiene historial de vigencias (lo ya valorizado conserva su costo porque la línea lo congela).
-- En la importación de partidas, el mensaje de error de rango de capacidad sale vacío (`refine` de Zod 4 descarta el `message` del objeto). Se corrigió en actividades (REQ-061); falta en `tarifario.service.ts`.
 - Los REQ-001 a 041 entraron a `dev` sin una rama por requerimiento (los commits llevan su código `REQ-…`). Desde REQ-042 cada requerimiento tiene su rama y su PR.
 - El paquete JS de la web no está dividido por ruta todavía.
