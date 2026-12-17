@@ -37,8 +37,8 @@ import {
   editarRequisito,
   FiltroHomologacion,
   filtroHomologacion,
-  SubsanarRequisito,
-  subsanarRequisito,
+  CambiarEstadoRequisito,
+  cambiarEstadoRequisito,
 } from './esquemas.js';
 import { HomologacionService } from './homologacion.service.js';
 
@@ -107,14 +107,15 @@ export class HomologacionController {
     return this.homologacion.editarRequisito(id, datos, autor);
   }
 
-  @Post('requisitos/:id/subsanar')
+  /** Estado propio del requisito (REQ-072); la homologación se recalcula con los requisitos. */
+  @Post('requisitos/:id/estado')
   @Roles(...ROLES_GESTION_HOMOLOGACION)
-  subsanarRequisito(
+  cambiarEstadoRequisito(
     @Param('id', ParseIntPipe) id: number,
-    @Body(new ZodPipe(subsanarRequisito)) datos: SubsanarRequisito,
+    @Body(new ZodPipe(cambiarEstadoRequisito)) datos: CambiarEstadoRequisito,
     @UsuarioActual() autor: UsuarioSesion,
   ) {
-    return this.homologacion.subsanarRequisito(id, datos, autor);
+    return this.homologacion.cambiarEstadoRequisito(id, datos, autor);
   }
 
   @Post('requisitos/:id/sustento')

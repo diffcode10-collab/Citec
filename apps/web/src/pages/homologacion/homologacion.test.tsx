@@ -47,6 +47,7 @@ const requisito = (id: number, descripcion: string, subsanado: boolean) => ({
   servicioId: 20,
   descripcion,
   observacion: null,
+  estado: subsanado ? 'CONCLUIDO' : 'PENDIENTE_HOMOLOGACION',
   subsanado,
   subsanadoEn: subsanado ? '2026-03-02T10:00:00.000Z' : null,
   creadoEn: '2026-03-01T10:00:00.000Z',
@@ -140,7 +141,7 @@ describe('Módulo de Homologación (REQ-056)', () => {
     expect(within(menu).queryByRole('link', { name: 'Homologación' })).not.toBeInTheDocument();
   });
 
-  it('el SOMA mueve el estado: «Concluir» espera los requisitos y «Observado» exige comentario', async () => {
+  it('el SOMA mueve el estado: no se concluye a mano y «Observado» exige comentario', async () => {
     const cambios: unknown[] = [];
     abrir(SOMA, '/homologacion/20', {
       'POST /homologacion/20/estado': ({ cuerpo }) => {
@@ -153,13 +154,13 @@ describe('Módulo de Homologación (REQ-056)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Homologación · Acta ACTA-HOM-0001' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('1 de 2 subsanados')).toBeInTheDocument();
+    expect(screen.getByText('1 de 2 concluidos')).toBeInTheDocument();
     // El SOMA no registra requisitos.
     expect(screen.queryByRole('button', { name: /Agregar requisito/ })).not.toBeInTheDocument();
 
-    const concluir = screen.getByRole('button', { name: 'Concluir homologación' });
-    expect(concluir).toBeDisabled();
-    expect(screen.getByText('Faltan subsanar 1 requisito antes de concluir')).toBeInTheDocument();
+    // La homologación concluye sola cuando todos sus requisitos están concluidos.
+    expect(screen.queryByRole('button', { name: 'Concluir homologación' })).not.toBeInTheDocument();
+    expect(screen.getByText(/concluye sola cuando todos están concluidos/)).toBeInTheDocument();
 
     await usuario.click(screen.getByRole('button', { name: 'Registrar observación' }));
     const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar observación' }));
@@ -194,5 +195,87 @@ describe('Módulo de Homologación (REQ-056)', () => {
     await usuario.click(screen.getByRole('button', { name: 'Agregar requisito' }));
     await expect.poll(() => nuevos.length).toBe(1);
     expect(nuevos[0]).toEqual({ descripcion: 'Póliza vigente', observacion: null });
+  });
+
+  it('el SOMA cambia el estado de cada requisito; observar exige comentario', async () => {
+    const cambios: unknown[] = [];
+    abrir(SOMA, '/homologacion/20', {
+      'POST /homologacion/requisitos/2/estado': ({ cuerpo }) => {
+        cambios.push(cuerpo);
+        return { status: 201, cuerpo: requisito(2, 'Charla de inducción', true) };
+      },
+    });
+    const usuario = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Homologación · Acta ACTA-HOM-0001' });
+
+    // Cada requisito muestra su propio estado.
+    const filas = screen
+      .getAllByRole('listitem')
+      .filter((f) => f.textContent?.includes('SCTR vigente') || f.textContent?.includes('Charla'));
+    expect(within(filas[0]!).getByText('Concluido')).toBeInTheDocument();
+    expect(within(filas[1]!).getByText('Pendiente de homologación')).toBeInTheDocument();
+    // Lo concluido solo lo reabren Gerencia y Coordinación: el SOMA no ve esa opción.
+    expect(
+      screen.queryByRole('button', { name: 'Acciones del requisito SCTR vigente' }),
+    ).toBeInTheDocument();
+    await usuario.click(
+      screen.getByRole('button', { name: 'Acciones del requisito SCTR vigente' }),
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Reabrir requisito' })).not.toBeInTheDocument();
+    await usuario.keyboard('{Escape}');
+
+    await usuario.click(
+      screen.getByRole('button', { name: 'Acciones del requisito Charla de inducción' }),
+    );
+    await usuario.click(await screen.findByRole('menuitem', { name: 'Marcar observado' }));
+    let dialogo = within(await screen.findByRole('dialog', { name: 'Marcar observado' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Marcar observado' }));
+    expect(await dialogo.findByText(/Indica qué se observó/)).toBeInTheDocument();
+    expect(cambios).toHaveLength(0);
+    await usuario.keyboard('{Escape}');
+
+    await usuario.click(
+      screen.getByRole('button', { name: 'Acciones del requisito Charla de inducción' }),
+    );
+    await usuario.click(await screen.findByRole('menuitem', { name: 'Marcar concluido' }));
+    dialogo = within(await screen.findByRole('dialog', { name: 'Marcar concluido' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Marcar concluido' }));
+    await expect.poll(() => cambios.length).toBe(1);
+    expect(cambios[0]).toEqual({ estado: 'CONCLUIDO', comentario: null });
+  });
+
+  it('Coordinación reabre un requisito concluido, con motivo', async () => {
+    const cambios: unknown[] = [];
+    const concluida = {
+      ...DETALLE,
+      estadoHomologacion: 'CONCLUIDO',
+      requisitos: [requisito(1, 'SCTR vigente', true)],
+    };
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' }, '/homologacion/20', {
+      'GET /homologacion/20': { status: 200, cuerpo: concluida },
+      'POST /homologacion/requisitos/1/estado': ({ cuerpo }) => {
+        cambios.push(cuerpo);
+        return { status: 201, cuerpo: requisito(1, 'SCTR vigente', false) };
+      },
+    });
+    const usuario = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Homologación · Acta ACTA-HOM-0001' });
+
+    await usuario.click(
+      screen.getByRole('button', { name: 'Acciones del requisito SCTR vigente' }),
+    );
+    await usuario.click(await screen.findByRole('menuitem', { name: 'Reabrir requisito' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Reabrir requisito' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Reabrir requisito' }));
+    expect(await dialogo.findByText(/Indica el motivo/)).toBeInTheDocument();
+    await usuario.type(dialogo.getByLabelText('Motivo de la reapertura'), 'Solgas pidió otro SCTR');
+    await usuario.click(dialogo.getByRole('button', { name: 'Reabrir requisito' }));
+    await expect.poll(() => cambios.length).toBe(1);
+    expect(cambios[0]).toEqual({
+      estado: 'LEVANTAMIENTO_OBSERVACIONES',
+      comentario: 'Solgas pidió otro SCTR',
+    });
+    // También se puede reabrir la homologación completa.
+    expect(screen.getByRole('button', { name: 'Reabrir homologación' })).toBeEnabled();
   });
 });

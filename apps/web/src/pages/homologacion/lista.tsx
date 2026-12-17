@@ -70,7 +70,7 @@ export function PaginaHomologacion() {
     <>
       <PageHeader
         titulo="Homologación"
-        descripcion="Servicios que requieren homologación: el analista registra los requisitos y el SOMA los subsana hasta concluir. No se programan hasta que la homologación esté concluida."
+        descripcion="Servicios que requieren homologación: el analista registra los requisitos y el SOMA lleva cada uno hasta concluir. No se programan hasta que la homologación esté concluida."
       />
 
       <form
@@ -166,7 +166,7 @@ export function PaginaHomologacion() {
                   <TableHead className="h-9 px-3 text-xs font-semibold">Actividad</TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Homologación</TableHead>
                   <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                    Requisitos subsanados
+                    Requisitos concluidos
                   </TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Fecha límite</TableHead>
                 </TableRow>

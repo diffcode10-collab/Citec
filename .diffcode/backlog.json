@@ -1067,6 +1067,23 @@
         "El texto secundario mantiene un contraste de al menos 4.5 a 1 sobre el fondo con color",
         "Los colores nuevos quedan documentados en docs/12-paleta-de-colores.md"
       ]
+    },
+    {
+      "codigo": "REQ-072",
+      "nombre": "Homologación: estado propio por requisito y estado calculado",
+      "descripcion": "Ajuste de REQ-056 pedido por Gerencia el 17/12/2026. Hoy un requisito solo está subsanado o por subsanar y el estado de la homologación es independiente de sus requisitos. Cada requisito pasa a tener su propio estado (Elaborado, Pendiente de homologación, Observado, Levantamiento de observaciones, Concluido) y el estado de la homologación se calcula con ellos; también se puede cambiar a mano con las mismas reglas.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Ajustes reunión 28/11",
+      "criterios_aceptacion": [
+        "Cada requisito tiene un estado propio con las mismas transiciones que la homologación y su observación como comentario",
+        "Observar un requisito o reabrir uno concluido exige comentario",
+        "Si todos los requisitos vigentes están Concluidos, la homologación pasa sola a Concluido y el servicio muestra «Homologación lista»",
+        "Si no, la homologación toma el estado más urgente de sus requisitos: Observado, Levantamiento, Pendiente o Elaborado",
+        "El estado de la homologación también se cambia a mano (enviar, observar, iniciar levantamiento) y se aplica a los requisitos que corresponden; no se puede concluir con requisitos sin concluir",
+        "Gerencia y Coordinación pueden reabrir un requisito o la homologación concluida, con motivo; el SOMA no",
+        "Cada cambio queda en el historial del servicio y en la bitácora"
+      ]
     }
   ]
 }

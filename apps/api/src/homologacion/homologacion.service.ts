@@ -4,13 +4,20 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { errorCambioHomologacion, NOMBRE_ESTADO_HOMOLOGACION } from '@citec/shared';
+import {
+  errorCambioHomologacion,
+  errorCambioRequisito,
+  estadoHomologacionDesdeRequisitos,
+  estadoRequisitoAlMoverHomologacion,
+  NOMBRE_ESTADO_HOMOLOGACION,
+} from '@citec/shared';
 import { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import { ArchivosService } from '../archivos/archivos.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import {
   exigirBase,
   filtroBase,
+  ROLES_REABRIR_HOMOLOGACION,
   ROLES_REQUISITOS_HOMOLOGACION,
   UsuarioSesion,
 } from '../comun/sesion.js';
@@ -20,11 +27,11 @@ import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import {
   AnularRequisito,
   CambiarEstado,
+  CambiarEstadoRequisito,
   Comentar,
   CrearRequisito,
   EditarRequisito,
   FiltroHomologacion,
-  SubsanarRequisito,
 } from './esquemas.js';
 
 const catalogo = { select: { id: true, codigo: true, nombre: true } } as const;
@@ -51,6 +58,7 @@ const seleccionRequisito = {
   servicioId: true,
   descripcion: true,
   observacion: true,
+  estado: true,
   subsanado: true,
   subsanadoEn: true,
   creadoEn: true,
@@ -168,6 +176,7 @@ export class HomologacionService {
         comentario: `Requisito registrado: ${creado.descripcion}`,
         despues: { requisitoId: creado.id, descripcion: creado.descripcion },
       });
+      await this.recalcular(tx, servicioId, autor, 'Se registró un requisito');
       return creado;
     });
   }
@@ -207,22 +216,29 @@ export class HomologacionService {
     });
   }
 
-  /** El SOMA subsana el requisito (o lo reabre si la homologación lo vuelve a observar). */
-  async subsanarRequisito(id: number, datos: SubsanarRequisito, autor: UsuarioSesion) {
+  /**
+   * El SOMA cambia el estado de un requisito. Al concluir queda como subsanado. Después se
+   * recalcula el estado de la homologación: si todos quedan concluidos, concluye sola.
+   */
+  async cambiarEstadoRequisito(id: number, datos: CambiarEstadoRequisito, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
-      const antes = await this.requisitoParaCambio(tx, id, autor);
-      if (antes.subsanado === datos.subsanado && datos.observacion === undefined) {
-        throw new ConflictException(
-          datos.subsanado ? 'El requisito ya está subsanado' : 'El requisito ya está por subsanar',
-        );
-      }
+      const antes = await this.requisitoParaCambio(tx, id, autor, { permitirConcluida: true });
+      const error = errorCambioRequisito({
+        desde: antes.estado,
+        hacia: datos.estado,
+        comentario: datos.comentario,
+        puedeReabrir: ROLES_REABRIR_HOMOLOGACION.includes(autor.rol),
+      });
+      if (error) throw new ConflictException(error);
+      const concluye = datos.estado === 'CONCLUIDO';
       const despues = await tx.requisitoHomologacion.update({
         where: { id },
         data: {
-          subsanado: datos.subsanado,
-          subsanadoEn: datos.subsanado ? (antes.subsanadoEn ?? new Date()) : null,
-          subsanadoPorId: datos.subsanado ? (antes.subsanadoPor?.id ?? autor.id) : null,
-          observacion: datos.observacion,
+          estado: datos.estado,
+          subsanado: concluye,
+          subsanadoEn: concluye ? new Date() : null,
+          subsanadoPorId: concluye ? autor.id : null,
+          observacion: datos.comentario ?? undefined,
         },
         select: seleccionRequisito,
       });
@@ -230,15 +246,16 @@ export class HomologacionService {
         servicioId: antes.servicioId,
         entidad: 'RequisitoHomologacion',
         entidadId: id,
-        accion: datos.subsanado ? 'SUBSANAR' : 'REABRIR',
+        accion: 'REQUISITO_ESTADO',
         comentario:
-          `${datos.subsanado ? 'Requisito subsanado' : 'Requisito reabierto'}: ${despues.descripcion}` +
-          (despues.observacion && datos.observacion !== undefined
-            ? ` · ${despues.observacion}`
-            : ''),
-        antes: { subsanado: antes.subsanado, observacion: antes.observacion },
-        despues: { subsanado: despues.subsanado, observacion: despues.observacion },
+          `Requisito «${despues.descripcion}»: ${NOMBRE_ESTADO_HOMOLOGACION[antes.estado]} → ` +
+          `${NOMBRE_ESTADO_HOMOLOGACION[despues.estado]}` +
+          (datos.comentario ? ` · ${datos.comentario}` : ''),
+        motivo: datos.comentario ?? null,
+        antes: { estado: antes.estado, observacion: antes.observacion },
+        despues: { estado: despues.estado, observacion: despues.observacion },
       });
+      await this.recalcular(tx, antes.servicioId, autor, 'Calculado según los requisitos');
       return despues;
     });
   }
@@ -292,19 +309,27 @@ export class HomologacionService {
         motivo: datos.motivo,
         despues: { anuladoEn: despues.anuladoEn },
       });
+      await this.recalcular(tx, antes.servicioId, autor, 'Calculado según los requisitos');
       return despues;
     });
   }
 
   // ───────────── Estado y comentarios (los mueve el SOMA) ─────────────
 
+  /**
+   * Cambio manual del estado de la homologación, con las mismas reglas. Se aplica a los
+   * requisitos que corresponden (p. ej. «Enviar a homologación» pasa los elaborados a
+   * pendientes) y el estado queda como lo calculan los requisitos. No se concluye a mano: la
+   * homologación concluye sola cuando todos sus requisitos están concluidos.
+   */
   async cambiarEstado(servicioId: number, datos: CambiarEstado, autor: UsuarioSesion) {
     await this.prisma.$transaction(async (tx) => {
-      const servicio = await this.paraCambio(tx, servicioId, autor);
+      const servicio = await this.paraCambio(tx, servicioId, autor, { permitirConcluida: true });
       const desde = servicio.estadoHomologacion ?? 'ELABORADO';
       const requisitos = await tx.requisitoHomologacion.findMany({
         where: { servicioId, anuladoEn: null },
-        select: { subsanado: true },
+        select: { id: true, estado: true },
+        orderBy: { id: 'asc' },
       });
       const error = errorCambioHomologacion({
         desde,
@@ -312,25 +337,38 @@ export class HomologacionService {
         comentario: datos.comentario,
         requisitos: {
           total: requisitos.length,
-          subsanados: requisitos.filter((r) => r.subsanado).length,
+          subsanados: requisitos.filter((r) => r.estado === 'CONCLUIDO').length,
         },
+        puedeReabrir: ROLES_REABRIR_HOMOLOGACION.includes(autor.rol),
       });
       if (error) throw new ConflictException(error);
 
-      await tx.servicio.update({
-        where: { id: servicioId },
-        data: { estadoHomologacion: datos.estado },
-      });
-      const nombre = NOMBRE_ESTADO_HOMOLOGACION[datos.estado];
+      const estados = new Map(requisitos.map((r) => [r.id, r.estado]));
+      const movidos: number[] = [];
+      for (const r of requisitos) {
+        const nuevo = estadoRequisitoAlMoverHomologacion(r.estado, desde, datos.estado);
+        if (!nuevo) continue;
+        await tx.requisitoHomologacion.update({
+          where: { id: r.id },
+          data: { estado: nuevo, subsanado: false, subsanadoEn: null, subsanadoPorId: null },
+        });
+        estados.set(r.id, nuevo);
+        movidos.push(r.id);
+      }
+      if (movidos.length === 0) {
+        throw new ConflictException('Ningún requisito puede pasar a ese estado');
+      }
+      const nuevo = estadoHomologacionDesdeRequisitos([...estados.values()]);
+      await tx.servicio.update({ where: { id: servicioId }, data: { estadoHomologacion: nuevo } });
       await this.registrar(tx, autor, {
         servicioId,
         entidad: 'Servicio',
         entidadId: servicioId,
         accion: 'HOMOLOGACION_ESTADO',
         comentario: datos.comentario ?? null,
-        motivo: datos.comentario ?? `Homologación: ${nombre}`,
+        motivo: datos.comentario ?? `Homologación: ${NOMBRE_ESTADO_HOMOLOGACION[nuevo]}`,
         antes: { estadoHomologacion: desde },
-        despues: { estadoHomologacion: datos.estado },
+        despues: { estadoHomologacion: nuevo, requisitos: movidos },
       });
     });
     return this.obtener(servicioId, autor);
@@ -380,15 +418,51 @@ export class HomologacionService {
     return servicio;
   }
 
-  private async requisitoParaCambio(tx: Tx, id: number, autor: UsuarioSesion) {
+  private async requisitoParaCambio(
+    tx: Tx,
+    id: number,
+    autor: UsuarioSesion,
+    opciones: { permitirConcluida?: boolean } = {},
+  ) {
     const requisito = await tx.requisitoHomologacion.findUnique({
       where: { id },
       select: seleccionRequisito,
     });
     if (!requisito) throw new NotFoundException('No se encontró el requisito');
-    await this.paraCambio(tx, requisito.servicioId, autor);
+    await this.paraCambio(tx, requisito.servicioId, autor, opciones);
     if (requisito.anuladoEn) throw new ConflictException('El requisito está anulado');
     return requisito;
+  }
+
+  /**
+   * Deja el estado de la homologación como lo calculan sus requisitos vigentes (REQ-072).
+   * Si cambia, queda en el historial y en la bitácora.
+   */
+  private async recalcular(tx: Tx, servicioId: number, autor: UsuarioSesion, motivo: string) {
+    const [servicio, requisitos] = await Promise.all([
+      tx.servicio.findUniqueOrThrow({
+        where: { id: servicioId },
+        select: { estadoHomologacion: true },
+      }),
+      tx.requisitoHomologacion.findMany({
+        where: { servicioId, anuladoEn: null },
+        select: { estado: true },
+      }),
+    ]);
+    const desde = servicio.estadoHomologacion ?? 'ELABORADO';
+    const nuevo = estadoHomologacionDesdeRequisitos(requisitos.map((r) => r.estado));
+    if (nuevo === desde) return;
+    await tx.servicio.update({ where: { id: servicioId }, data: { estadoHomologacion: nuevo } });
+    await this.registrar(tx, autor, {
+      servicioId,
+      entidad: 'Servicio',
+      entidadId: servicioId,
+      accion: 'HOMOLOGACION_ESTADO',
+      comentario: motivo,
+      motivo,
+      antes: { estadoHomologacion: desde },
+      despues: { estadoHomologacion: nuevo },
+    });
   }
 
   /** Deja el cambio en el historial del servicio y en la bitácora. */
