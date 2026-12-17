@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 16/12/2026. `test` tiene el código del 01/12/2026; `dev` suma REQ-061 (16/12/2026). Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 16/12/2026. Las ramas `dev` y `test` están iguales; REQ-061 pasó a `test` el 16/12/2026. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -8,15 +8,15 @@ Corte del 16/12/2026. `test` tiene el código del 01/12/2026; `dev` suma REQ-061
 |---|---|---|
 | Backlog inicial | REQ-001 a 041 | 41 implementados |
 | Ajustes de la reunión del 28/11 | REQ-042 a 060 | 18 implementados y 1 parcial (REQ-048) |
-| Levantamiento de actividades 2026 | REQ-061 | Implementado en `dev` |
+| Levantamiento de actividades 2026 | REQ-061 | Implementado |
 | **Total** | **61** | **60 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Al día. Tiene REQ-061, que aún no pasa a `test` |
-| Pruebas | `test` | Desplegado en el VPS el 01/12/2026 con REQ-001 a 060 y todas las migraciones. Tiene datos ficticios de demostración y, desde el 16/12, las partidas, tarifas, perfiles y ayuda memoria del levantamiento de actividades 2026 (provisional, ver `docs/09` P15) |
+| Desarrollo | `dev` | Al día. No hay PR abiertos ni ramas pendientes |
+| Pruebas | `test` | Desplegado en el VPS el 16/12/2026 con REQ-001 a 061 y todas las migraciones. El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026: partidas, tarifas, perfiles y ayuda memoria provisionales (ver `docs/09`, P15) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
 - El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
@@ -95,7 +95,7 @@ La homologación, la programación por días y el armado de cuadrilla se formali
 
 | Requerimiento | Estado | Qué se hizo |
 |---|---|---|
-| REQ-061 Importar la ayuda memoria desde Excel | Implementado en `dev` | Maestros → Actividades y partidas → «Importar ayuda memoria». Plantilla con actividad, partida, capacidad mín. y máx., cantidad sugerida, por tanque, obligatoria, activo y motivo. Primero simula y muestra los errores por fila; luego carga todo en una transacción con bitácora. Un vínculo por actividad y partida: si existe se actualiza; con Activo = No se inactiva con motivo |
+| REQ-061 Importar la ayuda memoria desde Excel | Implementado | Maestros → Actividades y partidas → «Importar ayuda memoria». Plantilla con actividad, partida, capacidad mín. y máx., cantidad sugerida, por tanque, obligatoria, activo y motivo. Primero simula y muestra los errores por fila; luego carga todo en una transacción con bitácora. Un vínculo por actividad y partida: si existe se actualiza; con Activo = No se inactiva con motivo |
 
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
