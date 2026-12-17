@@ -21,6 +21,10 @@ Origen: el planificador en Excel que CITEC usa para su rutina semanal (versión 
 | REQ-067 Stock de materiales por base | Gestión de almacén, excluida del contrato |
 | REQ-068 Acta de liquidación y control de Solgas | «Control Solgas» (AFI, Solped, orden de compra, HES) es de la Fase 4 |
 
+Estado al 17/12/2026: los seis están implementados en `dev` (PR #30 a #35, con las correcciones de la revisión en los PR #36 a #39) y pendientes de desplegar en `test`. El detalle de cada uno está en [13-estado-de-avance.md](13-estado-de-avance.md).
+
+Datos cargados en `test` desde el planificador (trabajo de DIFFCODE, ver la sección 3): instalaciones y tanques, cuadrillas, motivos de reprogramación, tipos de documento, 115 partidas del tarifario y 546 materiales del kardex. Faltan los kits, el stock y el plan de acción de los motivos, que dependen del despliegue.
+
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 
 CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escrito (cláusula 19.4). Si no se firma un intercambio sin costo, van a la adenda.

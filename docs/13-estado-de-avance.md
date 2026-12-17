@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 17/12/2026. `test` tiene hasta REQ-061 (desplegado el 16/12/2026); `dev` suma REQ-062 (17/12/2026). Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 17/12/2026. `test` tiene hasta REQ-061 (desplegado el 16/12/2026); `dev` suma REQ-062 a REQ-068 (17/12/2026). Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -9,14 +9,15 @@ Corte del 17/12/2026. `test` tiene hasta REQ-061 (desplegado el 16/12/2026); `de
 | Backlog inicial | REQ-001 a 041 | 41 implementados |
 | Ajustes de la reunión del 28/11 | REQ-042 a 060 | 18 implementados y 1 parcial (REQ-048) |
 | Levantamiento de actividades 2026 | REQ-061 y 062 | 2 implementados (REQ-062 solo en `dev`) |
-| **Total** | **62** | **61 implementados y 1 parcial** |
+| Planificador de CITEC (fuera del contrato: adenda, ver [16](16-fuera-de-contrato.md)) | REQ-063 a 068 | 6 implementados (solo en `dev`) |
+| **Total** | **68** | **67 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Al día. Tiene REQ-062, que aún no pasa a `test` |
-| Pruebas | `test` | Desplegado en el VPS el 16/12/2026 con REQ-001 a 061 y todas las migraciones. El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15) |
+| Desarrollo | `dev` | Al día. Tiene REQ-062 a 068, que aún no pasan a `test` |
+| Pruebas | `test` | Desplegado en el VPS el 16/12/2026 con REQ-001 a 061 y todas las migraciones. El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex (ver `docs/09`, P16) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
 - El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
@@ -29,7 +30,7 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Comando | Resultado |
 |---|---|
 | `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
-| `pnpm test` | **488 pruebas** · `@citec/api` 189 · `@citec/web` 186 · `@citec/shared` 113 |
+| `pnpm test` | **622 pruebas** · `@citec/api` 226 · `@citec/web` 224 · `@citec/shared` 172 |
 
 > Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
 
@@ -98,6 +99,28 @@ La homologación, la programación por días y el armado de cuadrilla se formali
 | REQ-061 Importar la ayuda memoria desde Excel | Implementado | Maestros → Actividades y partidas → «Importar ayuda memoria». Plantilla con actividad, partida, capacidad mín. y máx., cantidad sugerida, por tanque, obligatoria, activo y motivo. Primero simula y muestra los errores por fila; luego carga todo en una transacción con bitácora. Un vínculo por actividad y partida: si existe se actualiza; con Activo = No se inactiva con motivo |
 | REQ-062 Corregir el monto y la fecha de una tarifa o precio | Implementado en `dev` | Pedido de CITEC en las respuestas L1, L2, L7 y L8. En Maestros → Partidas (panel «Tarifas») y Maestros → Materiales (panel «Precios», nuevo) cada vigencia tiene «Corregir»: monto o costo, moneda, fecha de inicio y, en tarifas, referencia, con motivo. Si cambia el inicio, el fin de la vigencia anterior se ajusta; no se acepta un inicio que se cruce con la anterior o la siguiente. Queda en la bitácora («Corrección de tarifa» / «Corrección de precio»). Las líneas ya valorizadas conservan su precio. Solo Gerencia y Coordinación |
 
+## Planificador de CITEC (REQ-063 a 068)
+
+Mejoras tomadas del planificador en Excel que CITEC usa hoy. Están fuera del contrato: se desarrollan en la Fase 1 y se presentan en la adenda ([16-fuera-de-contrato.md](16-fuera-de-contrato.md)). Las consultas abiertas están en `docs/09`, P16.
+
+| Requerimiento | Estado | Qué se hizo |
+|---|---|---|
+| REQ-063 Kit de materiales por actividad y capacidad | Implementado en `dev` | Maestros → Actividades: kit por actividad y rango de capacidad, con importación Excel. En la prevalorización, «Sugerir materiales» propone cantidad por tanque × tanques del rango; el analista acepta o descarta. El requerimiento de materiales suma el kit de los servicios sin ficha cerrada |
+| REQ-064 Plan de acción y escalamiento | Implementado en `dev` | Cada motivo de reprogramación tiene categoría, responsable, acción sugerida y plazo. Reprogramar exige la acción tomada. Desde la 2.ª reprogramación se avisa a Coordinación y a los analistas de la base; desde la 3.ª, también a Gerencia (parámetros). Pantalla Programación → Plan de acción |
+| REQ-065 Capacidad de cuadrillas y carga semanal | Implementado en `dev` | Capacidad por cuadrilla (o la general: 2 por día, 6 días). El Gantt muestra servicios por día frente a la capacidad, % de uso, sobrecarga y servicios por asignar. Superar la capacidad avisa, no bloquea |
+| REQ-066 Indicadores de cumplimiento | Implementado en `dev` | Inicio: programados, ejecutados, % de cumplimiento, % a tiempo, pendientes, reprogramaciones y vencido acumulado del mes, avance semanal y reprogramaciones por causa. Cada indicador abre su lista de servicios |
+| REQ-067 Stock de materiales por base | Implementado en `dev` | Maestros → Stock por base: conteos, stock mínimo e importación Excel. El requerimiento de materiales muestra stock, faltante, valor y «Solicitar». Aviso diario de stock bajo el mínimo. No es un kardex: los servicios no descuentan stock |
+| REQ-068 Acta de liquidación y control de Solgas | Implementado en `dev` | Ficha → Valorización: datos de Solgas (envío, AFI, Solped, orden de compra, HES) con motivo al corregir, y acta de liquidación en PDF desde la versión FINAL. Filtro de la bolsa por estado de liquidación y actas por enviar en Inicio |
+
+Revisión de código (17/12/2026), corregida en los PR #36 a #39:
+
+- REQ-063: aceptar un material del kit en un borrador lo sacaba del requerimiento hasta cerrar la versión; dos «Aplicar» a la vez podían duplicar la línea.
+- REQ-064: la reprogramación esperaba al servidor de correo para responder.
+- REQ-065: reasignar la cuadrilla no avisaba si la nueva superaba su capacidad.
+- REQ-068: la API dejaba al SOMA filtrar la bolsa por estado de liquidación.
+
+Pendiente: revisar las pantallas en el navegador y, después del despliegue a `test`, cargar el plan de acción de los motivos, los kits (127 filas) y el stock (361 conteos de Lima y Sur).
+
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
 Al tomar las capturas del manual se recorrió la app con datos ficticios y se corrigió:
@@ -145,12 +168,22 @@ Ajustes del 28/11:
 - **Homologación**: falta confirmar si Gerencia puede reabrir una homologación concluida y si el SOMA ve Parámetros y Catálogos.
 - **Importación de Solgas**: falta confirmar qué indica la columna «Activo» del Excel de asignados. Según el levantamiento de actas 2026, las actas de Recertificación / Emisiones acústicas llegan con los códigos de servicio RCT y RCI.
 
+Planificador (REQ-063 a 068):
+
+- **Cumplimiento de un servicio que cruza de mes** (REQ-066): cuenta como programado en cada mes donde tiene un día y como ejecutado solo si culmina en un mes donde estaba programado. Un servicio del 28/11 al 02/12 queda pendiente en noviembre. Falta confirmar con Gerencia (`docs/09`, P16.13).
+- **Escalamiento** (REQ-064): el supervisor de Solgas no es usuario del sistema; el aviso del primer nivel va a Coordinación y a los analistas de la base, que escalan a Solgas.
+- **Kit** (REQ-063): un material sin precio vigente no se puede aceptar en la ficha; uno no facturable entra como costo de CITEC sin ingreso.
+- **Acta de liquidación** (REQ-068): usa la última versión FINAL; las firmas de CITEC (responsable, DNI, cargo) salen en blanco.
+- **Stock** (REQ-067): cualquier rol de operación registra conteos y mínimos de sus bases; el faltante se valoriza al costo del día.
+
 ## Deuda técnica conocida
 
 - La obligación de cambiar la contraseña la aplica la web; la API todavía no bloquea otras rutas mientras `debeCambiarClave` sea verdadero.
-- **Error 500 intermitente al programar**: apareció una vez en unas 6 corridas locales de la suite completa y nunca en el CI. El aviso de `pg` («client.query() when the client is already executing») sale del intérprete interno de Prisma. Se retomará si vuelve a ocurrir.
+- **Error 500 intermitente al programar**: apareció una vez en unas 6 corridas locales de la suite completa y nunca en el CI. El 17/12 volvió a aparecer en `servicios.test.ts` en dos corridas locales (los agentes y la revisión); al repetirla, pasa. El aviso de `pg` («client.query() when the client is already executing») sale del intérprete interno de Prisma. Se retomará si vuelve a ocurrir.
 - Las pantallas nuevas (Operaciones, importación, homologación, programación por días, registro diario) no pasaron todavía por la revisión de diseño (`impeccable`: `audit` y `polish`) prevista antes de producción.
 - La API de perfiles de mano de obra vive en el módulo de valorización (`src/valorizacion/perfiles.ts`); encajaría mejor en el tarifario.
 - El costo de un perfil de mano de obra no tiene historial de vigencias (lo ya valorizado conserva su costo porque la línea lo congela).
 - Los REQ-001 a 041 entraron a `dev` sin una rama por requerimiento (los commits llevan su código `REQ-…`). Desde REQ-042 cada requerimiento tiene su rama y su PR.
 - El paquete JS de la web no está dividido por ruta todavía.
+- **Requerimiento de materiales** (REQ-067): agrupa por material y unidad. Si una línea de la ficha tiene la unidad escrita distinto a la del material, el mismo material sale en dos filas y cada una se compara con todo el stock de la base.
+- **Indicadores de cumplimiento** (REQ-066): cada carga del panel lee todos los servicios del ámbito, de todos los meses. Con miles de servicios conviene filtrar en SQL por el mes.

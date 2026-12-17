@@ -271,6 +271,7 @@ No se carga el historial de servicios del planificador (533 servicios): Gerencia
 | P16.10 | **Kits de materiales y valorización estándar.** El planificador indica que son propuestos y que hay que validarlos con almacén y supervisión. (REQ-063) | Se cargarán en pruebas para que los revisen | |
 | P16.11 | **Stock.** Sur tiene conteo al 19/10/2026, Lima al 16/10/2024 y Norte no tiene kardex. ¿Pueden enviar conteos actuales de Lima y Norte? (REQ-067) | Se cargará lo que hay | |
 | P16.12 | **Inspecciones.** El planificador distingue «Inspección», «Inspección y jabonosa» e «Inspección post servicio». ¿Deben ser actividades principales distintas? | Una sola actividad: inspección del tanque según su capacidad (obligatoria) y prueba con agua jabonosa (opcional) | |
+| P16.13 | **Cumplimiento de servicios que cruzan de mes.** Un servicio programado del 28/11 al 02/12 cuenta como programado y pendiente en noviembre (baja el % de noviembre) y como programado y ejecutado en diciembre. ¿Gerencia lo quiere así, o cada servicio debe contar solo en el mes de su último día programado? (REQ-066) | Cuenta en cada mes donde tiene un día | |
 
 ---
 
