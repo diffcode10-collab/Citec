@@ -58,6 +58,7 @@ import {
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
 import { editarPersonalDia, type Integrante } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
+import { CampoAccionTomada, esquemaAccionTomada, PlanDelMotivo } from './accion-reprogramacion';
 import { nombreDia } from './calendario-dias';
 import { SelectorPersonal } from './selector-personal';
 import type { ServicioDetalle } from './servicio-comun';
@@ -514,6 +515,7 @@ const esquemaReprogramarDia = z
   .object({
     ...camposDia,
     motivoId: z.string().min(1, 'Elige el motivo'),
+    accionTomada: esquemaAccionTomada,
     comentario: z.string().trim().max(500, 'Máximo 500 caracteres'),
   })
   .refine(finPosterior, MENSAJE_FIN);
@@ -537,12 +539,15 @@ function DialogoReprogramarDia({
       horaInicio: dia.horaInicio ?? '08:00',
       horaFin: dia.horaFin ?? '17:00',
       motivoId: '',
+      accionTomada: '',
       comentario: '',
     },
   });
   const [error, setError] = useState<string | null>(null);
   const enviando = form.formState.isSubmitting;
   const fecha = form.watch('fecha');
+  const motivoId = form.watch('motivoId');
+  const motivoElegido = motivos.data?.find((motivo) => String(motivo.id) === motivoId);
 
   async function enviar(valores: ValoresReprogramarDia) {
     setError(null);
@@ -552,6 +557,7 @@ function DialogoReprogramarDia({
         horaInicio: valores.horaInicio,
         horaFin: valores.horaFin,
         motivoId: Number(valores.motivoId),
+        accionTomada: valores.accionTomada,
         comentario: valores.comentario || undefined,
       });
       toast.success(`Día reprogramado al ${formatearFecha(valores.fecha)}`);
@@ -627,6 +633,8 @@ function DialogoReprogramarDia({
                 </FormItem>
               )}
             />
+            <PlanDelMotivo motivo={motivoElegido} />
+            <CampoAccionTomada disabled={enviando} />
             <FormField
               control={form.control}
               name="comentario"

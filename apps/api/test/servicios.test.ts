@@ -477,13 +477,21 @@ describe('Servicios (registro, estados y bolsa)', () => {
     await request(app.getHttpServer())
       .post(`/api/servicios/${id}/reprogramar`)
       .set(coordinacion.auth)
-      .send({ fechaProgramada: '2026-12-10', motivoId: e.motivoCancelacion })
+      .send({
+        fechaProgramada: '2026-12-10',
+        motivoId: e.motivoCancelacion,
+        accionTomada: 'Se coordinó la nueva fecha con el cliente',
+      })
       .expect(400);
 
     const primera = await request(app.getHttpServer())
       .post(`/api/servicios/${id}/reprogramar`)
       .set(coordinacion.auth)
-      .send({ fechaProgramada: '2026-12-10', motivoId: e.motivoReprogramacion })
+      .send({
+        fechaProgramada: '2026-12-10',
+        motivoId: e.motivoReprogramacion,
+        accionTomada: 'Se coordinó la nueva fecha con el cliente',
+      })
       .expect(201);
     expect(primera.body.estado).toBe('REPROGRAMADO');
     expect(primera.body.reprogramaciones).toBe(1);
@@ -494,6 +502,7 @@ describe('Servicios (registro, estados y bolsa)', () => {
       .send({
         fechaProgramada: '2026-12-18',
         motivoId: e.motivoReprogramacion,
+        accionTomada: 'Se coordinó la nueva fecha con el cliente',
         comentario: 'Segundo cambio',
       })
       .expect(201);
@@ -542,7 +551,11 @@ describe('Servicios (registro, estados y bolsa)', () => {
     const reprogramacion = await request(app.getHttpServer())
       .post(`/api/servicios/${id}/reprogramar`)
       .set(coordinacion.auth)
-      .send({ fechaProgramada: '2026-12-10', motivoId: e.motivoReprogramacion })
+      .send({
+        fechaProgramada: '2026-12-10',
+        motivoId: e.motivoReprogramacion,
+        accionTomada: 'Se coordinó la nueva fecha con el cliente',
+      })
       .expect(409);
     expect(reprogramacion.body.message).toMatch(/R1/);
     expect(reprogramacion.body.message).toMatch(/PRELIMINAR/);
@@ -613,7 +626,11 @@ describe('Servicios (registro, estados y bolsa)', () => {
     await request(app.getHttpServer())
       .post(`/api/servicios/${id}/reprogramar`)
       .set(coordinacion.auth)
-      .send({ fechaProgramada: '2026-12-20', motivoId: e.motivoReprogramacion })
+      .send({
+        fechaProgramada: '2026-12-20',
+        motivoId: e.motivoReprogramacion,
+        accionTomada: 'Se coordinó la nueva fecha con el cliente',
+      })
       .expect(409);
   });
 
@@ -645,7 +662,11 @@ describe('Servicios (registro, estados y bolsa)', () => {
     await request(app.getHttpServer())
       .post(`/api/servicios/${reprogramado.body.id}/reprogramar`)
       .set(coordinacion.auth)
-      .send({ fechaProgramada: '2026-12-10', motivoId: e.motivoReprogramacion })
+      .send({
+        fechaProgramada: '2026-12-10',
+        motivoId: e.motivoReprogramacion,
+        accionTomada: 'Se coordinó la nueva fecha con el cliente',
+      })
       .expect(201);
 
     const listos = await request(app.getHttpServer())

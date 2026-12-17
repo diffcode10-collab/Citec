@@ -13,12 +13,13 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { PLAZO_MOTIVO_MAX, PLAZO_MOTIVO_MIN } from '@citec/shared';
 import { z } from 'zod';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
-import { TipoCatalogo } from '../generated/prisma/enums.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { CategoriaMotivo, TipoCatalogo } from '../generated/prisma/enums.js';
+import { PrismaService, Tx } from '../prisma/prisma.service.js';
 
 /** Nombre legible de cada catálogo, en el orden en que se muestran. */
 export const NOMBRES_CATALOGO: Record<TipoCatalogo, string> = {
@@ -57,6 +58,33 @@ const codigo = z
   .regex(/^[a-z0-9_-]+$/i, 'Solo letras sin tilde, números, guion y guion bajo')
   .transform((v) => v.toUpperCase());
 
+/** Catálogo cuyos valores llevan plan de acción (REQ-064). */
+const TIPO_CON_ACCION: TipoCatalogo = 'MOTIVO_REPROGRAMACION';
+
+/**
+ * Plan de acción de un motivo de reprogramación (REQ-064): categoría, responsable, acción
+ * sugerida y plazo en días para reprogramar.
+ */
+const accionMotivo = z.object({
+  categoria: z.enum(CategoriaMotivo, 'Elige la categoría del motivo'),
+  responsable: z
+    .string('Indica el responsable de la acción')
+    .trim()
+    .min(2, 'Indica el responsable de la acción')
+    .max(120, 'El responsable admite hasta 120 caracteres'),
+  accionSugerida: z
+    .string('Indica la acción sugerida')
+    .trim()
+    .min(3, 'Indica la acción sugerida (al menos 3 caracteres)')
+    .max(500, 'La acción sugerida admite hasta 500 caracteres'),
+  plazoDias: z
+    .number('Indica el plazo en días')
+    .int('El plazo es un número entero de días')
+    .min(PLAZO_MOTIVO_MIN, `El plazo debe ser de ${PLAZO_MOTIVO_MIN} a ${PLAZO_MOTIVO_MAX} días`)
+    .max(PLAZO_MOTIVO_MAX, `El plazo debe ser de ${PLAZO_MOTIVO_MIN} a ${PLAZO_MOTIVO_MAX} días`),
+});
+type AccionMotivo = z.infer<typeof accionMotivo>;
+
 const crearItem = z.object({
   codigo,
   nombre: z.string().trim().min(1, 'Indica el nombre').max(160),
@@ -64,6 +92,8 @@ const crearItem = z.object({
   orden: z.number().int().min(0).max(9999).optional(),
   /** Solo en «Servicios de Solgas»: actividad principal a la que corresponde (REQ-050). */
   actividadId: z.number().int().positive().nullish(),
+  /** Solo en «Motivos de reprogramación»: su plan de acción (REQ-064). */
+  accion: accionMotivo.optional(),
 });
 
 const editarItem = crearItem.partial();
@@ -109,6 +139,10 @@ const seleccion = {
   creadoEn: true,
   actividadId: true,
   actividad: { select: { id: true, codigo: true, nombre: true } },
+  // REQ-064: plan de acción de los motivos de reprogramación (null en los demás catálogos).
+  accion: {
+    select: { categoria: true, responsable: true, accionSugerida: true, plazoDias: true },
+  },
 } as const;
 
 @Injectable()
@@ -163,9 +197,29 @@ export class CatalogosService {
     if (!actividad) throw new BadRequestException('La actividad principal indicada no existe');
   }
 
+  /** El plan de acción solo se indica en los motivos de reprogramación (REQ-064). */
+  private validarAccion(tipo: TipoCatalogo, accion: AccionMotivo | undefined) {
+    if (accion !== undefined && tipo !== TIPO_CON_ACCION) {
+      throw new BadRequestException(
+        'El plan de acción solo se indica en el catálogo de motivos de reprogramación',
+      );
+    }
+  }
+
+  /** Crea o actualiza el plan de acción del motivo (1:1). */
+  private async guardarAccion(tx: Tx, catalogoItemId: number, accion: AccionMotivo | undefined) {
+    if (accion === undefined) return;
+    await tx.motivoAccion.upsert({
+      where: { catalogoItemId },
+      create: { catalogoItemId, ...accion },
+      update: accion,
+    });
+  }
+
   async crear(tipo: TipoCatalogo, datos: z.infer<typeof crearItem>, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       await this.validarActividad(tx, tipo, datos.actividadId);
+      this.validarAccion(tipo, datos.accion);
       const existe = await tx.catalogoItem.findUnique({
         where: { tipo_codigo: { tipo, codigo: datos.codigo } },
       });
@@ -174,7 +228,7 @@ export class CatalogosService {
       }
       // Sin orden explícito, el valor nuevo va al final de la lista.
       const ultimo = await tx.catalogoItem.aggregate({ where: { tipo }, _max: { orden: true } });
-      const creado = await tx.catalogoItem.create({
+      const { id } = await tx.catalogoItem.create({
         data: {
           tipo,
           codigo: datos.codigo,
@@ -183,8 +237,10 @@ export class CatalogosService {
           orden: datos.orden ?? (ultimo._max.orden ?? -1) + 1,
           actividadId: datos.actividadId ?? null,
         },
-        select: seleccion,
+        select: { id: true },
       });
+      await this.guardarAccion(tx, id, datos.accion);
+      const creado = await tx.catalogoItem.findUniqueOrThrow({ where: { id }, select: seleccion });
       await this.bitacora.registrar(
         {
           entidad: 'CatalogoItem',
@@ -209,6 +265,7 @@ export class CatalogosService {
       const { _count, ...antes } = actual;
       const enUso = Object.values(_count).some((n) => n > 0);
       await this.validarActividad(tx, antes.tipo, datos.actividadId);
+      this.validarAccion(antes.tipo, datos.accion);
 
       if (datos.codigo !== undefined && datos.codigo !== antes.codigo) {
         if (enUso) {
@@ -224,7 +281,7 @@ export class CatalogosService {
         }
       }
 
-      const despues = await tx.catalogoItem.update({
+      await tx.catalogoItem.update({
         where: { id },
         data: {
           codigo: datos.codigo,
@@ -233,8 +290,9 @@ export class CatalogosService {
           ...(datos.descripcion !== undefined && { descripcion: datos.descripcion || null }),
           ...(datos.actividadId !== undefined && { actividadId: datos.actividadId ?? null }),
         },
-        select: seleccion,
       });
+      await this.guardarAccion(tx, id, datos.accion);
+      const despues = await tx.catalogoItem.findUniqueOrThrow({ where: { id }, select: seleccion });
       await this.bitacora.registrar(
         {
           entidad: 'CatalogoItem',

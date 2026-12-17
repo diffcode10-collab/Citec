@@ -18,6 +18,7 @@ import {
   ETIQUETAS_CAMPO_IMPORTACION,
   homologacionLista,
   MENSAJE_HOMOLOGACION_PENDIENTE,
+  TEXTO_ESCALAMIENTO,
   TEXTO_SIN_FECHA_LIMITE,
   type CampoImportacion,
 } from '@citec/shared';
@@ -137,11 +138,12 @@ function AlertaLimite({ servicio }: { servicio: ServicioDetalle }) {
   );
 }
 
-/** Con 2 reprogramaciones se escala al supervisor de Solgas; con 3, a gerencia. */
-function textoEscalamiento(reprogramaciones: number): string | null {
-  if (reprogramaciones >= 3) return 'Escalar a gerencia';
-  if (reprogramaciones === 2) return 'Escalar al supervisor de Solgas';
-  return null;
+/**
+ * Escalamiento por reprogramaciones (REQ-064). Lo calcula la API con los umbrales vigentes
+ * (parámetros «Escalar al supervisor de Solgas desde» y «Escalar a Gerencia desde»).
+ */
+function textoEscalamiento(servicio: ServicioDetalle): string | null {
+  return servicio.escalamiento ? TEXTO_ESCALAMIENTO[servicio.escalamiento] : null;
 }
 
 // ───────────── Historial ─────────────
@@ -231,6 +233,7 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
         <ol className="relative flex flex-col gap-4 before:absolute before:top-1.5 before:bottom-1.5 before:left-[3px] before:w-px before:bg-border">
           {servicio.historial.map((entrada) => {
             const cambios = cambiosDe(entrada, codigoCuadrilla);
+            const accionTomada = leerObjeto(entrada.despues).accionTomada;
             return (
               <li key={entrada.id} className="relative pl-5">
                 <span
@@ -253,6 +256,12 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
                   <p className="mt-1 text-sm">
                     <span className="text-muted-foreground">Motivo: </span>
                     {entrada.motivo.nombre}
+                  </p>
+                ) : null}
+                {typeof accionTomada === 'string' && accionTomada ? (
+                  <p className="mt-0.5 text-sm">
+                    <span className="text-muted-foreground">Acción tomada: </span>
+                    {accionTomada}
                   </p>
                 ) : null}
                 {cambios.map((cambio) => (
@@ -297,7 +306,7 @@ function Resumen({
   /** El rol puede cambiar la programación (días de trabajo, REQ-057). */
   operar: boolean;
 }) {
-  const escalar = textoEscalamiento(servicio.reprogramaciones);
+  const escalar = textoEscalamiento(servicio);
   // Por qué no se pueden cambiar los días: servicio cerrado o anulado, u homologación pendiente.
   const bloqueoDias = !esActionable(servicio)
     ? servicio.anuladoEn
