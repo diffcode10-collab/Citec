@@ -147,3 +147,11 @@ export function formatearCantidad(cantidad: string | number | null | undefined):
   const fraccion = r.fraccion.replace(/0+$/, '');
   return `${r.negativo ? '-' : ''}${conMiles(r.entero)}${fraccion ? `.${fraccion}` : ''}`;
 }
+
+const porcentaje = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 1 });
+
+/** Porcentaje ya calculado (58.3 → «58.3 %»). «—» si no hay dato. */
+export function formatearPorcentaje(valor: number | null | undefined): string {
+  if (valor === null || valor === undefined || !Number.isFinite(valor)) return '—';
+  return `${porcentaje.format(valor)} %`;
+}

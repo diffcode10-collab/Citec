@@ -24,6 +24,8 @@ import {
   editarPersonalDia,
   FiltroAgenda,
   filtroAgenda,
+  FiltroCapacidad,
+  filtroCapacidad,
   FiltroDisponibilidad,
   filtroDisponibilidad,
   FiltroPlanAccion,
@@ -33,6 +35,7 @@ import {
   ReprogramarDia,
   reprogramarDia,
 } from './esquemas.js';
+import { CapacidadService } from './capacidad.service.js';
 import { PlanAccionService } from './plan-accion.service.js';
 import { ProgramacionService } from './programacion.service.js';
 
@@ -41,7 +44,20 @@ export class ProgramacionController {
   constructor(
     private readonly programacion: ProgramacionService,
     private readonly planAccion: PlanAccionService,
+    private readonly capacidad: CapacidadService,
   ) {}
+
+  /**
+   * Capacidad semanal de las cuadrillas de una base (REQ-065): servicios por día frente a la
+   * capacidad, total y % de uso de la semana, y los servicios sin cuadrilla («por asignar»).
+   */
+  @Get('programacion/capacidad')
+  capacidadSemanal(
+    @Query(new ZodPipe(filtroCapacidad)) filtro: FiltroCapacidad,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.capacidad.semanal(filtro, usuario);
+  }
 
   /**
    * Plan de acción de las reprogramaciones (REQ-064): servicios abiertos que requieren acción,
@@ -149,7 +165,7 @@ export class ProgramacionController {
 @Module({
   imports: [ParametrosModule, NotificacionesModule],
   controllers: [ProgramacionController],
-  providers: [ProgramacionService, PlanAccionService],
+  providers: [ProgramacionService, PlanAccionService, CapacidadService],
   exports: [ProgramacionService],
 })
 export class ProgramacionModule {}

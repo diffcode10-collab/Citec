@@ -6,7 +6,7 @@ Es el modelo conceptual que se usará como base de la arquitectura. La propuesta
 
 ```
 Base (Norte CTN · Lima CTL · Sur CTS)
- ├─ Cuadrilla (C1, C2, C3, C-2B, C-L…) ── Líder + Técnicos/Ayudantes
+ ├─ Cuadrilla (C1, C2, C3, C-2B, C-L…) ── Líder + Técnicos/Ayudantes · capacidad en servicios por día (REQ-065; sin ella, la del parámetro)
  │     └─ Unidad / Vehículo (placa)
  └─ Instalación (N° instalación Solgas, razón social, tipo DC/SI/CA, ubigeo, GPS, zona de movilización, contactos)
        └─ Tanque (serie, capacidad gal, tipo: a nivel / elevado / soterrado, año)
@@ -61,7 +61,7 @@ Programación (Fase 2, ahora priorizada)
 
 Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración, SOMA) ── Base(s)
 Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
-Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla, recargos 20 %/50 %, factor de rentabilidad, escalamiento de reprogramaciones)
+Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla y días laborables por semana, recargos 20 %/50 %, factor de rentabilidad, escalamiento de reprogramaciones)
 MotivoAccion (REQ-064): plan de acción del motivo de reprogramación (categoría, responsable, acción sugerida, plazo en días), 1:1 con su valor del catálogo
 Catálogos que se alimentan solos con la importación de Solgas (REQ-050): servicio de Solgas (mapeado a la actividad principal), alcance, rubro (de la instalación) y clasificación
 ```

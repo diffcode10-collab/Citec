@@ -17,6 +17,7 @@ import {
   NOMBRE_ESTADO_HOMOLOGACION,
   textoNumeroDia,
 } from '@citec/shared';
+import { Link } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
@@ -43,13 +44,17 @@ import {
 } from '@/lib/control';
 import {
   useBases,
+  useCapacidadSemanal,
   useCuadrillasDetalle,
   type Base,
+  type CapacidadCuadrilla,
+  type CapacidadSemanal,
+  type CargaDiaCuadrilla,
   type CuadrillaDetalle,
   type PersonaCuadrilla,
 } from '@/lib/datos';
 import { textoPersonal } from '@/lib/personal-dia';
-import { formatearFechaHora, hoyISO } from '@/lib/formato';
+import { formatearFecha, formatearFechaHora, formatearPorcentaje, hoyISO } from '@/lib/formato';
 import type { Rol } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
 
@@ -512,6 +517,7 @@ function FilaGantt({
   hoy,
   mostrarReal,
   ahora,
+  carga,
 }: {
   fila: FilaCuadrilla;
   servicios: ServicioAgendaReal[];
@@ -519,11 +525,15 @@ function FilaGantt({
   hoy: string;
   mostrarReal: boolean;
   ahora: number;
+  /** REQ-065: servicios por día frente a la capacidad (sin ella, no se muestra). */
+  carga: CapacidadCuadrilla | undefined;
 }) {
   const { items, carriles } = useMemo(
     () => ubicarEnCarriles(servicios, dias, mostrarReal, ahora),
     [servicios, dias, mostrarReal, ahora],
   );
+  // Con la capacidad, la primera fila de la grilla lleva la carga de cada día.
+  const desfase = carga ? 1 : 0;
   return (
     <tr>
       <th
@@ -531,13 +541,14 @@ function FilaGantt({
         className="sticky left-0 z-10 border-r border-b border-border bg-background p-1.5 align-top font-normal"
       >
         <CeldaCuadrilla fila={fila} />
+        {carga ? <ResumenCargaSemana carga={carga} /> : null}
       </th>
       <td colSpan={dias.length} className="border-b border-border p-0 align-top">
         <div
           className="grid min-h-12"
           style={{
             gridTemplateColumns: `repeat(${dias.length}, minmax(0, 1fr))`,
-            gridTemplateRows: `repeat(${carriles}, auto)`,
+            gridTemplateRows: `${carga ? 'auto ' : ''}repeat(${carriles}, auto)`,
           }}
         >
           {/* Fondo: separadores de día y la columna de hoy. */}
@@ -549,8 +560,19 @@ function FilaGantt({
               style={{ gridColumn: indice + 1, gridRow: '1 / -1' }}
             />
           ))}
+          {carga
+            ? dias.map((dia, indice) => (
+                <div
+                  key={`carga-${dia}`}
+                  className="min-w-0 px-1.5 pt-1"
+                  style={{ gridColumn: indice + 1, gridRow: 1 }}
+                >
+                  <ChipCarga dia={carga.porDia.find((d) => d.fecha === dia)} />
+                </div>
+              ))
+            : null}
           {items.length === 0 ? (
-            <span className="sr-only" style={{ gridColumn: '1 / -1', gridRow: 1 }}>
+            <span className="sr-only" style={{ gridColumn: '1 / -1', gridRow: 1 + desfase }}>
               Sin servicios
             </span>
           ) : (
@@ -560,7 +582,7 @@ function FilaGantt({
                 className="grid grid-cols-subgrid content-start gap-y-1 py-1"
                 style={{
                   gridColumn: `${item.inicio + 1} / ${item.fin + 2}`,
-                  gridRow: item.carril + 1,
+                  gridRow: item.carril + 1 + desfase,
                 }}
               >
                 <div
@@ -592,11 +614,231 @@ function FilaGantt({
   );
 }
 
+// ───────────── Capacidad de las cuadrillas (REQ-065) ─────────────
+
+const fmtDiaCompleto = new Intl.DateTimeFormat('es-PE', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'UTC',
+});
+
+/** Servicios del día frente a la capacidad de la cuadrilla («2/2»). */
+function ChipCarga({ dia }: { dia: CargaDiaCuadrilla | undefined }) {
+  if (!dia) return null;
+  const fecha = fmtDiaCompleto.format(fechaUTC(dia.fecha));
+  if (dia.nivel === 'NO_LABORABLE') {
+    if (dia.servicios === 0) return null;
+    const texto = `${fecha}, día no laborable: ${dia.servicios} servicio(s)`;
+    return (
+      <span title={texto} className="cifras text-[0.7rem] text-muted-foreground">
+        <span aria-hidden="true">{dia.servicios} · no laborable</span>
+        <span className="sr-only">{texto}</span>
+      </span>
+    );
+  }
+  const sobrecarga = dia.nivel === 'SOBRECARGA';
+  const texto = `${fecha}: ${dia.servicios} servicio(s) de una capacidad de ${dia.capacidad}${
+    sobrecarga ? ', sobrecarga' : dia.nivel === 'LLENO' ? ', al límite' : ''
+  }`;
+  return (
+    <span
+      title={texto}
+      className={cn(
+        'inline-flex items-center gap-0.5 rounded-sm px-1 text-[0.7rem] leading-4',
+        sobrecarga
+          ? 'bg-advertencia-fondo font-semibold text-advertencia'
+          : dia.nivel === 'LLENO'
+            ? 'font-semibold text-foreground'
+            : 'text-muted-foreground',
+      )}
+    >
+      {sobrecarga ? <CircleAlertIcon aria-hidden="true" className="size-3" /> : null}
+      <span aria-hidden="true" className="cifras">
+        {dia.servicios}/{dia.capacidad}
+      </span>
+      <span className="sr-only">{texto}</span>
+    </span>
+  );
+}
+
+/** Total de la semana y % de uso de la capacidad, bajo el nombre de la cuadrilla. */
+function ResumenCargaSemana({ carga }: { carga: CapacidadCuadrilla }) {
+  const capacidad =
+    carga.capacidadDia === null
+      ? `${carga.capacidad} por día (general)`
+      : `${carga.capacidad} por día`;
+  return (
+    <p
+      className={cn(
+        'mt-1 flex flex-wrap items-center gap-x-1 px-1 text-xs',
+        carga.sobrecarga ? 'font-medium text-advertencia' : 'text-muted-foreground',
+      )}
+      title={`Capacidad: ${capacidad}`}
+    >
+      {carga.sobrecarga ? <CircleAlertIcon aria-hidden="true" className="size-3.5" /> : null}
+      <span>
+        Semana{' '}
+        <span className="cifras">
+          {carga.total}/{carga.capacidadSemana}
+        </span>
+      </span>
+      <span aria-hidden="true">·</span>
+      <span className="cifras">{formatearPorcentaje(carga.utilizacion)}</span>
+      <span className="sr-only">
+        {` de uso; capacidad de ${capacidad}${carga.sobrecarga ? '; con sobrecarga' : ''}`}
+      </span>
+    </p>
+  );
+}
+
+/** Uso de la capacidad de la base en la semana. */
+function ResumenCapacidad({ datos }: { datos: CapacidadSemanal }) {
+  const { totales } = datos;
+  return (
+    <p className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+      <span>
+        Uso de la capacidad en la semana:{' '}
+        <span className="cifras font-medium text-foreground">
+          {totales.total} de {totales.capacidadSemana}
+        </span>{' '}
+        servicios-día (
+        <span className="cifras font-medium text-foreground">
+          {formatearPorcentaje(totales.utilizacion)}
+        </span>
+        )
+      </span>
+      {totales.cuadrillasConSobrecarga > 0 ? (
+        <span className="inline-flex items-center gap-1 font-medium text-advertencia">
+          <CircleAlertIcon aria-hidden="true" className="size-4" />
+          {totales.cuadrillasConSobrecarga === 1
+            ? '1 cuadrilla con sobrecarga'
+            : `${totales.cuadrillasConSobrecarga} cuadrillas con sobrecarga`}
+        </span>
+      ) : null}
+      <span>
+        Capacidad general: <span className="cifras">{datos.capacidadPorDefecto}</span> servicios por
+        cuadrilla por día, <span className="cifras">{datos.diasLaborables}</span> días laborables
+      </span>
+    </p>
+  );
+}
+
+/** Servicios programados sin cuadrilla: no cuentan en la capacidad de ninguna. */
+function SeccionPorAsignar({
+  servicios,
+  dias,
+}: {
+  servicios: CapacidadSemanal['porAsignar'];
+  dias: string[];
+}) {
+  const tituloId = useId();
+  const tablaId = useId();
+  const visibles = servicios.filter((s) => s.fechas.some((f) => dias.includes(f)));
+  const rango = dias.length === 1 ? 'el día' : 'la semana';
+  return (
+    <section aria-labelledby={tituloId} className="mt-6">
+      <h2 id={tituloId} className="text-base font-semibold">
+        Por asignar <span className="cifras text-muted-foreground">({visibles.length})</span>
+      </h2>
+      <p className="mt-0.5 text-sm text-muted-foreground">
+        Servicios con fecha programada en {rango} y sin cuadrilla. No cuentan en la capacidad de
+        ninguna cuadrilla.
+      </p>
+      {visibles.length === 0 ? (
+        <p className="mt-3 rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">
+          No hay servicios por asignar en {rango}.
+        </p>
+      ) : (
+        <div
+          role="region"
+          aria-labelledby={tablaId}
+          tabIndex={0}
+          className="mt-3 overflow-auto rounded-lg border"
+        >
+          <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
+            <caption id={tablaId} className="sr-only">
+              Servicios por asignar: programados en {rango} y sin cuadrilla
+            </caption>
+            <thead className="bg-muted text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className="p-2 font-semibold">
+                  Servicio
+                </th>
+                <th scope="col" className="p-2 font-semibold">
+                  Instalación
+                </th>
+                <th scope="col" className="p-2 font-semibold">
+                  Actividad
+                </th>
+                <th scope="col" className="p-2 font-semibold">
+                  Programado
+                </th>
+                <th scope="col" className="p-2 font-semibold">
+                  Fecha límite
+                </th>
+                <th scope="col" className="p-2 font-semibold">
+                  Estado
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibles.map((servicio) => (
+                <tr key={servicio.id} className="border-t border-border align-top">
+                  <th scope="row" className="p-2 font-normal">
+                    <Link
+                      to="/servicios/$servicioId"
+                      params={{ servicioId: String(servicio.id) }}
+                      className="cifras font-medium break-all text-primary underline-offset-2 hover:underline"
+                    >
+                      {servicio.codigoActa}
+                    </Link>
+                  </th>
+                  <td className="p-2">
+                    <span className="cifras">{servicio.instalacion.numero}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {servicio.instalacion.razonSocial}
+                    </span>
+                  </td>
+                  <td className="p-2">{servicio.actividad.nombre}</td>
+                  <td className="cifras p-2">
+                    {servicio.fechas.map((f) => formatearFecha(f)).join(', ')}
+                  </td>
+                  <td className="cifras p-2">{formatearFecha(servicio.fechaLimite)}</td>
+                  <td className="p-2">
+                    <EstadoBadge estado={servicio.estado} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 // ───────────── Leyenda ─────────────
 
-function Leyenda({ mostrarReal }: { mostrarReal: boolean }) {
+function Leyenda({ mostrarReal, capacidad }: { mostrarReal: boolean; capacidad: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+      {capacidad ? (
+        <span className="inline-flex items-center gap-1">
+          <span aria-hidden="true" className="cifras">
+            2/2
+          </span>
+          Servicios del día / capacidad
+          <span
+            aria-hidden="true"
+            className="ml-1 inline-flex items-center gap-0.5 rounded-sm bg-advertencia-fondo px-1 font-semibold text-advertencia"
+          >
+            <CircleAlertIcon className="size-3" />
+            <span className="cifras">3/2</span>
+          </span>
+          Sobrecarga (se avisa, no se bloquea)
+        </span>
+      ) : null}
       <span className="flex flex-wrap items-center gap-1.5">
         {ORDEN_ESTADOS.map((estado) => (
           <EstadoBadge key={estado} estado={estado} />
@@ -677,6 +919,14 @@ export function PaginaProgramacion() {
 
   const agenda = useAgendaReal({ desde, hasta, baseId });
   const cuadrillas = useCuadrillasDetalle(baseId);
+  // REQ-065: capacidad de la semana (de lunes a domingo) que contiene el día visible.
+  const capacidad = useCapacidadSemanal(baseId, inicioSemana(ancla));
+  const datosCapacidad =
+    capacidad.data && capacidad.data.semana.dias.includes(desde) ? capacidad.data : undefined;
+  const cargaPorCuadrilla = useMemo(
+    () => new Map((datosCapacidad?.cuadrillas ?? []).map((c) => [c.id, c])),
+    [datosCapacidad],
+  );
 
   const servicios = useMemo(() => agenda.data ?? [], [agenda.data]);
   const listaCuadrillas = useMemo(() => cuadrillas.data ?? [], [cuadrillas.data]);
@@ -852,6 +1102,15 @@ export function PaginaProgramacion() {
         </div>
       </div>
 
+      {datosCapacidad && !error && !cargando && filas.length > 0 ? (
+        <ResumenCapacidad datos={datosCapacidad} />
+      ) : null}
+      {capacidad.isError && !error ? (
+        <p role="status" className="mb-3 text-sm text-muted-foreground">
+          No se pudo cargar la capacidad de las cuadrillas: {mensajeDeError(capacidad.error)}
+        </p>
+      ) : null}
+
       {error ? (
         <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
           {mensajeDeError(error)}
@@ -937,16 +1196,21 @@ export function PaginaProgramacion() {
                     hoy={hoy}
                     mostrarReal={mostrarReal}
                     ahora={ahora}
+                    carga={cargaPorCuadrilla.get(fila.id)}
                   />
                 ))}
               </tbody>
             </table>
           </div>
           <div className="mt-4">
-            <Leyenda mostrarReal={mostrarReal} />
+            <Leyenda mostrarReal={mostrarReal} capacidad={datosCapacidad !== undefined} />
           </div>
         </>
       )}
+
+      {datosCapacidad && !error && !cargando ? (
+        <SeccionPorAsignar servicios={datosCapacidad.porAsignar} dias={dias} />
+      ) : null}
 
       {usuario && basesLista.length === 0 && !bases.isLoading ? (
         <p className="mt-4 text-sm text-muted-foreground">

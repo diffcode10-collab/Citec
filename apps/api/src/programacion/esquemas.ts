@@ -182,6 +182,16 @@ export type FiltroDisponibilidad = z.infer<typeof filtroDisponibilidad>;
 export const filtroPlanAccion = z.object({ baseId: idConsulta });
 export type FiltroPlanAccion = z.infer<typeof filtroPlanAccion>;
 
+/**
+ * Capacidad semanal de las cuadrillas de una base (REQ-065). `semana` es cualquier día de la
+ * semana (se toma de lunes a domingo); sin ella, la semana actual.
+ */
+export const filtroCapacidad = z.object({
+  baseId: z.coerce.number('Indica la base').int().positive('Indica la base'),
+  semana: fechaTexto.optional(),
+});
+export type FiltroCapacidad = z.infer<typeof filtroCapacidad>;
+
 export const filtroAgenda = z.object({
   baseId: idConsulta,
   cuadrillaId: idConsulta,

@@ -5,6 +5,7 @@ import type {
   EstadoDia,
   EstadoHomologacion,
   EstadoServicio,
+  NivelCarga,
   NivelEscalamiento,
   Prioridad,
   ResumenHoras,
@@ -252,6 +253,8 @@ export interface CuadrillaDetalle {
   nombre: string | null;
   baseId: number;
   placaUnidad: string | null;
+  /** Servicios por día (REQ-065); `null` usa el parámetro CAPACIDAD_CUADRILLA_DIA. */
+  capacidadDia: number | null;
   activo: boolean;
   lider: PersonaCuadrilla | null;
   integrantes: PersonaCuadrilla[];
@@ -539,5 +542,99 @@ export function usePlanAccion(baseId: number | null, habilitado = true) {
       }),
     enabled: habilitado,
     placeholderData: keepPreviousData,
+  });
+}
+
+// ───────────── Capacidad de las cuadrillas (REQ-065) ─────────────
+
+export interface CargaDiaCuadrilla {
+  fecha: string;
+  servicios: number;
+  capacidad: number;
+  laborable: boolean;
+  nivel: NivelCarga;
+}
+
+export interface CapacidadCuadrilla {
+  id: number;
+  codigo: string;
+  nombre: string | null;
+  /** La propia de la cuadrilla; `null` si usa la general. */
+  capacidadDia: number | null;
+  activo: boolean;
+  /** La capacidad diaria con la que se calcula (la propia o la general). */
+  capacidad: number;
+  porDia: CargaDiaCuadrilla[];
+  total: number;
+  capacidadSemana: number;
+  utilizacion: number | null;
+  sobrecarga: boolean;
+}
+
+export interface ServicioPorAsignar {
+  id: number;
+  codigoActa: string;
+  estado: EstadoServicio;
+  prioridad: Prioridad | null;
+  fechaLimite: string | null;
+  fechaProgramada: string | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  actividad: { codigo: string; nombre: string };
+  /** Días de la semana en que está programado. */
+  fechas: string[];
+}
+
+export interface CapacidadSemanal {
+  semana: { desde: string; hasta: string; dias: string[] };
+  capacidadPorDefecto: number;
+  diasLaborables: number;
+  cuadrillas: CapacidadCuadrilla[];
+  totales: {
+    total: number;
+    capacidadSemana: number;
+    utilizacion: number | null;
+    cuadrillasConSobrecarga: number;
+    porAsignar: number;
+  };
+  porAsignar: ServicioPorAsignar[];
+}
+
+/**
+ * Capacidad de las cuadrillas de una base en la semana (lunes a domingo) que contiene `semana`.
+ * Su clave empieza con «programacion»: se actualiza con cada cambio de la programación.
+ */
+export function useCapacidadSemanal(baseId: number | null, semana: string) {
+  return useQuery({
+    queryKey: ['programacion', 'capacidad', { baseId, semana }],
+    queryFn: () =>
+      api.get<CapacidadSemanal>('/programacion/capacidad', {
+        query: { baseId: baseId ?? undefined, semana },
+      }),
+    enabled: baseId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+interface GrupoParametros {
+  grupo: string;
+  parametros: { clave: string; valor: string }[];
+}
+
+/** Valor numérico de un parámetro (`null` mientras carga o si no existe). Caché de Parámetros. */
+export function useParametroNumero(clave: string) {
+  return useQuery({
+    queryKey: ['parametros'],
+    queryFn: () => api.get<GrupoParametros[]>('/parametros'),
+    staleTime: 5 * 60_000,
+    select: (grupos) => {
+      for (const grupo of grupos) {
+        const parametro = grupo.parametros.find((p) => p.clave === clave);
+        if (parametro) {
+          const valor = Number(parametro.valor);
+          return Number.isFinite(valor) ? valor : null;
+        }
+      }
+      return null;
+    },
   });
 }

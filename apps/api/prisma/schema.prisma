@@ -408,6 +408,8 @@ model Cuadrilla {
   baseId        Int
   liderId       Int?
   placaUnidad   String?  @db.VarChar(15)
+  /// Servicios por día que atiende (REQ-065). Sin valor, el parámetro CAPACIDAD_CUADRILLA_DIA.
+  capacidadDia  Int?
   activo        Boolean  @default(true)
   creadoEn      DateTime @default(now())
   actualizadoEn DateTime @updatedAt

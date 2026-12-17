@@ -1,3 +1,4 @@
+import { CAPACIDAD_DIA_MAX, CAPACIDAD_DIA_MIN } from '@citec/shared';
 import { z } from 'zod';
 
 /** Texto opcional: recorta espacios y convierte el vacío en `null`. */
@@ -61,6 +62,19 @@ export type FiltroPersonas = z.infer<typeof filtroPersonas>;
 
 // ── Cuadrillas ──
 
+/** Capacidad de la cuadrilla en servicios por día (REQ-065). */
+const capacidadDia = z
+  .number('Indica la capacidad en servicios por día')
+  .int('La capacidad es un número entero de servicios')
+  .min(
+    CAPACIDAD_DIA_MIN,
+    `La capacidad debe ser de ${CAPACIDAD_DIA_MIN} a ${CAPACIDAD_DIA_MAX} servicios por día`,
+  )
+  .max(
+    CAPACIDAD_DIA_MAX,
+    `La capacidad debe ser de ${CAPACIDAD_DIA_MIN} a ${CAPACIDAD_DIA_MAX} servicios por día`,
+  );
+
 export const crearCuadrilla = z.object({
   codigo: z
     .string()
@@ -72,6 +86,8 @@ export const crearCuadrilla = z.object({
   baseId: id,
   liderId: id.nullish(),
   placaUnidad: textoOpcional(15),
+  /** REQ-065: servicios por día; `null` usa el parámetro CAPACIDAD_CUADRILLA_DIA. */
+  capacidadDia: capacidadDia.nullish(),
   personaIds: z.array(id).default([]),
 });
 export type CrearCuadrilla = z.infer<typeof crearCuadrilla>;
@@ -82,6 +98,7 @@ export const editarCuadrilla = z.object({
   nombre: textoOpcional(80),
   liderId: id.nullish(),
   placaUnidad: textoOpcional(15),
+  capacidadDia: capacidadDia.nullish(),
   personaIds: z.array(id).optional(),
 });
 export type EditarCuadrilla = z.infer<typeof editarCuadrilla>;
