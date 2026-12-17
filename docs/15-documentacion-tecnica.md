@@ -38,16 +38,16 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `personal` | Personas (habilitación por SCTR, examen médico e inducción) y cuadrillas | REQ-007 |
 | `instalaciones` | Instalaciones y tanques, importación desde Excel con validación previa | REQ-008 |
 | `tarifario` | Partidas y tarifas con vigencia, importación del tarifario | REQ-009 |
-| `actividades` | Actividades principales y ayuda memoria (partidas sugeridas por capacidad) | REQ-009, REQ-035 |
+| `actividades` | Actividades principales, ayuda memoria (partidas sugeridas por capacidad) y kit de materiales por rango de capacidad (`/actividades/:id/kit-materiales`; importación `POST /actividades/kit-materiales/importar?simular=true\|false` y plantilla `GET /actividades/kit-materiales/plantilla`, solo Gerencia y Coordinación; el SOMA no lo ve) | REQ-009, REQ-035, REQ-061, REQ-063 |
 | `materiales` | Materiales y precios con vigencia | REQ-011 |
 | `tipo-cambio` | Tipo de cambio diario (BCRP y manual) y consulta del vigente | REQ-013 |
 | `servicios` | Registro del servicio con el código de acta de Solgas (único: 409 si se repite; sugiere base, tanque y código de servicio a partir del código), edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa (filtros por lote, «por revisar», base por confirmar y sin ficha), `POST /servicios/:id/revision-importacion` y `POST /servicios/:id/confirmar-base` | REQ-014, REQ-015, REQ-016, REQ-050 |
 | `importacion-asignados` | Importación del Excel de asignados de Solgas por lote: `POST /importaciones/asignados?simular=true\|false` (vista previa y carga en una sola transacción; solo Gerencia y Coordinación), `GET /importaciones/lotes` y `GET /importaciones/lotes/:id` (roles globales) | REQ-050 |
-| `valorizacion` | Versiones (BORRADOR → PRELIMINAR → actualización → POR_VALIDAR → FINAL/OBSERVADA), líneas, sugerencias, validación, comparación, montos y diferencias; también perfiles de mano de obra (`/perfiles-mano-obra`) | REQ-017 a REQ-020, REQ-031, REQ-032, REQ-035 |
+| `valorizacion` | Versiones (BORRADOR → PRELIMINAR → actualización → POR_VALIDAR → FINAL/OBSERVADA), líneas, sugerencias de partidas y de materiales del kit (`/valorizaciones/:id/sugerencias-materiales`: lo no facturable entra como costo de CITEC sin ingreso), validación, comparación, montos y diferencias; también perfiles de mano de obra (`/perfiles-mano-obra`) | REQ-017 a REQ-020, REQ-031, REQ-032, REQ-035, REQ-063 |
 | `programacion` | Programar y desprogramar (regla R1, capacidad, horario contractual; no se desprograma lo iniciado, ejecutado o cancelado) y agenda por rango | REQ-022 |
 | `alertas` | Semáforo de fecha límite | REQ-023 |
 | `tablero` | Indicadores del panel de inicio | REQ-026 |
-| `ejecucion` | Inicio y culminación (reloj de 12 h), adicionales con sustento y autorización, requerimiento de materiales | REQ-027, REQ-028, REQ-030 |
+| `ejecucion` | Inicio y culminación (reloj de 12 h), adicionales con sustento y autorización, requerimiento de materiales (suministros de la versión cerrada más el kit que la ficha aún no refleja, con su origen) | REQ-027, REQ-028, REQ-030, REQ-063 |
 | `archivos` | Documentos de sustento: subida validada (tipo real y tamaño ≤ 20 MB), descarga y anulación | REQ-029 |
 | `documentos` | PDF (Chromium) y Excel de la prevalorización y formatos FO-OP-07/08 | REQ-021, REQ-041 |
 | `reportes` | Reportes en Excel: servicios, valorizaciones, diferencias, cumplimiento 12 h | REQ-034 |
@@ -75,6 +75,7 @@ El token de acceso vive **solo en memoria** (nunca en `localStorage`); al recarg
 | `valorizacion.ts` | Motor de cálculo: ingreso, costo, margen, IGV y total en USD/PEN, recargo horario, precio desde costo × factor, diferencias Δ1–Δ3 y tolerancia. Aritmética decimal exacta |
 | `servicio.ts` | Lectura y normalización del código de acta (`leerCodigoActa`, `normalizarCodigoActa`, `errorCodigoActa`, `tanquePorIdentificador`; solo sugieren, nunca bloquean un código) y formato del número de cotización |
 | `importacion-asignados.ts` | Importación del Excel de asignados de Solgas: encabezados tolerantes (tildes y codificación rota), lectura de la fila (fechas `dd/mm/aaaa` o `aaaa-mm-dd`, «—» = vacío), clasificación (nuevo, actualizado, omitido, con error), diferencias con el servicio (un vacío no borra) y código del lote |
+| `kit-materiales.ts` | Kit de materiales (REQ-063): rangos de capacidad inclusivos (`null` = sin límite) y sus cruces, propuesta por tanques (`proponerKit`, `agruparTanques`: cantidad por tanque × tanques del rango, separada por «facturable») y qué parte del kit suma el requerimiento (`kitPorSumar`) |
 | `alertas.ts` | Semáforo de fecha límite por umbrales |
 | `estados-servicio.ts` | Estados del servicio y su orden |
 | `bases.ts` | Bases (CTN, CTL, CTS) |
@@ -89,9 +90,9 @@ Esquema completo en `apps/api/prisma/schema.prisma`; el dominio se explica en [0
 | Configuración | `catalogo_item`, `parametro`, `condicion_horaria`, `tipo_cambio`, `correlativo` |
 | Recursos | `persona`, `cuadrilla`, `cuadrilla_integrante` |
 | Instalaciones | `instalacion`, `tanque` |
-| Tarifario | `actividad_principal`, `partida`, `tarifa_partida` (vigencias), `actividad_partida` (ayuda memoria), `material`, `precio_material`, `perfil_mano_obra` |
+| Tarifario | `actividad_principal`, `partida`, `tarifa_partida` (vigencias), `actividad_partida` (ayuda memoria), `kit_material` (kit por actividad y rango de capacidad), `material`, `precio_material`, `perfil_mano_obra` |
 | Servicio | `servicio` (código de acta único; datos de Solgas, lote, `baseConfirmada` y `revisarImportacion`; programación, ejecución y montos de control), `historial_servicio`, `lote_importacion` (L-AAAAMMDD-NN con el detalle fila por fila) |
-| Valorización | `version_valorizacion` (snapshot de tipo de cambio, factor, recargo e IGV), `linea_valorizacion` (valores congelados), `sugerencia_partida`, `adicional`, `diferencia`, `archivo` |
+| Valorización | `version_valorizacion` (snapshot de tipo de cambio, factor, recargo e IGV), `linea_valorizacion` (valores congelados), `sugerencia_partida`, `sugerencia_material`, `adicional`, `diferencia`, `archivo` |
 | Alertas | `notificacion` (clave única para no repetir avisos) |
 
 Reglas transversales del esquema:
@@ -188,7 +189,7 @@ Cada aviso tiene una clave única en `notificacion`: no se envía dos veces.
 ## 12. PDF y Excel
 
 - **PDF** (`documentos/pdf.service.ts`): plantillas HTML con CSS y logo embebidos (`documentos/plantillas/`), impresas con Chromium headless de Playwright. El navegador se lanza bajo demanda y se reutiliza; un render a la vez (el VPS tiene 2 vCPU); cada render usa un contexto nuevo **sin JavaScript y sin red** y tiene un tope de 30 s. Formatos: prevalorización por versión (`GET /api/valorizaciones/:id/pdf`), FO-OP-07 semanal y FO-OP-08 diaria (`GET /api/programacion/formatos/semanal.pdf` y `diaria.pdf`).
-- **Excel** (ExcelJS): prevalorización por versión (`/valorizaciones/:id/excel`), reportes (`/reportes/*.xlsx`, con `reportes/excel-tabla.ts`), requerimiento de materiales y plantillas de importación (instalaciones, partidas, materiales).
+- **Excel** (ExcelJS): prevalorización por versión (`/valorizaciones/:id/excel`), reportes (`/reportes/*.xlsx`, con `reportes/excel-tabla.ts`), requerimiento de materiales y plantillas de importación (instalaciones, partidas, materiales, ayuda memoria, kit de materiales).
 - Chromium vive dentro de `node_modules` (`PLAYWRIGHT_BROWSERS_PATH=0`). Instalación: `pnpm --filter @citec/api exec playwright install chromium-headless-shell`.
 
 ## 13. Despliegue y respaldos

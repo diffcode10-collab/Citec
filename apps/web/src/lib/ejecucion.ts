@@ -127,7 +127,10 @@ export interface ServicioRequerimiento {
   fechaProgramada: string | null;
   /** Días programados del servicio dentro del rango (`AAAA-MM-DD`, REQ-057). */
   dias?: string[];
-  versionNumero: number;
+  /** Versión cerrada de la ficha (`null` si el servicio no tiene ninguna). */
+  versionNumero: number | null;
+  /** `FICHA`: suministros de la versión cerrada; `KIT`: kit de materiales (REQ-063). */
+  origen: 'FICHA' | 'KIT';
   /** Decimal como texto. */
   cantidad: string;
 }
@@ -139,6 +142,8 @@ export interface ItemRequerimiento {
   unidad: string | null;
   /** Decimal como texto (la suma la hace la API). */
   cantidadTotal: string;
+  /** Parte de `cantidadTotal` que viene del kit de materiales (REQ-063). */
+  cantidadKit: string;
   servicios: ServicioRequerimiento[];
 }
 
