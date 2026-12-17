@@ -5,7 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ESTADO_INICIAL_HOMOLOGACION, leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
+import {
+  ESTADO_INICIAL_HOMOLOGACION,
+  leerCodigoActa,
+  nivelEscalamiento,
+  tanquePorIdentificador,
+} from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { whereEstadoLiquidacion } from '../control-solgas/estado.js';
 import { exigirBase, filtroBase, ROLES_ADMIN, UsuarioSesion } from '../comun/sesion.js';
@@ -332,13 +337,14 @@ export class ServiciosService {
    * REPROGRAMADO y la fecha anterior en el historial).
    */
   async reprogramar(id: number, datos: Reprogramar, autor: UsuarioSesion) {
-    return this.prisma.$transaction(async (tx) => {
-      const { advertencias } = await this.programacion.reprogramarPrimerDia(
+    const { respuesta, escalamiento } = await this.prisma.$transaction(async (tx) => {
+      const { advertencias, escalamiento } = await this.programacion.reprogramarPrimerDia(
         tx,
         id,
         {
           fecha: aDia(datos.fechaProgramada),
           motivoId: datos.motivoId,
+          accionTomada: datos.accionTomada,
           comentario: datos.comentario,
         },
         autor,
@@ -347,8 +353,11 @@ export class ServiciosService {
         where: { id },
         select: seleccionDetalle,
       });
-      return { ...despues, advertencias };
+      return { respuesta: { ...despues, advertencias, escalamiento }, escalamiento };
     });
+    // REQ-064: el aviso por correo sale después de confirmar la reprogramación.
+    await this.programacion.avisarEscalamiento(id, escalamiento);
+    return respuesta;
   }
 
   async cancelar(id: number, datos: Cancelar, autor: UsuarioSesion) {
@@ -617,7 +626,12 @@ export class ServiciosService {
       },
     });
     if (!servicio) throw new NotFoundException('No se encontró el servicio');
-    return servicio;
+    // REQ-064: nivel de escalamiento según los umbrales vigentes (parámetros).
+    const umbrales = await this.programacion.umbralesEscalamiento();
+    return {
+      ...servicio,
+      escalamiento: nivelEscalamiento(servicio.reprogramaciones, umbrales),
+    };
   }
 
   // ───────────── Apoyo ─────────────

@@ -1,4 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  CATEGORIAS_MOTIVO,
+  NOMBRE_CATEGORIA_MOTIVO,
+  PLAZO_MOTIVO_MAX,
+  PLAZO_MOTIVO_MIN,
+} from '@citec/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircleIcon, PlusIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -40,12 +46,16 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useActividades, type CatalogoItem, type TipoCatalogoResumen } from '@/lib/datos';
 import { puedeAdministrar } from '@/lib/permisos';
+import { cn } from '@/lib/utils';
 
 type Estado = 'todos' | 'activos' | 'inactivos';
 
 /** Catálogo cuyos valores se mapean a una actividad principal (REQ-050). */
 const SERVICIO_SOLGAS = 'SERVICIO_SOLGAS';
 const SIN_ACTIVIDAD = '__ninguna__';
+
+/** Catálogo cuyos valores llevan plan de acción (REQ-064). */
+const MOTIVO_REPROGRAMACION = 'MOTIVO_REPROGRAMACION';
 
 const PARAM_ACTIVO: Record<Estado, boolean | undefined> = {
   todos: undefined,
@@ -67,9 +77,127 @@ const esquemaItem = z.object({
     .trim()
     .refine((v) => v === '' || /^\d{1,4}$/.test(v), 'El orden es un número de 0 a 9999'),
   actividadId: z.string(),
+  // Plan de acción del motivo de reprogramación (REQ-064). En los demás catálogos no se usa.
+  categoria: z.string(),
+  responsable: z.string(),
+  accionSugerida: z.string(),
+  plazoDias: z.string(),
+});
+
+/** En los motivos de reprogramación, el plan es obligatorio (mismas reglas que la API). */
+const esquemaItemConPlan = esquemaItem.extend({
+  categoria: z.string().min(1, 'Elige la categoría'),
+  responsable: z
+    .string()
+    .trim()
+    .min(2, 'Indica el responsable de la acción')
+    .max(120, 'Máximo 120 caracteres'),
+  accionSugerida: z
+    .string()
+    .trim()
+    .min(3, 'Indica la acción sugerida')
+    .max(500, 'Máximo 500 caracteres'),
+  plazoDias: z
+    .string()
+    .trim()
+    .refine(
+      (v) => /^\d{1,2}$/.test(v) && Number(v) >= PLAZO_MOTIVO_MIN && Number(v) <= PLAZO_MOTIVO_MAX,
+      `El plazo es un número de ${PLAZO_MOTIVO_MIN} a ${PLAZO_MOTIVO_MAX} días`,
+    ),
 });
 
 type ValoresItem = z.infer<typeof esquemaItem>;
+
+/**
+ * Plan de acción del motivo de reprogramación (REQ-064): lo ven quienes reprograman y el plan de
+ * acción de la programación.
+ */
+function CamposPlanMotivo({ enviando }: { enviando: boolean }) {
+  return (
+    <fieldset className="flex flex-col gap-4 rounded-md border px-3 pt-2 pb-3">
+      <legend className="px-1 text-sm font-medium">Plan de acción</legend>
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
+        <FormField
+          name="categoria"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Categoría</FormLabel>
+              <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+                <FormControl>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Elige la categoría" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  {CATEGORIAS_MOTIVO.map((categoria) => (
+                    <SelectItem key={categoria} value={categoria}>
+                      {NOMBRE_CATEGORIA_MOTIVO[categoria]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          name="plazoDias"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Plazo (días)</FormLabel>
+              <FormControl>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={PLAZO_MOTIVO_MIN}
+                  max={PLAZO_MOTIVO_MAX}
+                  step={1}
+                  autoComplete="off"
+                  disabled={enviando}
+                  {...field}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </div>
+      <FormField
+        name="responsable"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Responsable de la acción</FormLabel>
+            <FormControl>
+              <Input
+                autoComplete="off"
+                maxLength={120}
+                placeholder="Por ejemplo: Coordinador CITEC"
+                disabled={enviando}
+                {...field}
+              />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        name="accionSugerida"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Acción sugerida</FormLabel>
+            <FormControl>
+              <Textarea rows={2} maxLength={500} disabled={enviando} {...field} />
+            </FormControl>
+            <FormDescription>
+              El plazo cuenta desde la fecha que se mueve: da la fecha máxima para reprogramar.
+            </FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    </fieldset>
+  );
+}
 
 interface DialogoItemProps {
   tipo: string;
@@ -83,16 +211,22 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
   const queryClient = useQueryClient();
   const editando = item !== null;
   const conActividad = tipo === SERVICIO_SOLGAS;
+  const conPlan = tipo === MOTIVO_REPROGRAMACION;
   const actividades = useActividades(false);
 
+  // El diálogo se monta de nuevo al cambiar de catálogo (`key`), así el esquema no cambia en vivo.
   const form = useForm<ValoresItem>({
-    resolver: zodResolver(esquemaItem),
+    resolver: zodResolver(conPlan ? esquemaItemConPlan : esquemaItem),
     defaultValues: {
       codigo: '',
       nombre: '',
       descripcion: '',
       orden: '',
       actividadId: SIN_ACTIVIDAD,
+      categoria: '',
+      responsable: '',
+      accionSugerida: '',
+      plazoDias: '',
     },
   });
 
@@ -104,6 +238,10 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
         descripcion: item?.descripcion ?? '',
         orden: item ? String(item.orden) : '',
         actividadId: item?.actividadId ? String(item.actividadId) : SIN_ACTIVIDAD,
+        categoria: item?.accion?.categoria ?? '',
+        responsable: item?.accion?.responsable ?? '',
+        accionSugerida: item?.accion?.accionSugerida ?? '',
+        plazoDias: item?.accion ? String(item.accion.plazoDias) : '',
       });
     }
   }, [abierto, item, form]);
@@ -116,6 +254,14 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
       orden: valores.orden === '' ? undefined : Number(valores.orden),
       ...(conActividad && {
         actividadId: valores.actividadId === SIN_ACTIVIDAD ? null : Number(valores.actividadId),
+      }),
+      ...(conPlan && {
+        accion: {
+          categoria: valores.categoria,
+          responsable: valores.responsable,
+          accionSugerida: valores.accionSugerida,
+          plazoDias: Number(valores.plazoDias),
+        },
       }),
     };
     try {
@@ -142,7 +288,9 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
       open={abierto}
       onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className={cn('sm:max-w-md', conPlan && 'max-h-[calc(100dvh-2rem)] overflow-y-auto')}
+      >
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar valor' : 'Nuevo valor'}</DialogTitle>
           <DialogDescription>{nombreTipo}</DialogDescription>
@@ -234,6 +382,7 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
                 )}
               />
             ) : null}
+            {conPlan ? <CamposPlanMotivo enviando={enviando} /> : null}
             <FormField
               control={form.control}
               name="orden"
@@ -272,6 +421,27 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
         </Form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Texto del plan para la búsqueda de la tabla. */
+function planComoTexto(item: CatalogoItem): string {
+  const plan = item.accion;
+  return plan
+    ? `${NOMBRE_CATEGORIA_MOTIVO[plan.categoria]} ${plan.responsable} ${plan.accionSugerida}`
+    : '';
+}
+
+function CeldaPlan({ item }: { item: CatalogoItem }) {
+  const plan = item.accion;
+  if (!plan) return <span className="text-advertencia">Sin plan de acción</span>;
+  return (
+    <div className="flex max-w-md flex-col gap-0.5 whitespace-normal">
+      <span className="font-medium">
+        {NOMBRE_CATEGORIA_MOTIVO[plan.categoria]} · {plan.responsable}
+      </span>
+      <span className="text-muted-foreground">{plan.accionSugerida}</span>
+    </div>
   );
 }
 
@@ -335,10 +505,30 @@ export function PaginaCatalogos() {
         meta: { className: 'w-40' },
       }),
       col.accessor('nombre', { header: 'Nombre' }),
-      col.accessor('descripcion', {
-        header: 'Descripción',
-        cell: (ctx) => ctx.row.original.descripcion ?? '—',
-      }),
+      // En los motivos de reprogramación, el plan de acción ocupa el lugar de la descripción.
+      ...(tipo === MOTIVO_REPROGRAMACION
+        ? [
+            col.accessor((item) => planComoTexto(item), {
+              id: 'plan',
+              header: 'Plan de acción',
+              cell: (ctx) => <CeldaPlan item={ctx.row.original} />,
+            }),
+            col.accessor((item) => item.accion?.plazoDias ?? null, {
+              id: 'plazo',
+              header: 'Plazo',
+              cell: (ctx) => {
+                const plazo = ctx.row.original.accion?.plazoDias;
+                return plazo === undefined ? '—' : `${plazo} ${plazo === 1 ? 'día' : 'días'}`;
+              },
+              meta: { alineacion: 'derecha', className: 'w-24' },
+            }),
+          ]
+        : [
+            col.accessor('descripcion', {
+              header: 'Descripción',
+              cell: (ctx) => ctx.row.original.descripcion ?? '—',
+            }),
+          ]),
       ...(tipo === SERVICIO_SOLGAS
         ? [
             col.accessor((item) => item.actividad?.nombre ?? '', {
@@ -463,6 +653,7 @@ export function PaginaCatalogos() {
 
       {tipoActual ? (
         <DialogoItem
+          key={tipo}
           tipo={tipo}
           nombreTipo={tipoActual.nombre}
           item={editar.item}

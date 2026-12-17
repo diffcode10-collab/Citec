@@ -1,6 +1,7 @@
 import { errorCodigoActa, ESTADOS_LIQUIDACION, normalizarCodigoActa } from '@citec/shared';
 import { z } from 'zod';
 import { EstadoHomologacion, EstadoServicio } from '../generated/prisma/enums.js';
+import { accionTomada } from '../programacion/esquemas.js';
 
 const id = z.number().int().positive();
 const idConsulta = z.coerce.number().int().positive().optional();
@@ -89,6 +90,8 @@ export type EditarServicio = z.infer<typeof editarServicio>;
 export const reprogramar = z.object({
   fechaProgramada: fecha,
   motivoId: id,
+  /** REQ-064: acción tomada o compromiso (obligatoria, queda en el historial). */
+  accionTomada,
   comentario: textoOpcional(500),
 });
 export type Reprogramar = z.infer<typeof reprogramar>;

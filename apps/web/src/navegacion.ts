@@ -11,6 +11,7 @@ import {
   HistoryIcon,
   HouseIcon,
   ListChecksIcon,
+  ListTodoIcon,
   MailIcon,
   MessageSquareShareIcon,
   PackageIcon,
@@ -88,9 +89,11 @@ export const MENU: GrupoMenu[] = [
         titulo: 'Programación',
         ruta: '/programacion',
         icono: CalendarRangeIcon,
-        // «Nota diaria» y «Requerimiento» cuelgan de /programacion.
+        // «Plan de acción», «Nota diaria» y «Requerimiento» cuelgan de /programacion.
         exacta: true,
       },
+      // REQ-064: servicios que requieren acción por reprogramaciones o vencimientos.
+      { titulo: 'Plan de acción', ruta: '/programacion/plan-accion', icono: ListTodoIcon },
       { titulo: 'Nota diaria', ruta: '/programacion/nota', icono: MessageSquareShareIcon },
       {
         titulo: 'Requerimiento de materiales',

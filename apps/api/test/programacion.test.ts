@@ -243,6 +243,7 @@ describe('Programación por días (REQ-057)', () => {
     const bloqueado = await post(`/servicios/${programado}/dias/${dia!.id}/reprogramar`, {
       fecha: '2026-12-05',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(409);
     expect(bloqueado.body.message).toMatch(/homologación/);
   });
@@ -321,15 +322,18 @@ describe('Programación por días (REQ-057)', () => {
     await post(`/servicios/${servicioId}/dias/${segundo!.id}/reprogramar`, {
       fecha: '2026-12-11',
       motivoId: motivoCancelacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(400);
     const ocupado = await post(`/servicios/${servicioId}/dias/${segundo!.id}/reprogramar`, {
       fecha: '2026-12-09',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(400);
     expect(ocupado.body.message).toMatch(/ya tiene programado el día 09\/12/);
     await post(`/servicios/${servicioId}/dias/${segundo!.id}/reprogramar`, {
       fecha: '2026-11-30',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(400);
 
     const respuesta = await post(`/servicios/${servicioId}/dias/${segundo!.id}/reprogramar`, {
@@ -337,6 +341,7 @@ describe('Programación por días (REQ-057)', () => {
       horaInicio: '13:00',
       horaFin: '17:30',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
       comentario: 'Falta el repuesto',
     }).expect(201);
     expect(respuesta.body.advertencias).toEqual([]);
@@ -373,6 +378,7 @@ describe('Programación por días (REQ-057)', () => {
     await post(`/servicios/${servicioId}/dias/${segundo!.id}/reprogramar`, {
       fecha: '2026-12-12',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(409);
   });
 
@@ -387,6 +393,7 @@ describe('Programación por días (REQ-057)', () => {
     const respuesta = await post(`/servicios/${servicioId}/dias/${ultimo!.id}/reprogramar`, {
       fecha: '2026-12-18',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(201);
     expect(respuesta.body.advertencias).toEqual(['El día 18/12 pasa la fecha límite (15/12/2026)']);
     const historial = await prisma.historialServicio.findFirstOrThrow({
@@ -401,10 +408,16 @@ describe('Programación por días (REQ-057)', () => {
     const servicio = await post(`/servicios/${servicioId}/reprogramar`, {
       fechaProgramada: '2026-12-16',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(201);
     expect(servicio.body.reprogramaciones).toBe(2);
     expect(servicio.body.fechaProgramada).toBe('2026-12-16T00:00:00.000Z');
-    expect(servicio.body.advertencias).toHaveLength(1);
+    // La 2.ª reprogramación también avisa el escalamiento al supervisor de Solgas (REQ-064).
+    expect(servicio.body.advertencias).toEqual([
+      'El día 16/12 pasa la fecha límite (15/12/2026)',
+      'Reprogramación N.º 2: se escala al supervisor de Solgas (se avisa por correo)',
+    ]);
+    expect(servicio.body.escalamiento).toBe('SUPERVISOR_SOLGAS');
   });
 
   it('agrega un día con motivo y anula un día pendiente; el único día no se anula', async () => {

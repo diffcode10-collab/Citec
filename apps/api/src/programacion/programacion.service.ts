@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -10,13 +11,17 @@ import {
   erroresDelDia,
   horasEntre,
   type IntegranteDia,
+  type NivelEscalamiento,
+  nivelEscalamiento,
   personalPorDia,
+  type UmbralesEscalamiento,
   validarCambioDeDia,
   validarPlan,
 } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { NotificacionesService } from '../notificaciones/notificaciones.service.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { evaluarHabilitacion, hoyEnPeru } from '../personal/habilitacion.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
@@ -130,6 +135,12 @@ const diaCorto = (fecha: Date) => {
  */
 const OPCIONES_PERSONAL = { timeout: 20_000, maxWait: 10_000 };
 
+/** Aviso que queda en el historial al alcanzar un nivel de escalamiento (REQ-064). */
+const AVISO_ESCALAMIENTO: Record<NivelEscalamiento, string> = {
+  SUPERVISOR_SOLGAS: 'se escala al supervisor de Solgas',
+  GERENCIA: 'se escala a Gerencia',
+};
+
 function errorDeValidacion(errores: string[], campo = 'dias'): BadRequestException {
   return new BadRequestException({
     statusCode: 400,
@@ -140,11 +151,39 @@ function errorDeValidacion(errores: string[], campo = 'dias'): BadRequestExcepti
 
 @Injectable()
 export class ProgramacionService {
+  private readonly logger = new Logger(ProgramacionService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly bitacora: BitacoraService,
     private readonly parametros: ParametrosService,
+    private readonly notificaciones: NotificacionesService,
   ) {}
+
+  /** Umbrales de escalamiento de las reprogramaciones (parámetros, REQ-064). */
+  async umbralesEscalamiento(tx?: Tx): Promise<UmbralesEscalamiento> {
+    const [supervisor, gerencia] = await Promise.all([
+      this.parametros.numero('ESCALAR_SUPERVISOR_DESDE', tx),
+      this.parametros.numero('ESCALAR_GERENCIA_DESDE', tx),
+    ]);
+    return { supervisor: supervisor.toNumber(), gerencia: gerencia.toNumber() };
+  }
+
+  /**
+   * Avisa por correo el escalamiento que alcanzó una reprogramación (REQ-064). Se llama después de
+   * confirmar la transacción: un problema con el correo no deshace la reprogramación (queda en el
+   * registro de notificaciones o en el log).
+   */
+  async avisarEscalamiento(servicioId: number, nivel: NivelEscalamiento | null) {
+    if (nivel === null) return;
+    try {
+      await this.notificaciones.avisarEscalamiento(servicioId, nivel);
+    } catch (error) {
+      this.logger.error(
+        `No se pudo registrar el aviso de escalamiento del servicio ${servicioId}: ${String(error)}`,
+      );
+    }
+  }
 
   // ───────────── Programar (REQ-057) ─────────────
 
@@ -497,10 +536,12 @@ export class ProgramacionService {
     datos: ReprogramarDia,
     autor: UsuarioSesion,
   ) {
-    return this.prisma.$transaction(
+    const resultado = await this.prisma.$transaction(
       (tx) => this.reprogramarDiaEnTx(tx, servicioId, diaId, datos, autor),
       OPCIONES_PERSONAL,
     );
+    await this.avisarEscalamiento(servicioId, resultado.escalamiento);
+    return resultado;
   }
 
   /**
@@ -603,16 +644,30 @@ export class ProgramacionService {
         autorId: autor.id,
       })),
     );
-    await tx.servicio.update({
+    const { reprogramaciones } = await tx.servicio.update({
       where: { id: servicioId },
       data: { estado: 'REPROGRAMADO', reprogramaciones: { increment: 1 } },
+      select: { reprogramaciones: true },
     });
     await sincronizarResumen(tx, servicioId);
+
+    // REQ-064: escalamiento por cantidad de reprogramaciones (parámetros). Al alcanzar un nivel
+    // queda el aviso en el historial; el correo sale al confirmar la transacción.
+    const umbrales = await this.umbralesEscalamiento(tx);
+    const escalamiento = nivelEscalamiento(reprogramaciones, umbrales);
+    if (escalamiento && nivelEscalamiento(reprogramaciones - 1, umbrales) !== escalamiento) {
+      advertencias.push(
+        `Reprogramación N.º ${reprogramaciones}: ${AVISO_ESCALAMIENTO[escalamiento]} (se avisa por correo)`,
+      );
+    }
 
     const antes = { fechaProgramada: aDia(dia.fecha), dia: dia.numero, horaInicio: dia.horaInicio };
     const despues = {
       fechaProgramada: datos.fecha,
       horaInicio,
+      accionTomada: datos.accionTomada,
+      reprogramaciones,
+      ...(escalamiento && { escalamiento }),
       ...(advertencias.length && { advertencias }),
     };
     await tx.historialServicio.create({
@@ -643,6 +698,8 @@ export class ProgramacionService {
         await tx.servicioDia.findUniqueOrThrow({ where: { id: nuevo.id }, select: seleccionDia }),
       ),
       advertencias,
+      /** Nivel de escalamiento del servicio tras esta reprogramación (`null` si no escala). */
+      escalamiento,
     };
   }
 

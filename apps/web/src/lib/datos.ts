@@ -1,10 +1,16 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
+  CategoriaMotivo,
+  CausaReprogramacion,
   EstadoDia,
   EstadoHomologacion,
   EstadoServicio,
+  NivelEscalamiento,
   Prioridad,
   ResumenHoras,
+  SituacionPlan,
+  TotalesPlanAccion,
+  UmbralesEscalamiento,
 } from '@citec/shared';
 import { api } from './api';
 import type { PersonalDia } from './personal-dia';
@@ -38,6 +44,16 @@ export interface CatalogoItem {
   /** Solo en «Servicios de Solgas»: actividad principal a la que corresponde (REQ-050). */
   actividadId?: number | null;
   actividad?: RefCatalogo | null;
+  /** Solo en «Motivos de reprogramación»: su plan de acción (REQ-064); `null` si falta. */
+  accion?: AccionMotivo | null;
+}
+
+/** Plan de acción de un motivo de reprogramación (REQ-064). */
+export interface AccionMotivo {
+  categoria: CategoriaMotivo;
+  responsable: string;
+  accionSugerida: string;
+  plazoDias: number;
 }
 
 /** Referencia breve a un ítem de catálogo embebido en otra entidad. */
@@ -471,5 +487,62 @@ export function useLotesImportacion(habilitado = true) {
       }),
     enabled: habilitado,
     staleTime: 30_000,
+  });
+}
+
+// ───────────── Plan de acción de las reprogramaciones (REQ-064) ─────────────
+
+/** Servicio que requiere acción, de `GET /api/programacion/plan-accion`. */
+export interface ServicioPlanAccion {
+  id: number;
+  codigoActa: string;
+  estado: EstadoServicio;
+  fechaLimite: string | null;
+  fechaProgramada: string | null;
+  reprogramaciones: number;
+  prioridad: Prioridad | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  base: Base;
+  actividad: { codigo: string; nombre: string };
+  cuadrilla: { id: number; codigo: string; nombre: string | null } | null;
+  situaciones: SituacionPlan[];
+  escalamiento: NivelEscalamiento | null;
+  /** Motivo de la última reprogramación; `null` si nunca se reprogramó. */
+  motivo: { id: number; nombre: string } | null;
+  /** El motivo aún no tiene su plan en Catálogos. */
+  motivoSinPlan: boolean;
+  categoria: CategoriaMotivo | null;
+  responsable: string | null;
+  accionSugerida: string | null;
+  plazoDias: number | null;
+  /** `AAAA-MM-DD`: reprogramar a más tardar. */
+  fechaMaxima: string | null;
+  fueraDePlazo: boolean;
+  ultimaReprogramacion: {
+    fecha: string;
+    fechaMovida: string | null;
+    accionTomada: string | null;
+  } | null;
+}
+
+export interface PlanAccion {
+  /** Día de Lima del cálculo. */
+  fecha: string;
+  umbrales: UmbralesEscalamiento;
+  totales: TotalesPlanAccion & { totalReprogramaciones: number };
+  porCausa: CausaReprogramacion[];
+  servicios: ServicioPlanAccion[];
+}
+
+/** Plan de acción de una base (o de las bases del usuario). */
+export function usePlanAccion(baseId: number | null, habilitado = true) {
+  return useQuery({
+    queryKey: ['programacion', 'plan-accion', { baseId }],
+    queryFn: () =>
+      api.get<PlanAccion>('/programacion/plan-accion', {
+        query: { baseId: baseId ?? undefined },
+      }),
+    enabled: habilitado,
+    placeholderData: keepPreviousData,
   });
 }
