@@ -12,6 +12,17 @@ describe('Servicios (registro, estados y bolsa)', () => {
   beforeAll(async () => {
     ({ app, prisma } = await crearApp());
     bases = await asegurarBases(prisma);
+    // Programar exige el horario contractual: no se depende de que otro archivo lo haya cargado.
+    for (const [clave, nombre, valor] of [
+      ['HORA_INICIO_CONTRACTUAL', 'Inicio', '07:00'],
+      ['HORA_FIN_CONTRACTUAL', 'Fin', '18:00'],
+    ] as const) {
+      await prisma.parametro.upsert({
+        where: { clave },
+        update: {},
+        create: { clave, grupo: 'programacion', nombre, tipo: 'TEXTO', valor },
+      });
+    }
   });
 
   afterAll(async () => {
