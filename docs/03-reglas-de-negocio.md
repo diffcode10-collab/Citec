@@ -92,6 +92,7 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
 ### Estructura de la ficha de control operativo (Excel)
 
 - **A. Suministros:** compra de suministros (costo de compra × factor).
+  - **Kit de materiales (REQ-063):** cada actividad principal tiene un kit por rango de capacidad (material, cantidad por tanque, facturable a Solgas). La ficha propone sus materiales según los tanques del servicio (cantidad por tanque × tanques del rango; si la instalación no tiene tanques, solo lo que aplica a cualquier capacidad, × 1) y el analista los acepta o descarta. Un material no facturable entra como costo de CITEC, sin ingreso. Los rangos de un mismo material no se cruzan. El requerimiento de materiales suma, por servicio, los suministros de la versión cerrada y lo del kit que esa ficha aún no refleja (ni está en sus líneas ni lo aceptó o descartó el analista).
 - **B. Servicio:**
   - B.1 mano de obra (técnico, ayudante, ingeniero de seguridad, recargo horario)
   - B.2 facilidades (transporte fuera de Lima)

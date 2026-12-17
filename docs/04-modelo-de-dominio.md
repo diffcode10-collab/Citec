@@ -12,8 +12,9 @@ Base (Norte CTN · Lima CTL · Sur CTS)
        └─ Tanque (serie, capacidad gal, tipo: a nivel / elevado / soterrado, año)
 
 ActividadPrincipal (Cambio de válvulas, Inspección, Inyecto asistido, Mantenimiento correctivo, Mantenimiento preventivo, Recertificación / Emisiones acústicas, Rotación, Otros)
- └─ Escenario (2–4 por actividad; variante de alcance)
-       └─ EscenarioPartida (obligatoria?, cantidad sugerida por tanque/capacidad)
+ ├─ Escenario (2–4 por actividad; variante de alcance)
+ │     └─ EscenarioPartida (obligatoria?, cantidad sugerida por tanque/capacidad)
+ └─ KitMaterial (REQ-063: material, rango de capacidad, cantidad por tanque, facturable a Solgas sí/no)
 
 Partida (código Anexo 2, descripción, unidad, rango de capacidad, contractual sí/no)
  ├─ TarifaVigencia (USD/PEN, desde–hasta, adenda)
@@ -88,6 +89,7 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | OT | Orden de trabajo de Solgas. No se usa en el sistema desde REQ-051 (28/11/2026). |
 | Actividad principal | Tipo de trabajo asignado por Solgas. Recertificación y emisiones acústicas son una sola actividad (REQ-053). |
 | Actividad «Otros» | Actividad principal sin actividades secundarias predeterminadas (ayuda memoria vacía): el analista agrega las líneas a mano y el código de servicio llega en el código de acta (REQ-053). No confundir con los «Otros» fuera del contrato. |
+| Kit de materiales | Materiales estándar que lleva cada tanque según la actividad principal y su rango de capacidad (REQ-063), con la cantidad por tanque y si se factura a Solgas; el mismo material puede facturarse en un kit y no en otro. La ficha lo propone en A. Suministros (cantidad × tanques) y el requerimiento de materiales lo suma. Lo no facturable entra como costo de CITEC, sin precio de venta. |
 | Actividad secundaria / partida | Ítem del tarifario (Anexo 2 o no contractual) que compone el servicio. |
 | Escenario | Variante de alcance de una actividad (2–4 por actividad). |
 | Prevalorización PRELIMINAR | Monto estimado antes de ejecutar (versión 1). |

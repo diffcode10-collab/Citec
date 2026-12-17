@@ -81,4 +81,47 @@ export const consultaSugerencias = z.object({
 });
 export type ConsultaSugerencias = z.infer<typeof consultaSugerencias>;
 
+// ── Kit de materiales por actividad y rango de capacidad (REQ-063) ──
+
+export const MENSAJE_CANTIDAD_KIT = 'La cantidad por tanque debe ser mayor que cero';
+const cantidadPorTanque = () =>
+  cantidad().refine((v) => v.gt(0), { message: MENSAJE_CANTIDAD_KIT });
+
+export const crearKitMaterial = z
+  .object({
+    materialId: id,
+    capacidadMinGal: capacidad().nullish(),
+    capacidadMaxGal: capacidad().nullish(),
+    cantidadPorTanque: cantidadPorTanque(),
+    /** Si no se indica, el del material. */
+    facturable: z.boolean().optional(),
+  })
+  .refine(rangoValido, mensajeRango);
+export type CrearKitMaterial = z.infer<typeof crearKitMaterial>;
+
+/** El material no cambia: para otro material se agrega otra fila del kit. */
+export const editarKitMaterial = z
+  .strictObject(
+    {
+      capacidadMinGal: capacidad().nullish(),
+      capacidadMaxGal: capacidad().nullish(),
+      cantidadPorTanque: cantidadPorTanque().optional(),
+      facturable: z.boolean().optional(),
+    },
+    {
+      error:
+        'Solo se pueden editar el rango de capacidad, la cantidad por tanque y si se factura. ' +
+        'Para otro material, agrega otra fila al kit',
+    },
+  )
+  .refine(rangoValido, mensajeRango);
+export type EditarKitMaterial = z.infer<typeof editarKitMaterial>;
+
+export const consultaKit = z.object({
+  activo: booleanoConsulta,
+  /** Solo las filas activas que aplican a esa capacidad (para probar el kit). */
+  capacidadGal: capacidad().optional(),
+});
+export type ConsultaKit = z.infer<typeof consultaKit>;
+
 export { idConsulta, rangoValido, mensajeRango };
