@@ -162,10 +162,12 @@ export class RequerimientoMaterialesService {
       .sort((a, b) => a.dias[0]!.localeCompare(b.dias[0]!) || a.id - b.id);
 
     const kits = await this.kit.proponerParaServicios(this.prisma, servicios);
+    // Solo cuentan las decisiones de versiones cerradas: lo aceptado en un borrador todavía no está
+    // en las líneas que se leen arriba, y el material del kit no debe desaparecer mientras tanto.
     const revisadas = await this.prisma.sugerenciaMaterial.findMany({
       where: {
         aceptada: { not: null },
-        version: { servicioId: { in: servicios.map((s) => s.id) } },
+        version: { servicioId: { in: servicios.map((s) => s.id) }, cerradoEn: { not: null } },
       },
       select: { materialId: true, version: { select: { servicioId: true } } },
     });

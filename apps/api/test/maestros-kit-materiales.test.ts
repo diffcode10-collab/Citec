@@ -831,6 +831,66 @@ describe('Kit de materiales por actividad y capacidad (REQ-063)', () => {
 
   // ───────────── Requerimiento de materiales ─────────────
 
+  it('lo que se acepta en un borrador no saca el material del kit del requerimiento', async () => {
+    const actividad = await crearActividad();
+    const pintura = await crearMaterial({ costo: 40, unidad: 'GLN' });
+    await prisma.kitMaterial.create({
+      data: { actividadId: actividad.id, materialId: pintura.id, cantidadPorTanque: 0.25 },
+    });
+    const dia = '2032-02-17';
+    const servicio = await crearServicio(actividad.id, [500, 500], { programadoEl: dia });
+    const datosVersion = {
+      servicioId: servicio.id,
+      tipoCambio: 3.8,
+      fechaTipoCambio: new Date('2026-01-01T00:00:00.000Z'),
+      factorRentabilidad: 1.3,
+    };
+    // v1 cerrada sin la pintura; v2 abierta, donde el analista ya la aceptó (5 gal).
+    await prisma.versionValorizacion.create({
+      data: { ...datosVersion, numero: 1, estado: 'PRELIMINAR', cerradoEn: new Date() },
+    });
+    const borrador = await prisma.versionValorizacion.create({
+      data: {
+        ...datosVersion,
+        numero: 2,
+        estado: 'BORRADOR',
+        lineas: {
+          create: {
+            seccion: 'SUMINISTRO',
+            origen: 'SUGERIDA',
+            descripcion: 'Pintura',
+            unidad: 'GLN',
+            cantidad: 5,
+            materialId: pintura.id,
+          },
+        },
+      },
+    });
+    await prisma.sugerenciaMaterial.create({
+      data: {
+        versionId: borrador.id,
+        materialId: pintura.id,
+        cantidadPropuesta: 0.5,
+        facturable: true,
+        aceptada: true,
+        cantidadAceptada: 5,
+      },
+    });
+
+    const res = await request(app.getHttpServer())
+      .get(`/api/requerimiento-materiales?baseId=${bases.CTL}&desde=${dia}&hasta=${dia}`)
+      .set(coordinacion.auth)
+      .expect(200);
+    const item = res.body.items.find(
+      (i: { materialId: number | null }) => i.materialId === pintura.id,
+    );
+    // Hasta que se cierre v2, el requerimiento usa v1 más el kit (2 tanques × 0.25).
+    expect(item.servicios).toEqual([
+      expect.objectContaining({ servicioId: servicio.id, origen: 'KIT', versionNumero: 1 }),
+    ]);
+    expect(Number(item.cantidadTotal)).toBe(0.5);
+  });
+
   it('el requerimiento suma los kits de los servicios programados sin contar dos veces', async () => {
     const actividad = await crearActividad();
     const pintura = await crearMaterial({ costo: 40, unidad: 'GLN' });
