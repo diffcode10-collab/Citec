@@ -180,6 +180,24 @@ export interface SugerenciaPartida {
   partida: { codigo: string; descripcion: string; unidad: string | null };
 }
 
+/** Material del kit propuesto en A. Suministros (REQ-063). */
+export interface SugerenciaMaterial {
+  id: number;
+  materialId: number;
+  /** Cantidad por tanque × tanques del rango, sumada en todos los tanques del servicio. */
+  cantidadPropuesta: string;
+  /** `false`: entra como costo de CITEC, sin ingreso (no se cobra a Solgas). */
+  facturable: boolean;
+  /** `null` mientras no se resuelve. */
+  aceptada: boolean | null;
+  cantidadAceptada: string | null;
+  creadoEn: string;
+  resueltoEn: string | null;
+  /** Pendiente y sin precio vigente en la fecha de cálculo: no se puede aceptar. */
+  sinPrecio: boolean;
+  material: { codigo: string; descripcion: string; unidad: string };
+}
+
 export interface ItemResolucion {
   sugerenciaId: number;
   aceptada: boolean;
@@ -336,6 +354,23 @@ export function useSugerencias(servicioId: number, versionId: number, habilitado
   });
 }
 
+export function claveSugerenciasMateriales(servicioId: number, versionId: number) {
+  return [...claveValorizacion(servicioId), 'sugerencias-materiales', versionId] as const;
+}
+
+export function useSugerenciasMateriales(
+  servicioId: number,
+  versionId: number,
+  habilitado: boolean,
+) {
+  return useQuery({
+    queryKey: claveSugerenciasMateriales(servicioId, versionId),
+    queryFn: () =>
+      api.get<SugerenciaMaterial[]>(`/valorizaciones/${versionId}/sugerencias-materiales`),
+    enabled: habilitado,
+  });
+}
+
 /**
  * Tras cualquier acción: refresca la valorización (y sus versiones, comparaciones y
  * sugerencias), la ficha del servicio, la bolsa y las alertas.
@@ -346,6 +381,8 @@ export async function refrescarValorizacion(queryClient: QueryClient, servicioId
     queryClient.invalidateQueries({ queryKey: ['servicio', servicioId] }),
     queryClient.invalidateQueries({ queryKey: ['servicios'] }),
     queryClient.invalidateQueries({ queryKey: ['alertas'] }),
+    // REQ-068: validar o registrar montos cambia el estado de liquidación y el acta.
+    queryClient.invalidateQueries({ queryKey: ['control-solgas', servicioId] }),
   ]);
 }
 
@@ -394,6 +431,13 @@ export const accionesValorizacion = {
   resolverSugerencias: (versionId: number, items: ItemResolucion[]) =>
     api.post<{ version: VersionValorizacion; sugerencias: SugerenciaPartida[] }>(
       `/valorizaciones/${versionId}/sugerencias/resolver`,
+      { items },
+    ),
+  generarSugerenciasMateriales: (versionId: number) =>
+    api.post<SugerenciaMaterial[]>(`/valorizaciones/${versionId}/sugerencias-materiales`),
+  resolverSugerenciasMateriales: (versionId: number, items: ItemResolucion[]) =>
+    api.post<{ version: VersionValorizacion; sugerencias: SugerenciaMaterial[] }>(
+      `/valorizaciones/${versionId}/sugerencias-materiales/resolver`,
       { items },
     ),
 };

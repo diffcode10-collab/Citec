@@ -8,6 +8,7 @@ import { ArchivosModule } from './archivos/archivos.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BitacoraModule } from './bitacora/bitacora.module.js';
 import { CatalogosModule } from './catalogos/catalogos.module.js';
+import { ControlSolgasModule } from './control-solgas/control-solgas.module.js';
 import { PrismaErrorFilter } from './comun/prisma-error.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { DocumentosModule } from './documentos/documentos.module.js';
@@ -23,6 +24,7 @@ import { PersonalModule } from './personal/personal.module.js';
 import { ProgramacionModule } from './programacion/programacion.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ServiciosModule } from './servicios/servicios.module.js';
+import { StockModule } from './stock/stock.module.js';
 import { ReportesModule } from './reportes/reportes.module.js';
 import { TableroModule } from './tablero/tablero.module.js';
 import { TarifarioModule } from './tarifario/tarifario.module.js';
@@ -48,6 +50,7 @@ import { UsuariosModule } from './usuarios/usuarios.module.js';
     TarifarioModule,
     ActividadesModule,
     MaterialesModule,
+    StockModule,
     ServiciosModule,
     ImportacionAsignadosModule,
     ValorizacionModule,
@@ -62,6 +65,7 @@ import { UsuariosModule } from './usuarios/usuarios.module.js';
     DocumentosModule,
     ReportesModule,
     HomologacionModule,
+    ControlSolgasModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaErrorFilter }],

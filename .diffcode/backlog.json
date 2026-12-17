@@ -932,6 +932,111 @@
         "Al confirmar, crea los vínculos nuevos y actualiza los existentes en una sola transacción, con registro en la bitácora",
         "Nada se borra: un vínculo que se quiere quitar se inactiva con motivo"
       ]
+    },
+    {
+      "codigo": "REQ-062",
+      "nombre": "Corregir el monto y la fecha de una tarifa o precio",
+      "descripcion": "CITEC pidió que los precios y las fechas de vigencia se puedan editar (respuestas L1, L2, L7 y L8 del 17/12/2026 al levantamiento de actividades). Hoy el precio se cambia en cada ficha o con una nueva vigencia que empieza después de la actual, pero no se puede corregir el monto ni la fecha de inicio de una tarifa de partida o de un precio de material ya registrados, por ejemplo cuando se cargó con una fecha o un monto equivocados.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "En Maestros, cada vigencia de la tarifa de una partida y del precio de un material se puede corregir: monto, moneda y fecha de inicio",
+        "La corrección pide un motivo y queda en la bitácora con el valor anterior y el nuevo",
+        "Una fecha corregida no se cruza con otra vigencia: el fin de la vigencia anterior se ajusta y no se acepta un inicio igual o posterior al de la siguiente",
+        "Lo ya valorizado no cambia: las líneas de las valorizaciones conservan el precio con que se calcularon",
+        "Solo Gerencia y Coordinación pueden corregir; nada se borra"
+      ]
+    },
+    {
+      "codigo": "REQ-063",
+      "nombre": "Kit de materiales por actividad y capacidad",
+      "descripcion": "Con la respuesta L18 de CITEC los materiales pasaron a suministro y salieron de la ayuda memoria. El planificador de CITEC define un kit estándar de materiales por actividad principal y capacidad del tanque (cantidad por tanque y si se factura a Solgas). El sistema debe proponerlo al armar la prevalorización y al calcular el requerimiento de materiales. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "En Maestros, cada actividad principal tiene un kit de materiales por rango de capacidad: material, cantidad por tanque y si se factura a Solgas",
+        "El kit se carga desde Excel con plantilla, simulación y errores por fila, igual que la ayuda memoria",
+        "Al armar la prevalorización, el asistente propone en Suministros los materiales del kit según los tanques del servicio, y el analista los acepta o descarta",
+        "Un material del kit que no se factura a Solgas entra como costo de CITEC, sin precio de venta",
+        "El requerimiento de materiales suma los kits de los servicios programados en el periodo",
+        "Nada se borra: un material del kit se inactiva con motivo y queda en la bitácora"
+      ]
+    },
+    {
+      "codigo": "REQ-064",
+      "nombre": "Plan de acción y escalamiento de reprogramaciones",
+      "descripcion": "El planificador de CITEC asocia a cada motivo de reprogramación una categoría, un responsable, una acción sugerida y un plazo, y escala los servicios que se reprograman varias veces. El sistema debe mostrar en una sola lista los servicios que requieren acción y avisar cuando corresponde escalar. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Cada motivo de reprogramación tiene categoría, responsable de la acción, acción sugerida y plazo en días para reprogramar",
+        "Parámetros: escalar al supervisor de Solgas desde la N.ª reprogramación y a Gerencia desde la N.ª, con 2 y 3 por defecto",
+        "La pantalla «Plan de acción» lista los servicios abiertos que requieren acción (vencidos, programados con fecha pasada sin culminar, reprogramados) con acción sugerida, responsable, fecha máxima para reprogramar y escalamiento, filtrable por base",
+        "Al reprogramar se registra la acción tomada o el compromiso, y queda en el historial del servicio",
+        "Al alcanzar un umbral de escalamiento se notifica a Coordinación o a Gerencia",
+        "Muestra los totales (requieren acción, reprogramados abiertos, con escalamiento, vencidos, programación vencida) y las reprogramaciones por causa"
+      ]
+    },
+    {
+      "codigo": "REQ-065",
+      "nombre": "Capacidad de cuadrillas y carga semanal",
+      "descripcion": "El planificador de CITEC mide la carga de cada cuadrilla frente a su capacidad (servicios por día, días laborables por semana) y marca la sobrecarga. Hoy el sistema evita que una persona tenga dos servicios a la vez, pero no mide la carga de la cuadrilla. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Cada cuadrilla tiene una capacidad en servicios por día; por defecto la del parámetro (2) y días laborables por semana (6)",
+        "La programación semanal muestra por cuadrilla y día los servicios frente a la capacidad, el total de la semana y el % de utilización, con la sobrecarga resaltada",
+        "Al programar en un día en que la cuadrilla ya llegó a su capacidad, el sistema avisa sin bloquear",
+        "Los servicios con fecha programada y sin cuadrilla aparecen aparte como «por asignar»"
+      ]
+    },
+    {
+      "codigo": "REQ-066",
+      "nombre": "Indicadores de cumplimiento en el panel de inicio",
+      "descripcion": "Gerencia sigue en el planificador de CITEC el cumplimiento mensual por base. El panel de inicio debe mostrarlo con los datos de la programación y la ejecución del sistema. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Control",
+      "criterios_aceptacion": [
+        "Por mes y base: programados del mes, ejecutados, % de cumplimiento (ejecutados ÷ programados), % ejecutados a tiempo (culminados hasta la fecha límite), pendientes, reprogramaciones y vencidos acumulados",
+        "Avance semanal del mes: programado acumulado frente a ejecutado acumulado",
+        "Reprogramaciones por causa, de mayor a menor",
+        "Respeta los filtros del panel (base, lote) y las bases del usuario; cada indicador abre la lista de servicios",
+        "Las fórmulas viven en packages/shared con pruebas"
+      ]
+    },
+    {
+      "codigo": "REQ-067",
+      "nombre": "Stock de materiales por base",
+      "descripcion": "El planificador de CITEC cruza el kardex de cada base (stock del último conteo y stock mínimo) con los materiales requeridos para la semana y el mes, y valoriza el faltante. Es gestión de almacén. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Materiales",
+      "criterios_aceptacion": [
+        "Se registra el stock de cada material por base con la fecha del conteo, uno por uno o desde Excel con plantilla y simulación; cada conteo queda en el historial",
+        "Cada material puede tener un stock mínimo por base",
+        "El requerimiento de materiales compara lo requerido en el periodo con el stock de la base y muestra el faltante, su valor en USD y la marca «Solicitar»",
+        "Los materiales por debajo del stock mínimo se listan y generan una alerta",
+        "Nada se borra: un conteo equivocado se corrige con un nuevo conteo o se anula con motivo"
+      ]
+    },
+    {
+      "codigo": "REQ-068",
+      "nombre": "Acta de liquidación y control de Solgas",
+      "descripcion": "El planificador de CITEC arma el acta de liquidación para Solgas con los documentos de sustento y los datos de cobro de Solgas (AFI o gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada). Es el «Control Solgas» que el modelo de dominio ubica en la Fase 4. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Valorización",
+      "criterios_aceptacion": [
+        "Cada servicio valorizado registra la fecha de envío del acta o informe a Solgas, N.° de AFI o gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES), con bitácora",
+        "El acta de liquidación sale en PDF con la cabecera del servicio, los ítems de tarifa, los materiales facturables, la movilización y los adicionales, el total en USD y en soles, los documentos de sustento marcados y las firmas",
+        "Los servicios se pueden filtrar por estado de liquidación: por enviar, enviado, con orden de compra y con HES",
+        "El panel muestra las actas por enviar y el monto por liquidar"
+      ]
     }
   ]
 }

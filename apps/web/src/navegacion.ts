@@ -11,6 +11,7 @@ import {
   HistoryIcon,
   HouseIcon,
   ListChecksIcon,
+  ListTodoIcon,
   MailIcon,
   MessageSquareShareIcon,
   PackageIcon,
@@ -19,6 +20,7 @@ import {
   SlidersHorizontalIcon,
   UserCogIcon,
   UsersIcon,
+  WarehouseIcon,
   type LucideIcon,
 } from 'lucide-react';
 import { ROLES_HOMOLOGACION } from '@/lib/permisos';
@@ -88,9 +90,11 @@ export const MENU: GrupoMenu[] = [
         titulo: 'Programación',
         ruta: '/programacion',
         icono: CalendarRangeIcon,
-        // «Nota diaria» y «Requerimiento» cuelgan de /programacion.
+        // «Plan de acción», «Nota diaria» y «Requerimiento» cuelgan de /programacion.
         exacta: true,
       },
+      // REQ-064: servicios que requieren acción por reprogramaciones o vencimientos.
+      { titulo: 'Plan de acción', ruta: '/programacion/plan-accion', icono: ListTodoIcon },
       { titulo: 'Nota diaria', ruta: '/programacion/nota', icono: MessageSquareShareIcon },
       {
         titulo: 'Requerimiento de materiales',
@@ -113,6 +117,7 @@ export const MENU: GrupoMenu[] = [
         roles: SIN_SOMA,
       },
       { titulo: 'Materiales', ruta: '/maestros/materiales', icono: PackageIcon, roles: SIN_SOMA },
+      { titulo: 'Stock por base', ruta: '/maestros/stock', icono: WarehouseIcon, roles: SIN_SOMA },
       { titulo: 'Catálogos', ruta: '/maestros/catalogos', icono: BookOpenIcon, roles: SIN_SOMA },
       {
         titulo: 'Parámetros',

@@ -1,6 +1,7 @@
-import { errorCodigoActa, normalizarCodigoActa } from '@citec/shared';
+import { errorCodigoActa, ESTADOS_LIQUIDACION, normalizarCodigoActa } from '@citec/shared';
 import { z } from 'zod';
 import { EstadoHomologacion, EstadoServicio } from '../generated/prisma/enums.js';
+import { accionTomada } from '../programacion/esquemas.js';
 
 const id = z.number().int().positive();
 const idConsulta = z.coerce.number().int().positive().optional();
@@ -89,6 +90,8 @@ export type EditarServicio = z.infer<typeof editarServicio>;
 export const reprogramar = z.object({
   fechaProgramada: fecha,
   motivoId: id,
+  /** REQ-064: acción tomada o compromiso (obligatoria, queda en el historial). */
+  accionTomada,
   comentario: textoOpcional(500),
 });
 export type Reprogramar = z.infer<typeof reprogramar>;
@@ -133,6 +136,11 @@ export const filtroBolsa = z.object({
   requiereHomologacion: booleanoConsulta,
   /** Estado de la homologación (implica que la requiere). */
   estadoHomologacion: estadoHomologacion.optional(),
+  /**
+   * Estado de liquidación con Solgas (REQ-068): por enviar, enviado, con orden de compra o con
+   * HES. Cada servicio está en la etapa más avanzada que alcanzó.
+   */
+  liquidacion: z.enum(ESTADOS_LIQUIDACION, 'Estado de liquidación no válido').optional(),
   incluirAnulados: booleanoConsulta,
   /** Busca por código de acta o número de instalación. */
   q: z.string().trim().max(100).optional(),

@@ -53,6 +53,7 @@ import type { ResultadoImportacion } from '@/lib/archivos';
 import { useAuth } from '@/lib/auth';
 import { useCatalogoItems, type RefCatalogo } from '@/lib/datos';
 import { puedeAdministrar } from '@/lib/permisos';
+import { DialogoImportarKit, SheetKitMateriales } from './kit-materiales';
 import { SeccionPartidas } from './partidas/partidas';
 import { SeccionPerfiles } from './partidas/perfiles';
 
@@ -99,6 +100,8 @@ interface Actividad {
   codigoServicio: RefCatalogo | null;
   activoActa: RefCatalogo | null;
   partidasSugeridas: number;
+  /** Filas activas del kit de materiales (REQ-063). */
+  materialesKit: number;
 }
 
 interface ActividadDetalle {
@@ -964,6 +967,8 @@ export function PaginaActividades() {
   });
   const [ayudaMemoria, setAyudaMemoria] = useState<number | null>(null);
   const [importar, setImportar] = useState(false);
+  const [kit, setKit] = useState<Actividad | null>(null);
+  const [importarKit, setImportarKit] = useState(false);
   const [cambioEstado, setCambioEstado] = useState<{
     actividad: Actividad;
     activar: boolean;
@@ -1018,6 +1023,10 @@ export function PaginaActividades() {
         header: 'Partidas',
         meta: { alineacion: 'derecha', className: 'w-24' },
       }),
+      col.accessor('materialesKit', {
+        header: 'Kit',
+        meta: { alineacion: 'derecha', className: 'w-20' },
+      }),
       col.accessor('activo', {
         header: 'Estado',
         cell: (ctx) => <ActivoBadge activo={ctx.row.original.activo} />,
@@ -1026,11 +1035,14 @@ export function PaginaActividades() {
       col.display({
         id: 'ayuda',
         header: '',
-        meta: { alineacion: 'derecha', className: 'w-36' },
+        meta: { alineacion: 'derecha', className: 'w-60' },
         cell: (ctx) => (
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-1">
             <Button variant="ghost" size="sm" onClick={() => setAyudaMemoria(ctx.row.original.id)}>
               Ayuda memoria
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setKit(ctx.row.original)}>
+              Kit de materiales
             </Button>
           </div>
         ),
@@ -1089,14 +1101,18 @@ export function PaginaActividades() {
         <TabsContent value="actividades" className="mt-4 flex flex-col gap-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <p className="max-w-[70ch] text-sm text-muted-foreground">
-              Actividades principales y la ayuda memoria de partidas que se sugieren en la
-              prevalorización.
+              Actividades principales con la ayuda memoria de partidas y el kit de materiales que se
+              sugieren en la prevalorización.
             </p>
             {admin ? (
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" onClick={() => setImportar(true)}>
                   <UploadIcon aria-hidden="true" />
                   Importar ayuda memoria
+                </Button>
+                <Button variant="outline" onClick={() => setImportarKit(true)}>
+                  <UploadIcon aria-hidden="true" />
+                  Importar kit
                 </Button>
                 <Button onClick={() => setDialogo({ abierto: true, actividad: null })}>
                   <PlusIcon aria-hidden="true" />
@@ -1159,6 +1175,10 @@ export function PaginaActividades() {
       />
 
       {importar ? <DialogoImportarAyudaMemoria onCerrar={() => setImportar(false)} /> : null}
+
+      <SheetKitMateriales actividad={kit} admin={admin} onCerrar={() => setKit(null)} />
+
+      {importarKit ? <DialogoImportarKit onCerrar={() => setImportarKit(false)} /> : null}
 
       <MotivoDialog
         abierto={cambioEstado !== null}

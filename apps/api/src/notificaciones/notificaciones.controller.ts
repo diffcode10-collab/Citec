@@ -27,7 +27,13 @@ const consultaNotificaciones = z
     message: '«desde» no puede ser posterior a «hasta»',
   });
 
-const PROCESOS = ['plazos-12h', 'adicionales-pendientes', 'fechas-limite', 'reintentos'] as const;
+const PROCESOS = [
+  'plazos-12h',
+  'adicionales-pendientes',
+  'fechas-limite',
+  'stock-bajo-minimo',
+  'reintentos',
+] as const;
 const proceso = z.enum(PROCESOS, `Proceso no válido. Usa: ${PROCESOS.join(', ')}`);
 
 const prueba = z.object({
@@ -57,6 +63,8 @@ export class NotificacionesController {
         return this.notificaciones.avisarAdicionalesPendientes();
       case 'fechas-limite':
         return this.notificaciones.avisarFechasLimite();
+      case 'stock-bajo-minimo':
+        return this.notificaciones.avisarStockBajoMinimo();
       case 'reintentos':
         return this.notificaciones.reintentarFallidas();
     }

@@ -114,13 +114,20 @@ export class ActividadesService {
       },
       select: {
         ...seleccionActividad,
-        _count: { select: { partidas: { where: { activo: true } } } },
+        _count: {
+          select: {
+            partidas: { where: { activo: true } },
+            kitMateriales: { where: { activo: true } },
+          },
+        },
       },
       orderBy: [{ orden: 'asc' }, { nombre: 'asc' }],
     });
     return actividades.map(({ _count, ...actividad }) => ({
       ...actividad,
       partidasSugeridas: _count.partidas,
+      // REQ-063: filas activas del kit de materiales.
+      materialesKit: _count.kitMateriales,
     }));
   }
 

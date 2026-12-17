@@ -9,7 +9,12 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import argon2 from 'argon2';
 import { existsSync } from 'node:fs';
 import { PrismaClient } from '../src/generated/prisma/client.js';
-import { Rol, TipoCatalogo, TipoParametro } from '../src/generated/prisma/enums.js';
+import {
+  CategoriaMotivo,
+  Rol,
+  TipoCatalogo,
+  TipoParametro,
+} from '../src/generated/prisma/enums.js';
 
 if (!process.env.DATABASE_URL && existsSync('../../.env')) process.loadEnvFile('../../.env');
 
@@ -124,6 +129,40 @@ const catalogos: Record<TipoCatalogo, [codigo: string, nombre: string][]> = {
   CLASIFICACION: [],
 };
 
+/** Plan de acción de los motivos de reprogramación de ejemplo (REQ-064). */
+const planMotivos: [string, CategoriaMotivo, string, string, number][] = [
+  [
+    'CLIENTE',
+    'CLIENTE_FINAL',
+    'Coordinador CITEC',
+    'Coordinar con el cliente una nueva fecha y confirmarla',
+    3,
+  ],
+  [
+    'ACCESO',
+    'CLIENTE_FINAL',
+    'Coordinador CITEC',
+    'Confirmar el acceso a la instalación antes de reprogramar',
+    3,
+  ],
+  ['CLIMA', 'EXTERNO', 'Coordinador CITEC', 'Reprogramar en cuanto mejoren las condiciones', 2],
+  [
+    'RECURSOS',
+    'CITEC_INTERNO',
+    'Coordinador CITEC',
+    'Reasignar personal o unidad y reprogramar',
+    2,
+  ],
+  ['MATERIALES', 'CITEC_INTERNO', 'Almacén CITEC', 'Reponer el material y reprogramar', 5],
+  [
+    'PRIORIDAD',
+    'SOLGAS',
+    'Ejecutivo comercial Solgas',
+    'Confirmar con Solgas la nueva prioridad',
+    7,
+  ],
+];
+
 const parametros: [string, string, string, TipoParametro, string, string?][] = [
   [
     'FACTOR_RENTABILIDAD',
@@ -156,7 +195,42 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     'LISTA_NUMEROS',
     '14,7,3,1',
   ],
-  ['CAPACIDAD_CUADRILLA_DIA', 'programacion', 'Servicios por cuadrilla por día', 'NUMERO', '2'],
+  [
+    'CAPACIDAD_CUADRILLA_DIA',
+    'programacion',
+    'Servicios por cuadrilla por día',
+    'NUMERO',
+    '2',
+    'Capacidad diaria de una cuadrilla que no tiene la suya. Superarla se avisa, no se bloquea',
+  ],
+  // REQ-065: capacidad semanal de las cuadrillas. La migración 20261217120000_capacidad_cuadrillas
+  // lo crea en las bases ya desplegadas.
+  [
+    'DIAS_LABORABLES_SEMANA',
+    'programacion',
+    'Días laborables por semana',
+    'NUMERO',
+    '6',
+    'Días de trabajo de la semana desde el lunes (6 = lunes a sábado). Con ellos se calcula la capacidad semanal de cada cuadrilla',
+  ],
+  // REQ-064: escalamiento de las reprogramaciones. La migración 20261217110000_plan_de_accion
+  // los crea en las bases ya desplegadas.
+  [
+    'ESCALAR_SUPERVISOR_DESDE',
+    'programacion',
+    'Escalar al supervisor de Solgas desde la reprogramación N.º',
+    'NUMERO',
+    '2',
+    'Con esta cantidad de reprogramaciones el servicio se escala al supervisor de Solgas y se avisa a Coordinación. 0 desactiva el escalamiento',
+  ],
+  [
+    'ESCALAR_GERENCIA_DESDE',
+    'programacion',
+    'Escalar a Gerencia desde la reprogramación N.º',
+    'NUMERO',
+    '3',
+    'Con esta cantidad de reprogramaciones el servicio se escala a Gerencia y se le avisa por correo. 0 desactiva el escalamiento',
+  ],
   ['HORA_INICIO_CONTRACTUAL', 'programacion', 'Inicio del horario contractual', 'TEXTO', '07:00'],
   ['HORA_FIN_CONTRACTUAL', 'programacion', 'Fin del horario contractual', 'TEXTO', '18:00'],
   [
@@ -225,6 +299,19 @@ async function main() {
         create: { tipo, codigo, nombre, orden },
       });
     }
+  }
+
+  // REQ-064: plan de acción de los motivos de reprogramación de ejemplo (se ajusta en Catálogos).
+  for (const [codigo, categoria, responsable, accionSugerida, plazoDias] of planMotivos) {
+    const motivo = await prisma.catalogoItem.findUnique({
+      where: { tipo_codigo: { tipo: 'MOTIVO_REPROGRAMACION', codigo } },
+    });
+    if (!motivo) continue;
+    await prisma.motivoAccion.upsert({
+      where: { catalogoItemId: motivo.id },
+      update: {},
+      create: { catalogoItemId: motivo.id, categoria, responsable, accionSugerida, plazoDias },
+    });
   }
 
   for (const [clave, grupo, nombre, tipo, valor, descripcion] of parametros) {

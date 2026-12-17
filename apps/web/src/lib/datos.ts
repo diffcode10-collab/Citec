@@ -1,10 +1,17 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
+  CategoriaMotivo,
+  CausaReprogramacion,
   EstadoDia,
   EstadoHomologacion,
   EstadoServicio,
+  NivelCarga,
+  NivelEscalamiento,
   Prioridad,
   ResumenHoras,
+  SituacionPlan,
+  TotalesPlanAccion,
+  UmbralesEscalamiento,
 } from '@citec/shared';
 import { api } from './api';
 import type { PersonalDia } from './personal-dia';
@@ -38,6 +45,16 @@ export interface CatalogoItem {
   /** Solo en «Servicios de Solgas»: actividad principal a la que corresponde (REQ-050). */
   actividadId?: number | null;
   actividad?: RefCatalogo | null;
+  /** Solo en «Motivos de reprogramación»: su plan de acción (REQ-064); `null` si falta. */
+  accion?: AccionMotivo | null;
+}
+
+/** Plan de acción de un motivo de reprogramación (REQ-064). */
+export interface AccionMotivo {
+  categoria: CategoriaMotivo;
+  responsable: string;
+  accionSugerida: string;
+  plazoDias: number;
 }
 
 /** Referencia breve a un ítem de catálogo embebido en otra entidad. */
@@ -236,6 +253,8 @@ export interface CuadrillaDetalle {
   nombre: string | null;
   baseId: number;
   placaUnidad: string | null;
+  /** Servicios por día (REQ-065); `null` usa el parámetro CAPACIDAD_CUADRILLA_DIA. */
+  capacidadDia: number | null;
   activo: boolean;
   lider: PersonaCuadrilla | null;
   integrantes: PersonaCuadrilla[];
@@ -333,6 +352,11 @@ export interface Tablero {
   horas: ResumenHoras;
   /** Tolerancia entre preliminar y final (%), de Parámetros. */
   toleranciaPorcentaje: string;
+  /**
+   * Liquidación con Solgas (REQ-068): actas por enviar y su monto final (USD sin IGV, texto
+   * Decimal). Acumulado: respeta la base y el lote, no el mes.
+   */
+  liquidacion?: { actasPorEnviar: number; montoPorLiquidarUsd: string };
 }
 
 /** Filtro del panel de inicio. Sin un campo, no se filtra por él. */
@@ -393,6 +417,100 @@ export function useListaDeTarjeta(tarjeta: TarjetaPanel | null, filtro: FiltroTa
     queryFn: () =>
       api.get<ListaDeTarjeta>(`/tablero/tarjetas/${tarjeta}`, { query: { ...filtro } }),
     enabled: tarjeta !== null,
+  });
+}
+
+// ───────────── Indicadores de cumplimiento (REQ-066) ─────────────
+
+export type IndicadorCumplimiento =
+  'PROGRAMADOS' | 'EJECUTADOS' | 'PENDIENTES' | 'REPROGRAMADOS' | 'VENCIDOS';
+
+export interface ResumenCumplimiento {
+  programados: number;
+  ejecutados: number;
+  /** % (un decimal) de ejecutados ÷ programados; `null` sin programados. */
+  cumplimiento: number | null;
+  aTiempo: number;
+  /** % (un decimal) de a tiempo ÷ ejecutados; `null` sin ejecutados. */
+  porcentajeATiempo: number | null;
+  pendientes: number;
+  reprogramaciones: number;
+  vencidos: number;
+}
+
+export interface SemanaAvance {
+  numero: number;
+  desde: string;
+  hasta: string;
+  programadoAcumulado: number;
+  /** `null` en las semanas que aún no empiezan. */
+  ejecutadoAcumulado: number | null;
+}
+
+export interface Cumplimiento {
+  /** Mes de los indicadores, `AAAA-MM`. */
+  mes: string;
+  /** Hoy (Lima). */
+  fecha: string;
+  /** Día de corte del vencido acumulado. */
+  corte: string;
+  total: ResumenCumplimiento;
+  porBase: (ResumenCumplimiento & { base: { id: number; codigo: string; nombre: string } })[];
+  semanas: SemanaAvance[];
+  porCausa: CausaReprogramacion[];
+}
+
+export interface ServicioDeCumplimiento {
+  id: number;
+  codigoActa: string;
+  estado: EstadoServicio;
+  fechaLimite: string | null;
+  fechaProgramada: string | null;
+  culminadoEn: string | null;
+  reprogramaciones: number;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  base: { id: number; codigo: string; nombre: string };
+  actividad: { codigo: string; nombre: string };
+  /** Primer día del plan en el mes. */
+  programadoEnMes: string | null;
+  /** Día de la culminación, si se ejecutó en el mes. */
+  ejecutadoEnMes: string | null;
+  aTiempo: boolean | null;
+  reprogramacionesDelMes: number;
+}
+
+export interface ListaDeCumplimiento {
+  indicador: IndicadorCumplimiento;
+  mes: string;
+  /** Cantidad total; la lista trae como máximo 500. */
+  total: number;
+  servicios: ServicioDeCumplimiento[];
+}
+
+/**
+ * Indicadores de cumplimiento del mes con los filtros del panel (base, lote). El `mes` es el de
+ * la programación; sin él, el actual.
+ */
+export function useCumplimiento(filtro: FiltroTablero) {
+  return useQuery({
+    queryKey: ['tablero', 'cumplimiento', claveFiltro(filtro)],
+    queryFn: () => api.get<Cumplimiento>('/tablero/cumplimiento', { query: { ...filtro } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Servicios con que se calcula un indicador de cumplimiento. `null` = no consultar. */
+export function useListaCumplimiento(
+  indicador: IndicadorCumplimiento | null,
+  filtro: FiltroTablero,
+) {
+  return useQuery({
+    queryKey: ['tablero', 'cumplimiento', indicador, claveFiltro(filtro)],
+    queryFn: () =>
+      api.get<ListaDeCumplimiento>(`/tablero/cumplimiento/${indicador}`, {
+        query: { ...filtro },
+      }),
+    enabled: indicador !== null,
   });
 }
 
@@ -466,5 +584,156 @@ export function useLotesImportacion(habilitado = true) {
       }),
     enabled: habilitado,
     staleTime: 30_000,
+  });
+}
+
+// ───────────── Plan de acción de las reprogramaciones (REQ-064) ─────────────
+
+/** Servicio que requiere acción, de `GET /api/programacion/plan-accion`. */
+export interface ServicioPlanAccion {
+  id: number;
+  codigoActa: string;
+  estado: EstadoServicio;
+  fechaLimite: string | null;
+  fechaProgramada: string | null;
+  reprogramaciones: number;
+  prioridad: Prioridad | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  base: Base;
+  actividad: { codigo: string; nombre: string };
+  cuadrilla: { id: number; codigo: string; nombre: string | null } | null;
+  situaciones: SituacionPlan[];
+  escalamiento: NivelEscalamiento | null;
+  /** Motivo de la última reprogramación; `null` si nunca se reprogramó. */
+  motivo: { id: number; nombre: string } | null;
+  /** El motivo aún no tiene su plan en Catálogos. */
+  motivoSinPlan: boolean;
+  categoria: CategoriaMotivo | null;
+  responsable: string | null;
+  accionSugerida: string | null;
+  plazoDias: number | null;
+  /** `AAAA-MM-DD`: reprogramar a más tardar. */
+  fechaMaxima: string | null;
+  fueraDePlazo: boolean;
+  ultimaReprogramacion: {
+    fecha: string;
+    fechaMovida: string | null;
+    accionTomada: string | null;
+  } | null;
+}
+
+export interface PlanAccion {
+  /** Día de Lima del cálculo. */
+  fecha: string;
+  umbrales: UmbralesEscalamiento;
+  totales: TotalesPlanAccion & { totalReprogramaciones: number };
+  porCausa: CausaReprogramacion[];
+  servicios: ServicioPlanAccion[];
+}
+
+/** Plan de acción de una base (o de las bases del usuario). */
+export function usePlanAccion(baseId: number | null, habilitado = true) {
+  return useQuery({
+    queryKey: ['programacion', 'plan-accion', { baseId }],
+    queryFn: () =>
+      api.get<PlanAccion>('/programacion/plan-accion', {
+        query: { baseId: baseId ?? undefined },
+      }),
+    enabled: habilitado,
+    placeholderData: keepPreviousData,
+  });
+}
+
+// ───────────── Capacidad de las cuadrillas (REQ-065) ─────────────
+
+export interface CargaDiaCuadrilla {
+  fecha: string;
+  servicios: number;
+  capacidad: number;
+  laborable: boolean;
+  nivel: NivelCarga;
+}
+
+export interface CapacidadCuadrilla {
+  id: number;
+  codigo: string;
+  nombre: string | null;
+  /** La propia de la cuadrilla; `null` si usa la general. */
+  capacidadDia: number | null;
+  activo: boolean;
+  /** La capacidad diaria con la que se calcula (la propia o la general). */
+  capacidad: number;
+  porDia: CargaDiaCuadrilla[];
+  total: number;
+  capacidadSemana: number;
+  utilizacion: number | null;
+  sobrecarga: boolean;
+}
+
+export interface ServicioPorAsignar {
+  id: number;
+  codigoActa: string;
+  estado: EstadoServicio;
+  prioridad: Prioridad | null;
+  fechaLimite: string | null;
+  fechaProgramada: string | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  actividad: { codigo: string; nombre: string };
+  /** Días de la semana en que está programado. */
+  fechas: string[];
+}
+
+export interface CapacidadSemanal {
+  semana: { desde: string; hasta: string; dias: string[] };
+  capacidadPorDefecto: number;
+  diasLaborables: number;
+  cuadrillas: CapacidadCuadrilla[];
+  totales: {
+    total: number;
+    capacidadSemana: number;
+    utilizacion: number | null;
+    cuadrillasConSobrecarga: number;
+    porAsignar: number;
+  };
+  porAsignar: ServicioPorAsignar[];
+}
+
+/**
+ * Capacidad de las cuadrillas de una base en la semana (lunes a domingo) que contiene `semana`.
+ * Su clave empieza con «programacion»: se actualiza con cada cambio de la programación.
+ */
+export function useCapacidadSemanal(baseId: number | null, semana: string) {
+  return useQuery({
+    queryKey: ['programacion', 'capacidad', { baseId, semana }],
+    queryFn: () =>
+      api.get<CapacidadSemanal>('/programacion/capacidad', {
+        query: { baseId: baseId ?? undefined, semana },
+      }),
+    enabled: baseId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+interface GrupoParametros {
+  grupo: string;
+  parametros: { clave: string; valor: string }[];
+}
+
+/** Valor numérico de un parámetro (`null` mientras carga o si no existe). Caché de Parámetros. */
+export function useParametroNumero(clave: string) {
+  return useQuery({
+    queryKey: ['parametros'],
+    queryFn: () => api.get<GrupoParametros[]>('/parametros'),
+    staleTime: 5 * 60_000,
+    select: (grupos) => {
+      for (const grupo of grupos) {
+        const parametro = grupo.parametros.find((p) => p.clave === clave);
+        if (parametro) {
+          const valor = Number(parametro.valor);
+          return Number.isFinite(valor) ? valor : null;
+        }
+      }
+      return null;
+    },
   });
 }

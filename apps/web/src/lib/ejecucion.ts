@@ -122,12 +122,16 @@ export interface ServicioRequerimiento {
   instalacion: string;
   /** Nombre de la instalación (razón social). */
   razonSocial: string;
+  baseId: number;
   base: string;
   /** `AAAA-MM-DD` o null: primer día programado del servicio dentro del rango. */
   fechaProgramada: string | null;
   /** Días programados del servicio dentro del rango (`AAAA-MM-DD`, REQ-057). */
   dias?: string[];
-  versionNumero: number;
+  /** Versión cerrada de la ficha (`null` si el servicio no tiene ninguna). */
+  versionNumero: number | null;
+  /** `FICHA`: suministros de la versión cerrada; `KIT`: kit de materiales (REQ-063). */
+  origen: 'FICHA' | 'KIT';
   /** Decimal como texto. */
   cantidad: string;
 }
@@ -139,7 +143,32 @@ export interface ItemRequerimiento {
   unidad: string | null;
   /** Decimal como texto (la suma la hace la API). */
   cantidadTotal: string;
+  /** Parte de `cantidadTotal` que viene del kit de materiales (REQ-063). */
+  cantidadKit: string;
   servicios: ServicioRequerimiento[];
+  /** Stock vigente sumado de las bases que piden el material (REQ-067); null si nadie lo contó. */
+  stockBase: string | null;
+  /** Suma de los faltantes por base; null si la línea no tiene material. */
+  faltante: string | null;
+  /** Faltante valorizado en USD; null si falta y el material no tiene precio. */
+  valorFaltanteUsd: string | null;
+  /** Falta en alguna base o su saldo queda bajo el mínimo. */
+  solicitar: boolean;
+  porBase: StockBaseRequerimiento[];
+}
+
+/** Lo requerido de un material en una base frente a su stock (REQ-067). Decimales como texto. */
+export interface StockBaseRequerimiento {
+  baseId: number;
+  base: string;
+  requerido: string;
+  stock: string | null;
+  fechaConteo: string | null;
+  minimo: string | null;
+  faltante: string;
+  valorFaltanteUsd: string | null;
+  bajoMinimo: boolean;
+  solicitar: boolean;
 }
 
 /** `GET /requerimiento-materiales`. */
@@ -149,6 +178,14 @@ export interface RequerimientoMateriales {
   baseId: number | null;
   totalServicios: number;
   serviciosSinValorizacion: number;
+  /** `AAAA-MM-DD` del costo y tipo de cambio con que se valoriza el faltante. */
+  fechaCosto: string;
+  /** Tipo de cambio de venta usado para lo que cuesta en soles (null si no hizo falta o no hay). */
+  tipoCambio: string | null;
+  /** Total del faltante valorizado en USD (sin los materiales sin precio). */
+  valorFaltanteUsd: string;
+  /** Materiales con faltante que no tienen precio vigente. */
+  materialesSinPrecio: number;
   items: ItemRequerimiento[];
 }
 

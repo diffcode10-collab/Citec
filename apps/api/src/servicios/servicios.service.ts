@@ -5,14 +5,25 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ESTADO_INICIAL_HOMOLOGACION, leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
+import {
+  ESTADO_INICIAL_HOMOLOGACION,
+  leerCodigoActa,
+  nivelEscalamiento,
+  tanquePorIdentificador,
+} from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
+import { whereEstadoLiquidacion } from '../control-solgas/estado.js';
 import { exigirBase, filtroBase, ROLES_ADMIN, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { EstadoHomologacion, EstadoServicio, TipoCatalogo } from '../generated/prisma/enums.js';
+import {
+  EstadoHomologacion,
+  EstadoServicio,
+  Rol,
+  TipoCatalogo,
+} from '../generated/prisma/enums.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
-import { exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
+import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
 import { anularDiasPendientes } from '../programacion/resumen.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import {
@@ -331,13 +342,14 @@ export class ServiciosService {
    * REPROGRAMADO y la fecha anterior en el historial).
    */
   async reprogramar(id: number, datos: Reprogramar, autor: UsuarioSesion) {
-    return this.prisma.$transaction(async (tx) => {
-      const { advertencias } = await this.programacion.reprogramarPrimerDia(
+    const { respuesta, escalamiento } = await this.prisma.$transaction(async (tx) => {
+      const { advertencias, escalamiento } = await this.programacion.reprogramarPrimerDia(
         tx,
         id,
         {
           fecha: aDia(datos.fechaProgramada),
           motivoId: datos.motivoId,
+          accionTomada: datos.accionTomada,
           comentario: datos.comentario,
         },
         autor,
@@ -346,8 +358,11 @@ export class ServiciosService {
         where: { id },
         select: seleccionDetalle,
       });
-      return { ...despues, advertencias };
+      return { respuesta: { ...despues, advertencias, escalamiento }, escalamiento };
     });
+    // REQ-064: el aviso por correo sale después de confirmar la reprogramación.
+    await this.programacion.avisarEscalamiento(id, escalamiento);
+    return respuesta;
   }
 
   async cancelar(id: number, datos: Cancelar, autor: UsuarioSesion) {
@@ -379,6 +394,18 @@ export class ServiciosService {
       const servicio = await validarProgramable(tx, id, autor, 'reasignar');
       await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_REASIGNACION');
       await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
+      // REQ-065: igual que al programar, avisa (sin bloquear) si la nueva cuadrilla ya está llena
+      // en alguno de los días que quedan por ejecutar.
+      const pendientes = await tx.servicioDia.findMany({
+        where: { servicioId: id, estado: 'PROGRAMADO' },
+        select: { fecha: true },
+      });
+      const advertencias = await avisosDeCapacidad(tx, {
+        cuadrillaId: datos.cuadrillaId,
+        servicioId: id,
+        fechas: pendientes.map((d) => d.fecha),
+        capacidad: await this.programacion.capacidadDe(tx, datos.cuadrillaId),
+      });
       const despues = await tx.servicio.update({
         where: { id },
         data: { cuadrillaId: datos.cuadrillaId },
@@ -388,12 +415,12 @@ export class ServiciosService {
         servicioId: id,
         tipo: 'REASIGNACION',
         motivoId: datos.motivoId,
-        comentario: datos.comentario,
+        comentario: [datos.comentario, ...advertencias].filter(Boolean).join('. ') || undefined,
         antes: { cuadrillaId: servicio.cuadrillaId },
         despues: { cuadrillaId: datos.cuadrillaId },
         autor,
       });
-      return despues;
+      return { ...despues, advertencias };
     });
   }
 
@@ -542,6 +569,10 @@ export class ServiciosService {
   // ───────────── Bolsa de servicios ─────────────
 
   async listar(filtro: FiltroBolsa, usuario: UsuarioSesion) {
+    // SOMA no ve los datos de Solgas (docs/03 §4.2): tampoco puede filtrar por ellos.
+    if (filtro.liquidacion && usuario.rol === Rol.SOMA) {
+      throw new ForbiddenException('Tu rol no puede filtrar por el estado de liquidación');
+    }
     const where: Prisma.ServicioWhereInput = {
       AND: [
         filtroBase(usuario),
@@ -566,6 +597,8 @@ export class ServiciosService {
         filtro.estadoHomologacion
           ? { requiereHomologacion: true, estadoHomologacion: filtro.estadoHomologacion }
           : {},
+        // REQ-068: estado de liquidación con Solgas.
+        filtro.liquidacion ? whereEstadoLiquidacion(filtro.liquidacion) : {},
         filtro.desde || filtro.hasta
           ? { fechaLimite: { gte: filtro.desde, lte: filtro.hasta } }
           : {},
@@ -614,7 +647,12 @@ export class ServiciosService {
       },
     });
     if (!servicio) throw new NotFoundException('No se encontró el servicio');
-    return servicio;
+    // REQ-064: nivel de escalamiento según los umbrales vigentes (parámetros).
+    const umbrales = await this.programacion.umbralesEscalamiento();
+    return {
+      ...servicio,
+      escalamiento: nivelEscalamiento(servicio.reprogramaciones, umbrales),
+    };
   }
 
   // ───────────── Apoyo ─────────────

@@ -1,0 +1,45 @@
+# Trabajo fuera del contrato (para la adenda)
+
+Registro de lo que se desarrolla en la Fase 1 y **no está en el contrato DC-CONT-2026-CITEC-01**. Al cerrar la Fase 1 se presenta a CITEC como adenda. En las fases siguientes estas funciones se cobran, pero no se vuelven a desarrollar porque ya están hechas.
+
+Reglas:
+
+- Cada requerimiento fuera del contrato lo dice en su descripción del backlog (`.diffcode/backlog.json`) y aparece en este registro con su origen y la razón.
+- El alcance del contrato está en [02-alcance-y-alineamiento-contractual.md](02-alcance-y-alineamiento-contractual.md): módulos M1 a M7 (cláusula 2). Las Fases 2 a 4 están excluidas (cláusulas 2.3 y 3.3).
+- La clasificación de las secciones 2 y 3 es preliminar: la confirma el jefe de proyecto antes de armar la adenda.
+
+## 1. Planificador de CITEC (17/12/2026)
+
+Origen: el planificador en Excel que CITEC usa para su rutina semanal (versión del 18/11/2026). No se carga su historial de servicios: Gerencia quiere el sistema sin datos históricos. Sí se cargan los datos que sirven para registrar servicios nuevos (instalaciones, tanques, cuadrillas, catálogos).
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-063 Kit de materiales por actividad y capacidad | M3 propone partidas según los tanques; proponer materiales es una ampliación de M3 y M7 |
+| REQ-064 Plan de acción y escalamiento de reprogramaciones | El escalamiento es de la Fase 2 (programación) |
+| REQ-065 Capacidad de cuadrillas y carga semanal | Programación de la Fase 2; el acuerdo del 26/11 no incluyó la capacidad |
+| REQ-066 Indicadores de cumplimiento en el panel de inicio | Usa la programación de la Fase 2; no está en los reportes de M7 |
+| REQ-067 Stock de materiales por base | Gestión de almacén, excluida del contrato |
+| REQ-068 Acta de liquidación y control de Solgas | «Control Solgas» (AFI, Solped, orden de compra, HES) es de la Fase 4 |
+
+Estado al 17/12/2026: los seis están implementados en `dev` (PR #30 a #35, con las correcciones de la revisión en los PR #36 a #39) y pendientes de desplegar en `test`. El detalle de cada uno está en [13-estado-de-avance.md](13-estado-de-avance.md).
+
+Datos cargados en `test` desde el planificador (trabajo de DIFFCODE, ver la sección 3): instalaciones y tanques, cuadrillas, motivos de reprogramación, tipos de documento, 115 partidas del tarifario y 546 materiales del kardex. Faltan los kits, el stock y el plan de acción de los motivos, que dependen del despliegue.
+
+## 2. Funciones de la Fase 2 acordadas el 26/11/2026
+
+CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escrito (cláusula 19.4). Si no se firma un intercambio sin costo, van a la adenda.
+
+| Función | Requerimientos |
+|---|---|
+| Gantt de seguimiento por base, con semáforo | REQ-023, REQ-024 |
+| Cuadrillas y personal, asignación servicio → cuadrilla | REQ-007, REQ-022, REQ-059 |
+| Proyectado frente a real | REQ-036 |
+| Nota diaria para WhatsApp | REQ-025 |
+| Formatos de programación semanal y diaria | REQ-041 |
+| Requerimiento de materiales | REQ-030, REQ-060 |
+
+## 3. Por clasificar
+
+El contrato incluye 2 rondas de ajustes en las pruebas con usuarios. Hay que separar qué cambios de la reunión del 28/11 (REQ-042 a REQ-060) son ajustes y cuáles son funciones nuevas. Candidatos a función nueva: REQ-050 (importación del Excel de asignados), REQ-052 (módulo Operaciones), REQ-056 (Homologación con rol SOMA), REQ-057 (programación por días) y REQ-058 (registro diario de ejecución).
+
+También se puede considerar la carga y depuración de datos que hizo DIFFCODE: el levantamiento de actividades 2026 (REQ-061) y los datos del planificador.

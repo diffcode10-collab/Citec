@@ -168,6 +168,8 @@ model Base {
   instalaciones Instalacion[]
   servicios     Servicio[]
   asignaciones  AsignacionPersonal[]
+  conteosStock  ConteoStock[]
+  stockMinimos  StockMinimo[]
 
   @@map("base")
 }
@@ -204,6 +206,8 @@ model Usuario {
   diasCreados          ServicioDia[]           @relation("DiaCreadoPor")
   asignacionesCreadas  AsignacionPersonal[]
   gastosDia            GastoDia[]              @relation("GastoDiaCreadoPor")
+  sugerenciasMaterial  SugerenciaMaterial[]
+  conteosStock         ConteoStock[]
 
   @@map("usuario")
 }
@@ -286,9 +290,40 @@ model CatalogoItem {
   diferenciasMotivo      Diferencia[]
   diasMotivo             ServicioDia[]
   gastosDiaTipoOtro      GastoDia[]           @relation("GastoDiaTipoOtro")
+  /// Solo en MOTIVO_REPROGRAMACION: su plan de acción (REQ-064).
+  accion                 MotivoAccion?
 
   @@unique([tipo, codigo])
   @@map("catalogo_item")
+}
+
+/// Categoría del motivo de reprogramación (REQ-064). Los nombres visibles están en `@citec/shared`.
+enum CategoriaMotivo {
+  CLIENTE_FINAL
+  SOLGAS
+  CITEC_INTERNO
+  SEGURIDAD
+  EXTERNO
+  OTRO
+}
+
+/// Plan de acción de un motivo de reprogramación (REQ-064, fuera del contrato): 1:1 con el valor
+/// del catálogo MOTIVO_REPROGRAMACION. Se edita en Maestros → Catálogos con bitácora; no se borra
+/// (el motivo se inactiva).
+model MotivoAccion {
+  catalogoItemId Int             @id
+  categoria      CategoriaMotivo
+  /// Quién actúa: «Coordinador CITEC», «Ejecutivo comercial Solgas»… (texto libre).
+  responsable    String          @db.VarChar(120)
+  accionSugerida String          @db.VarChar(500)
+  /// Días calendario para reprogramar, desde la fecha que se movió.
+  plazoDias      Int
+  creadoEn       DateTime        @default(now())
+  actualizadoEn  DateTime        @updatedAt
+
+  motivo CatalogoItem @relation(fields: [catalogoItemId], references: [id])
+
+  @@map("motivo_accion")
 }
 
 /// Parámetros del cálculo y de las alertas (factor de rentabilidad, tolerancia, días de alerta…).
@@ -376,6 +411,8 @@ model Cuadrilla {
   baseId        Int
   liderId       Int?
   placaUnidad   String?  @db.VarChar(15)
+  /// Servicios por día que atiende (REQ-065). Sin valor, el parámetro CAPACIDAD_CUADRILLA_DIA.
+  capacidadDia  Int?
   activo        Boolean  @default(true)
   creadoEn      DateTime @default(now())
   actualizadoEn DateTime @updatedAt
@@ -470,6 +507,7 @@ model ActividadPrincipal {
   codigoServicio  CatalogoItem?      @relation("ActividadCodigoServicio", fields: [codigoServicioId], references: [id])
   activoActa      CatalogoItem?      @relation("ActividadActivoActa", fields: [activoActaId], references: [id])
   partidas        ActividadPartida[]
+  kitMateriales   KitMaterial[]
   servicios       Servicio[]
   serviciosSolgas CatalogoItem[]     @relation("ServicioSolgasActividad")
 
@@ -543,12 +581,81 @@ model Material {
   activo      Boolean  @default(true)
   creadoEn    DateTime @default(now())
 
-  familia   CatalogoItem?       @relation("MaterialFamilia", fields: [familiaId], references: [id])
-  precios   PrecioMaterial[]
-  lineas    LineaValorizacion[]
-  gastosDia GastoDia[]
+  familia     CatalogoItem?        @relation("MaterialFamilia", fields: [familiaId], references: [id])
+  precios     PrecioMaterial[]
+  lineas      LineaValorizacion[]
+  gastosDia   GastoDia[]
+  kits        KitMaterial[]
+  sugerencias SugerenciaMaterial[]
+  conteos     ConteoStock[]
+  minimos     StockMinimo[]
 
   @@map("material")
+}
+
+/// Conteo físico del stock de un material en una base (REQ-067). Cada conteo queda en el
+/// historial; el stock vigente es el del último conteo no anulado (fecha de conteo más reciente
+/// y, a igual fecha, el último registrado). Un conteo errado se corrige con otro conteo o se anula
+/// con motivo. No es un kardex: los servicios no descuentan stock.
+model ConteoStock {
+  id              Int       @id @default(autoincrement())
+  materialId      Int
+  baseId          Int
+  cantidad        Decimal   @db.Decimal(14, 4)
+  fechaConteo     DateTime  @db.Date
+  registradoPorId Int?
+  creadoEn        DateTime  @default(now())
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  material      Material @relation(fields: [materialId], references: [id])
+  base          Base     @relation(fields: [baseId], references: [id])
+  registradoPor Usuario? @relation(fields: [registradoPorId], references: [id], onDelete: SetNull)
+
+  @@index([materialId, baseId, fechaConteo])
+  @@index([baseId])
+  @@map("conteo_stock")
+}
+
+/// Stock mínimo de un material en una base (REQ-067). `minimo = null`: sin mínimo (se quitó;
+/// el cambio queda en la bitácora). Por debajo del mínimo el material se marca y se avisa.
+model StockMinimo {
+  id            Int      @id @default(autoincrement())
+  materialId    Int
+  baseId        Int
+  minimo        Decimal? @db.Decimal(14, 4)
+  actualizadoEn DateTime @updatedAt
+
+  material Material @relation(fields: [materialId], references: [id])
+  base     Base     @relation(fields: [baseId], references: [id])
+
+  @@unique([materialId, baseId])
+  @@index([baseId])
+  @@map("stock_minimo")
+}
+
+/// Kit estándar de materiales (REQ-063): qué materiales lleva cada tanque según la actividad
+/// principal y el rango de capacidad, con la cantidad por tanque y si se factura a Solgas (el
+/// mismo material puede facturarse en un kit y no en otro). Rangos inclusivos (`null` = sin
+/// límite) que no se cruzan para un mismo material de la actividad. No se borra: se inactiva
+/// con motivo (queda en la bitácora).
+model KitMaterial {
+  id                Int      @id @default(autoincrement())
+  actividadId       Int
+  materialId        Int
+  capacidadMinGal   Decimal? @db.Decimal(10, 2)
+  capacidadMaxGal   Decimal? @db.Decimal(10, 2)
+  cantidadPorTanque Decimal  @db.Decimal(12, 4)
+  facturable        Boolean  @default(true)
+  activo            Boolean  @default(true)
+  creadoEn          DateTime @default(now())
+
+  actividad ActividadPrincipal @relation(fields: [actividadId], references: [id])
+  material  Material           @relation(fields: [materialId], references: [id])
+
+  @@index([actividadId])
+  @@index([materialId])
+  @@map("kit_material")
 }
 
 model PrecioMaterial {
@@ -696,6 +803,8 @@ model Servicio {
   diferencias            Diferencia[]
   requisitosHomologacion RequisitoHomologacion[]
   dias                   ServicioDia[]
+  /// Datos de cobro de Solgas y envío del acta de liquidación (REQ-068).
+  controlSolgas          ControlSolgas?
 
   @@index([instalacionId])
   @@index([instalacionId, actividadId])
@@ -896,11 +1005,13 @@ model VersionValorizacion {
   cerradoEn     DateTime?
   validadoEn    DateTime?
 
-  servicio    Servicio            @relation(fields: [servicioId], references: [id])
-  creadoPor   Usuario?            @relation("VersionCreadaPor", fields: [creadoPorId], references: [id])
-  validadoPor Usuario?            @relation("VersionValidadaPor", fields: [validadoPorId], references: [id])
-  lineas      LineaValorizacion[]
-  sugerencias SugerenciaPartida[]
+  servicio            Servicio             @relation(fields: [servicioId], references: [id])
+  creadoPor           Usuario?             @relation("VersionCreadaPor", fields: [creadoPorId], references: [id])
+  validadoPor         Usuario?             @relation("VersionValidadaPor", fields: [validadoPorId], references: [id])
+  lineas              LineaValorizacion[]
+  sugerencias         SugerenciaPartida[]
+  /// Materiales del kit propuestos en Suministros (REQ-063).
+  sugerenciasMaterial SugerenciaMaterial[]
 
   @@unique([servicioId, numero])
   @@map("version_valorizacion")
@@ -1021,6 +1132,28 @@ model Diferencia {
   @@map("diferencia")
 }
 
+/// Control Solgas del servicio valorizado (REQ-068, fuera del contrato: adenda de la Fase 4):
+/// envío del acta de liquidación y datos de cobro de Solgas. Uno por servicio; se crea al
+/// registrar el primer dato. Cada cambio queda en la bitácora (entidad Servicio, CONTROL_SOLGAS).
+model ControlSolgas {
+  id             Int       @id @default(autoincrement())
+  servicioId     Int       @unique
+  /// Día en que se envió el acta de liquidación o el informe a Solgas.
+  fechaEnvio     DateTime? @db.Date
+  numeroAfiGasto String?   @db.VarChar(40)
+  tipoTrabajo    String?   @db.VarChar(120)
+  solped         String?   @db.VarChar(40)
+  ordenCompra    String?   @db.VarChar(40)
+  /// Hoja de entrada de servicio emitida por Solgas.
+  hes            String?   @db.VarChar(40)
+  creadoEn       DateTime  @default(now())
+  actualizadoEn  DateTime  @updatedAt
+
+  servicio Servicio @relation(fields: [servicioId], references: [id])
+
+  @@map("control_solgas")
+}
+
 model Archivo {
   id              Int       @id @default(autoincrement())
   servicioId      Int?
@@ -1067,6 +1200,29 @@ model SugerenciaPartida {
 
   @@index([versionId])
   @@map("sugerencia_partida")
+}
+
+/// Material del kit propuesto en A. Suministros de una versión (REQ-063): qué se propuso y qué
+/// aceptó o corrigió la persona. Si el kit no lo factura a Solgas, la línea entra como costo de
+/// CITEC (no cobrable).
+model SugerenciaMaterial {
+  id                Int       @id @default(autoincrement())
+  versionId         Int
+  materialId        Int
+  cantidadPropuesta Decimal   @db.Decimal(12, 4)
+  facturable        Boolean
+  aceptada          Boolean?
+  cantidadAceptada  Decimal?  @db.Decimal(12, 4)
+  usuarioId         Int?
+  creadoEn          DateTime  @default(now())
+  resueltoEn        DateTime?
+
+  version  VersionValorizacion @relation(fields: [versionId], references: [id])
+  material Material            @relation(fields: [materialId], references: [id])
+  usuario  Usuario?            @relation(fields: [usuarioId], references: [id])
+
+  @@index([versionId])
+  @@map("sugerencia_material")
 }
 
 enum EstadoNotificacion {

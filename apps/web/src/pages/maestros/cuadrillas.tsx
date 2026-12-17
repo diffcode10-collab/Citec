@@ -1,3 +1,4 @@
+import { CAPACIDAD_DIA_MAX, CAPACIDAD_DIA_MIN } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlertIcon, CircleCheckIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
@@ -40,7 +41,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useBases, useCatalogoItems, type Base, type RefCatalogo } from '@/lib/datos';
+import {
+  useBases,
+  useCatalogoItems,
+  useParametroNumero,
+  type Base,
+  type RefCatalogo,
+} from '@/lib/datos';
 import { puedeOperar, puedeVerMontos } from '@/lib/permisos';
 import { usePerfilesActivos } from '@/lib/registro-diario';
 import { cn } from '@/lib/utils';
@@ -72,6 +79,8 @@ interface Cuadrilla {
   baseId: number;
   liderId: number | null;
   placaUnidad: string | null;
+  /** Servicios por día (REQ-065); `null` usa el parámetro general. */
+  capacidadDia: number | null;
   activo: boolean;
   base: RefCatalogo;
   lider: Persona | null;
@@ -612,6 +621,16 @@ const esquemaCuadrilla = z.object({
   nombre: z.string().trim().max(80),
   baseId: z.string().min(1, 'Elige la base'),
   placaUnidad: z.string().trim().max(15),
+  // REQ-065: vacío = la capacidad general (parámetro).
+  capacidadDia: z
+    .string()
+    .trim()
+    .refine(
+      (v) =>
+        v === '' ||
+        (/^\d+$/.test(v) && Number(v) >= CAPACIDAD_DIA_MIN && Number(v) <= CAPACIDAD_DIA_MAX),
+      `Indica un número entero de ${CAPACIDAD_DIA_MIN} a ${CAPACIDAD_DIA_MAX}, o déjalo vacío`,
+    ),
   liderId: z.string(),
   personaIds: z.array(z.number().int().positive()),
 });
@@ -639,10 +658,12 @@ function DialogoCuadrilla({
       nombre: '',
       baseId: '',
       placaUnidad: '',
+      capacidadDia: '',
       liderId: SIN_LIDER,
       personaIds: [],
     },
   });
+  const capacidadGeneral = useParametroNumero('CAPACIDAD_CUADRILLA_DIA');
 
   useEffect(() => {
     if (abierto) {
@@ -651,6 +672,7 @@ function DialogoCuadrilla({
         nombre: cuadrilla?.nombre ?? '',
         baseId: cuadrilla ? String(cuadrilla.baseId) : baseSugerida ? String(baseSugerida) : '',
         placaUnidad: cuadrilla?.placaUnidad ?? '',
+        capacidadDia: cuadrilla?.capacidadDia == null ? '' : String(cuadrilla.capacidadDia),
         liderId: cuadrilla?.liderId ? String(cuadrilla.liderId) : SIN_LIDER,
         personaIds: cuadrilla?.integrantes.map((i) => i.id) ?? [],
       });
@@ -670,12 +692,14 @@ function DialogoCuadrilla({
 
   async function enviar(valores: ValoresCuadrilla) {
     const liderId = valores.liderId === SIN_LIDER ? null : Number(valores.liderId);
+    const capacidadDia = valores.capacidadDia === '' ? null : Number(valores.capacidadDia);
     try {
       if (editando) {
         await api.patch(`/cuadrillas/${cuadrilla.id}`, {
           codigo: valores.codigo.toUpperCase(),
           nombre: valores.nombre || null,
           placaUnidad: valores.placaUnidad || null,
+          capacidadDia,
           liderId,
           personaIds: valores.personaIds,
         });
@@ -686,6 +710,7 @@ function DialogoCuadrilla({
           nombre: valores.nombre || null,
           baseId: Number(valores.baseId),
           placaUnidad: valores.placaUnidad || null,
+          capacidadDia,
           liderId,
           personaIds: valores.personaIds,
         });
@@ -792,6 +817,34 @@ function DialogoCuadrilla({
                     <FormControl>
                       <Input autoComplete="off" disabled={enviando} {...field} />
                     </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="capacidadDia"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Capacidad (servicios por día)</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        min={CAPACIDAD_DIA_MIN}
+                        max={CAPACIDAD_DIA_MAX}
+                        step={1}
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {capacidadGeneral.data != null
+                        ? `Vacío: la general (${capacidadGeneral.data} por día).`
+                        : 'Vacío: la capacidad general.'}{' '}
+                      Pasarla se avisa al programar, no se bloquea.
+                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -935,6 +988,7 @@ function SeccionCuadrillas({ operar, bases }: { operar: boolean; bases: Base[] }
     onError: (error) => toast.error(mensajeDeError(error)),
   });
 
+  const general = useParametroNumero('CAPACIDAD_CUADRILLA_DIA').data;
   const columnas = useMemo<ColumnaTabla<Cuadrilla>[]>(() => {
     const col = crearColumnas<Cuadrilla>();
     const base0: ColumnaTabla<Cuadrilla>[] = [
@@ -967,6 +1021,18 @@ function SeccionCuadrillas({ operar, bases }: { operar: boolean; bases: Base[] }
       col.accessor('placaUnidad', {
         header: 'Placa',
         cell: (ctx) => ctx.row.original.placaUnidad ?? '—',
+        meta: { className: 'w-28' },
+      }),
+      col.accessor('capacidadDia', {
+        header: 'Capacidad',
+        cell: (ctx) =>
+          ctx.row.original.capacidadDia === null ? (
+            <span className="text-muted-foreground">
+              General{general != null ? <span className="cifras"> ({general})</span> : null}
+            </span>
+          ) : (
+            <span className="cifras">{ctx.row.original.capacidadDia} por día</span>
+          ),
         meta: { className: 'w-28' },
       }),
       col.accessor('activo', {
@@ -1006,7 +1072,7 @@ function SeccionCuadrillas({ operar, bases }: { operar: boolean; bases: Base[] }
         },
       }),
     ];
-  }, [operar]);
+  }, [operar, general]);
 
   return (
     <div className="flex flex-col gap-4">

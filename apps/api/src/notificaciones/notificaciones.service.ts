@@ -1,10 +1,16 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { semaforoFechaLimite } from '@citec/shared';
+import {
+  NOMBRE_CATEGORIA_MOTIVO,
+  type NivelEscalamiento,
+  semaforoFechaLimite,
+  TEXTO_ESCALAMIENTO,
+} from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Notificacion, Prisma } from '../generated/prisma/client.js';
 import { EstadoNotificacion, Rol } from '../generated/prisma/enums.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { leerExistencias } from '../stock/stock.service.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import {
   cuerpoTexto,
@@ -31,6 +37,8 @@ export const TIPOS_NOTIFICACION = {
   VALORIZACION_12H: 'VALORIZACION_12H',
   ADICIONAL_PENDIENTE: 'ADICIONAL_PENDIENTE',
   FECHA_LIMITE: 'FECHA_LIMITE',
+  STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
+  ESCALAMIENTO: 'ESCALAMIENTO',
   PRUEBA: 'PRUEBA',
 } as const;
 
@@ -71,6 +79,11 @@ function contar(resumen: ResumenNotificaciones, n: Notificacion | null) {
 /** Día de Lima (`AAAA-MM-DD`) de un instante. */
 const diaLima = (fecha: Date) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(fecha);
+
+const cantidad = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 4 });
+/** Cantidad para el texto del correo (solo presentación). */
+const formatoCantidad = (valor: { toString(): string }) =>
+  cantidad.format(Number(valor.toString()));
 
 const mensajeError = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, 1000);
@@ -131,8 +144,13 @@ export class NotificacionesService {
   /**
    * Guarda la notificación y luego intenta enviarla. Devuelve `null` si su clave ya existía
    * (no se repite). Sin destinatarios o sin SMTP queda OMITIDA; si el envío falla, ERROR.
+   * Con `enSegundoPlano`, el envío no se espera: quien llama responde sin depender del SMTP
+   * (la notificación ya quedó guardada y un error se reintenta como cualquier otro).
    */
-  async notificar(nueva: NuevaNotificacion): Promise<Notificacion | null> {
+  async notificar(
+    nueva: NuevaNotificacion,
+    { enSegundoPlano = false }: { enSegundoPlano?: boolean } = {},
+  ): Promise<Notificacion | null> {
     const existe = await this.prisma.notificacion.findUnique({
       where: { clave: nueva.clave },
       select: { id: true },
@@ -158,6 +176,14 @@ export class NotificacionesService {
         return null;
       }
       throw error;
+    }
+    if (enSegundoPlano) {
+      void this.intentarEnvio(creada).catch((error: unknown) =>
+        this.logger.error(
+          `No se pudo enviar la notificación ${creada.clave}: ${mensajeError(error)}`,
+        ),
+      );
+      return creada;
     }
     return this.intentarEnvio(creada);
   }
@@ -440,6 +466,135 @@ export class NotificacionesService {
       );
     }
     return { hoy, revisados: servicios.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Stock bajo el mínimo ─────────────────────────────
+
+  /**
+   * REQ-067: un correo por base con los materiales activos cuyo stock vigente (último conteo; sin
+   * conteo cuenta como cero) está por debajo del stock mínimo. Uno al día por base: la clave
+   * incluye el día, así el aviso se repite mientras el material siga bajo el mínimo.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarStockBajoMinimo(hoy: string = hoyEnLima()) {
+    const bajos = (await leerExistencias(this.prisma)).filter((e) => e.bajoMinimo);
+    const porBase = new Map<number, typeof bajos>();
+    for (const e of bajos) porBase.set(e.baseId, [...(porBase.get(e.baseId) ?? []), e]);
+
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      const base = lista[0]!.base;
+      const items = lista.map(
+        (e) =>
+          `- ${e.material.codigo} · ${e.material.descripcion}: stock ` +
+          (e.stock === null
+            ? `sin conteo`
+            : `${formatoCantidad(e.stock)} ${e.material.unidad} (conteo del ${formatoDia(new Date(`${e.fechaConteo}T00:00:00Z`))})`) +
+          `, mínimo ${formatoCantidad(e.minimo!)} ${e.material.unidad}`,
+      );
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `STOCK_BAJO_MINIMO:${baseId}:${hoy}`,
+          tipo: TIPOS_NOTIFICACION.STOCK_BAJO_MINIMO,
+          asunto: `Stock bajo el mínimo: base ${base.nombre} (${lista.length})`,
+          parrafos: [
+            `Hay ${lista.length} material(es) de la base ${base.nombre} (${base.codigo}) con el ` +
+              'stock por debajo del mínimo.',
+            items.join('\n'),
+            'Solicita la reposición o registra el nuevo conteo en Maestros > Stock por base.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { hoy, bajoMinimo: bajos.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Escalamiento de reprogramaciones (REQ-064) ─────────────────────────────
+
+  /**
+   * Avisa que un servicio alcanzó un umbral de escalamiento por sus reprogramaciones. El supervisor
+   * de Solgas no es usuario del sistema: desde su umbral se avisa a Coordinación (y a los
+   * analistas de la base) para que escalen; desde el de Gerencia, también a Gerencia. Un aviso por
+   * servicio y nivel (la clave no se repite).
+   */
+  async avisarEscalamiento(servicioId: number, nivel: NivelEscalamiento) {
+    const servicio = await this.prisma.servicio.findUnique({
+      where: { id: servicioId },
+      select: {
+        ...seleccionServicio,
+        reprogramaciones: true,
+        historial: {
+          where: { tipo: 'REPROGRAMACION' },
+          orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: {
+            despues: true,
+            motivo: {
+              select: {
+                nombre: true,
+                accion: { select: { categoria: true, responsable: true, accionSugerida: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!servicio) return null;
+    const ultima = servicio.historial[0];
+    const despues = (ultima?.despues ?? {}) as {
+      accionTomada?: unknown;
+      fechaProgramada?: unknown;
+    };
+    const accion = ultima?.motivo?.accion;
+    const gerencia =
+      nivel === 'GERENCIA'
+        ? (
+            await this.prisma.usuario.findMany({
+              where: { rol: Rol.GERENCIA, activo: true },
+              select: { id: true },
+            })
+          ).map((u) => u.id)
+        : [];
+    const quien =
+      nivel === 'GERENCIA'
+        ? 'Corresponde escalarlo a Gerencia.'
+        : 'Coordinación debe escalarlo al supervisor de Solgas.';
+    return this.notificar(
+      {
+        clave: `ESCALAMIENTO:${servicio.id}:${nivel}`,
+        tipo: TIPOS_NOTIFICACION.ESCALAMIENTO,
+        asunto: `${TEXTO_ESCALAMIENTO[nivel]}: acta ${servicio.codigoActa} (${servicio.reprogramaciones} reprogramaciones)`,
+        parrafos: [
+          `El servicio lleva ${servicio.reprogramaciones} reprogramaciones. ${quien}`,
+          lineasServicio(servicio),
+          [
+            `Último motivo: ${ultima?.motivo?.nombre ?? 'sin motivo'}`,
+            accion
+              ? `Categoría: ${NOMBRE_CATEGORIA_MOTIVO[accion.categoria]} · responsable: ${accion.responsable}`
+              : null,
+            accion ? `Acción sugerida: ${accion.accionSugerida}` : null,
+            typeof despues.accionTomada === 'string'
+              ? `Acción tomada o compromiso: ${despues.accionTomada}`
+              : null,
+            typeof despues.fechaProgramada === 'string'
+              ? `Nueva fecha programada: ${formatoDia(new Date(`${despues.fechaProgramada}T00:00:00Z`))}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          'Revisa el servicio en el Plan de acción de la programación.',
+        ],
+        destinatarios: await this.destinatarios(servicio.baseId, gerencia),
+        entidad: 'Servicio',
+        entidadId: servicio.id,
+      },
+      // La reprogramación ya se guardó: el usuario no espera al servidor de correo.
+      { enSegundoPlano: true },
+    );
   }
 
   // ───────────────────────────── Consulta y prueba ─────────────────────────────

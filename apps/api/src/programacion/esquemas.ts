@@ -106,14 +106,25 @@ export const agregarDia = diaPlan.extend({ motivo: motivoTexto, personal: person
 export type AgregarDia = z.infer<typeof agregarDia>;
 
 /**
- * Reprograma un día pendiente: cuenta como reprogramación del servicio (motivo del catálogo).
- * Sin horas, conserva las del día.
+ * Acción tomada o compromiso que se registra al reprogramar (REQ-064). Es obligatoria y queda en
+ * el historial del servicio y en el plan de acción.
+ */
+export const accionTomada = z
+  .string('Indica la acción tomada o el compromiso')
+  .trim()
+  .min(3, 'Indica la acción tomada o el compromiso (al menos 3 caracteres)')
+  .max(500, 'La acción tomada admite hasta 500 caracteres');
+
+/**
+ * Reprograma un día pendiente: cuenta como reprogramación del servicio (motivo del catálogo y
+ * acción tomada). Sin horas, conserva las del día.
  */
 export const reprogramarDia = z.object({
   fecha: fechaTexto,
   horaInicio: hora.optional(),
   horaFin: hora.optional(),
   motivoId: id,
+  accionTomada,
   comentario: textoOpcional(500),
   /** Sin personal, se copia el del día que se reprograma (REQ-059). */
   personal: personalDia.optional(),
@@ -166,6 +177,20 @@ export const filtroDisponibilidad = z.object({
     }),
 });
 export type FiltroDisponibilidad = z.infer<typeof filtroDisponibilidad>;
+
+/** Plan de acción de las reprogramaciones (REQ-064): por base (sin ella, las del usuario). */
+export const filtroPlanAccion = z.object({ baseId: idConsulta });
+export type FiltroPlanAccion = z.infer<typeof filtroPlanAccion>;
+
+/**
+ * Capacidad semanal de las cuadrillas de una base (REQ-065). `semana` es cualquier día de la
+ * semana (se toma de lunes a domingo); sin ella, la semana actual.
+ */
+export const filtroCapacidad = z.object({
+  baseId: z.coerce.number('Indica la base').int().positive('Indica la base'),
+  semana: fechaTexto.optional(),
+});
+export type FiltroCapacidad = z.infer<typeof filtroCapacidad>;
 
 export const filtroAgenda = z.object({
   baseId: idConsulta,

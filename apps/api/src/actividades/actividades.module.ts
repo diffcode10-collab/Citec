@@ -20,19 +20,31 @@ import {
   MAX_BYTES_IMPORTACION,
   TIPO_XLSX,
 } from '../comun/excel.js';
-import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  Roles,
+  ROLES_ADMIN,
+  ROLES_CON_MONTOS,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { TarifarioModule } from '../tarifario/tarifario.module.js';
 import { ActividadesService } from './actividades.service.js';
 import {
   CambioEstado,
   cambioEstado,
+  ConsultaKit,
+  consultaKit,
   ConsultaSugerencias,
   consultaSugerencias,
   CrearActividad,
   crearActividad,
+  CrearKitMaterial,
+  crearKitMaterial,
   EditarActividad,
   editarActividad,
+  EditarKitMaterial,
+  editarKitMaterial,
   EditarVinculo,
   editarVinculo,
   FiltroActividades,
@@ -40,6 +52,7 @@ import {
   VincularPartida,
   vincularPartida,
 } from './esquemas.js';
+import { KitMaterialesService } from './kit-materiales.service.js';
 
 @Controller('actividades')
 export class ActividadesController {
@@ -158,10 +171,89 @@ export class ActividadesController {
   }
 }
 
+/**
+ * Kit de materiales por actividad y rango de capacidad (REQ-063). Lleva materiales: el SOMA no
+ * lo ve (REQ-056); lo editan Gerencia y Coordinación.
+ */
+@Controller('actividades')
+@Roles(...ROLES_CON_MONTOS)
+export class KitMaterialesController {
+  constructor(private readonly kit: KitMaterialesService) {}
+
+  @Get('kit-materiales/plantilla')
+  @Roles(...ROLES_ADMIN)
+  async plantilla() {
+    const archivo = await this.kit.plantilla();
+    return new StreamableFile(archivo, {
+      type: TIPO_XLSX,
+      disposition: 'attachment; filename="plantilla-kit-materiales.xlsx"',
+    });
+  }
+
+  @Post('kit-materiales/importar')
+  @Roles(...ROLES_ADMIN)
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_IMPORTACION } }))
+  importar(
+    @UploadedFile() archivo: ArchivoSubido | undefined,
+    @Query(new ZodPipe(consultaImportar)) consulta: ConsultaImportar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.kit.importar(archivo, consulta.simular, autor);
+  }
+
+  @Get(':id/kit-materiales')
+  listar(
+    @Param('id', ParseIntPipe) id: number,
+    @Query(new ZodPipe(consultaKit)) filtro: ConsultaKit,
+  ) {
+    return this.kit.listar(id, filtro);
+  }
+
+  @Post(':id/kit-materiales')
+  @Roles(...ROLES_ADMIN)
+  crear(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(crearKitMaterial)) datos: CrearKitMaterial,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.kit.crear(id, datos, autor);
+  }
+
+  @Patch('kit-materiales/:kitId')
+  @Roles(...ROLES_ADMIN)
+  editar(
+    @Param('kitId', ParseIntPipe) kitId: number,
+    @Body(new ZodPipe(editarKitMaterial)) datos: EditarKitMaterial,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.kit.editar(kitId, datos, autor);
+  }
+
+  @Post('kit-materiales/:kitId/inactivar')
+  @Roles(...ROLES_ADMIN)
+  inactivar(
+    @Param('kitId', ParseIntPipe) kitId: number,
+    @Body(new ZodPipe(cambioEstado)) datos: CambioEstado,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.kit.cambiarEstado(kitId, false, datos.motivo, autor);
+  }
+
+  @Post('kit-materiales/:kitId/activar')
+  @Roles(...ROLES_ADMIN)
+  activar(
+    @Param('kitId', ParseIntPipe) kitId: number,
+    @Body(new ZodPipe(cambioEstado)) datos: CambioEstado,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.kit.cambiarEstado(kitId, true, datos.motivo, autor);
+  }
+}
+
 @Module({
   imports: [TarifarioModule],
-  controllers: [ActividadesController],
-  providers: [ActividadesService],
-  exports: [ActividadesService],
+  controllers: [KitMaterialesController, ActividadesController],
+  providers: [ActividadesService, KitMaterialesService],
+  exports: [ActividadesService, KitMaterialesService],
 })
 export class ActividadesModule {}

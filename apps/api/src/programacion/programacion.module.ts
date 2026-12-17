@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
   AgregarDia,
@@ -23,18 +24,52 @@ import {
   editarPersonalDia,
   FiltroAgenda,
   filtroAgenda,
+  FiltroCapacidad,
+  filtroCapacidad,
   FiltroDisponibilidad,
   filtroDisponibilidad,
+  FiltroPlanAccion,
+  filtroPlanAccion,
   Programar,
   programar,
   ReprogramarDia,
   reprogramarDia,
 } from './esquemas.js';
+import { CapacidadService } from './capacidad.service.js';
+import { PlanAccionService } from './plan-accion.service.js';
 import { ProgramacionService } from './programacion.service.js';
 
 @Controller()
 export class ProgramacionController {
-  constructor(private readonly programacion: ProgramacionService) {}
+  constructor(
+    private readonly programacion: ProgramacionService,
+    private readonly planAccion: PlanAccionService,
+    private readonly capacidad: CapacidadService,
+  ) {}
+
+  /**
+   * Capacidad semanal de las cuadrillas de una base (REQ-065): servicios por día frente a la
+   * capacidad, total y % de uso de la semana, y los servicios sin cuadrilla («por asignar»).
+   */
+  @Get('programacion/capacidad')
+  capacidadSemanal(
+    @Query(new ZodPipe(filtroCapacidad)) filtro: FiltroCapacidad,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.capacidad.semanal(filtro, usuario);
+  }
+
+  /**
+   * Plan de acción de las reprogramaciones (REQ-064): servicios abiertos que requieren acción,
+   * totales y reprogramaciones por causa. Sin montos: lo ven todos los roles, en sus bases.
+   */
+  @Get('programacion/plan-accion')
+  planDeAccion(
+    @Query(new ZodPipe(filtroPlanAccion)) filtro: FiltroPlanAccion,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.planAccion.listar(filtro, usuario);
+  }
 
   /** Un elemento por día programado en el rango (REQ-057). */
   @Get('programacion')
@@ -128,9 +163,9 @@ export class ProgramacionController {
 }
 
 @Module({
-  imports: [ParametrosModule],
+  imports: [ParametrosModule, NotificacionesModule],
   controllers: [ProgramacionController],
-  providers: [ProgramacionService],
+  providers: [ProgramacionService, PlanAccionService, CapacidadService],
   exports: [ProgramacionService],
 })
 export class ProgramacionModule {}

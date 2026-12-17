@@ -92,6 +92,8 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
 ### Estructura de la ficha de control operativo (Excel)
 
 - **A. Suministros:** compra de suministros (costo de compra × factor).
+  - **Kit de materiales (REQ-063):** cada actividad principal tiene un kit por rango de capacidad (material, cantidad por tanque, facturable a Solgas). La ficha propone sus materiales según los tanques del servicio (cantidad por tanque × tanques del rango; si la instalación no tiene tanques, solo lo que aplica a cualquier capacidad, × 1) y el analista los acepta o descarta. Un material no facturable entra como costo de CITEC, sin ingreso. Los rangos de un mismo material no se cruzan. El requerimiento de materiales suma, por servicio, los suministros de la versión cerrada y lo del kit que esa ficha aún no refleja (ni está en sus líneas ni lo aceptó o descartó el analista).
+  - **Stock por base (REQ-067):** cada base registra conteos físicos de sus materiales (uno a uno o desde Excel). Cada conteo queda en el historial y el último (por fecha de conteo; a igual fecha, el último registrado) es el stock vigente; un conteo errado se corrige con otro o se anula con motivo. Cada material puede tener un stock mínimo por base: si el stock vigente (sin conteo, cero) queda por debajo, se marca «bajo el mínimo» y se avisa por correo a la base (analistas y Coordinación), una vez al día hábil. El requerimiento de materiales compara lo que piden los servicios de cada base con su stock: faltante = lo requerido − el stock (nunca negativo), valorizado en USD con el costo vigente del material (en soles, con el tipo de cambio de venta vigente; sin precio, no se valoriza); «Solicitar» se marca si hay faltante o si, atendido el requerimiento, el saldo queda bajo el mínimo. No es un kardex: los servicios no descuentan stock.
 - **B. Servicio:**
   - B.1 mano de obra (técnico, ayudante, ingeniero de seguridad, recargo horario)
   - B.2 facilidades (transporte fuera de Lima)
@@ -100,7 +102,7 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
   - B.5 otros adicionales
 - **Totales:** total en USD sin IGV, IGV y total con IGV.
 - **Documentos de sustento** (16 tipos marcables): O/S de Solgas, presupuesto, informe técnico, memoria fotográfica, acta de entrega operativa, acta de hermeticidad, guía de remisión, pantalla Osinergmin, etc.
-- **Control Solgas:** N.° AFI / gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES).
+- **Control Solgas:** N.° AFI / gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES). Implementado en REQ-068 (sección 4.2).
 
 ### 4.1 Registro diario que alimenta la valorización (REQ-058)
 
@@ -139,6 +141,32 @@ Ejemplo de dos días (valores ficticios; factor 1.3, tipo de cambio 3.8). PRELIM
 
 Al cerrar el día 1 se abre la versión 2 con las tres primeras líneas, y el técnico y la movilización estimados pasan a no realizados; al cerrar el día 2 la grúa entra en la misma versión 2 y empieza el reloj de 12 h.
 
+### 4.2 Acta de liquidación y control Solgas (REQ-068)
+
+Con la valorización FINAL el servicio se liquida con Solgas: se le envía el acta (o el informe) y Solgas emite la orden de compra y la hoja de entrada (HES).
+
+- **Datos de Solgas por servicio:** fecha de envío del acta o informe, N.° de AFI o gasto, tipo de trabajo, Solped, orden de compra y HES. Todos son opcionales y se registran a medida que Solgas los emite.
+  - Solo con **valorización FINAL** (monto final registrado): antes no hay acta ni datos (409). Un servicio anulado no se edita.
+  - Los registran los roles de operación (Gerencia, Coordinación, supervisor y analista), los mismos que registran los montos presentado y aprobado. Administración los ve; el SOMA no (no ve montos).
+  - La fecha de envío no puede ser posterior a hoy. Los códigos: hasta 40 caracteres (tipo de trabajo, 120), sin saltos de línea; un texto vacío quita el dato.
+  - **Corregir o quitar un dato ya registrado pide motivo** (agregar uno nuevo, no). Cada cambio queda en la bitácora (acción «Datos de Solgas») con el antes, el después, el motivo y el usuario.
+- **Estado de liquidación** (la etapa más avanzada; los filtros no se superponen):
+
+  | Estado | Cuándo |
+  |---|---|
+  | Por enviar | Valorización FINAL, no cancelado y sin fecha de envío, orden de compra ni HES |
+  | Enviado | Con fecha de envío, sin orden de compra ni HES |
+  | Con orden de compra | Con orden de compra, sin HES |
+  | Con HES | Con HES |
+
+  La bolsa de servicios filtra por este estado. El panel de inicio muestra las **actas por enviar** y el **monto por liquidar** (suma del monto final de esas actas, USD sin IGV). Es un acumulado: respeta la base y el lote, pero no el mes; no cuenta anulados ni cancelados.
+- **Acta de liquidación (PDF):** se arma con la **última versión FINAL** (la que fijó el monto final), con los precios, el tipo de cambio y las líneas tal como quedaron congelados en ella.
+  - Cabecera: fecha de emisión (la de envío si está registrada; si no, hoy), base, N.° de instalación, cuadrilla, código de acta, fecha de ejecución, cliente a facturar (SOLGAS S.A.), cliente atendido, capacidad y serie de los tanques, dirección, distrito, actividad, INF/ACTA (los documentos adjuntos cuyo tipo empieza por «Informe» o «Acta») y zona de movilización.
+  - Cuerpo en USD, solo lo que se cobra (cobrable y no marcado como no realizado), en cinco grupos: servicios (partidas del contrato), materiales facturables (los de la prevalorización), materiales adicionales (agregados después), movilización (B.2) y adicionales (mano de obra, grúa, otros, partidas adicionales autorizadas y el recargo horario). La suma es el ingreso de la versión.
+  - Totales: total sin IGV en US$, tipo de cambio de la versión, total sin IGV en soles y el monto liquidado registrado (el presentado).
+  - Documentos de sustento: todos los tipos activos del catálogo, marcados los que tienen un archivo vigente adjunto.
+  - Firmas: CITEC (responsable, DNI y cargo en blanco, para llenar a mano: el sistema no imprime datos personales) y SOLGAS S.A. con la clasificación (AFI o gasto), el N.° de AFI o gasto, el tipo de trabajo, la Solped, la orden de compra y la HES.
+
 ## 5. Otros (no contractual)
 
 - Ningún «otro» se registra sin costo.
@@ -151,10 +179,22 @@ Al cerrar el día 1 se abre la versión 2 con las tres primeras líneas, y el t�
 
 - **Bolsa de servicios:** una fila por servicio (instalación + actividad). Hoy hay 511: Norte 275, Sur 140 y Lima 96.
 - **Capacidad:** 2 servicios por día por cuadrilla, 6 días por semana (parámetro).
+- **Capacidad de las cuadrillas (REQ-065, fuera del contrato):**
+  - Cada cuadrilla puede tener su **capacidad en servicios por día** (1 a 20, en Maestros → Cuadrillas, con bitácora); sin ella usa el parámetro «Servicios por cuadrilla por día» (`CAPACIDAD_CUADRILLA_DIA`, 2). Los **días laborables por semana** son otro parámetro (`DIAS_LABORABLES_SEMANA`, 6: de lunes a sábado; con 5, de lunes a viernes).
+  - Un servicio **cuenta en cada día** que tiene programado, en curso o ejecutado (no los reprogramados ni anulados, ni los servicios anulados o cancelados).
+  - Al programar, agregar o reprogramar un día en que la cuadrilla **ya llegó a su capacidad**, se **avisa y no se bloquea** (la advertencia queda en la respuesta y en el historial).
+  - La **programación semanal** (Gantt) muestra por cuadrilla y día los servicios frente a la capacidad («2/2»), el **total de la semana** frente a la capacidad semanal (capacidad diaria × días laborables) y el **% de uso**, y resalta la **sobrecarga** (un día por encima de la capacidad, o la semana por encima de la capacidad semanal). Un día no laborable no suma capacidad: sus servicios se cuentan y se muestran aparte.
+  - Los servicios abiertos con fecha programada (o un día por trabajar) en la semana y **sin cuadrilla** se listan aparte como **«por asignar»**; no cuentan en la capacidad de ninguna cuadrilla.
 - **Horario contractual:** lunes a sábado de 7:00 a 18:00. Fuera de ese horario se marca como «coordinado con Solgas».
 - **Cuadrilla:** pertenece a una base y tiene un líder. Un servicio con fecha y sin cuadrilla queda «por asignar».
 - **Semáforo:** vencido / programación vencida / vence en ≤ 7 días / vence en ≤ 30 días / sin fecha límite.
 - **Reprogramación:** motivo de catálogo (categoría, responsable, acción sugerida, plazo). El contador sube en +1. Con 2 reprogramaciones se escala al supervisor de Solgas; con 3, a gerencia.
+- **Plan de acción y escalamiento (REQ-064, fuera del contrato):**
+  - Cada motivo de reprogramación tiene su **plan**: categoría (Cliente final, Solgas, CITEC interno, Seguridad, Externo, Otro), responsable de la acción (texto libre), acción sugerida y plazo para reprogramar (1 a 30 días). Se edita en Maestros → Catálogos, con bitácora.
+  - Al reprogramar (el servicio o un día) se registra **obligatoriamente la acción tomada o el compromiso**; queda en el historial con el motivo.
+  - **Escalamiento** por parámetros: al supervisor de Solgas desde la reprogramación N.º `ESCALAR_SUPERVISOR_DESDE` (2) y a Gerencia desde la N.º `ESCALAR_GERENCIA_DESDE` (3); 0 lo desactiva. Al **alcanzar** un nivel, el historial lo indica y se avisa por correo (una vez por servicio y nivel): desde el del supervisor, a Coordinación y a los analistas de la base (el supervisor de Solgas no es usuario: Coordinación escala); desde el de Gerencia, también a Gerencia.
+  - **Requiere acción** un servicio abierto (pendiente, programado, reprogramado u observado; no anulado) que esté **vencido** (fecha límite pasada; sin fecha límite no vence), con la **programación vencida** (programado o reprogramado con su primer día por trabajar ya pasado) o **reprogramado** (al menos una vez).
+  - **Reprogramar a más tardar** = la fecha que no se cumplió + el plazo del motivo de la última reprogramación: si la programación ya pasó, desde el día programado; si no, desde el día que movió la última reprogramación. Está **fuera de plazo** si la nueva fecha (o hoy, si aún no se reprograma) pasa esa fecha. Sin reprogramaciones no hay motivo: la pantalla sugiere el paso siguiente (reprogramar con motivo, o programar / coordinar una nueva fecha límite).
 - **Programación por días (REQ-057, reunión del 28/11/2026, revisado por la jefatura):**
   - Al programar se indican la **fecha y hora tentativas de inicio y de fin**, la **cantidad de días** y los **días a trabajar**, cada uno con su horario (por defecto, el del inicio y fin tentativos). Los días **no tienen que ser seguidos**: se eligen dentro del rango **fecha de asignación – fecha límite** (sin tope si aún no hay fecha límite). Al programar el rango es **estricto** (400); un día fuera del inicio y fin tentativos solo se avisa. Las fechas no se repiten y la cantidad de días debe coincidir con los días elegidos (1 a 60).
   - Siguen valiendo R1 (sin PRELIMINAR no se programa), la homologación concluida (REQ-056), la prioridad (REQ-055), el aviso de capacidad de la cuadrilla (por cada día) y el horario contractual (si un día empieza antes o termina después, se marca «coordinado con el cliente»).
@@ -172,6 +212,15 @@ Al cerrar el día 1 se abre la versión 2 con las tres primeras líneas, y el t�
 - **Gantt por base:** Norte, Lima y Sur. Al hacer clic en la fecha de asignación se abre el Gantt de los servicios programados, en ejecución, vencidos o retrasados y reprogramados. Debe indicar si la instalación o el proyecto requiere **documentación de homologación**.
 - **Nota diaria para WhatsApp:** por cada acta y fecha registrada por el analista de cada base, se genera el texto de «PROGRAMACIÓN DIARIA». La estructura sale del correo de ejemplo: resumen por cuadrilla y, por servicio, hora, prioridad / duración, N.° de instalación, dirección, ubigeo, enlace de Maps, contacto, tanque (serie y capacidad), indicaciones, requerimiento de compra o alquiler, y alcance.
 - **Técnicos habilitados:** no se programa a un técnico con SCTR, examen médico (más de 6 meses) o inducción Solgas vencidos.
+- **Indicadores de cumplimiento en el panel de inicio (REQ-066, fuera del contrato):** por mes (el elegido en el panel; sin él, el actual) y base, con los filtros del panel (base y lote) y las bases del usuario. El mes es el de la **programación y la ejecución**, no el de asignación. Las fórmulas están en `packages/shared` (`cumplimiento.ts`):
+  - **Programados del mes:** servicios con algún día del plan en el mes (programado, en curso, ejecutado o **reprogramado**; no los anulados). Sin días (datos anteriores a REQ-057), su fecha programada. Cuentan una vez por mes aunque tengan varios días; no cuentan los cancelados ni los anulados. Un servicio reprogramado de un mes a otro cuenta en los dos.
+  - **Ejecutados:** de los programados del mes, los culminados (estado «Ejecutado») **en el mes** (día de Lima de la culminación). **% de cumplimiento** = ejecutados ÷ programados.
+  - **Ejecutados a tiempo:** culminados hasta su fecha límite; sin fecha límite no vencen y cuentan a tiempo. **% a tiempo** = a tiempo ÷ ejecutados.
+  - **Pendientes** = programados − ejecutados (programados del mes que no se ejecutaron en él, aunque se ejecuten después).
+  - **Reprogramaciones:** las del historial cuya **fecha movida** cae en el mes (sin ella, la fecha en que se registró). **Por causa**, de mayor a menor.
+  - **Vencido acumulado:** servicios de cualquier mes con la fecha límite pasada y sin culminar al **corte**: hoy en el mes actual (igual que la tarjeta del día) o el último día de un mes pasado.
+  - **Avance semanal:** por semana del mes (de lunes a domingo, recortada al mes), programado acumulado (por el primer día del plan en el mes) frente a ejecutado acumulado (por el día de culminación); las semanas que aún no empiezan no tienen ejecutado.
+  - Cada indicador abre la lista de sus servicios (los porcentajes, la de los servicios con que se calculan).
 
 ## 7. Plazos contractuales con Solgas (Contrato 351)
 

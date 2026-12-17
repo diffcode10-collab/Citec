@@ -33,6 +33,7 @@ import {
 } from '@/lib/valorizacion';
 import { useServicio } from '../servicio-comun';
 import { CompararVersiones } from './valorizacion/comparar';
+import { LiquidacionSolgas } from './valorizacion/control-solgas';
 import {
   DialogoEnviarValidacion,
   DialogoMonto,
@@ -479,6 +480,9 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
               </div>
             ) : null}
           </Bloque>
+
+          {/* REQ-068: acta de liquidación y datos de cobro de Solgas. */}
+          <LiquidacionSolgas servicioId={servicioId} operar={operar} />
 
           <Bloque
             titulo="Diferencias"

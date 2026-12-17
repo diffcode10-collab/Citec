@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { z } from 'zod';
 import { Prisma } from '../generated/prisma/client.js';
 import { Moneda } from '../generated/prisma/enums.js';
@@ -79,12 +80,60 @@ export const booleanoConsulta = z
   .enum(['true', 'false', '1', '0'], { error: 'Usa true o false' })
   .transform((v) => v === 'true' || v === '1');
 
-export const cambioEstado = z.object({
-  motivo: z.string({ error: 'Indica el motivo' }).trim().min(3, 'Indica el motivo').max(300),
-});
+/** Motivo obligatorio de un cambio que queda en la bitácora (al menos 3 caracteres). */
+export const motivoObligatorio = z
+  .string({ error: 'Indica el motivo' })
+  .trim()
+  .min(3, 'Indica el motivo')
+  .max(300, 'El motivo no puede pasar de 300 caracteres');
+
+export const cambioEstado = z.object({ motivo: motivoObligatorio });
 export type CambioEstado = z.infer<typeof cambioEstado>;
 
 export const consultaImportar = z.object({ simular: booleanoConsulta.optional() });
+
+// ───────────── Corrección de una vigencia (REQ-062) ─────────────
+
+export const SIN_CAMBIOS_VIGENCIA =
+  'No hay nada que corregir: los datos enviados son iguales a los registrados';
+
+interface FechasVigencia {
+  vigenteDesde: Date;
+  vigenteHasta: Date | null;
+}
+
+/**
+ * Revisa que el nuevo inicio de una vigencia corregida no se cruce con sus vecinas: debe quedar
+ * después del inicio de la vigencia anterior y antes del inicio de la siguiente. El fin de la
+ * anterior lo ajusta quien llama (el día previo al nuevo inicio).
+ */
+export function revisarInicioCorregido(
+  desde: Date,
+  vecinas: {
+    anterior: FechasVigencia | null;
+    siguiente: FechasVigencia | null;
+    propia: FechasVigencia;
+  },
+): void {
+  const { anterior, siguiente, propia } = vecinas;
+  if (anterior && desde <= anterior.vigenteDesde) {
+    throw new ConflictException(
+      `La fecha de inicio debe ser posterior al ${aDia(anterior.vigenteDesde)}, ` +
+        'inicio de la vigencia anterior',
+    );
+  }
+  if (siguiente && desde >= siguiente.vigenteDesde) {
+    throw new ConflictException(
+      `La fecha de inicio debe ser anterior al ${aDia(siguiente.vigenteDesde)}, ` +
+        'inicio de la vigencia siguiente',
+    );
+  }
+  if (propia.vigenteHasta && desde > propia.vigenteHasta) {
+    throw new ConflictException(
+      `La fecha de inicio no puede pasar del ${aDia(propia.vigenteHasta)}, fin de esta vigencia`,
+    );
+  }
+}
 
 /** Presenta una vigencia (tarifa o precio) con las fechas como día calendario. */
 export function presentarVigencia<T extends { vigenteDesde: Date; vigenteHasta: Date | null }>(

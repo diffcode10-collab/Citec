@@ -6,14 +6,15 @@ Es el modelo conceptual que se usará como base de la arquitectura. La propuesta
 
 ```
 Base (Norte CTN · Lima CTL · Sur CTS)
- ├─ Cuadrilla (C1, C2, C3, C-2B, C-L…) ── Líder + Técnicos/Ayudantes
+ ├─ Cuadrilla (C1, C2, C3, C-2B, C-L…) ── Líder + Técnicos/Ayudantes · capacidad en servicios por día (REQ-065; sin ella, la del parámetro)
  │     └─ Unidad / Vehículo (placa)
  └─ Instalación (N° instalación Solgas, razón social, tipo DC/SI/CA, ubigeo, GPS, zona de movilización, contactos)
        └─ Tanque (serie, capacidad gal, tipo: a nivel / elevado / soterrado, año)
 
 ActividadPrincipal (Cambio de válvulas, Inspección, Inyecto asistido, Mantenimiento correctivo, Mantenimiento preventivo, Recertificación / Emisiones acústicas, Rotación, Otros)
- └─ Escenario (2–4 por actividad; variante de alcance)
-       └─ EscenarioPartida (obligatoria?, cantidad sugerida por tanque/capacidad)
+ ├─ Escenario (2–4 por actividad; variante de alcance)
+ │     └─ EscenarioPartida (obligatoria?, cantidad sugerida por tanque/capacidad)
+ └─ KitMaterial (REQ-063: material, rango de capacidad, cantidad por tanque, facturable a Solgas sí/no)
 
 Partida (código Anexo 2, descripción, unidad, rango de capacidad, contractual sí/no)
  ├─ TarifaVigencia (USD/PEN, desde–hasta, adenda)
@@ -22,6 +23,8 @@ Partida (código Anexo 2, descripción, unidad, rango de capacidad, contractual 
  └─ tiempo estándar
 
 Material (familia: válvulas, tanques, mangueras, manómetros, accesorios…) ── PrecioVigencia
+ ├─ ConteoStock (REQ-067: base, cantidad, fecha de conteo, registrado por; anulación con motivo; el último no anulado es el stock vigente)
+ └─ StockMinimo (REQ-067: base, mínimo; sin mínimo = no se vigila)
 TipoCambio (fecha, compra/venta, fuente oficial)
 
 LoteImportacion (L-AAAAMMDD-NN, archivo y su huella, usuario, contadores, detalle fila por fila) — REQ-050
@@ -50,7 +53,7 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  ├─ Otro (tipo, costo est./real, margen, precio, cobrable, aprobación Solgas, cotizaciones ≥2, requisitos especiales)
  ├─ Montos (preliminar, final, presentado, aprobado) + Diferencia (Δ1, Δ2, Δ3, motivo, comentario)
  ├─ Documento/Adjunto (16 tipos de sustento)
- └─ ControlSolgas (AFI, tipo de trabajo, Solped, OC, HES)          ← Fase 4
+ └─ ControlSolgas (fecha de envío del acta, AFI o gasto, tipo de trabajo, Solped, OC, HES; 1 por servicio)  ← Fase 4, adelantado en REQ-068 (adenda)
 
 Programación (Fase 2, ahora priorizada)
  ├─ ProgramacionSemanal (FO-OP-07) / ProgramacionDiaria (FO-OP-08)
@@ -60,7 +63,8 @@ Programación (Fase 2, ahora priorizada)
 
 Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración, SOMA) ── Base(s)
 Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
-Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla, recargos 20 %/50 %, factor de rentabilidad)
+Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla y días laborables por semana, recargos 20 %/50 %, factor de rentabilidad, escalamiento de reprogramaciones)
+MotivoAccion (REQ-064): plan de acción del motivo de reprogramación (categoría, responsable, acción sugerida, plazo en días), 1:1 con su valor del catálogo
 Catálogos que se alimentan solos con la importación de Solgas (REQ-050): servicio de Solgas (mapeado a la actividad principal), alcance, rubro (de la instalación) y clasificación
 ```
 
@@ -87,6 +91,10 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | OT | Orden de trabajo de Solgas. No se usa en el sistema desde REQ-051 (28/11/2026). |
 | Actividad principal | Tipo de trabajo asignado por Solgas. Recertificación y emisiones acústicas son una sola actividad (REQ-053). |
 | Actividad «Otros» | Actividad principal sin actividades secundarias predeterminadas (ayuda memoria vacía): el analista agrega las líneas a mano y el código de servicio llega en el código de acta (REQ-053). No confundir con los «Otros» fuera del contrato. |
+| Kit de materiales | Materiales estándar que lleva cada tanque según la actividad principal y su rango de capacidad (REQ-063), con la cantidad por tanque y si se factura a Solgas; el mismo material puede facturarse en un kit y no en otro. La ficha lo propone en A. Suministros (cantidad × tanques) y el requerimiento de materiales lo suma. Lo no facturable entra como costo de CITEC, sin precio de venta. |
+| Stock por base | Stock contado de cada material en cada base (REQ-067). Cada conteo queda en el historial; el vigente es el de fecha de conteo más reciente (a igual fecha, el último registrado). Un conteo errado se corrige con otro o se anula con motivo. No es un kardex: los servicios no descuentan stock. |
+| Stock mínimo | Cantidad por debajo de la cual un material de una base se marca «bajo el mínimo» y se avisa por correo (REQ-067). Sin conteo, el stock cuenta como cero. |
+| Faltante | En el requerimiento de materiales: lo que piden los servicios de la base menos su stock vigente (nunca negativo), valorizado en USD con el costo vigente. «Solicitar» se marca si hay faltante o si, atendido el requerimiento, el saldo queda bajo el mínimo (REQ-067). |
 | Actividad secundaria / partida | Ítem del tarifario (Anexo 2 o no contractual) que compone el servicio. |
 | Escenario | Variante de alcance de una actividad (2–4 por actividad). |
 | Prevalorización PRELIMINAR | Monto estimado antes de ejecutar (versión 1). |

@@ -286,6 +286,7 @@ describe('Homologación (REQ-056)', () => {
     const reprogramado = await post(`/servicios/${servicio.id}/reprogramar`, analista, {
       fechaProgramada: '2027-01-20',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(409);
     expect(reprogramado.body.message).toBe(MENSAJE_HOMOLOGACION_PENDIENTE);
     await post(`/servicios/${servicio.id}/reasignar`, analista, {
@@ -302,6 +303,7 @@ describe('Homologación (REQ-056)', () => {
     await post(`/servicios/${servicio.id}/reprogramar`, analista, {
       fechaProgramada: '2027-01-20',
       motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordinó la nueva fecha con el cliente',
     }).expect(201);
   });
 

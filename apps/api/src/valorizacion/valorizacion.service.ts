@@ -15,6 +15,7 @@ import {
   type LineaEntrada,
 } from '@citec/shared';
 import { ActividadesService } from '../actividades/actividades.service.js';
+import { KitMaterialesService } from '../actividades/kit-materiales.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -148,6 +149,23 @@ const seleccionSugerencia = {
   partida: { select: { codigo: true, descripcion: true, unidad: true } },
 } as const satisfies Prisma.SugerenciaPartidaSelect;
 
+const seleccionSugerenciaMaterial = {
+  id: true,
+  materialId: true,
+  cantidadPropuesta: true,
+  facturable: true,
+  aceptada: true,
+  cantidadAceptada: true,
+  usuarioId: true,
+  creadoEn: true,
+  resueltoEn: true,
+  material: { select: { codigo: true, descripcion: true, unidad: true } },
+} as const satisfies Prisma.SugerenciaMaterialSelect;
+
+/** Descripción de la línea de un material (igual que al elegirlo en la ficha o el registro diario). */
+const descripcionMaterial = (material: { codigo: string; descripcion: string }) =>
+  `${material.codigo} · ${material.descripcion}`;
+
 /** Capacidad de tanque (o ninguna, si la instalación no tiene tanques) y cuántos la tienen. */
 export interface GrupoCapacidad {
   capacidad?: Prisma.Decimal;
@@ -185,6 +203,7 @@ export class ValorizacionService {
     private readonly parametros: ParametrosService,
     private readonly tipoCambio: TipoCambioService,
     private readonly actividades: ActividadesService,
+    private readonly kit: KitMaterialesService,
   ) {}
 
   // ───────────── Consulta ─────────────
@@ -1368,6 +1387,183 @@ export class ValorizacionService {
     };
   }
 
+  // ───────────── Materiales del kit en Suministros (REQ-063) ─────────────
+
+  async listarSugerenciasMateriales(versionId: number, usuario: UsuarioSesion) {
+    await this.obtenerVersion(versionId, usuario);
+    return this.leerSugerenciasMateriales(this.prisma, versionId);
+  }
+
+  /**
+   * Propone en A. Suministros los materiales del kit de la actividad según los tanques del
+   * servicio (el del servicio o, si no lo indica, los de la instalación): cantidad por tanque ×
+   * tanques de cada rango. Se omiten los materiales que ya están como suministro en la versión.
+   * Si la versión tiene propuestas sin resolver, las devuelve sin generar otras.
+   */
+  async generarSugerenciasMateriales(versionId: number, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+      // Bloquea la versión: dos «Sugerir materiales» a la vez no deben duplicar las propuestas.
+      await tx.$queryRaw`SELECT id FROM version_valorizacion WHERE id = ${versionId} FOR UPDATE`;
+      const pendientes = await tx.sugerenciaMaterial.count({
+        where: { versionId, aceptada: null },
+      });
+      if (pendientes > 0) return this.leerSugerenciasMateriales(tx, versionId);
+
+      const servicio = await tx.servicio.findUniqueOrThrow({
+        where: { id: version.servicioId },
+        select: { id: true, actividadId: true, instalacionId: true, tanqueId: true },
+      });
+      const propuestas = (await this.kit.proponerParaServicios(tx, [servicio])).get(servicio.id);
+      const enLineas = new Set(
+        (
+          await tx.lineaValorizacion.findMany({
+            where: { versionId, seccion: SeccionLinea.SUMINISTRO, materialId: { not: null } },
+            select: { materialId: true },
+          })
+        ).map((l) => l.materialId),
+      );
+      const nuevas = (propuestas ?? [])
+        .filter((p) => !enLineas.has(p.materialId))
+        .map((p) => ({
+          versionId,
+          materialId: p.materialId,
+          cantidadPropuesta: p.cantidad,
+          facturable: p.facturable,
+        }));
+      if (nuevas.length > 0) await tx.sugerenciaMaterial.createMany({ data: nuevas });
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'SUGERENCIAS_MATERIALES_GENERADAS',
+          despues: {
+            actividadId: servicio.actividadId,
+            tanqueId: servicio.tanqueId,
+            propuestas: nuevas,
+          },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return this.leerSugerenciasMateriales(tx, versionId);
+    });
+  }
+
+  /**
+   * Registra qué materiales del kit se aceptaron (con la cantidad corregida) y los vuelve líneas
+   * SUGERIDA de A. Suministros: costo = precio vigente del material en la fecha de cálculo y
+   * precio = costo × factor, como cualquier suministro. Un material que el kit no factura a Solgas
+   * entra como costo de CITEC: línea no cobrable (no suma al ingreso), igual que un repuesto no
+   * facturable del registro diario.
+   */
+  async resolverSugerenciasMateriales(
+    versionId: number,
+    datos: ResolverSugerencias,
+    autor: UsuarioSesion,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
+      const sugerencias = await tx.sugerenciaMaterial.findMany({
+        where: { versionId, id: { in: datos.items.map((i) => i.sugerenciaId) } },
+        select: seleccionSugerenciaMaterial,
+      });
+      if (sugerencias.length !== datos.items.length) {
+        throw new NotFoundException('Alguna sugerencia no existe o no es de esta valorización');
+      }
+      const resuelta = sugerencias.find((s) => s.aceptada !== null);
+      if (resuelta) {
+        throw new ConflictException(
+          `La sugerencia de «${resuelta.material.descripcion}» ya se resolvió`,
+        );
+      }
+      const porId = new Map(sugerencias.map((s) => [s.id, s]));
+      const aceptadas = datos.items
+        .filter((i) => i.aceptada)
+        .map((i) => porId.get(i.sugerenciaId)!);
+      const precios = await this.materiales.preciosVigentes(
+        aceptadas.map((s) => s.materialId),
+        version.fechaTipoCambio,
+        tx,
+      );
+      const sinPrecio = aceptadas.filter((s) => !precios.has(s.materialId));
+      if (sinPrecio.length > 0) {
+        throw new BadRequestException(
+          `Sin precio vigente en la fecha de cálculo: ${sinPrecio.map((s) => s.material.codigo).join(', ')}. ` +
+            'Registra el precio en Materiales o descarta el material',
+        );
+      }
+
+      let orden = await this.siguienteOrden(tx, versionId);
+      const ahora = new Date();
+      for (const item of datos.items) {
+        const sugerencia = porId.get(item.sugerenciaId)!;
+        const cantidad = item.aceptada ? (item.cantidad ?? sugerencia.cantidadPropuesta) : null;
+        // Actualización condicional: si otra solicitud la resolvió entre la lectura y aquí, la
+        // fila ya no cumple `aceptada: null` y no se crea la línea dos veces.
+        const { count } = await tx.sugerenciaMaterial.updateMany({
+          where: { id: sugerencia.id, aceptada: null },
+          data: {
+            aceptada: item.aceptada,
+            cantidadAceptada: cantidad,
+            usuarioId: autor.id,
+            resueltoEn: ahora,
+          },
+        });
+        if (count !== 1) {
+          throw new ConflictException(
+            `La sugerencia de «${sugerencia.material.descripcion}» ya se resolvió`,
+          );
+        }
+        if (item.aceptada && cantidad) {
+          const linea: AgregarLinea = {
+            seccion: SeccionLinea.SUMINISTRO,
+            descripcion: descripcionMaterial(sugerencia.material),
+            unidad: sugerencia.material.unidad,
+            cantidad: D(cantidad),
+            materialId: sugerencia.materialId,
+          };
+          const precio = await this.resolverPrecio(tx, version, linea);
+          await tx.lineaValorizacion.create({
+            data: {
+              versionId,
+              seccion: linea.seccion,
+              origen: OrigenLinea.SUGERIDA,
+              orden: orden++,
+              materialId: sugerencia.materialId,
+              descripcion: linea.descripcion,
+              cantidad: linea.cantidad,
+              ...precio,
+              cobrable: sugerencia.facturable,
+              aplicaRecargo: false,
+            },
+          });
+        }
+      }
+      await this.recalcular(tx, versionId);
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'SUGERENCIAS_MATERIALES_RESUELTAS',
+          antes: sugerencias.map((s) => ({
+            sugerenciaId: s.id,
+            materialId: s.materialId,
+            cantidadPropuesta: s.cantidadPropuesta,
+            facturable: s.facturable,
+          })),
+          despues: datos.items,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return {
+        version: await this.leerVersion(tx, versionId),
+        sugerencias: await this.leerSugerenciasMateriales(tx, versionId),
+      };
+    });
+  }
+
   // ───────────── Cálculo ─────────────
 
   /**
@@ -1613,6 +1809,36 @@ export class ValorizacionService {
       orderBy: { id: 'asc' },
       select: seleccionSugerencia,
     });
+  }
+
+  /**
+   * Materiales del kit propuestos en la versión. Los pendientes llevan `sinPrecio` si el material
+   * no tiene precio vigente en la fecha de cálculo (no se pueden aceptar hasta registrarlo).
+   */
+  private async leerSugerenciasMateriales(db: Tx | PrismaService, versionId: number) {
+    const sugerencias = await db.sugerenciaMaterial.findMany({
+      where: { versionId },
+      orderBy: { id: 'asc' },
+      select: seleccionSugerenciaMaterial,
+    });
+    const pendientes = sugerencias.filter((s) => s.aceptada === null);
+    let conPrecio = new Set<number>();
+    if (pendientes.length > 0) {
+      const { fechaTipoCambio } = await db.versionValorizacion.findUniqueOrThrow({
+        where: { id: versionId },
+        select: { fechaTipoCambio: true },
+      });
+      const precios = await this.materiales.preciosVigentes(
+        pendientes.map((s) => s.materialId),
+        fechaTipoCambio,
+        db,
+      );
+      conPrecio = new Set(precios.keys());
+    }
+    return sugerencias.map((s) => ({
+      ...s,
+      sinPrecio: s.aceptada === null && !conPrecio.has(s.materialId),
+    }));
   }
 
   /** Ids de los adicionales que ya tienen línea en alguna versión del servicio. */

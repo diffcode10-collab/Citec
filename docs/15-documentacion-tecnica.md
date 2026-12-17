@@ -33,25 +33,27 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `auth` | Login con argon2, token de acceso (JWT, 15 min) y refresh token en cookie httpOnly (7 días, rotativo, revocable), bloqueo tras 5 intentos (15 min), cambio de clave (conserva la sesión actual y revoca las demás; la web obliga a cambiarla si `debeCambiarClave`). Guarda global: toda ruta exige sesión salvo `@Publico()` | REQ-004 |
 | `usuarios` | Altas, edición, roles, bases, inactivación y restablecimiento de clave | REQ-005 |
 | `bitacora` | Registro transversal (`BitacoraService.registrar`) y consulta de solo lectura | REQ-006 |
-| `catalogos` | Catálogos editables (códigos del acta, tipos, motivos…) y bases. Los de la importación de Solgas (servicio de Solgas, alcance, rubro, clasificación) se alimentan solos; el servicio de Solgas se mapea a la actividad principal (`actividadId`) | REQ-010, REQ-050 |
+| `catalogos` | Catálogos editables (códigos del acta, tipos, motivos…) y bases. Los de la importación de Solgas (servicio de Solgas, alcance, rubro, clasificación) se alimentan solos; el servicio de Solgas se mapea a la actividad principal (`actividadId`). Los motivos de reprogramación llevan su plan de acción (`accion`: categoría, responsable, acción sugerida, plazo en días; tabla `motivo_accion`) | REQ-010, REQ-050, REQ-064 |
 | `parametros` | Parámetros tipados y condiciones horarias (recargos) | REQ-012 |
-| `personal` | Personas (habilitación por SCTR, examen médico e inducción) y cuadrillas | REQ-007 |
+| `personal` | Personas (habilitación por SCTR, examen médico e inducción) y cuadrillas (con su capacidad en servicios por día, `capacidadDia`; `null` = el parámetro) | REQ-007, REQ-065 |
 | `instalaciones` | Instalaciones y tanques, importación desde Excel con validación previa | REQ-008 |
 | `tarifario` | Partidas y tarifas con vigencia, importación del tarifario | REQ-009 |
-| `actividades` | Actividades principales y ayuda memoria (partidas sugeridas por capacidad) | REQ-009, REQ-035 |
+| `actividades` | Actividades principales, ayuda memoria (partidas sugeridas por capacidad) y kit de materiales por rango de capacidad (`/actividades/:id/kit-materiales`; importación `POST /actividades/kit-materiales/importar?simular=true\|false` y plantilla `GET /actividades/kit-materiales/plantilla`, solo Gerencia y Coordinación; el SOMA no lo ve) | REQ-009, REQ-035, REQ-061, REQ-063 |
 | `materiales` | Materiales y precios con vigencia | REQ-011 |
+| `stock` | Stock por base (`/stock-materiales`): conteos con historial (el vigente es el último no anulado; `POST /stock-materiales/conteos`, `POST /stock-materiales/conteos/:id/anular` con motivo), stock mínimo (`PUT /stock-materiales/minimo`, `null` lo quita), lista con `?bajoMinimo=true` e importación `POST /stock-materiales/importar?simular=true\|false` con plantilla `GET /stock-materiales/plantilla`. Consultan todos menos el SOMA; registran los roles de la operación, solo en sus bases | REQ-067 |
 | `tipo-cambio` | Tipo de cambio diario (BCRP y manual) y consulta del vigente | REQ-013 |
-| `servicios` | Registro del servicio con el código de acta de Solgas (único: 409 si se repite; sugiere base, tanque y código de servicio a partir del código), edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa (filtros por lote, «por revisar», base por confirmar y sin ficha), `POST /servicios/:id/revision-importacion` y `POST /servicios/:id/confirmar-base` | REQ-014, REQ-015, REQ-016, REQ-050 |
+| `servicios` | Registro del servicio con el código de acta de Solgas (único: 409 si se repite; sugiere base, tanque y código de servicio a partir del código), edición con historial, reprogramar y reasignar (ambos exigen PRELIMINAR, regla R1), cancelar, anular, bolsa (filtros por lote, «por revisar», base por confirmar, sin ficha y estado de liquidación `?liquidacion=`), `POST /servicios/:id/revision-importacion` y `POST /servicios/:id/confirmar-base` | REQ-014, REQ-015, REQ-016, REQ-050, REQ-068 |
+| `control-solgas` | Datos de cobro de Solgas por servicio (`GET`/`PATCH /servicios/:id/control-solgas`: fecha de envío, AFI o gasto, tipo de trabajo, Solped, OC y HES; solo con valorización FINAL, motivo para corregir, bitácora `CONTROL_SOLGAS`), acta de liquidación en PDF (`GET /servicios/:id/acta-liquidacion/pdf`) y estado de liquidación (`estado.ts`, compartido con la bolsa y el tablero) | REQ-068 |
 | `importacion-asignados` | Importación del Excel de asignados de Solgas por lote: `POST /importaciones/asignados?simular=true\|false` (vista previa y carga en una sola transacción; solo Gerencia y Coordinación), `GET /importaciones/lotes` y `GET /importaciones/lotes/:id` (roles globales) | REQ-050 |
-| `valorizacion` | Versiones (BORRADOR → PRELIMINAR → actualización → POR_VALIDAR → FINAL/OBSERVADA), líneas, sugerencias, validación, comparación, montos y diferencias; también perfiles de mano de obra (`/perfiles-mano-obra`) | REQ-017 a REQ-020, REQ-031, REQ-032, REQ-035 |
-| `programacion` | Programar y desprogramar (regla R1, capacidad, horario contractual; no se desprograma lo iniciado, ejecutado o cancelado) y agenda por rango | REQ-022 |
+| `valorizacion` | Versiones (BORRADOR → PRELIMINAR → actualización → POR_VALIDAR → FINAL/OBSERVADA), líneas, sugerencias de partidas y de materiales del kit (`/valorizaciones/:id/sugerencias-materiales`: lo no facturable entra como costo de CITEC sin ingreso), validación, comparación, montos y diferencias; también perfiles de mano de obra (`/perfiles-mano-obra`) | REQ-017 a REQ-020, REQ-031, REQ-032, REQ-035, REQ-063 |
+| `programacion` | Programar y desprogramar (regla R1, capacidad, horario contractual; no se desprograma lo iniciado, ejecutado o cancelado) y agenda por rango. Plan de acción de las reprogramaciones: `GET /programacion/plan-accion?baseId=` (todos los roles, en sus bases; sin montos) y escalamiento por parámetros al reprogramar. Capacidad semanal de las cuadrillas: `GET /programacion/capacidad?baseId=&semana=` (servicios por cuadrilla y día frente a su capacidad, total y % de uso de la semana, servicios «por asignar»; todos los roles, en sus bases) | REQ-022, REQ-064, REQ-065 |
 | `alertas` | Semáforo de fecha límite | REQ-023 |
-| `tablero` | Indicadores del panel de inicio | REQ-026 |
-| `ejecucion` | Inicio y culminación (reloj de 12 h), adicionales con sustento y autorización, requerimiento de materiales | REQ-027, REQ-028, REQ-030 |
+| `tablero` | Indicadores del panel de inicio (con actas por enviar y monto por liquidar). Cumplimiento del mes: `GET /tablero/cumplimiento?baseId=&loteId=&mes=` (totales y por base, avance semanal, reprogramaciones por causa) y `GET /tablero/cumplimiento/:indicador` (`PROGRAMADOS`, `EJECUTADOS`, `PENDIENTES`, `REPROGRAMADOS`, `VENCIDOS`); mismos roles que el panel | REQ-026, REQ-066, REQ-068 |
+| `ejecucion` | Inicio y culminación (reloj de 12 h), adicionales con sustento y autorización, requerimiento de materiales (suministros de la versión cerrada más el kit que la ficha aún no refleja, con su origen; comparado con el stock de cada base: faltante, su valor en USD y «Solicitar») | REQ-027, REQ-028, REQ-030, REQ-063, REQ-067 |
 | `archivos` | Documentos de sustento: subida validada (tipo real y tamaño ≤ 20 MB), descarga y anulación | REQ-029 |
-| `documentos` | PDF (Chromium) y Excel de la prevalorización y formatos FO-OP-07/08 | REQ-021, REQ-041 |
+| `documentos` | PDF (Chromium) y Excel de la prevalorización, formatos FO-OP-07/08 y acta de liquidación (`acta-liquidacion.ts` arma el acta desde la última versión FINAL) | REQ-021, REQ-041, REQ-068 |
 | `reportes` | Reportes en Excel: servicios, valorizaciones, diferencias, cumplimiento 12 h | REQ-034 |
-| `notificaciones` | Correos de alerta con registro, deduplicación y reintentos; tareas programadas | REQ-033 |
+| `notificaciones` | Correos de alerta con registro, deduplicación y reintentos; tareas programadas. Aviso de escalamiento por reprogramaciones (tipo `ESCALAMIENTO`, uno por servicio y nivel) y de stock bajo el mínimo (tipo `STOCK_BAJO_MINIMO`, uno por base y día) | REQ-033, REQ-064, REQ-067 |
 | `health` | `GET /api/health` (público) | — |
 
 ## 3. Web (`apps/web/src`)
@@ -61,7 +63,7 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `router.tsx` | Rutas (TanStack Router). Todo lo que cuelga de `app` exige sesión |
 | `navegacion.ts` | Menú lateral; `menuPara(rol)` quita las entradas restringidas |
 | `layouts/app-shell.tsx` | Menú lateral, cabecera con la cuenta y contenido |
-| `pages/` | Una carpeta por área: `servicios` (bolsa, ficha con pestañas, prevalorización), `operaciones` (importación de Solgas por lote), `programacion` (Gantt, nota diaria, requerimiento), `reportes`, `maestros`, `admin` |
+| `pages/` | Una carpeta por área: `servicios` (bolsa, ficha con pestañas, prevalorización), `operaciones` (importación de Solgas por lote), `programacion` (Gantt con la capacidad de las cuadrillas y los «por asignar», plan de acción, nota diaria, requerimiento), `reportes`, `maestros`, `admin` |
 | `lib/` | Cliente HTTP (`api.ts`, renueva el token con la cookie de refresco), sesión en memoria (`sesion.ts`, `auth.tsx`), permisos por rol (`permisos.ts`), consultas por dominio (`datos.ts`, `valorizacion.ts`, `ejecucion.ts`, `control.ts`), formatos (`formato.ts`) |
 | `components/` | Piezas comunes (tabla de datos, diálogos de confirmación y de motivo, insignias de estado) y `ui/` (shadcn/ui) |
 | `styles/` | Tokens de la marca ([12-paleta-de-colores.md](12-paleta-de-colores.md)) |
@@ -75,9 +77,15 @@ El token de acceso vive **solo en memoria** (nunca en `localStorage`); al recarg
 | `valorizacion.ts` | Motor de cálculo: ingreso, costo, margen, IGV y total en USD/PEN, recargo horario, precio desde costo × factor, diferencias Δ1–Δ3 y tolerancia. Aritmética decimal exacta |
 | `servicio.ts` | Lectura y normalización del código de acta (`leerCodigoActa`, `normalizarCodigoActa`, `errorCodigoActa`, `tanquePorIdentificador`; solo sugieren, nunca bloquean un código) y formato del número de cotización |
 | `importacion-asignados.ts` | Importación del Excel de asignados de Solgas: encabezados tolerantes (tildes y codificación rota), lectura de la fila (fechas `dd/mm/aaaa` o `aaaa-mm-dd`, «—» = vacío), clasificación (nuevo, actualizado, omitido, con error), diferencias con el servicio (un vacío no borra) y código del lote |
+| `kit-materiales.ts` | Kit de materiales (REQ-063): rangos de capacidad inclusivos (`null` = sin límite) y sus cruces, propuesta por tanques (`proponerKit`, `agruparTanques`: cantidad por tanque × tanques del rango, separada por «facturable») y qué parte del kit suma el requerimiento (`kitPorSumar`) |
+| `stock-materiales.ts` | Stock por base (REQ-067): faltante frente al stock (`calcularFaltante`: faltante = máx(0, requerido − stock), valor en USD con el costo vigente, «Solicitar» si falta o el saldo queda bajo el mínimo), `stockBajoMinimo` y `conteoVigente` |
 | `alertas.ts` | Semáforo de fecha límite por umbrales |
+| `capacidad.ts` | Capacidad de las cuadrillas (REQ-065): capacidad efectiva (la propia o la general), semana de lunes a domingo y días laborables, nivel de carga del día (libre, lleno, sobrecarga, no laborable) y carga semanal (total, capacidad semanal y % de uso) |
+| `cumplimiento.ts` | Indicadores de cumplimiento (REQ-066): programado en el mes (días del plan, también reprogramados), ejecutado en el mes, a tiempo, pendiente, vencido al corte, semanas del mes y avance semanal acumulado, reprogramaciones del mes (por fecha movida) y por causa |
+| `plan-accion.ts` | Plan de acción de las reprogramaciones (REQ-064): categorías del motivo, nivel de escalamiento por umbrales, qué servicio requiere acción (vencido, programación vencida, reprogramado), fecha máxima para reprogramar, totales y reprogramaciones por causa |
 | `estados-servicio.ts` | Estados del servicio y su orden |
 | `bases.ts` | Bases (CTN, CTL, CTS) |
+| `control-solgas.ts` | Datos de Solgas (campos, etiquetas y largos), estado de liquidación (`estadoLiquidacion`: por enviar, enviado, con orden de compra, con HES) y grupos del acta de liquidación (`grupoActa`, `entraEnActa`) |
 
 ## 5. Modelo de datos (resumen)
 
@@ -86,19 +94,19 @@ Esquema completo en `apps/api/prisma/schema.prisma`; el dominio se explica en [0
 | Grupo | Tablas |
 |---|---|
 | Acceso | `base`, `usuario`, `usuario_base`, `sesion` (refresh tokens por hash), `bitacora` |
-| Configuración | `catalogo_item`, `parametro`, `condicion_horaria`, `tipo_cambio`, `correlativo` |
+| Configuración | `catalogo_item`, `motivo_accion` (plan de acción del motivo de reprogramación, 1:1), `parametro`, `condicion_horaria`, `tipo_cambio`, `correlativo` |
 | Recursos | `persona`, `cuadrilla`, `cuadrilla_integrante` |
 | Instalaciones | `instalacion`, `tanque` |
-| Tarifario | `actividad_principal`, `partida`, `tarifa_partida` (vigencias), `actividad_partida` (ayuda memoria), `material`, `precio_material`, `perfil_mano_obra` |
+| Tarifario | `actividad_principal`, `partida`, `tarifa_partida` (vigencias), `actividad_partida` (ayuda memoria), `kit_material` (kit por actividad y rango de capacidad), `material`, `precio_material`, `conteo_stock` (conteos por material y base, anulables con motivo), `stock_minimo`, `perfil_mano_obra` |
 | Servicio | `servicio` (código de acta único; datos de Solgas, lote, `baseConfirmada` y `revisarImportacion`; programación, ejecución y montos de control), `historial_servicio`, `lote_importacion` (L-AAAAMMDD-NN con el detalle fila por fila) |
-| Valorización | `version_valorizacion` (snapshot de tipo de cambio, factor, recargo e IGV), `linea_valorizacion` (valores congelados), `sugerencia_partida`, `adicional`, `diferencia`, `archivo` |
+| Valorización | `version_valorizacion` (snapshot de tipo de cambio, factor, recargo e IGV), `linea_valorizacion` (valores congelados), `sugerencia_partida`, `sugerencia_material`, `adicional`, `diferencia`, `archivo`, `control_solgas` (datos de cobro de Solgas, uno por servicio, REQ-068) |
 | Alertas | `notificacion` (clave única para no repetir avisos) |
 
 Reglas transversales del esquema:
 
 - **Dinero y cantidades** en `numeric` (`Decimal` de Prisma); en JSON viajan como texto. Nunca `float`.
 - **Nada se borra:** no hay rutas `DELETE` ni borrado en cascada sobre entidades de negocio; se inactiva (`activo`) o se anula (`anuladoEn` + motivo).
-- **Vigencias:** tarifas y precios no se sobrescriben; un cambio cierra la vigencia y abre otra. Lo valorizado guarda una copia de tarifa, costo, factor y tipo de cambio.
+- **Vigencias:** tarifas y precios no se sobrescriben; un cambio cierra la vigencia y abre otra. Una vigencia mal cargada se corrige con motivo (`PATCH /partidas/:id/tarifas/:tarifaId`, `PATCH /materiales/:id/precios/:precioId`, REQ-062): si cambia el inicio, se ajusta el fin de la anterior y no se aceptan cruces. Lo valorizado guarda una copia de tarifa, costo, factor y tipo de cambio, así que una corrección no lo altera.
 
 ## 6. Seguridad
 
@@ -180,6 +188,7 @@ Con `@nestjs/schedule`, en hora de Lima. No corren en pruebas (`NODE_ENV=test`);
 | `notificaciones-plazo-12h` | Cada 10 min (`0 */10 * * * *`) | Regla R3: marca y avisa los servicios culminados sin valorizar dentro del plazo |
 | `notificaciones-adicionales-pendientes` | L–V 08:00 (`0 0 8 * * 1-5`) | Un correo por base con los adicionales pendientes de autorización de más de 24 h |
 | `notificaciones-fecha-limite` | Diario 07:30 (`0 30 7 * * *`) | Servicios por vencer (umbrales `DIAS_ALERTA_FECHA_LIMITE`) y vencidos |
+| `notificaciones-stock-bajo-minimo` | L–V 07:45 (`0 45 7 * * 1-5`) | REQ-067: un correo por base con los materiales bajo el stock mínimo (clave `STOCK_BAJO_MINIMO:<base>:<día>`: uno al día mientras sigan bajo el mínimo) |
 | `notificaciones-reintentos` | Minutos 5 y 35 (`0 5,35 * * * *`) | Reenvía los correos con error |
 | `tipo-cambio-bcrp` | L–V 10:30 y 16:30 (`0 30 10,16 * * 1-5`) | Trae el tipo de cambio del BCRP; no toca los registros manuales |
 
@@ -187,8 +196,8 @@ Cada aviso tiene una clave única en `notificacion`: no se envía dos veces.
 
 ## 12. PDF y Excel
 
-- **PDF** (`documentos/pdf.service.ts`): plantillas HTML con CSS y logo embebidos (`documentos/plantillas/`), impresas con Chromium headless de Playwright. El navegador se lanza bajo demanda y se reutiliza; un render a la vez (el VPS tiene 2 vCPU); cada render usa un contexto nuevo **sin JavaScript y sin red** y tiene un tope de 30 s. Formatos: prevalorización por versión (`GET /api/valorizaciones/:id/pdf`), FO-OP-07 semanal y FO-OP-08 diaria (`GET /api/programacion/formatos/semanal.pdf` y `diaria.pdf`).
-- **Excel** (ExcelJS): prevalorización por versión (`/valorizaciones/:id/excel`), reportes (`/reportes/*.xlsx`, con `reportes/excel-tabla.ts`), requerimiento de materiales y plantillas de importación (instalaciones, partidas, materiales).
+- **PDF** (`documentos/pdf.service.ts`): plantillas HTML con CSS y logo embebidos (`documentos/plantillas/`), impresas con Chromium headless de Playwright. El navegador se lanza bajo demanda y se reutiliza; un render a la vez (el VPS tiene 2 vCPU); cada render usa un contexto nuevo **sin JavaScript y sin red** y tiene un tope de 30 s. Formatos: prevalorización por versión (`GET /api/valorizaciones/:id/pdf`), FO-OP-07 semanal y FO-OP-08 diaria (`GET /api/programacion/formatos/semanal.pdf` y `diaria.pdf`) y acta de liquidación con la última versión FINAL (`GET /api/servicios/:id/acta-liquidacion/pdf`, REQ-068).
+- **Excel** (ExcelJS): prevalorización por versión (`/valorizaciones/:id/excel`), reportes (`/reportes/*.xlsx`, con `reportes/excel-tabla.ts`), requerimiento de materiales y plantillas de importación (instalaciones, partidas, materiales, ayuda memoria, kit de materiales, stock por base).
 - Chromium vive dentro de `node_modules` (`PLAYWRIGHT_BROWSERS_PATH=0`). Instalación: `pnpm --filter @citec/api exec playwright install chromium-headless-shell`.
 
 ## 13. Despliegue y respaldos
