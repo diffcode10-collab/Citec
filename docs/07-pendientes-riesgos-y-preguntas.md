@@ -12,7 +12,7 @@
 | Usuarios y roles | Pendiente | R1 |
 | Catálogo de «Otros» y proveedores (grúa, embalaje, traslado…) | Pendiente | R1 |
 | Ejemplos reales: una prevalorización, una final con adicionales y una aprobada por Solgas | Parcial (ACTIVIDADES CITEC.xlsx tiene 77 actas) | Pruebas |
-| Correo corporativo (SMTP) y subdominio | Pendiente | Infraestructura (semana 1) |
+| Correo corporativo (SMTP) y subdominio | Subdominio listo (18/12/2026: `mantenimiento.citecservices.com`); falta el SMTP | Infraestructura (semana 1) |
 | Cuenta de Hostinger (VPS) a nombre de CITEC | Pendiente | Infraestructura (semana 1) |
 | Correo de contacto de CITEC (cláusula 20 en blanco) y N.° de la orden de servicio | Pendiente | Contrato |
 | Logo e identidad visual de CITEC | Pendiente | Pantalla de inicio |
