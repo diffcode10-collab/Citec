@@ -21,7 +21,7 @@ Corte del 17/12/2026. `test` tiene hasta REQ-068 (desplegado el 17/12/2026); `de
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
 - El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
-- Dominios de CITEC desde el 18/12/2026: producción `mantenimiento.citecservices.com` y pruebas `test.mantenimiento.citecservices.com`, con certificados de Let's Encrypt. Los temporales `*.sslip.io` ya no responden.
+- Dominios de CITEC desde el 20/12/2026: producción `soft.citecservices.com` y pruebas `test.soft.citecservices.com`, con certificados de Let's Encrypt. Los temporales `*.sslip.io` ya no responden.
 
 ## Verificación automática
 

@@ -56,12 +56,12 @@ ssh-keygen -t ed25519 -C "github-actions-citec" -f citec_despliegue -N ""
 
 ## 2. DNS
 
-En el DNS del dominio de CITEC, dos registros **A** apuntando a la IP del VPS. Los configuró CITEC el 18/12/2026:
+En el DNS del dominio de CITEC, dos registros **A** apuntando a la IP del VPS. Los configuró CITEC el 20/12/2026:
 
 | Registro | Ambiente |
 |---|---|
-| `mantenimiento.citecservices.com` | producción (`DOMINIO_PROD`) |
-| `test.mantenimiento.citecservices.com` | pruebas (`DOMINIO_TEST`) |
+| `soft.citecservices.com` | producción (`DOMINIO_PROD`) |
+| `test.soft.citecservices.com` | pruebas (`DOMINIO_TEST`) |
 
 Para cambiar un dominio: actualiza `DOMINIO_PROD` o `DOMINIO_TEST` en `/opt/citec/.env`, recrea Caddy (`docker compose -f docker-compose.prod.yml up -d caddy`) y cambia la variable `DOMINIO` del environment de GitHub, que el despliegue usa para comprobar `/api/health`.
 
