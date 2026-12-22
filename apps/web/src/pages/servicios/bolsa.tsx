@@ -373,9 +373,7 @@ export function PaginaBolsa({
               className="w-full"
             />
           </div>
-          <Button type="submit">
-            Buscar
-          </Button>
+          <Button type="submit">Buscar</Button>
           <Button
             type="button"
             variant="outline"

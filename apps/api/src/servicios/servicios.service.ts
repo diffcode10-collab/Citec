@@ -111,9 +111,7 @@ export function mensajeActaRepetida(codigoActa: string): string {
 
 /** Minúsculas y sin tildes (la ñ se conserva), para comparar nombres. */
 function sinTildes(texto: string): string {
-  return texto
-    .toLowerCase()
-    .replace(/[áéíóúü]/g, (letra) => 'aeiouu'['áéíóúü'.indexOf(letra)]!);
+  return texto.toLowerCase().replace(/[áéíóúü]/g, (letra) => 'aeiouu'['áéíóúü'.indexOf(letra)]!);
 }
 
 @Injectable()
