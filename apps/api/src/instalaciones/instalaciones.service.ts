@@ -58,6 +58,7 @@ const camposInstalacion = {
   zonaMovilizacion: true,
   contactoNombre: true,
   contactoTelefono: true,
+  contactoCorreo: true,
   observaciones: true,
   activo: true,
   creadoEn: true,

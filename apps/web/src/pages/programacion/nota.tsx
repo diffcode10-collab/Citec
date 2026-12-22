@@ -11,6 +11,7 @@ import {
   ETIQUETA_HOMOLOGACION_LISTA,
   etiquetaPrioridad,
   homologacionLista,
+  lineasNotaServicio,
   textoNumeroDia,
 } from '@citec/shared';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -147,10 +148,13 @@ export function construirNota(
         servicio.dia && servicio.dia.total > 1
           ? ` · Día ${textoNumeroDia(servicio.dia.numero, servicio.dia.total)}`
           : '';
+      lineas.push('');
       lineas.push(
         `• ${hora}${dia} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
       );
       lineas.push(`   ${servicio.actividad.nombre} · Acta ${servicio.codigoActa}`);
+      // REQ-086: datos de la instalación, «---» y el servicio con su comentario.
+      if (servicio.nota) lineas.push(...lineasNotaServicio(servicio.nota));
       // REQ-059: quién va ese día (el personal asignado al día, no la plantilla).
       const personal = textoPersonal(servicio.personal);
       if (personal) lineas.push(`   Personal: ${personal}`);

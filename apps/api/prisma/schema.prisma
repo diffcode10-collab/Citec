@@ -455,6 +455,8 @@ model Instalacion {
   zonaMovilizacion String?  @db.VarChar(60)
   contactoNombre   String?  @db.VarChar(120)
   contactoTelefono String?  @db.VarChar(60)
+  /// Correo del contacto (REQ-086): lo registra CITEC a mano.
+  contactoCorreo   String?  @db.VarChar(120)
   observaciones    String?
   /// Rubro que informa Solgas (catálogo RUBRO, REQ-050).
   rubroId          Int?

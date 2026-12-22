@@ -88,6 +88,7 @@ export interface InstalacionBase {
   zonaMovilizacion: string | null;
   contactoNombre: string | null;
   contactoTelefono: string | null;
+  contactoCorreo?: string | null;
   observaciones: string | null;
   activo: boolean;
   tipo: RefCatalogo | null;
@@ -144,6 +145,11 @@ const esquemaInstalacion = z.object({
     .refine((v) => v === '' || /^-?\d{1,3}(\.\d{1,7})?$/.test(v), 'Longitud no válida'),
   contactoNombre: z.string().trim().max(120),
   contactoTelefono: z.string().trim().max(60),
+  contactoCorreo: z
+    .string()
+    .trim()
+    .max(120)
+    .refine((v) => v === '' || z.email().safeParse(v).success, 'El correo no es válido'),
   observaciones: z.string().trim().max(2000),
 });
 type ValoresInstalacion = z.infer<typeof esquemaInstalacion>;
@@ -184,6 +190,7 @@ export function DialogoInstalacion({
       longitud: '',
       contactoNombre: '',
       contactoTelefono: '',
+      contactoCorreo: '',
       observaciones: '',
     },
   });
@@ -204,6 +211,7 @@ export function DialogoInstalacion({
         longitud: instalacion?.longitud ?? '',
         contactoNombre: instalacion?.contactoNombre ?? '',
         contactoTelefono: instalacion?.contactoTelefono ?? '',
+        contactoCorreo: instalacion?.contactoCorreo ?? '',
         observaciones: instalacion?.observaciones ?? '',
       });
     }
@@ -224,6 +232,7 @@ export function DialogoInstalacion({
       longitud: valores.longitud || null,
       contactoNombre: valores.contactoNombre || null,
       contactoTelefono: valores.contactoTelefono || null,
+      contactoCorreo: valores.contactoCorreo || null,
       observaciones: valores.observaciones || null,
     };
     try {
@@ -476,6 +485,25 @@ export function DialogoInstalacion({
                     <FormLabel>Teléfono del contacto</FormLabel>
                     <FormControl>
                       <Input autoComplete="off" disabled={enviando} {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="contactoCorreo"
+                render={({ field }) => (
+                  <FormItem className="sm:col-span-2">
+                    <FormLabel>Correo del contacto</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="email"
+                        inputMode="email"
+                        autoComplete="off"
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -795,6 +823,7 @@ function SheetDetalle({
                 />
                 <Dato etiqueta="Contacto" valor={instalacion.contactoNombre} />
                 <Dato etiqueta="Teléfono" valor={instalacion.contactoTelefono} />
+                <Dato etiqueta="Correo del contacto" valor={instalacion.contactoCorreo ?? null} />
               </div>
               {instalacion.observaciones ? (
                 <Dato etiqueta="Observaciones" valor={instalacion.observaciones} />
