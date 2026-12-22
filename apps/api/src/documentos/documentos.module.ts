@@ -14,6 +14,7 @@ import { ZodPipe } from '../comun/zod.pipe.js';
 import { fechaDia } from '../tarifario/utiles.js';
 import { DocumentosService } from './documentos.service.js';
 import { nombreArchivo } from './formato.js';
+import { nombreDocumento } from './prevalorizacion.js';
 import { PdfService } from './pdf.service.js';
 
 export const TIPO_PDF = 'application/pdf';
@@ -41,7 +42,7 @@ export class DocumentosController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     const { ficha, archivo } = await this.documentos.pdfPrevalorizacion(versionId, usuario);
-    const nombre = `prevalorizacion-${ficha.numeroCotizacion ?? `${ficha.cabecera.codigoActa}-v${ficha.numeroVersion}`}`;
+    const nombre = nombreDocumento(ficha);
     return descarga(archivo, TIPO_PDF, nombreArchivo(nombre, 'pdf'));
   }
 
@@ -53,7 +54,7 @@ export class DocumentosController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     const { ficha, archivo } = await this.documentos.excelPrevalorizacion(versionId, usuario);
-    const nombre = `prevalorizacion-${ficha.numeroCotizacion ?? `${ficha.cabecera.codigoActa}-v${ficha.numeroVersion}`}`;
+    const nombre = nombreDocumento(ficha);
     return descarga(archivo, TIPO_XLSX, nombreArchivo(nombre, 'xlsx'));
   }
 
