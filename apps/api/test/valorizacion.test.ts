@@ -189,6 +189,87 @@ describe('Valorización (prevalorización)', () => {
       .expect(409);
   });
 
+  it('REQ-077: historial de «B.5 Otros» por actividad, una vez por servicio y sin los anulados', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const soma = await crearUsuarioConToken(app, prisma, 'SOMA');
+    const actividad = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Actividad' },
+    });
+    const instalacion = await prisma.instalacion.create({
+      data: { numero: unico('INS'), razonSocial: 'Cliente', baseId: bases.CTL },
+    });
+    const servicioDe = async (actividadId = actividad.id) =>
+      (
+        await prisma.servicio.create({
+          data: {
+            instalacionId: instalacion.id,
+            baseId: bases.CTL,
+            actividadId,
+            codigoActa: unico('ACTA').toUpperCase(),
+            fechaAsignacion: new Date('2026-11-01T00:00:00.000Z'),
+            fechaLimite: new Date('2026-12-31T00:00:00.000Z'),
+          },
+        })
+      ).id;
+    const otros = async (servicioId: number, lineas: [string, number, string?][]) => {
+      const version = await request(app.getHttpServer())
+        .post(`/api/servicios/${servicioId}/valorizacion`)
+        .set(coordinacion.auth)
+        .send({})
+        .expect(201);
+      for (const [descripcion, costoUnitario, unidad] of lineas) {
+        await request(app.getHttpServer())
+          .post(`/api/valorizaciones/${version.body.id}/lineas`)
+          .set(coordinacion.auth)
+          .send({ seccion: 'OTRO', descripcion, unidad, cantidad: 1, moneda: 'PEN', costoUnitario })
+          .expect(201);
+      }
+    };
+
+    const primero = await servicioDe();
+    await otros(primero, [
+      ['Andamio ficticio', 100, 'DIA'],
+      ['Obra civil ficticia', 80],
+    ]);
+    const segundo = await servicioDe();
+    // Misma descripción con otras mayúsculas y tildes, dos veces en el mismo servicio.
+    await otros(segundo, [
+      ['ANDAMIO FICTÍCIO', 120, 'DIA'],
+      ['andamio ficticio', 130, 'DIA'],
+    ]);
+    const anulado = await servicioDe();
+    await otros(anulado, [['Obra civil ficticia', 90]]);
+    await prisma.servicio.update({ where: { id: anulado }, data: { anuladoEn: new Date() } });
+    const otraActividad = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Otra' },
+    });
+    await otros(await servicioDe(otraActividad.id), [['Grúa ajena ficticia', 500]]);
+
+    const nuevo = await servicioDe();
+    const historial = await request(app.getHttpServer())
+      .get(`/api/servicios/${nuevo}/historial-otros`)
+      .set(coordinacion.auth)
+      .expect(200);
+    const filas = historial.body as { descripcion: string; veces: number; unidad: string | null }[];
+    // Andamio: dos servicios (no tres líneas). Obra civil: uno (el anulado no cuenta).
+    expect(filas.map((f) => [f.descripcion.toLowerCase(), f.veces])).toEqual([
+      [expect.stringMatching(/^andamio fict[ií]cio$/), 2],
+      ['obra civil ficticia', 1],
+    ]);
+    expect(filas[0]).toMatchObject({ unidad: 'DIA', moneda: 'PEN' });
+    // El propio servicio no entra en su historial.
+    const delPrimero = await request(app.getHttpServer())
+      .get(`/api/servicios/${primero}/historial-otros`)
+      .set(coordinacion.auth)
+      .expect(200);
+    expect(delPrimero.body).toHaveLength(1);
+    // El SOMA no ve montos.
+    await request(app.getHttpServer())
+      .get(`/api/servicios/${nuevo}/historial-otros`)
+      .set(soma.auth)
+      .expect(403);
+  });
+
   it('respeta el permiso de base al abrir una versión', async () => {
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
     const servicioId = await crearServicio(bases.CTS);

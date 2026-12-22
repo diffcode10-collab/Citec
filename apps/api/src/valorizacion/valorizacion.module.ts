@@ -91,6 +91,15 @@ export class ValorizacionController {
     return this.valorizacion.recomendaciones(servicioId, usuario);
   }
 
+  /** REQ-077: adicionales de B.5 usados en servicios de la misma actividad. */
+  @Get('servicios/:servicioId/historial-otros')
+  historialOtros(
+    @Param('servicioId', ParseIntPipe) servicioId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.valorizacion.historialOtros(servicioId, usuario);
+  }
+
   @Get('servicios/:servicioId/diferencias')
   diferencias(
     @Param('servicioId', ParseIntPipe) servicioId: number,
