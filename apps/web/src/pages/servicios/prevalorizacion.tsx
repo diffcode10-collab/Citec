@@ -1731,6 +1731,14 @@ function EditorVersion({
     staleTime: 60_000,
   });
 
+  // REQ-076: partidas y materiales que aplican al tanque del servicio.
+  const recomendaciones = useQuery({
+    queryKey: ['servicio', servicio.id, 'recomendaciones-tanque'],
+    queryFn: () =>
+      api.get<RecomendacionesTanque>(`/servicios/${servicio.id}/recomendaciones-tanque`),
+    enabled: editable,
+    staleTime: 60_000,
+  });
   const { usuario } = useAuth();
   const puedeCrear = puedeAdministrar(usuario?.rol);
 
@@ -1837,6 +1845,7 @@ function EditorVersion({
           partidas={partidas.data ?? []}
           materiales={materiales.data ?? []}
           perfiles={perfiles.data ?? []}
+          recomendaciones={recomendaciones.data}
           puedeCrear={puedeCrear}
           onCerrar={() => setAlta(null)}
         />

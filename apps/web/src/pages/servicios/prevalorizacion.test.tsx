@@ -547,6 +547,47 @@ describe('Ficha de prevalorización', () => {
     expect(cuerpos[0]).toMatchObject({ seccion: 'MANO_OBRA', cantidad: '1', unidad: 'H-H' });
   });
 
+  it('REQ-076: lo que aplica al tanque va primero como «Recomendado» y lo demás sigue disponible', async () => {
+    const material = (id: number, codigo: string) => ({
+      id,
+      codigo,
+      descripcion: `Material ficticio ${codigo}`,
+      unidad: 'UND',
+      precioVigente: { costo: '10.0000', moneda: 'USD' },
+    });
+    abrir({
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+      'GET /materiales': { status: 200, cuerpo: [material(1, 'AAA'), material(2, 'BBB')] },
+      'GET /servicios/10/recomendaciones-tanque': {
+        status: 200,
+        cuerpo: {
+          tanque: { serie: 'T0000001', capacidadGal: '1000.00' },
+          partidaIds: [],
+          materialIds: [2],
+        },
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const seccion = (await screen.findByRole('heading', { name: 'A. Suministros' })).closest(
+      'section',
+    )!;
+    await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
+    const dialogo = within(await screen.findByRole('dialog'));
+
+    const opciones = await dialogo.findAllByRole('checkbox');
+    // El recomendado (BBB) pasa adelante del que venía primero.
+    expect(opciones[0]).toHaveAccessibleName(/BBB.*Recomendado/);
+    expect(opciones[1]).toHaveAccessibleName(/AAA/);
+    expect(opciones[1]).not.toHaveAccessibleName(/Recomendado/);
+    expect(dialogo.getByText(/aplica al tanque T0000001 \(1000 gal\)/)).toBeInTheDocument();
+    // No bloquea: el no recomendado se puede marcar.
+    await usuario.click(opciones[1]!);
+    expect(opciones[1]).toBeChecked();
+    // Un analista no administra maestros: no se le ofrece crear materiales.
+    expect(dialogo.queryByRole('button', { name: /Agregar nuevo material/ })).toBeNull();
+  });
+
   it('REQ-075: crea un material desde la lista, lo guarda en el maestro y queda marcado', async () => {
     const materiales: Record<string, unknown>[] = [];
     let creado: Record<string, unknown> | undefined;

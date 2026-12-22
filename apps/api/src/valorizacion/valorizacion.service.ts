@@ -1250,6 +1250,35 @@ export class ValorizacionService {
   }
 
   /**
+   * REQ-076: lo que aplica al tanque del servicio, para recomendarlo primero en «Agregar línea»:
+   * las partidas de la ayuda memoria y los materiales del kit de su actividad y capacidad. Sin
+   * tanque no se recomienda nada (la lista se muestra completa). No registra nada.
+   */
+  async recomendaciones(servicioId: number, usuario: UsuarioSesion) {
+    await this.servicioConPermiso(this.prisma, servicioId, usuario);
+    const servicio = await this.prisma.servicio.findUniqueOrThrow({
+      where: { id: servicioId },
+      select: {
+        id: true,
+        actividadId: true,
+        instalacionId: true,
+        tanqueId: true,
+        tanque: { select: { serie: true, capacidadGal: true } },
+      },
+    });
+    if (servicio.tanqueId === null || !servicio.tanque) {
+      return { tanque: null, partidaIds: [], materialIds: [] };
+    }
+    const { partidas } = await this.proponerPartidas(this.prisma, servicio);
+    const kit = (await this.kit.proponerParaServicios(this.prisma, [servicio])).get(servicio.id);
+    return {
+      tanque: servicio.tanque,
+      partidaIds: partidas.map((p) => p.partidaId),
+      materialIds: (kit ?? []).map((m) => m.materialId),
+    };
+  }
+
+  /**
    * Genera y registra la sugerencia de partidas de la versión con `proponerPartidas` (tanque del
    * servicio o, si no lo indica, los de la instalación). Se omiten las partidas que ya están como
    * línea de la versión. Si la versión ya tiene sugerencias sin resolver, las devuelve sin

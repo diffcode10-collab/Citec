@@ -82,6 +82,15 @@ export class ValorizacionController {
     return this.valorizacion.comparar(servicioId, consulta, usuario);
   }
 
+  /** REQ-076: partidas y materiales que aplican al tanque del servicio. */
+  @Get('servicios/:servicioId/recomendaciones-tanque')
+  recomendaciones(
+    @Param('servicioId', ParseIntPipe) servicioId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.valorizacion.recomendaciones(servicioId, usuario);
+  }
+
   @Get('servicios/:servicioId/diferencias')
   diferencias(
     @Param('servicioId', ParseIntPipe) servicioId: number,
