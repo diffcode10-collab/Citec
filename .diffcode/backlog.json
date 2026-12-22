@@ -1321,6 +1321,42 @@
         "Al programar se elige el vehículo de la cuadrilla; el odómetro se pide recién al culminar",
         "El Gantt muestra la cuadrilla armada en la columna Cuadrilla, con sus integrantes y su capacidad, que es la cantidad de personas asignadas"
       ]
+    },
+    {
+      "codigo": "REQ-088",
+      "nombre": "Curva S del avance en el panel de inicio",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. La gráfica de avance semanal del panel de inicio pasa a ser una curva S: programado acumulado frente a ejecutado acumulado, por día del mes y por mes del año.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Panel de inicio",
+      "criterios_aceptacion": [
+        "La gráfica muestra dos curvas acumuladas, programado y ejecutado, en cantidad de servicios",
+        "«Por día» acumula por cada día del mes elegido en el panel y cierra en los totales del mes",
+        "«Por mes» acumula de enero a diciembre del año del mes elegido",
+        "Los días y meses que aún no llegan no tienen ejecutado",
+        "Al pasar por la gráfica se ve el programado, el ejecutado y lo que falta por ejecutar de ese día o mes",
+        "Los mismos datos están en una tabla para el lector de pantalla",
+        "Respeta los filtros del panel (base y lote) y las bases del usuario"
+      ]
+    },
+    {
+      "codigo": "REQ-089",
+      "nombre": "Gantt de seguimiento: ficha, información, todos los estados y vencidos",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. El Gantt de Programación sirve para hacer seguimiento: abre la ficha del servicio, muestra su información ordenada, todas las bases a la vez, los servicios de todos los estados, el rango completo de cada servicio y los días que lleva vencido.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Al pulsar un servicio del Gantt se abre su ficha",
+        "El ícono de la esquina superior derecha del servicio abre su información ordenada, con el vehículo y sin la cuadrilla ni el personal; ya no hay etiqueta al pasar el cursor",
+        "El filtro de base ofrece «Todas las bases», con las cuadrillas agrupadas por base",
+        "Un filtro rápido por estado muestra por defecto los programados y permite ver ejecutados, pendientes, reprogramados, observados y cancelados, con la cantidad de cada uno",
+        "Un pendiente sin programar se ve en su fecha límite, en la fila «Sin programar»",
+        "Cada servicio muestra su rango del inicio al fin tentativos, además de sus días de trabajo",
+        "Un servicio abierto con el plazo pasado se pinta con un rayado rojo desde el día siguiente a su plazo hasta hoy, hasta que se ejecute, se cancele o se reprograme",
+        "Se puede filtrar por el número o el nombre de la instalación",
+        "Al volver de la ficha, el Gantt conserva la base, la semana y los filtros"
+      ]
     }
   ]
 }

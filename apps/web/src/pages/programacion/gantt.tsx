@@ -5,24 +5,30 @@ import {
   CalendarDaysIcon,
   CircleAlertIcon,
   FileDownIcon,
+  InfoIcon,
   LoaderCircleIcon,
+  SearchIcon,
   ShieldCheckIcon,
   UsersIcon,
 } from 'lucide-react';
 import {
+  claveCuadrillaArmada,
   compararPrioridad,
   ETIQUETA_HOMOLOGACION_LISTA,
   etiquetaPrioridad,
   homologacionLista,
   NOMBRE_ESTADO_HOMOLOGACION,
   textoNumeroDia,
+  type EstadoServicio,
+  type TramoSeguimiento,
 } from '@citec/shared';
 import { Link } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { ICONO_PRIORIDAD } from '@/components/prioridad-badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
@@ -47,16 +53,17 @@ import {
   useBases,
   useCapacidadSemanal,
   useCuadrillasDetalle,
+  useSeguimiento,
   type Base,
   type CapacidadCuadrilla,
   type CapacidadSemanal,
   type CargaDiaCuadrilla,
   type CuadrillaDetalle,
   type PersonaCuadrilla,
+  type ServicioSeguimiento,
 } from '@/lib/datos';
 import type { PersonalDia } from '@/lib/personal-dia';
 import { textoHorarioDia } from '@/lib/dias';
-import { textoPersonal } from '@/lib/personal-dia';
 import { formatearFecha, formatearFechaHora, formatearPorcentaje, hoyISO } from '@/lib/formato';
 import type { Rol } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
@@ -144,17 +151,40 @@ interface FilaCuadrilla {
   detalle: CuadrillaDetalle | null;
   /** REQ-087: personal de una cuadrilla armada (no está en el maestro). */
   armada?: PersonalDia[];
+  /** Base de la fila (para agruparlas con «Todas las bases»). */
+  baseId: number | null;
+  /** REQ-089: fila de los servicios sin cuadrilla (pendientes en su fecha límite). */
+  sinProgramar?: boolean;
 }
 
 function nombreCompleto(persona: PersonaCuadrilla): string {
   return `${persona.apellidos}, ${persona.nombres}`;
 }
 
+// ───────────── Servicio en la grilla: barra del día, resumen e información (REQ-089) ─────────────
+
+/** Lo que comparten un día de la agenda y un servicio del seguimiento. */
+type ServicioDeGantt = Pick<
+  ServicioSeguimiento,
+  | 'id'
+  | 'codigoActa'
+  | 'estado'
+  | 'fechaLimite'
+  | 'prioridad'
+  | 'coordinadoConCliente'
+  | 'requiereHomologacion'
+  | 'estadoHomologacion'
+  | 'instalacion'
+  | 'actividad'
+>;
+
 /**
- * Un servicio vence si su fecha límite ya pasó y todavía no está ejecutado ni cancelado. Sin
- * fecha límite (REQ-054) nunca se marca vencido.
+ * Vencido (REQ-089): abierto y con el plazo pasado, sea el fin de su rango o su fecha límite (el
+ * tramo lo calcula el servidor). Sin tramo, la regla anterior: fecha límite pasada sin ejecutar;
+ * sin fecha límite (REQ-054) no vence.
  */
-function esVencido(servicio: ServicioAgendaReal): boolean {
+function esVencido(servicio: ServicioAgendaReal, seguimiento: ServicioSeguimiento | null): boolean {
+  if (seguimiento) return seguimiento.tramo.vencidoDesde !== null;
   if (estadoDeBarra(servicio) === 'EJECUTADO' || servicio.estado === 'CANCELADO') return false;
   if (!servicio.fechaLimite) return false;
   return servicio.fechaLimite.slice(0, 10) < hoyISO();
@@ -177,93 +207,237 @@ function textoDia(servicio: ServicioAgendaReal): string | null {
   return dia && dia.total > 1 ? `Día ${textoNumeroDia(dia.numero, dia.total)}` : null;
 }
 
-// ───────────── Ubicación de cada servicio en la grilla (columnas y carriles) ─────────────
+/** «3 d» de vencido. */
+const textoVencido = (dias: number) => `${dias} d`;
 
-/** Tramo real dentro del rango visible (índices de columna) o fuera de él. */
-type TramoReal =
-  | { tipo: 'visible'; desde: number; hasta: number; cortaIzq: boolean; cortaDer: boolean }
-  | { tipo: 'fuera'; lado: 'antes' | 'despues' };
-
-interface ItemGantt {
-  servicio: ServicioAgendaReal;
-  ejecucion: EjecucionServicio;
-  /** Columna del día programado. */
-  columna: number;
-  real: TramoReal | null;
-  /** Columnas que ocupa el ítem completo (programado + real). */
-  inicio: number;
-  fin: number;
-  carril: number;
+function textoVehiculo(vehiculo: ServicioSeguimiento['vehiculo'] | undefined): string {
+  return vehiculo
+    ? `${vehiculo.placa} · ${vehiculo.marca} ${vehiculo.modelo}`
+    : 'Sin vehículo asignado';
 }
 
-function tramoReal(ejecucion: EjecucionServicio, dias: string[]): TramoReal | null {
-  if (!ejecucion.inicioDia) return null;
-  const primero = dias[0] ?? '';
-  const ultimo = dias[dias.length - 1] ?? '';
-  const finDia = ejecucion.finDia ?? ejecucion.inicioDia;
-  if (finDia < primero) return { tipo: 'fuera', lado: 'antes' };
-  if (ejecucion.inicioDia > ultimo) return { tipo: 'fuera', lado: 'despues' };
-  const cortaIzq = ejecucion.inicioDia < primero;
-  const cortaDer = finDia > ultimo;
-  return {
-    tipo: 'visible',
-    desde: cortaIzq ? 0 : dias.indexOf(ejecucion.inicioDia),
-    hasta: cortaDer ? dias.length - 1 : dias.indexOf(finDia),
-    cortaIzq,
-    cortaDer,
-  };
+/** «Requiere homologación (…)» o «Homologación lista»; `null` si no la requiere. */
+function textoHomologacion(servicio: ServicioDeGantt): string | null {
+  if (!servicio.requiereHomologacion) return null;
+  return homologacionLista(servicio)
+    ? ETIQUETA_HOMOLOGACION_LISTA
+    : `Requiere homologación (${NOMBRE_ESTADO_HOMOLOGACION[servicio.estadoHomologacion ?? 'ELABORADO']})`;
+}
+
+/** Avisos del tramo: desde cuándo está vencido y contra qué plazo. */
+function avisoVencido(tramo: TramoSeguimiento): string | null {
+  if (tramo.vencidoDesde === null) return null;
+  const plazo =
+    tramo.motivoPlazo === 'FECHA_LIMITE'
+      ? `su fecha límite fue el ${formatearFecha(tramo.plazo)}`
+      : `debía culminar el ${formatearFecha(tramo.plazo)}`;
+  const dias = tramo.diasVencido === 1 ? '1 día' : `${tramo.diasVencido} días`;
+  return `Vencido hace ${dias}: ${plazo}`;
+}
+
+/** Filas del panel de información: rango, días de trabajo, fecha límite y vehículo. */
+function filasDelSeguimiento(
+  servicio: ServicioDeGantt,
+  seguimiento: ServicioSeguimiento | null,
+  vehiculo: ServicioSeguimiento['vehiculo'] | undefined,
+): [string, ReactNode][] {
+  const tramo = seguimiento?.tramo;
+  return [
+    ...(tramo?.conPlan
+      ? ([
+          [
+            'Rango',
+            tramo.desde === tramo.hasta
+              ? formatearFecha(tramo.desde)
+              : `Del ${formatearFecha(tramo.desde)} al ${formatearFecha(tramo.hasta)}`,
+          ],
+        ] as [string, ReactNode][])
+      : []),
+    ...(seguimiento && seguimiento.diasProgramados.length > 0
+      ? ([
+          [
+            'Días de trabajo',
+            seguimiento.diasProgramados.map((d) => formatearFecha(d).slice(0, 5)).join(', '),
+          ],
+        ] as [string, ReactNode][])
+      : []),
+    [
+      'Fecha límite',
+      servicio.fechaLimite ? formatearFecha(servicio.fechaLimite) : 'Sin fecha límite',
+    ],
+    ['Vehículo', textoVehiculo(vehiculo ?? seguimiento?.vehiculo)],
+  ];
+}
+
+/** Panel ordenado con los datos del servicio; se abre con el ícono de la barra. */
+function InfoServicio({
+  servicio,
+  filas,
+  avisos,
+}: {
+  servicio: ServicioDeGantt;
+  filas: [string, ReactNode][];
+  avisos: string[];
+}) {
+  const prioridad = etiquetaPrioridad(servicio.prioridad);
+  const todas: [string, ReactNode][] = [
+    [
+      'Instalación',
+      <>
+        <span className="cifras font-medium">{servicio.instalacion.numero}</span>
+        <span className="block">{servicio.instalacion.razonSocial}</span>
+      </>,
+    ],
+    ['Actividad', servicio.actividad.nombre],
+    ...filas,
+    ...(prioridad ? ([['Prioridad', prioridad]] as [string, ReactNode][]) : []),
+  ];
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="cifras font-semibold break-all">{servicio.codigoActa}</p>
+        <EstadoBadge estado={servicio.estado} />
+      </div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+        {todas.map(([etiqueta, valor]) => (
+          <div key={etiqueta} className="col-span-2 grid grid-cols-subgrid">
+            <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
+            <dd className="min-w-0">{valor}</dd>
+          </div>
+        ))}
+      </dl>
+      {avisos.length > 0 ? (
+        <div>
+          <p className="text-xs text-muted-foreground">Avisos</p>
+          <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-4">
+            {avisos.map((aviso) => (
+              <li key={aviso}>{aviso}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <Link
+        to="/servicios/$servicioId"
+        params={{ servicioId: String(servicio.id) }}
+        className="inline-flex items-center gap-1 self-start font-medium text-primary underline-offset-2 hover:underline"
+      >
+        Abrir el servicio
+        <ChevronRightIcon aria-hidden="true" className="size-4" />
+      </Link>
+    </div>
+  );
 }
 
 /**
- * Coloca los servicios de una cuadrilla en carriles: cada ítem ocupa de su primera a su
- * última columna, y dos ítems comparten carril solo si no se pisan. Sin la capa real,
- * queda un carril por servicio del mismo día (igual que una pila por celda).
+ * Barra de un servicio: toda ella es el enlace a su ficha (para hacerle seguimiento) y, en la
+ * esquina superior derecha, el ícono abre el panel con su información.
  */
-function ubicarEnCarriles(
-  servicios: ServicioAgendaReal[],
-  dias: string[],
-  mostrarReal: boolean,
-  ahora: number,
-): { items: ItemGantt[]; carriles: number } {
-  const items: ItemGantt[] = [];
-  for (const servicio of servicios) {
-    const columna = dias.indexOf(servicio.fechaProgramada.slice(0, 10));
-    if (columna < 0) continue;
-    const ejecucion = evaluarEjecucion(servicio, ahora);
-    const real = mostrarReal ? tramoReal(ejecucion, dias) : null;
-    const inicio = real?.tipo === 'visible' ? Math.min(columna, real.desde) : columna;
-    const fin = real?.tipo === 'visible' ? Math.max(columna, real.hasta) : columna;
-    items.push({ servicio, ejecucion, columna, real, inicio, fin, carril: 0 });
-  }
-  items.sort(
-    (a, b) =>
-      a.inicio - b.inicio ||
-      (a.servicio.horaProgramada ?? '99:99').localeCompare(b.servicio.horaProgramada ?? '99:99') ||
-      compararPrioridad(a.servicio.prioridad, b.servicio.prioridad) ||
-      a.fin - b.fin ||
-      claveDeBarra(a.servicio) - claveDeBarra(b.servicio),
+function TarjetaServicio({
+  servicio,
+  estado,
+  vencido,
+  retraso,
+  detalle,
+  info,
+  children,
+}: {
+  servicio: ServicioDeGantt;
+  /** Estado con que se pinta (el del día puede ser distinto del servicio). */
+  estado: EstadoServicio;
+  vencido: boolean;
+  retraso: boolean;
+  /** Descripción completa para el lector de pantalla. */
+  detalle: string;
+  info: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      data-servicio={servicio.id}
+      className={cn(
+        'relative z-[1] rounded-sm text-xs leading-tight',
+        PRESENTACION_ESTADO[estado].clases,
+        vencido && 'ring-2 ring-alerta-vencido ring-offset-1',
+        retraso && 'outline-2 outline-offset-2 outline-advertencia outline-dashed',
+      )}
+    >
+      <Link
+        to="/servicios/$servicioId"
+        params={{ servicioId: String(servicio.id) }}
+        className="flex flex-col gap-0.5 rounded-sm py-1 pr-6 pl-1.5 outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+      >
+        {children}
+        <span className="sr-only">{detalle}. Abrir el servicio.</span>
+      </Link>
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Información del servicio ${servicio.codigoActa}`}
+            className="absolute top-0 right-0 inline-flex size-6 items-center justify-center rounded-sm outline-none hover:bg-black/15 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <InfoIcon aria-hidden="true" className="size-3.5" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)]">
+          {info}
+        </PopoverContent>
+      </Popover>
+    </div>
   );
-  const finDeCarril: number[] = [];
-  for (const item of items) {
-    let carril = finDeCarril.findIndex((fin) => fin < item.inicio);
-    if (carril < 0) carril = finDeCarril.length;
-    finDeCarril[carril] = item.fin;
-    item.carril = carril;
-  }
-  return { items, carriles: Math.max(finDeCarril.length, 1) };
 }
 
-// ───────────── Barra programada (un servicio) ─────────────
+/** Distintivos comunes: vencido, prioridad y homologación. */
+function DistintivosDeServicio({
+  servicio,
+  diasVencido,
+}: {
+  servicio: ServicioDeGantt;
+  /** `null` si no está vencido; 0 si no se sabe cuántos días. */
+  diasVencido: number | null;
+}) {
+  const lista = homologacionLista(servicio);
+  return (
+    <>
+      {diasVencido !== null ? (
+        <Distintivo icono={CircleAlertIcon} className="cifras bg-alerta-vencido text-white">
+          Vencido{diasVencido > 0 ? ` · ${textoVencido(diasVencido)}` : ''}
+        </Distintivo>
+      ) : null}
+      {servicio.prioridad ? (
+        <Distintivo
+          icono={ICONO_PRIORIDAD[servicio.prioridad]}
+          className="bg-background text-foreground"
+        >
+          {etiquetaPrioridad(servicio.prioridad)}
+        </Distintivo>
+      ) : null}
+      {servicio.requiereHomologacion ? (
+        <Distintivo
+          icono={ShieldCheckIcon}
+          className={lista ? 'bg-exito-fondo text-exito' : 'bg-background text-foreground'}
+        >
+          {lista ? 'Homolog. lista' : 'Homolog.'}
+        </Distintivo>
+      ) : null}
+    </>
+  );
+}
+
+// ───────────── Barra programada (un día de un servicio) ─────────────
 
 function BarraServicio({
   servicio,
   ejecucion,
+  seguimiento,
 }: {
   servicio: ServicioAgendaReal;
   ejecucion: EjecucionServicio;
+  seguimiento: ServicioSeguimiento | null;
 }) {
-  const { icono: Icono, clases, etiqueta } = PRESENTACION_ESTADO[estadoDeBarra(servicio)];
-  const vencido = esVencido(servicio);
+  const estado = estadoDeBarra(servicio);
+  const { icono: Icono, etiqueta } = PRESENTACION_ESTADO[estado];
+  const vencido = esVencido(servicio, seguimiento);
   const dia = textoDia(servicio);
   // REQ-080: con varios turnos, «08:00–12:00 y 14:00–18:00».
   const horario = textoHorarioDia({
@@ -274,16 +448,14 @@ function BarraServicio({
   const retraso = ejecucion.retrasado ? textoRetraso(ejecucion.horasRetraso) : null;
   const duracion = servicio.duracionHoras ? `${Number(servicio.duracionHoras)} h` : null;
   const prioridad = etiquetaPrioridad(servicio.prioridad);
-  // REQ-059: el personal asignado ese día (no la plantilla de la cuadrilla).
-  const personal = textoPersonal(servicio.personal);
-  // REQ-056: concluida, el servicio lleva la etiqueta «Homologación lista».
-  const lista = homologacionLista(servicio);
-  const homologacion = !servicio.requiereHomologacion
-    ? null
-    : lista
-      ? ETIQUETA_HOMOLOGACION_LISTA
-      : `Requiere homologación (${NOMBRE_ESTADO_HOMOLOGACION[servicio.estadoHomologacion ?? 'ELABORADO']})`;
-  // Detalle completo en el `title` (al pasar el mouse) y en el texto para lectores de pantalla.
+  const homologacion = textoHomologacion(servicio);
+  const avisos = [
+    seguimiento ? avisoVencido(seguimiento.tramo) : vencido ? 'Vencido' : null,
+    retraso ? `Retraso de ${retraso}` : null,
+    homologacion,
+    servicio.coordinadoConCliente ? 'Coordinado con el cliente' : null,
+  ].filter((aviso): aviso is string => aviso !== null);
+  // Descripción completa para lectores de pantalla (a la vista está en el panel de información).
   const detalle = [
     `Acta ${servicio.codigoActa}`,
     dia,
@@ -293,33 +465,46 @@ function BarraServicio({
     prioridad ? `Prioridad ${prioridad.toLowerCase()}` : null,
     `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
     servicio.actividad.nombre,
-    personal ? `Personal: ${personal}` : null,
-    servicio.coordinadoConCliente ? 'Coordinado con el cliente' : null,
-    homologacion,
-    vencido ? 'Vencido' : null,
-    retraso ? `Retraso de ${retraso}` : null,
+    ...avisos,
   ]
     .filter(Boolean)
     .join(' · ');
   const distintivos =
     dia || vencido || retraso || servicio.prioridad || servicio.requiereHomologacion;
+  const tieneReal = servicio.inicioReal !== null || servicio.culminadoEn !== null;
   // Etiqueta en líneas cortas para que se lea completa aun en la vista semanal (REQ-049):
-  // la hora (y la duración), el N.° y el nombre de la instalación y, debajo, los distintivos con texto
-  // (vencido, retraso, prioridad y homologación), no solo con un ícono. El detalle completo va en el `title`.
+  // la hora (y la duración), el N.° y el nombre de la instalación y, debajo, los distintivos con
+  // texto (vencido, retraso, prioridad y homologación), no solo con un ícono.
   return (
-    <div
-      className={cn(
-        'flex flex-col gap-0.5 rounded-sm px-1.5 py-1 text-xs leading-tight',
-        clases,
-        vencido && 'ring-2 ring-alerta-vencido ring-offset-1',
-        retraso && 'outline-2 outline-offset-2 outline-advertencia outline-dashed',
-      )}
-      title={detalle}
+    <TarjetaServicio
+      servicio={servicio}
+      estado={estado}
+      vencido={vencido}
+      retraso={retraso !== null}
+      detalle={detalle}
+      info={
+        <InfoServicio
+          servicio={servicio}
+          filas={[
+            ['Día', [dia, horario, duracion].filter(Boolean).join(' · ') || 'Sin horario'],
+            ...filasDelSeguimiento(servicio, seguimiento, servicio.vehiculo),
+            ...(tieneReal
+              ? ([
+                  [
+                    'Ejecución real',
+                    descripcionReal(servicio, ejecucion).replace(/^Ejecución real: /, ''),
+                  ],
+                ] as [string, ReactNode][])
+              : []),
+          ]}
+          avisos={avisos}
+        />
+      }
     >
-      <span aria-hidden="true" className="flex min-w-0 items-center gap-1">
+      <span aria-hidden="true" className="flex min-w-0 flex-wrap items-center gap-x-1">
         <Icono className="size-3.5 shrink-0" />
-        <span className="cifras shrink-0 text-[0.8125rem] font-semibold">{horario}</span>
-        {duracion ? <span className="cifras truncate">· {duracion}</span> : null}
+        <span className="cifras min-w-0 text-[0.8125rem] font-semibold">{horario}</span>
+        {duracion ? <span className="cifras shrink-0">· {duracion}</span> : null}
       </span>
       <span aria-hidden="true" className="cifras block truncate font-semibold">
         {servicio.instalacion.numero}
@@ -334,11 +519,6 @@ function BarraServicio({
               {dia}
             </Distintivo>
           ) : null}
-          {vencido ? (
-            <Distintivo icono={CircleAlertIcon} className="bg-alerta-vencido text-white">
-              Vencido
-            </Distintivo>
-          ) : null}
           {retraso ? (
             <Distintivo
               icono={AlarmClockIcon}
@@ -347,27 +527,263 @@ function BarraServicio({
               +{retraso}
             </Distintivo>
           ) : null}
-          {servicio.prioridad ? (
-            <Distintivo
-              icono={ICONO_PRIORIDAD[servicio.prioridad]}
-              className="bg-background text-foreground"
-            >
-              {prioridad}
-            </Distintivo>
-          ) : null}
-          {servicio.requiereHomologacion ? (
-            <Distintivo
-              icono={ShieldCheckIcon}
-              className={lista ? 'bg-exito-fondo text-exito' : 'bg-background text-foreground'}
-            >
-              {lista ? 'Homolog. lista' : 'Homolog.'}
-            </Distintivo>
-          ) : null}
+          <DistintivosDeServicio
+            servicio={servicio}
+            diasVencido={vencido ? (seguimiento?.tramo.diasVencido ?? 0) : null}
+          />
         </span>
       ) : null}
-      <span className="sr-only">{detalle}.</span>
-    </div>
+    </TarjetaServicio>
   );
+}
+
+// ───────────── Resumen del servicio (sin día de trabajo a la vista) ─────────────
+
+/**
+ * Un servicio que se ve en el rango sin un día de trabajo en él: un pendiente en su fecha límite,
+ * el resto de su rango o los días que lleva vencido.
+ */
+function BarraResumen({ seguimiento }: { seguimiento: ServicioSeguimiento }) {
+  const { tramo } = seguimiento;
+  const { icono: Icono, etiqueta } = PRESENTACION_ESTADO[seguimiento.estado];
+  const fechas = !tramo.conPlan
+    ? `Límite ${formatearFecha(tramo.desde).slice(0, 5)}`
+    : tramo.desde === tramo.hasta
+      ? formatearFecha(tramo.desde).slice(0, 5)
+      : `${formatearFecha(tramo.desde).slice(0, 5)} al ${formatearFecha(tramo.hasta).slice(0, 5)}`;
+  const homologacion = textoHomologacion(seguimiento);
+  const avisos = [
+    avisoVencido(tramo),
+    !tramo.conPlan ? 'Sin programar' : null,
+    homologacion,
+    seguimiento.coordinadoConCliente ? 'Coordinado con el cliente' : null,
+  ].filter((aviso): aviso is string => aviso !== null);
+  const detalle = [
+    `Acta ${seguimiento.codigoActa}`,
+    etiqueta,
+    tramo.conPlan
+      ? `Rango del ${formatearFecha(tramo.desde)} al ${formatearFecha(tramo.hasta)}`
+      : null,
+    `Inst. ${seguimiento.instalacion.numero} · ${seguimiento.instalacion.razonSocial}`,
+    seguimiento.actividad.nombre,
+    ...avisos,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const vencido = tramo.vencidoDesde !== null;
+  return (
+    <TarjetaServicio
+      servicio={seguimiento}
+      estado={seguimiento.estado}
+      vencido={vencido}
+      retraso={false}
+      detalle={detalle}
+      info={
+        <InfoServicio
+          servicio={seguimiento}
+          filas={filasDelSeguimiento(seguimiento, seguimiento, undefined)}
+          avisos={avisos}
+        />
+      }
+    >
+      <span aria-hidden="true" className="flex min-w-0 items-center gap-1">
+        <Icono className="size-3.5 shrink-0" />
+        <span className="truncate text-[0.8125rem] font-semibold">{etiqueta}</span>
+      </span>
+      <span aria-hidden="true" className="cifras block truncate">
+        {fechas}
+      </span>
+      <span aria-hidden="true" className="cifras block truncate font-semibold">
+        {seguimiento.instalacion.numero}
+      </span>
+      <span aria-hidden="true" className="block truncate">
+        {seguimiento.instalacion.razonSocial}
+      </span>
+      {vencido || seguimiento.prioridad || seguimiento.requiereHomologacion ? (
+        <span aria-hidden="true" className="mt-0.5 flex flex-wrap gap-1">
+          <DistintivosDeServicio
+            servicio={seguimiento}
+            diasVencido={vencido ? tramo.diasVencido : null}
+          />
+        </span>
+      ) : null}
+    </TarjetaServicio>
+  );
+}
+
+// ───────────── Ubicación de cada servicio en la grilla (columnas y carriles) ─────────────
+
+/** Tramo real dentro del rango visible (índices de columna) o fuera de él. */
+type TramoReal =
+  | { tipo: 'visible'; desde: number; hasta: number; cortaIzq: boolean; cortaDer: boolean }
+  | { tipo: 'fuera'; lado: 'antes' | 'despues' };
+
+/** Un día de trabajo del servicio dentro del rango visible. */
+interface BarraDia {
+  servicio: ServicioAgendaReal;
+  ejecucion: EjecucionServicio;
+  /** Columna del día programado. */
+  columna: number;
+  real: TramoReal | null;
+  /** Fila (desde 0) de su barra real dentro del ítem: dos que se pisan van en filas distintas. */
+  filaReal: number;
+}
+
+/** Franja de columnas visibles; `corta` dice si sigue fuera del rango visible. */
+interface Franja {
+  desde: number;
+  hasta: number;
+  cortaIzq: boolean;
+  cortaDer: boolean;
+}
+
+/** Un servicio en la fila de una cuadrilla, con todo lo suyo que se ve en el rango. */
+interface ItemGantt {
+  clave: number;
+  seguimiento: ServicioSeguimiento | null;
+  barras: BarraDia[];
+  /** Columna del resumen, cuando no hay un día de trabajo a la vista. */
+  resumen: number | null;
+  /** Rango del servicio (del inicio al fin tentativos). */
+  banda: Franja | null;
+  /** Días que lleva vencido, hasta hoy. */
+  vencido: Franja | null;
+  /** Columnas que ocupa el ítem completo. */
+  inicio: number;
+  fin: number;
+  carril: number;
+}
+
+/** Lo que una fila sabe de un servicio: sus días en esa fila y su seguimiento. */
+interface EntradaFila {
+  servicioId: number;
+  barras: ServicioAgendaReal[];
+  seguimiento: ServicioSeguimiento | null;
+}
+
+function franja(desde: string, hasta: string, dias: string[]): Franja | null {
+  const primero = dias[0] ?? '';
+  const ultimo = dias[dias.length - 1] ?? '';
+  if (desde > hasta || hasta < primero || desde > ultimo) return null;
+  const cortaIzq = desde < primero;
+  const cortaDer = hasta > ultimo;
+  return {
+    desde: cortaIzq ? 0 : dias.indexOf(desde),
+    hasta: cortaDer ? dias.length - 1 : dias.indexOf(hasta),
+    cortaIzq,
+    cortaDer,
+  };
+}
+
+function tramoReal(ejecucion: EjecucionServicio, dias: string[]): TramoReal | null {
+  if (!ejecucion.inicioDia) return null;
+  const primero = dias[0] ?? '';
+  const visible = franja(ejecucion.inicioDia, ejecucion.finDia ?? ejecucion.inicioDia, dias);
+  if (visible) return { tipo: 'visible', ...visible };
+  return {
+    tipo: 'fuera',
+    lado: (ejecucion.finDia ?? ejecucion.inicioDia) < primero ? 'antes' : 'despues',
+  };
+}
+
+/**
+ * Coloca los servicios de una fila en carriles: cada ítem ocupa de su primera a su última
+ * columna (rango, días de trabajo, ejecución real y días vencido), y dos ítems comparten carril
+ * solo si no se pisan.
+ */
+function ubicarEnCarriles(
+  entradas: EntradaFila[],
+  dias: string[],
+  mostrarReal: boolean,
+  ahora: number,
+  hoy: string,
+): { items: ItemGantt[]; carriles: number } {
+  const items: ItemGantt[] = [];
+  for (const entrada of entradas) {
+    const barras: BarraDia[] = [];
+    for (const servicio of entrada.barras) {
+      const columna = dias.indexOf(servicio.fechaProgramada.slice(0, 10));
+      if (columna < 0) continue;
+      const ejecucion = evaluarEjecucion(servicio, ahora);
+      barras.push({
+        servicio,
+        ejecucion,
+        columna,
+        real: mostrarReal ? tramoReal(ejecucion, dias) : null,
+        filaReal: 0,
+      });
+    }
+    barras.sort(
+      (a, b) => a.columna - b.columna || claveDeBarra(a.servicio) - claveDeBarra(b.servicio),
+    );
+    // Barras reales que se pisan (un día que terminó después de empezar el siguiente): una fila cada una.
+    const finDeFilaReal: number[] = [];
+    for (const barra of barras) {
+      if (barra.real?.tipo !== 'visible') continue;
+      const desde = barra.real.desde;
+      let fila = finDeFilaReal.findIndex((fin) => fin < desde);
+      if (fila < 0) fila = finDeFilaReal.length;
+      finDeFilaReal[fila] = barra.real.hasta;
+      barra.filaReal = fila;
+    }
+    const tramo = entrada.seguimiento?.tramo ?? null;
+    let banda = tramo?.conPlan ? franja(tramo.desde, tramo.hasta, dias) : null;
+    // Un rango que cabe entero bajo sus días de trabajo no añade nada: no se dibuja.
+    if (banda && !banda.cortaIzq && !banda.cortaDer) {
+      const cubierto = new Set(barras.map((b) => b.columna));
+      let todas = true;
+      for (let columna = banda.desde; columna <= banda.hasta; columna += 1) {
+        if (!cubierto.has(columna)) todas = false;
+      }
+      if (todas) banda = null;
+    }
+    const vencido = tramo?.vencidoDesde ? franja(tramo.vencidoDesde, hoy, dias) : null;
+    let resumen: number | null = null;
+    if (barras.length === 0) {
+      if (!tramo) continue;
+      const marca = tramo.conPlan ? -1 : dias.indexOf(tramo.desde);
+      resumen = marca >= 0 ? marca : (banda?.desde ?? vencido?.desde ?? null);
+      if (resumen === null) continue;
+    }
+    const columnas = [
+      ...barras.flatMap((b) =>
+        b.real?.tipo === 'visible' ? [b.columna, b.real.desde, b.real.hasta] : [b.columna],
+      ),
+      ...(banda ? [banda.desde, banda.hasta] : []),
+      ...(vencido ? [vencido.desde, vencido.hasta] : []),
+      ...(resumen === null ? [] : [resumen]),
+    ];
+    items.push({
+      clave: entrada.servicioId,
+      seguimiento: entrada.seguimiento,
+      barras,
+      resumen,
+      banda,
+      vencido,
+      inicio: Math.min(...columnas),
+      fin: Math.max(...columnas),
+      carril: 0,
+    });
+  }
+  const hora = (item: ItemGantt) => item.barras[0]?.servicio.horaProgramada ?? '99:99';
+  const prioridad = (item: ItemGantt) =>
+    item.barras[0]?.servicio.prioridad ?? item.seguimiento?.prioridad ?? null;
+  items.sort(
+    (a, b) =>
+      a.inicio - b.inicio ||
+      hora(a).localeCompare(hora(b)) ||
+      compararPrioridad(prioridad(a), prioridad(b)) ||
+      a.fin - b.fin ||
+      a.clave - b.clave,
+  );
+  const finDeCarril: number[] = [];
+  for (const item of items) {
+    let carril = finDeCarril.findIndex((fin) => fin < item.inicio);
+    if (carril < 0) carril = finDeCarril.length;
+    finDeCarril[carril] = item.fin;
+    item.carril = carril;
+  }
+  return { items, carriles: Math.max(finDeCarril.length, 1) };
 }
 
 /** Distintivo de la barra del Gantt: ícono y texto corto sobre un fondo que contrasta. */
@@ -405,7 +821,7 @@ function BarraReal({
   item,
   tramo,
 }: {
-  item: ItemGantt;
+  item: BarraDia;
   tramo: Extract<TramoReal, { tipo: 'visible' }>;
 }) {
   const descripcion = `${descripcionReal(item.servicio, item.ejecucion)}${
@@ -434,7 +850,7 @@ function BarraReal({
 }
 
 /** Ejecución real fuera del rango visible: una nota breve bajo la barra programada. */
-function RealFuera({ item, lado }: { item: ItemGantt; lado: 'antes' | 'despues' }) {
+function RealFuera({ item, lado }: { item: BarraDia; lado: 'antes' | 'despues' }) {
   const descripcion = descripcionReal(item.servicio, item.ejecucion);
   return (
     <p
@@ -454,6 +870,14 @@ function RealFuera({ item, lado }: { item: ItemGantt; lado: 'antes' | 'despues' 
 function CeldaCuadrilla({ fila }: { fila: FilaCuadrilla }) {
   const detalle = fila.detalle;
   if (fila.armada) return <CeldaCuadrillaArmada personal={fila.armada} />;
+  if (fila.sinProgramar) {
+    return (
+      <div className="px-1 py-1">
+        <span className="text-sm font-medium">{fila.codigo}</span>
+        <span className="block text-xs text-muted-foreground">{fila.nombre}</span>
+      </div>
+    );
+  }
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -568,9 +992,13 @@ function CeldaCuadrillaArmada({ personal }: { personal: PersonalDia[] }) {
 
 // ───────────── Fila de una cuadrilla: grilla de días con carriles ─────────────
 
+/** Rayado rojo de los días que un servicio lleva vencido. */
+const RAYADO_VENCIDO =
+  'bg-[repeating-linear-gradient(135deg,color-mix(in_srgb,var(--alerta-vencido)_50%,transparent)_0_4px,transparent_4px_9px)]';
+
 function FilaGantt({
   fila,
-  servicios,
+  entradas,
   dias,
   hoy,
   mostrarReal,
@@ -578,7 +1006,7 @@ function FilaGantt({
   carga,
 }: {
   fila: FilaCuadrilla;
-  servicios: ServicioAgendaReal[];
+  entradas: EntradaFila[];
   dias: string[];
   hoy: string;
   mostrarReal: boolean;
@@ -587,8 +1015,8 @@ function FilaGantt({
   carga: CapacidadCuadrilla | undefined;
 }) {
   const { items, carriles } = useMemo(
-    () => ubicarEnCarriles(servicios, dias, mostrarReal, ahora),
-    [servicios, dias, mostrarReal, ahora],
+    () => ubicarEnCarriles(entradas, dias, mostrarReal, ahora, hoy),
+    [entradas, dias, mostrarReal, ahora, hoy],
   );
   // Con la capacidad, la primera fila de la grilla lleva la carga de cada día.
   const desfase = carga ? 1 : 0;
@@ -634,41 +1062,180 @@ function FilaGantt({
               Sin servicios
             </span>
           ) : (
-            items.map((item) => (
-              <div
-                key={claveDeBarra(item.servicio)}
-                className="grid grid-cols-subgrid content-start gap-y-1 py-1"
-                style={{
-                  gridColumn: `${item.inicio + 1} / ${item.fin + 2}`,
-                  gridRow: item.carril + 1 + desfase,
-                }}
-              >
+            items.map((item) => {
+              const tramo = item.seguimiento?.tramo;
+              const columnas = (f: Franja) =>
+                `${f.desde - item.inicio + 1} / ${f.hasta - item.inicio + 2}`;
+              return (
                 <div
-                  className="min-w-0 px-1.5"
-                  style={{ gridColumn: item.columna - item.inicio + 1 }}
+                  key={item.clave}
+                  className="grid grid-cols-subgrid content-start gap-y-1 py-1"
+                  style={{
+                    gridColumn: `${item.inicio + 1} / ${item.fin + 2}`,
+                    gridRow: item.carril + 1 + desfase,
+                  }}
                 >
-                  <BarraServicio servicio={item.servicio} ejecucion={item.ejecucion} />
-                  {item.real?.tipo === 'fuera' ? (
-                    <RealFuera item={item} lado={item.real.lado} />
+                  {/* Rango del servicio: del inicio al fin tentativos, aunque no se trabaje. */}
+                  {item.banda && tramo ? (
+                    <div
+                      data-rango=""
+                      className={cn(
+                        'mx-0.5 min-h-8 border border-dashed border-foreground/40 bg-foreground/[0.07]',
+                        item.banda.cortaIzq ? 'border-l-0' : 'rounded-l-sm',
+                        item.banda.cortaDer ? 'border-r-0' : 'rounded-r-sm',
+                      )}
+                      style={{ gridColumn: columnas(item.banda), gridRow: 1 }}
+                    >
+                      <span className="sr-only">
+                        Rango del servicio: del {formatearFecha(tramo.desde)} al{' '}
+                        {formatearFecha(tramo.hasta)}.
+                      </span>
+                    </div>
                   ) : null}
+                  {/* Días que lleva vencido: del siguiente a su plazo hasta hoy. */}
+                  {item.vencido && tramo ? (
+                    <div
+                      data-vencido=""
+                      className={cn(
+                        'mx-0.5 min-h-8 border border-alerta-vencido',
+                        RAYADO_VENCIDO,
+                        item.vencido.cortaIzq ? 'border-l-0' : 'rounded-l-sm',
+                        'rounded-r-sm',
+                      )}
+                      style={{ gridColumn: columnas(item.vencido), gridRow: 1 }}
+                    >
+                      <span className="sr-only">{avisoVencido(tramo)}.</span>
+                    </div>
+                  ) : null}
+                  {item.barras.map((barra) => (
+                    <div
+                      key={claveDeBarra(barra.servicio)}
+                      className={cn('min-w-0 px-1.5', item.banda && 'py-1')}
+                      style={{ gridColumn: barra.columna - item.inicio + 1, gridRow: 1 }}
+                    >
+                      <BarraServicio
+                        servicio={barra.servicio}
+                        ejecucion={barra.ejecucion}
+                        seguimiento={item.seguimiento}
+                      />
+                      {barra.real?.tipo === 'fuera' ? (
+                        <RealFuera item={barra} lado={barra.real.lado} />
+                      ) : null}
+                    </div>
+                  ))}
+                  {item.resumen !== null && item.seguimiento ? (
+                    <div
+                      className={cn('min-w-0 px-1.5', (item.banda || item.vencido) && 'py-1')}
+                      style={{ gridColumn: item.resumen - item.inicio + 1, gridRow: 1 }}
+                    >
+                      <BarraResumen seguimiento={item.seguimiento} />
+                    </div>
+                  ) : null}
+                  {item.barras.map((barra) =>
+                    barra.real?.tipo === 'visible' ? (
+                      <div
+                        key={`real-${claveDeBarra(barra.servicio)}`}
+                        className="min-w-0 px-1.5"
+                        style={{ gridColumn: columnas(barra.real), gridRow: 2 + barra.filaReal }}
+                      >
+                        <BarraReal item={barra} tramo={barra.real} />
+                      </div>
+                    ) : null,
+                  )}
                 </div>
-                {item.real?.tipo === 'visible' ? (
-                  <div
-                    className="min-w-0 px-1.5"
-                    style={{
-                      gridColumn: `${item.real.desde - item.inicio + 1} / ${item.real.hasta - item.inicio + 2}`,
-                      gridRow: 2,
-                    }}
-                  >
-                    <BarraReal item={item} tramo={item.real} />
-                  </div>
-                ) : null}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </td>
     </tr>
+  );
+}
+
+// ───────────── Filtros: estados e instalación (REQ-089) ─────────────
+
+/** Lo que se ve al abrir: los servicios programados (y los reprogramados, que tienen fecha nueva). */
+const ESTADOS_POR_DEFECTO: readonly EstadoServicio[] = ['PROGRAMADO', 'REPROGRAMADO'];
+
+/** Texto sin tildes ni mayúsculas, para buscar. */
+const normalizar = (texto: string) =>
+  texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+function FiltroEstados({
+  elegidos,
+  cantidades,
+  onCambiar,
+}: {
+  elegidos: ReadonlySet<EstadoServicio>;
+  /** Servicios de cada estado en el rango visible. */
+  cantidades: ReadonlyMap<EstadoServicio, number>;
+  onCambiar: (estados: Set<EstadoServicio>) => void;
+}) {
+  const todos = elegidos.size === ORDEN_ESTADOS.length;
+  const porDefecto =
+    elegidos.size === ESTADOS_POR_DEFECTO.length &&
+    ESTADOS_POR_DEFECTO.every((estado) => elegidos.has(estado));
+  const alternar = (estado: EstadoServicio) => {
+    const nuevos = new Set(elegidos);
+    if (nuevos.has(estado)) nuevos.delete(estado);
+    else nuevos.add(estado);
+    onCambiar(nuevos);
+  };
+  const boton =
+    'inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  return (
+    <div
+      role="group"
+      aria-label="Estados que se muestran"
+      className="flex flex-wrap items-center gap-1.5"
+    >
+      <span className="text-xs text-muted-foreground">Estados:</span>
+      <button
+        type="button"
+        aria-pressed={porDefecto}
+        onClick={() => onCambiar(new Set(ESTADOS_POR_DEFECTO))}
+        className={cn(
+          boton,
+          porDefecto ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-accent',
+        )}
+      >
+        Programados
+      </button>
+      <button
+        type="button"
+        aria-pressed={todos}
+        onClick={() => onCambiar(new Set(ORDEN_ESTADOS))}
+        className={cn(
+          boton,
+          todos ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-accent',
+        )}
+      >
+        Todos
+      </button>
+      <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+      {ORDEN_ESTADOS.map((estado) => {
+        const { etiqueta, icono: Icono, clases } = PRESENTACION_ESTADO[estado];
+        const activo = elegidos.has(estado);
+        return (
+          <button
+            key={estado}
+            type="button"
+            aria-pressed={activo}
+            onClick={() => alternar(estado)}
+            className={cn(
+              boton,
+              activo ? cn(clases, 'border-transparent') : 'text-muted-foreground hover:bg-accent',
+            )}
+          >
+            <Icono aria-hidden="true" className="size-3.5" />
+            {etiqueta} <span className="cifras tabular-nums">{cantidades.get(estado) ?? 0}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -897,10 +1464,12 @@ function Leyenda({ mostrarReal, capacidad }: { mostrarReal: boolean; capacidad: 
           Sobrecarga (se avisa, no se bloquea)
         </span>
       ) : null}
-      <span className="flex flex-wrap items-center gap-1.5">
-        {ORDEN_ESTADOS.map((estado) => (
-          <EstadoBadge key={estado} estado={estado} />
-        ))}
+      <span className="inline-flex items-center gap-1">
+        <span
+          aria-hidden="true"
+          className="inline-block h-3 w-6 rounded-sm border border-dashed border-foreground/40 bg-foreground/[0.07]"
+        />
+        Rango del servicio (inicio a fin tentativos)
       </span>
       <span className="inline-flex items-center gap-1">
         <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
@@ -909,9 +1478,12 @@ function Leyenda({ mostrarReal, capacidad }: { mostrarReal: boolean; capacidad: 
       <span className="inline-flex items-center gap-1">
         <span
           aria-hidden="true"
-          className="inline-block size-3 rounded-sm ring-2 ring-alerta-vencido ring-offset-1"
+          className={cn(
+            'inline-block h-3 w-6 rounded-sm border border-alerta-vencido',
+            RAYADO_VENCIDO,
+          )}
         />
-        Vencido
+        Días vencido (del día siguiente a su plazo hasta hoy)
       </span>
       <span className="inline-flex items-center gap-1">
         <span
@@ -946,24 +1518,67 @@ function Leyenda({ mostrarReal, capacidad }: { mostrarReal: boolean; capacidad: 
 
 // ───────────── Página ─────────────
 
+/** Fila sin servicios: la misma lista siempre, para no recalcular sus carriles. */
+const SIN_ENTRADAS: EntradaFila[] = [];
+
+/**
+ * Filtros del Gantt mientras dure la sesión de la página: al abrir la ficha de un servicio y
+ * volver, la base, la semana, los estados y la búsqueda siguen como estaban.
+ */
+interface FiltrosDelGantt {
+  base: number | 'todas' | null;
+  vista: Vista;
+  ancla: string;
+  mostrarReal: boolean;
+  estados: EstadoServicio[];
+  buscar: string;
+}
+let filtrosRecordados: FiltrosDelGantt | null = null;
+
+/** Vuelve a los filtros iniciales (para las pruebas). */
+export function olvidarFiltrosDelGantt(): void {
+  filtrosRecordados = null;
+}
+
+/** Id de la fila «Sin programar» de una base (los de cuadrillas armadas también son negativos). */
+const filaSinProgramar = (baseId: number) => -(1_000_000 + baseId);
+
 export function PaginaProgramacion() {
   const { usuario } = useAuth();
   const bases = useBasesVisibles();
   const basesLista = bases.lista;
 
-  const [baseId, setBaseId] = useState<number | null>(null);
-  const [vista, setVista] = useState<Vista>('semana');
-  const [ancla, setAncla] = useState<string>(() => hoyISO());
-  const [mostrarReal, setMostrarReal] = useState(true);
+  // REQ-089: una base o todas las del usuario a la vez.
+  const [base, setBase] = useState<number | 'todas' | null>(filtrosRecordados?.base ?? null);
+  const [vista, setVista] = useState<Vista>(filtrosRecordados?.vista ?? 'semana');
+  const [ancla, setAncla] = useState<string>(() => filtrosRecordados?.ancla ?? hoyISO());
+  const [mostrarReal, setMostrarReal] = useState(filtrosRecordados?.mostrarReal ?? true);
+  const [estados, setEstados] = useState<Set<EstadoServicio>>(
+    () => new Set(filtrosRecordados?.estados ?? ESTADOS_POR_DEFECTO),
+  );
+  const [buscar, setBuscar] = useState(filtrosRecordados?.buscar ?? '');
+  useEffect(() => {
+    filtrosRecordados = { base, vista, ancla, mostrarReal, estados: [...estados], buscar };
+  }, [base, vista, ancla, mostrarReal, estados, buscar]);
 
   const tituloAgendaId = useId();
   const interruptorId = useId();
+  const buscarId = useId();
   const { descargar, enCurso, error: errorDescarga } = useDescarga();
 
-  // Arranca en la base del usuario (la primera de las suyas).
+  // Arranca en la base del usuario (la primera de las suyas). Una base recordada que el usuario
+  // ya no puede ver (otra sesión) vuelve a la inicial.
   useEffect(() => {
-    if (baseId === null && bases.inicial) setBaseId(bases.inicial.id);
-  }, [baseId, bases.inicial]);
+    if (!bases.inicial) return;
+    const valida =
+      base === 'todas'
+        ? basesLista.length > 1
+        : base !== null && basesLista.some((b) => b.id === base);
+    if (!valida) setBase(bases.inicial.id);
+  }, [base, bases.inicial, basesLista]);
+
+  const todasLasBases = base === 'todas';
+  const baseId = typeof base === 'number' ? base : null;
 
   const dias = useMemo(() => {
     if (vista === 'dia') return [ancla];
@@ -975,34 +1590,54 @@ export function PaginaProgramacion() {
   const hasta = dias[dias.length - 1] ?? ancla;
   const hoy = hoyISO();
 
-  const agenda = useAgendaReal({ desde, hasta, baseId });
-  const cuadrillas = useCuadrillasDetalle(baseId);
-  // REQ-065: capacidad de la semana (de lunes a domingo) que contiene el día visible.
+  const agenda = useAgendaReal({ desde, hasta, baseId, todasLasBases });
+  const seguimiento = useSeguimiento({ desde, hasta, baseId, todasLasBases });
+  const cuadrillas = useCuadrillasDetalle(baseId, true, todasLasBases);
+  // REQ-065: capacidad de la semana (de lunes a domingo) que contiene el día visible. Es por base.
   const capacidad = useCapacidadSemanal(baseId, inicioSemana(ancla));
   const datosCapacidad =
-    capacidad.data && capacidad.data.semana.dias.includes(desde) ? capacidad.data : undefined;
+    baseId !== null && capacidad.data && capacidad.data.semana.dias.includes(desde)
+      ? capacidad.data
+      : undefined;
   const cargaPorCuadrilla = useMemo(
     () => new Map((datosCapacidad?.cuadrillas ?? []).map((c) => [c.id, c])),
     [datosCapacidad],
   );
 
   const servicios = useMemo(() => agenda.data ?? [], [agenda.data]);
+  const tramos = useMemo(() => seguimiento.data ?? [], [seguimiento.data]);
   const listaCuadrillas = useMemo(() => cuadrillas.data ?? [], [cuadrillas.data]);
   // «Ahora» es el momento en que se cargó la agenda: el retraso es el mismo en todas las filas
   // y se actualiza con cada recarga (sin leer el reloj durante el render).
   const ahora = agenda.dataUpdatedAt;
 
-  const porCuadrilla = useMemo(() => {
-    const mapa = new Map<number, ServicioAgendaReal[]>();
-    for (const servicio of servicios) {
-      const lista = mapa.get(servicio.cuadrillaId);
-      if (lista) lista.push(servicio);
-      else mapa.set(servicio.cuadrillaId, [servicio]);
-    }
-    return mapa;
-  }, [servicios]);
+  // Filtro por instalación (N.° o nombre), sin tildes ni mayúsculas.
+  const texto = normalizar(buscar.trim());
+  const coincide = useMemo(() => {
+    if (texto === '') return () => true;
+    return (instalacion: { numero: string; razonSocial: string }) =>
+      normalizar(`${instalacion.numero} ${instalacion.razonSocial}`).includes(texto);
+  }, [texto]);
 
-  const filas = useMemo<FilaCuadrilla[]>(() => {
+  // Servicios de cada estado en el rango (ya con el filtro de instalación), para los botones.
+  const cantidades = useMemo(() => {
+    const estadoPorServicio = new Map<number, EstadoServicio>();
+    for (const servicio of servicios) {
+      if (coincide(servicio.instalacion)) estadoPorServicio.set(servicio.id, servicio.estado);
+    }
+    for (const tramo of tramos) {
+      if (coincide(tramo.instalacion)) estadoPorServicio.set(tramo.id, tramo.estado);
+    }
+    const cuenta = new Map<EstadoServicio, number>();
+    for (const estado of estadoPorServicio.values()) {
+      cuenta.set(estado, (cuenta.get(estado) ?? 0) + 1);
+    }
+    return cuenta;
+  }, [servicios, tramos, coincide]);
+
+  const { filas, entradasPorFila } = useMemo(() => {
+    const visible = (s: { estado: EstadoServicio; instalacion: ServicioDeGantt['instalacion'] }) =>
+      estados.has(s.estado) && coincide(s.instalacion);
     const porId = new Map<number, FilaCuadrilla>();
     for (const cuadrilla of listaCuadrillas) {
       porId.set(cuadrilla.id, {
@@ -1010,28 +1645,116 @@ export function PaginaProgramacion() {
         codigo: cuadrilla.codigo,
         nombre: cuadrilla.nombre,
         detalle: cuadrilla,
+        baseId: cuadrilla.baseId,
       });
     }
-    // Una cuadrilla inactiva puede tener servicios en el rango: también se muestra.
+    const seguimientoPorId = new Map(tramos.map((tramo) => [tramo.id, tramo]));
+    const entradas = new Map<number, Map<number, EntradaFila>>();
+    const entradaDe = (filaId: number, servicioId: number): EntradaFila => {
+      let deFila = entradas.get(filaId);
+      if (!deFila) entradas.set(filaId, (deFila = new Map()));
+      let entrada = deFila.get(servicioId);
+      if (!entrada) {
+        entrada = { servicioId, barras: [], seguimiento: seguimientoPorId.get(servicioId) ?? null };
+        deFila.set(servicioId, entrada);
+      }
+      return entrada;
+    };
+
+    // Fila de cada cuadrilla armada de la agenda: el mismo personal es la misma fila.
+    const filaDeArmada = new Map<string, number>();
+    const conBarras = new Set<number>();
     for (const servicio of servicios) {
+      if (servicio.armada) {
+        filaDeArmada.set(
+          claveCuadrillaArmada((servicio.personal ?? []).map((p) => p.personaId)),
+          servicio.cuadrillaId,
+        );
+      }
+      if (!visible(servicio)) continue;
+      conBarras.add(servicio.id);
+      // Una cuadrilla inactiva puede tener servicios en el rango: también se muestra.
       if (!porId.has(servicio.cuadrillaId)) {
         porId.set(servicio.cuadrillaId, {
           id: servicio.cuadrillaId,
           codigo: servicio.cuadrilla.codigo,
           nombre: servicio.cuadrilla.nombre,
           detalle: null,
+          baseId: servicio.baseId ?? baseId,
           ...(servicio.armada && { armada: servicio.personal ?? [] }),
         });
       }
+      entradaDe(servicio.cuadrillaId, servicio.id).barras.push(servicio);
     }
-    // Las cuadrillas del maestro por código; las armadas (REQ-087) al final.
-    return [...porId.values()].sort(
-      (a, b) =>
-        Number(Boolean(a.armada)) - Number(Boolean(b.armada)) ||
-        a.codigo.localeCompare(b.codigo) ||
-        b.id - a.id,
-    );
-  }, [listaCuadrillas, servicios]);
+
+    // Servicios sin un día de trabajo a la vista (con los filtros): van en la fila de su
+    // cuadrilla o, si no tienen, en «Sin programar».
+    for (const tramo of tramos) {
+      if (!visible(tramo) || conBarras.has(tramo.id)) continue;
+      let filaId: number;
+      if (tramo.armada) {
+        const clave = claveCuadrillaArmada(tramo.personal.map((p) => p.personaId));
+        filaId = filaDeArmada.get(clave) ?? -(10_000 + filaDeArmada.size);
+        filaDeArmada.set(clave, filaId);
+        if (!porId.has(filaId)) {
+          const lider = tramo.personal.find((p) => p.esLider) ?? tramo.personal[0];
+          const tamano = `${tramo.personal.length} ${tramo.personal.length === 1 ? 'persona' : 'personas'}`;
+          porId.set(filaId, {
+            id: filaId,
+            codigo: CODIGO_CUADRILLA_ARMADA,
+            nombre: lider ? `${lider.nombre} · ${tamano}` : tamano,
+            detalle: null,
+            baseId: tramo.baseId,
+            armada: tramo.personal,
+          });
+        }
+      } else if (tramo.cuadrilla) {
+        filaId = tramo.cuadrilla.id;
+        if (!porId.has(filaId)) {
+          porId.set(filaId, {
+            id: filaId,
+            codigo: tramo.cuadrilla.codigo,
+            nombre: tramo.cuadrilla.nombre,
+            detalle: null,
+            baseId: tramo.baseId,
+          });
+        }
+      } else {
+        filaId = filaSinProgramar(tramo.baseId);
+        if (!porId.has(filaId)) {
+          porId.set(filaId, {
+            id: filaId,
+            codigo: 'Sin programar',
+            nombre: 'Pendientes, en su fecha límite',
+            detalle: null,
+            baseId: tramo.baseId,
+            sinProgramar: true,
+          });
+        }
+      }
+      entradaDe(filaId, tramo.id);
+    }
+
+    const ordenDeBase = new Map(basesLista.map((b, indice) => [b.id, indice]));
+    const tipo = (fila: FilaCuadrilla) => (fila.sinProgramar ? 2 : fila.armada ? 1 : 0);
+    // Por base; dentro, las cuadrillas del maestro por código, las armadas (REQ-087) y al final
+    // «Sin programar». Con un filtro de instalación, solo las filas que tienen algo.
+    const ordenadas = [...porId.values()]
+      .filter((fila) => texto === '' || entradas.has(fila.id))
+      .sort(
+        (a, b) =>
+          (ordenDeBase.get(a.baseId ?? -1) ?? 99) - (ordenDeBase.get(b.baseId ?? -1) ?? 99) ||
+          tipo(a) - tipo(b) ||
+          a.codigo.localeCompare(b.codigo) ||
+          b.id - a.id,
+      );
+    return {
+      filas: ordenadas,
+      entradasPorFila: new Map<number, EntradaFila[]>(
+        [...entradas].map(([filaId, deFila]) => [filaId, [...deFila.values()]]),
+      ),
+    };
+  }, [listaCuadrillas, servicios, tramos, estados, coincide, texto, basesLista, baseId]);
 
   const paso = vista === 'semana' ? 7 : 1;
   const etiquetaRango =
@@ -1039,8 +1762,9 @@ export function PaginaProgramacion() {
       ? fmtLarga.format(fechaUTC(ancla))
       : `${fmtRango.format(fechaUTC(desde))} – ${fmtRango.format(fechaUTC(hasta))} ${fechaUTC(hasta).getUTCFullYear()}`;
 
-  const baseActual = basesLista.find((base) => base.id === baseId);
-  const baseNombre = baseActual?.nombre ?? '';
+  const baseActual = basesLista.find((b) => b.id === baseId);
+  const baseNombre = todasLasBases ? 'todas las bases' : (baseActual?.nombre ?? '');
+  const nombreDeBase = new Map(basesLista.map((b) => [b.id, b.nombre]));
   const cargando = agenda.isLoading || cuadrillas.isLoading;
   const error = agenda.isError ? agenda.error : cuadrillas.isError ? cuadrillas.error : null;
 
@@ -1052,12 +1776,13 @@ export function PaginaProgramacion() {
     <>
       <PageHeader
         titulo="Programación"
-        descripcion="Gantt de seguimiento por base: lo programado por cuadrilla y día frente a la ejecución real. Pulsa una cuadrilla para ver su personal."
+        descripcion="Gantt de seguimiento: el rango de cada servicio, sus días de trabajo y la ejecución real, por cuadrilla. Pulsa un servicio para abrir su ficha o su ícono para ver su información."
         acciones={
           <Button
             variant="outline"
             size="sm"
             disabled={baseId === null || descargandoSemanal}
+            title={todasLasBases ? 'Elige una base para descargar su programación' : undefined}
             onClick={() =>
               void descargar(
                 'semanal',
@@ -1083,20 +1808,23 @@ export function PaginaProgramacion() {
         </div>
       ) : null}
 
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Select
-            value={baseId === null ? '' : String(baseId)}
-            onValueChange={(valor) => setBaseId(Number(valor))}
+            value={base === null ? '' : String(base)}
+            onValueChange={(valor) => setBase(valor === 'todas' ? 'todas' : Number(valor))}
             disabled={basesLista.length === 0}
           >
             <SelectTrigger size="sm" className="w-44" aria-label="Base">
               <SelectValue placeholder="Elige la base" />
             </SelectTrigger>
             <SelectContent>
-              {basesLista.map((base) => (
-                <SelectItem key={base.id} value={String(base.id)}>
-                  {base.nombre}
+              {basesLista.length > 1 ? (
+                <SelectItem value="todas">Todas las bases</SelectItem>
+              ) : null}
+              {basesLista.map((b) => (
+                <SelectItem key={b.id} value={String(b.id)}>
+                  {b.nombre}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -1139,6 +1867,25 @@ export function PaginaProgramacion() {
             />
             Mostrar real
           </label>
+
+          <div className="relative">
+            <label htmlFor={buscarId} className="sr-only">
+              Filtrar por instalación
+            </label>
+            <SearchIcon
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              id={buscarId}
+              type="search"
+              value={buscar}
+              onChange={(evento) => setBuscar(evento.target.value)}
+              placeholder="N.° o nombre de la instalación"
+              autoComplete="off"
+              className="h-8 w-64 max-w-full pl-8 text-sm"
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1167,12 +1914,28 @@ export function PaginaProgramacion() {
         </div>
       </div>
 
+      <div className="mb-4">
+        <FiltroEstados elegidos={estados} cantidades={cantidades} onCambiar={setEstados} />
+      </div>
+
       {datosCapacidad && !error && !cargando && filas.length > 0 ? (
         <ResumenCapacidad datos={datosCapacidad} />
+      ) : null}
+      {todasLasBases && !error && !cargando ? (
+        <p className="mb-3 text-sm text-muted-foreground">
+          La capacidad de las cuadrillas, los servicios por asignar y el PDF semanal son por base:
+          elige una para verlos.
+        </p>
       ) : null}
       {capacidad.isError && !error ? (
         <p role="status" className="mb-3 text-sm text-muted-foreground">
           No se pudo cargar la capacidad de las cuadrillas: {mensajeDeError(capacidad.error)}
+        </p>
+      ) : null}
+      {seguimiento.isError && !error ? (
+        <p role="status" className="mb-3 text-sm text-muted-foreground">
+          No se pudo cargar el seguimiento (rangos, vencidos y servicios sin día en el rango):{' '}
+          {mensajeDeError(seguimiento.error)}
         </p>
       ) : null}
 
@@ -1184,9 +1947,13 @@ export function PaginaProgramacion() {
         <Skeleton className="h-72 w-full" />
       ) : filas.length === 0 ? (
         <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
-          {baseNombre
-            ? `No hay cuadrillas activas en ${baseNombre}.`
-            : 'Elige una base para ver su programación.'}
+          {texto !== ''
+            ? 'Ninguna instalación coincide con el filtro en estas fechas y estados.'
+            : todasLasBases
+              ? 'No hay cuadrillas activas.'
+              : baseActual
+                ? `No hay cuadrillas activas en ${baseActual.nombre}.`
+                : 'Elige una base para ver su programación.'}
         </div>
       ) : (
         <>
@@ -1252,17 +2019,31 @@ export function PaginaProgramacion() {
                 </tr>
               </thead>
               <tbody>
-                {filas.map((fila) => (
-                  <FilaGantt
-                    key={fila.id}
-                    fila={fila}
-                    servicios={porCuadrilla.get(fila.id) ?? []}
-                    dias={dias}
-                    hoy={hoy}
-                    mostrarReal={mostrarReal}
-                    ahora={ahora}
-                    carga={cargaPorCuadrilla.get(fila.id)}
-                  />
+                {filas.map((fila, indice) => (
+                  <Fragment key={fila.id}>
+                    {todasLasBases && fila.baseId !== filas[indice - 1]?.baseId ? (
+                      <tr>
+                        <th
+                          scope="colgroup"
+                          colSpan={dias.length + 1}
+                          className="border-b border-border bg-muted/70 p-0 text-left text-xs font-semibold"
+                        >
+                          <span className="sticky left-0 inline-block px-2 py-1.5">
+                            Base {nombreDeBase.get(fila.baseId ?? -1) ?? 'sin identificar'}
+                          </span>
+                        </th>
+                      </tr>
+                    ) : null}
+                    <FilaGantt
+                      fila={fila}
+                      entradas={entradasPorFila.get(fila.id) ?? SIN_ENTRADAS}
+                      dias={dias}
+                      hoy={hoy}
+                      mostrarReal={mostrarReal}
+                      ahora={ahora}
+                      carga={cargaPorCuadrilla.get(fila.id)}
+                    />
+                  </Fragment>
                 ))}
               </tbody>
             </table>
