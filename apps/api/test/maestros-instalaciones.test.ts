@@ -124,4 +124,68 @@ describe('Instalaciones', () => {
     const enBd = await prisma.instalacion.findUniqueOrThrow({ where: { numero } });
     expect(enBd.baseId).toBe(bases.CTN);
   });
+
+  it('REQ-074: al cargar el tanque, completa los servicios abiertos cuya acta empieza con su serie', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
+    const instalacion = await prisma.instalacion.create({
+      data: { numero: unico('INS'), razonSocial: 'Cliente Ficticio S.A.', baseId: bases.CTL },
+    });
+    const actividad = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Mantenimiento demo' },
+    });
+    const digitos = String(Date.now()).slice(-7);
+    const serie = `T${digitos}`;
+    const otraSerie = `W${digitos}`;
+    const servicio = (codigoActa: string, estado?: 'EJECUTADO') =>
+      prisma.servicio.create({
+        data: {
+          instalacionId: instalacion.id,
+          baseId: bases.CTL,
+          actividadId: actividad.id,
+          codigoActa,
+          fechaAsignacion: new Date('2026-10-01T00:00:00.000Z'),
+          ...(estado && { estado }),
+        },
+      });
+    // Ficticios: serie + código de servicio + activo + base + 8 dígitos.
+    const abierto = await servicio(`${serie}MPVTNQCTL${digitos}1`);
+    const ejecutado = await servicio(`${serie}MPVTNQCTL${digitos}2`, 'EJECUTADO');
+    const deOtroTanque = await servicio(`${otraSerie}MPVTNQCTL${digitos}3`);
+
+    await request(app.getHttpServer())
+      .post(`/api/instalaciones/${instalacion.id}/tanques`)
+      .set(coordinacion.auth)
+      .send({ serie, capacidadGal: 1000 })
+      .expect(201);
+
+    const tanque = await prisma.tanque.findFirstOrThrow({
+      where: { instalacionId: instalacion.id, serie },
+    });
+    const leer = (id: number) => prisma.servicio.findUniqueOrThrow({ where: { id } });
+    expect((await leer(abierto.id)).tanqueId).toBe(tanque.id);
+    // Un servicio ya ejecutado no se toca, ni uno cuya acta es de otra serie.
+    expect((await leer(ejecutado.id)).tanqueId).toBeNull();
+    expect((await leer(deOtroTanque.id)).tanqueId).toBeNull();
+    const enBitacora = await prisma.bitacora.findFirst({
+      where: { entidad: 'Servicio', entidadId: String(abierto.id), accion: 'EDITAR' },
+    });
+    expect(enBitacora?.motivo).toBe('Tanque identificado por el código de acta');
+
+    // La ruta de completado es de Gerencia y Coordinación.
+    await request(app.getHttpServer())
+      .post('/api/instalaciones/completar-tanques-servicios')
+      .set(analista.auth)
+      .expect(403);
+    // La base de pruebas se comparte: solo se comprueba lo de esta instalación.
+    await prisma.tanque.create({
+      data: { instalacionId: instalacion.id, serie: otraSerie, capacidadGal: 500 },
+    });
+    await request(app.getHttpServer())
+      .post('/api/instalaciones/completar-tanques-servicios')
+      .set(coordinacion.auth)
+      .expect(201);
+    expect((await leer(deOtroTanque.id)).tanqueId).not.toBeNull();
+    expect((await leer(ejecutado.id)).tanqueId).toBeNull();
+  });
 });
