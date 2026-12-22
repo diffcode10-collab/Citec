@@ -3,6 +3,7 @@ import {
   horasEntre,
   MAX_DIAS_SERVICIO,
   PRIORIDADES,
+  erroresDelDia,
   type Prioridad,
   erroresDeTurnos,
   MAX_TURNOS_DIA,
@@ -22,7 +23,7 @@ import {
   PlusIcon,
   XIcon,
 } from 'lucide-react';
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -58,7 +59,7 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useCatalogoItems, useCuadrillas, type CatalogoItem, type CuadrillaRef } from '@/lib/datos';
 import { esErrorR1 } from '@/lib/ejecucion';
 import { formatearFecha, hoyISO } from '@/lib/formato';
-import type { Integrante } from '@/lib/personal-dia';
+import { type Integrante, useDisponibilidad } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
 import { CampoAccionTomada, esquemaAccionTomada, PlanDelMotivo } from './accion-reprogramacion';
 import { CalendarioDias, nombreDia } from './calendario-dias';
@@ -525,11 +526,14 @@ const FECHA_HORA = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
 /** Horario por defecto de un día si el inicio y fin tentativos no dan uno válido. */
 const HORARIO_POR_DEFECTO = { horaInicio: '08:00', horaFin: '17:00' } as const;
 
-/** Valor del selector de cuadrilla de un día: la cuadrilla principal del servicio. */
-const CUADRILLA_DEL_SERVICIO = '';
+/** Sin cuadrilla del maestro: el personal elegido forma la cuadrilla (REQ-087). */
+const CUADRILLA_ARMADA = '';
+
+const esquemaIntegrante = z.object({ personaId: z.number(), esLider: z.boolean() });
 
 /**
- * Día del plan en el formulario (REQ-080): uno o más turnos y su cuadrilla (vacío: la principal).
+ * Día del plan en el formulario (REQ-080): uno o más turnos. Con «cada día con su propio
+ * personal» (REQ-087) lleva además su personal y, si se precargó, su cuadrilla del maestro.
  */
 const esquemaDia = z.object({
   fecha: z.string(),
@@ -542,6 +546,7 @@ const esquemaDia = z.object({
     )
     .min(1),
   cuadrillaId: z.string(),
+  personal: z.array(esquemaIntegrante),
 });
 type DiaFormulario = z.infer<typeof esquemaDia>;
 
@@ -557,14 +562,15 @@ function diaParaPlan(dia: DiaFormulario) {
   };
 }
 
-/** `true` si algún día va con una cuadrilla distinta de la principal. */
-const hayOtraCuadrilla = (dias: readonly DiaFormulario[], principal: string) =>
-  dias.some((d) => d.cuadrillaId !== CUADRILLA_DEL_SERVICIO && d.cuadrillaId !== principal);
-
 function esquemaProgramar(plazo: { desde: string; hasta: string | null }) {
   return z
     .object({
-      cuadrillaId: z.string().min(1, 'Elige la cuadrilla'),
+      /** REQ-087: opcional; vacío es una cuadrilla armada con el personal elegido. */
+      cuadrillaId: z.string(),
+      /** REQ-087: vehículo en que se traslada la cuadrilla. */
+      vehiculoId: z.string(),
+      /** REQ-087: cada día con su propio personal (si no, el mismo todos los días). */
+      personalPorDia: z.boolean(),
       inicioTentativo: z.string().regex(FECHA_HORA, 'Indica la fecha y hora de inicio'),
       finTentativo: z.string().regex(FECHA_HORA, 'Indica la fecha y hora de fin'),
       diasRequeridos: z
@@ -576,12 +582,15 @@ function esquemaProgramar(plazo: { desde: string; hasta: string | null }) {
       prioridad: z.union([z.enum(PRIORIDADES), z.literal('')], 'Elige Baja, Media o Alta'),
       coordinadoConCliente: z.boolean(),
       /** REQ-059: quiénes van (todos los días del plan) y quién es el líder. */
-      personal: z.array(z.object({ personaId: z.number(), esLider: z.boolean() })),
+      personal: z.array(esquemaIntegrante),
     })
     .superRefine((valores, ctx) => {
-      // Con cuadrillas distintas por día, cada día toma el personal de su cuadrilla (REQ-080).
-      if (hayOtraCuadrilla(valores.dias, valores.cuadrillaId)) {
-        // Sin personal que validar.
+      if (valores.personalPorDia) {
+        // Cada día con su personal y un líder (la misma regla que valida la API).
+        const errores = valores.dias.flatMap((d) => erroresDelDia(d.personal, d.fecha));
+        if (errores.length > 0) {
+          ctx.addIssue({ code: 'custom', message: errores.join('. '), path: ['personal'] });
+        }
       } else if (valores.personal.length === 0) {
         ctx.addIssue({ code: 'custom', message: 'Elige el personal', path: ['personal'] });
       } else if (valores.personal.filter((p) => p.esLider).length !== 1) {
@@ -657,13 +666,14 @@ export function DialogoProgramar({
   onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
-  const cuadrillas = useCuadrillas(servicio.baseId);
   const plazo = plazoDelServicio(servicio);
   const plazoVencido = plazo.hasta !== null && plazo.hasta < plazo.desde;
   const form = useForm<ValoresProgramar>({
     resolver: zodResolver(esquemaProgramar(plazo)),
     defaultValues: {
-      cuadrillaId: servicio.cuadrillaId != null ? String(servicio.cuadrillaId) : '',
+      cuadrillaId: servicio.cuadrillaId != null ? String(servicio.cuadrillaId) : CUADRILLA_ARMADA,
+      vehiculoId: '',
+      personalPorDia: false,
       inicioTentativo: '',
       finTentativo: '',
       diasRequeridos: '1',
@@ -680,7 +690,13 @@ export function DialogoProgramar({
   const idAyudaCoordinado = useId();
   const idAyudaDias = useId();
   const idAyudaPersonal = useId();
-  const { setValue, formState } = form;
+  const idPorDia = useId();
+  const idVehiculo = useId();
+  const idErrorVehiculo = useId();
+  const [diaActivo, setDiaActivo] = useState<string | null>(null);
+  /** El vehículo se propone con la cuadrilla hasta que el usuario elige uno. */
+  const vehiculoElegidoAMano = useRef(false);
+  const { setValue, getValues, formState } = form;
   // Estable: el selector la usa en sus efectos (precarga y quitar a quien deja de estar libre).
   const cambiarPersonal = useCallback(
     (personal: Integrante[]) =>
@@ -698,13 +714,78 @@ export function DialogoProgramar({
       : null;
   const errorDias = form.formState.errors.dias?.message;
   const personal = form.watch('personal');
-  const cuadrillaPrincipal = form.watch('cuadrillaId');
-  const cuadrillaId = Number(cuadrillaPrincipal) || null;
+  const cuadrillaId = Number(form.watch('cuadrillaId')) || null;
+  const personalPorDia = form.watch('personalPorDia');
+  const vehiculoId = form.watch('vehiculoId');
   const errorPersonal = form.formState.errors.personal?.message;
-  const otraCuadrilla = hayOtraCuadrilla(dias, cuadrillaPrincipal);
+  const errorVehiculo = form.formState.errors.vehiculoId?.message;
   // Días con sus turnos, para consultar quién está libre (el descanso entre turnos no ocupa).
   const diasConsulta = useMemo(() => dias.map(diaParaPlan), [dias]);
   const diasCompletos = requeridos > 0 && dias.length === requeridos;
+  // La misma consulta que usa el selector: de aquí salen los vehículos y las cuadrillas.
+  const disponibilidad = useDisponibilidad(servicio.id, diasConsulta).data;
+  const vehiculos = disponibilidad?.vehiculos ?? [];
+  // Con «cada día con su propio personal», el día cuyo personal se está armando.
+  const activo = dias.find((d) => d.fecha === diaActivo) ?? dias[0] ?? null;
+  const diaActivoConsulta = useMemo(() => (activo ? [diaParaPlan(activo)] : []), [activo]);
+  const fechaActiva = activo?.fecha ?? null;
+
+  const cambiarCuadrilla = useCallback(
+    (id: number | null) =>
+      setValue('cuadrillaId', id === null ? CUADRILLA_ARMADA : String(id), { shouldDirty: true }),
+    [setValue],
+  );
+  /** Cambia el personal o la cuadrilla del día activo. */
+  const cambiarDiaActivo = useCallback(
+    (cambio: Partial<Pick<DiaFormulario, 'personal' | 'cuadrillaId'>>) => {
+      if (fechaActiva === null) return;
+      setValue(
+        'dias',
+        getValues('dias').map((d) => (d.fecha === fechaActiva ? { ...d, ...cambio } : d)),
+        { shouldValidate: formState.isSubmitted, shouldDirty: true },
+      );
+    },
+    [fechaActiva, setValue, getValues, formState],
+  );
+  const cambiarPersonalDia = useCallback(
+    (personal: Integrante[]) => cambiarDiaActivo({ personal }),
+    [cambiarDiaActivo],
+  );
+  const cambiarCuadrillaDia = useCallback(
+    (id: number | null) =>
+      cambiarDiaActivo({ cuadrillaId: id === null ? CUADRILLA_ARMADA : String(id) }),
+    [cambiarDiaActivo],
+  );
+
+  // El vehículo de la cuadrilla precargada se propone mientras el usuario no elija otro.
+  const vehiculoDeCuadrilla =
+    disponibilidad?.cuadrillas.find(
+      (c) => c.id === (personalPorDia ? Number(dias[0]?.cuadrillaId) || null : cuadrillaId),
+    )?.vehiculoId ?? null;
+  const hayVehiculoDeCuadrilla =
+    vehiculoDeCuadrilla !== null && vehiculos.some((v) => v.id === vehiculoDeCuadrilla);
+  useEffect(() => {
+    if (!hayVehiculoDeCuadrilla || vehiculoElegidoAMano.current) return;
+    setValue('vehiculoId', String(vehiculoDeCuadrilla));
+  }, [hayVehiculoDeCuadrilla, vehiculoDeCuadrilla, setValue]);
+
+  /** Pasa de «el mismo personal todos los días» a «cada día el suyo» y al revés. */
+  function alternarPersonalPorDia(porDia: boolean) {
+    if (porDia) {
+      // Cada día parte del personal ya elegido para todos.
+      const general = form.getValues('personal');
+      const cuadrillaGeneral = form.getValues('cuadrillaId');
+      form.setValue(
+        'dias',
+        form.getValues('dias').map((d) => ({
+          ...d,
+          personal: general.map((i) => ({ ...i })),
+          cuadrillaId: cuadrillaGeneral,
+        })),
+      );
+    }
+    form.setValue('personalPorDia', porDia, { shouldValidate: form.formState.isSubmitted });
+  }
 
   function alternarDia(fecha: string) {
     const actuales = form.getValues('dias');
@@ -717,13 +798,14 @@ export function DialogoProgramar({
             turnos: [
               horarioPorDefecto(form.getValues('inicioTentativo'), form.getValues('finTentativo')),
             ],
-            cuadrillaId: CUADRILLA_DEL_SERVICIO,
+            cuadrillaId: CUADRILLA_ARMADA,
+            personal: [],
           },
         ].sort((a, b) => a.fecha.localeCompare(b.fecha));
     form.setValue('dias', siguientes, { shouldValidate: form.formState.isSubmitted });
   }
 
-  /** Cambia un día del plan (sus turnos o su cuadrilla). */
+  /** Cambia un día del plan (sus turnos). */
   function cambiarDia(fecha: string, cambio: (dia: DiaFormulario) => DiaFormulario) {
     form.setValue(
       'dias',
@@ -778,9 +860,17 @@ export function DialogoProgramar({
 
   async function enviar(valores: ValoresProgramar) {
     setError(null);
+    // «Se tiene que escoger un vehículo»: obligatorio si hay vehículos activos en el maestro.
+    if (vehiculos.length > 0 && valores.vehiculoId === '') {
+      form.setError('vehiculoId', { message: 'Elige el vehículo de la cuadrilla' });
+      return;
+    }
+    const porDia = valores.personalPorDia;
     try {
       const respuesta = await api.post<RespuestaProgramar>(`/servicios/${servicio.id}/programar`, {
-        cuadrillaId: Number(valores.cuadrillaId),
+        // REQ-087: sin cuadrilla del maestro, el personal elegido es la cuadrilla (armada).
+        cuadrillaId: porDia ? null : Number(valores.cuadrillaId) || null,
+        vehiculoId: Number(valores.vehiculoId) || null,
         inicioTentativo: valores.inicioTentativo,
         finTentativo: valores.finTentativo,
         diasRequeridos: Number(valores.diasRequeridos),
@@ -790,20 +880,19 @@ export function DialogoProgramar({
             fecha: plan.fecha,
             horaInicio: plan.horaInicio,
             horaFin: plan.horaFin,
-            // REQ-080: los turnos solo si son varios; la cuadrilla solo si no es la principal.
+            // REQ-080: los turnos solo si son varios.
             ...(plan.turnos.length > 1 && { turnos: plan.turnos }),
-            ...(dia.cuadrillaId !== CUADRILLA_DEL_SERVICIO && {
-              cuadrillaId: Number(dia.cuadrillaId),
+            // REQ-087: con personal por día, cada día lleva el suyo y su cuadrilla (o armada).
+            ...(porDia && {
+              cuadrillaId: Number(dia.cuadrillaId) || null,
+              personal: dia.personal,
             }),
           };
         }),
         prioridad: valores.prioridad || null,
         // Sin marcar, decide la API: si algún horario cae fuera de contrato, la marca sola.
         coordinadoConCliente: valores.coordinadoConCliente ? true : undefined,
-        // Con cuadrillas distintas por día, la API asigna a cada día el personal de su cuadrilla.
-        personal: hayOtraCuadrilla(valores.dias, valores.cuadrillaId)
-          ? undefined
-          : valores.personal,
+        personal: porDia ? undefined : valores.personal,
       });
       toast.success('Servicio programado');
       await refrescar(queryClient, servicio.id);
@@ -821,14 +910,14 @@ export function DialogoProgramar({
 
   return (
     <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Programar servicio</DialogTitle>
           <DialogDescription>
-            Acta {servicio.codigoActa}. Elige la cuadrilla, el inicio y fin tentativos, los días a
-            trabajar {textoRango(plazo.desde, plazo.hasta)}
-            {plazo.hasta === null ? ' (sin fecha límite)' : ''} y el personal. Los días no tienen
-            que ser seguidos.
+            Acta {servicio.codigoActa}. Indica el inicio y fin tentativos, los días a trabajar{' '}
+            {textoRango(plazo.desde, plazo.hasta)}
+            {plazo.hasta === null ? ' (sin fecha límite)' : ''}, el personal y el vehículo. Los días
+            no tienen que ser seguidos.
           </DialogDescription>
         </DialogHeader>
         {avisos ? (
@@ -872,23 +961,6 @@ export function DialogoProgramar({
               noValidate
               className="flex flex-col gap-4"
             >
-              <FormField
-                control={form.control}
-                name="cuadrillaId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Cuadrilla</FormLabel>
-                    <SelectCuadrilla
-                      valor={field.value}
-                      onCambiar={field.onChange}
-                      cuadrillas={cuadrillas.data ?? []}
-                      cargando={cuadrillas.isLoading}
-                      disabled={enviando}
-                    />
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
               <div className="grid gap-4 sm:grid-cols-[1fr_1fr_9.5rem]">
                 <FormField
                   control={form.control}
@@ -1019,8 +1091,7 @@ export function DialogoProgramar({
                             ) : null}
                             {dias.length} de {requeridos || '—'}
                           </span>{' '}
-                          día(s) elegido(s). Cada día puede tener varios turnos y su propia
-                          cuadrilla.
+                          día(s) elegido(s). Cada día puede tener varios turnos.
                         </>
                       )}
                     </p>
@@ -1146,32 +1217,6 @@ export function DialogoProgramar({
                                     Turno
                                   </Button>
                                 ) : null}
-                                {(cuadrillas.data?.length ?? 0) > 1 ? (
-                                  <select
-                                    className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-60"
-                                    value={dia.cuadrillaId}
-                                    disabled={enviando}
-                                    aria-label={`Cuadrilla del ${nombre}`}
-                                    onChange={(e) =>
-                                      cambiarDia(dia.fecha, (d) => ({
-                                        ...d,
-                                        cuadrillaId: e.target.value,
-                                      }))
-                                    }
-                                  >
-                                    <option value={CUADRILLA_DEL_SERVICIO}>
-                                      Cuadrilla principal
-                                    </option>
-                                    {cuadrillas.data
-                                      ?.filter((c) => String(c.id) !== cuadrillaPrincipal)
-                                      .map((c) => (
-                                        <option key={c.id} value={String(c.id)}>
-                                          {c.codigo}
-                                          {c.nombre ? ` · ${c.nombre}` : ''}
-                                        </option>
-                                      ))}
-                                  </select>
-                                ) : null}
                               </div>
                             </li>
                           );
@@ -1182,36 +1227,138 @@ export function DialogoProgramar({
                 </div>
               </fieldset>
 
-              <fieldset className="flex min-w-0 flex-col gap-1">
+              <fieldset className="flex min-w-0 flex-col gap-2">
                 <legend className="mb-1 text-sm leading-none font-medium">Personal</legend>
                 <p
                   id={idAyudaPersonal}
                   className={cn('text-sm', errorPersonal ? 'text-error' : 'text-muted-foreground')}
                 >
-                  {otraCuadrilla
-                    ? null
-                    : (errorPersonal ??
-                      'La cuadrilla precarga a sus integrantes libres. Quien ya trabaja en otro servicio esos días no se puede elegir.')}
+                  {errorPersonal ??
+                    'Elige a quienes van, de cualquier base: forman la cuadrilla de este servicio. La base y la cuadrilla de cada persona son solo referencia. Quien ya trabaja en otro servicio a esas horas no se puede elegir.'}
                 </p>
-                {otraCuadrilla ? (
-                  <p role="status" className="rounded-md bg-info-fondo px-3 py-2 text-sm text-info">
-                    Hay días con otra cuadrilla: cada día toma el personal de su cuadrilla (quien
-                    esté ocupado se omite). Después puedes ajustarlo día por día en «Días de
-                    trabajo».
-                  </p>
+                {dias.length > 1 ? (
+                  <div className="flex min-h-8 items-center gap-2">
+                    <input
+                      id={idPorDia}
+                      type="checkbox"
+                      checked={personalPorDia}
+                      onChange={(evento) => alternarPersonalPorDia(evento.target.checked)}
+                      disabled={enviando}
+                      className="size-4 accent-primary"
+                    />
+                    <label htmlFor={idPorDia} className="text-sm">
+                      Cada día con su propio personal
+                    </label>
+                  </div>
+                ) : null}
+                {personalPorDia && dias.length > 1 && activo ? (
+                  <>
+                    <div
+                      role="group"
+                      aria-label="Día del personal"
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {dias.map((dia) => {
+                        const listo = erroresDelDia(dia.personal, dia.fecha).length === 0;
+                        return (
+                          <Button
+                            key={dia.fecha}
+                            type="button"
+                            size="sm"
+                            variant={dia.fecha === activo.fecha ? 'default' : 'outline'}
+                            aria-pressed={dia.fecha === activo.fecha}
+                            disabled={enviando}
+                            onClick={() => setDiaActivo(dia.fecha)}
+                            className="h-8"
+                          >
+                            <span className="cifras first-letter:uppercase">
+                              {fmtDiaCorto.format(new Date(`${dia.fecha}T00:00:00Z`))}
+                            </span>
+                            <span className="cifras text-xs opacity-80">
+                              {listo ? `${dia.personal.length} pers.` : 'falta'}
+                            </span>
+                          </Button>
+                        );
+                      })}
+                    </div>
+                    <SelectorPersonal
+                      // Cada día tiene su propia lista (quién está libre ese día) y su selección.
+                      key={activo.fecha}
+                      servicioId={servicio.id}
+                      dias={diaActivoConsulta}
+                      valor={activo.personal}
+                      onCambiar={cambiarPersonalDia}
+                      cuadrilla={{
+                        valor: Number(activo.cuadrillaId) || null,
+                        onCambiar: cambiarCuadrillaDia,
+                      }}
+                      disabled={enviando}
+                      invalido={Boolean(errorPersonal)}
+                      descripcionId={idAyudaPersonal}
+                    />
+                  </>
                 ) : (
                   <SelectorPersonal
                     servicioId={servicio.id}
                     dias={diasConsulta}
                     valor={personal}
                     onCambiar={cambiarPersonal}
-                    cuadrillaId={cuadrillaId}
+                    cuadrilla={{ valor: cuadrillaId, onCambiar: cambiarCuadrilla }}
                     disabled={enviando}
                     invalido={Boolean(errorPersonal)}
                     descripcionId={idAyudaPersonal}
                   />
                 )}
               </fieldset>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={idVehiculo} className="text-sm leading-none font-medium">
+                  Vehículo de la cuadrilla
+                </label>
+                {dias.length === 0 ? (
+                  <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                    Se elige después de marcar los días a trabajar.
+                  </p>
+                ) : disponibilidad && vehiculos.length === 0 ? (
+                  <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                    No hay vehículos activos. Regístralos en Maestros › Vehículos; se puede
+                    programar sin vehículo.
+                  </p>
+                ) : (
+                  <select
+                    id={idVehiculo}
+                    value={vehiculoId}
+                    onChange={(evento) => {
+                      vehiculoElegidoAMano.current = true;
+                      form.clearErrors('vehiculoId');
+                      form.setValue('vehiculoId', evento.target.value, { shouldDirty: true });
+                    }}
+                    disabled={enviando || !disponibilidad}
+                    required
+                    aria-invalid={errorVehiculo ? true : undefined}
+                    aria-describedby={idErrorVehiculo}
+                    className={cn(
+                      'h-9 rounded-md border border-input bg-background px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 sm:max-w-sm',
+                      errorVehiculo && 'border-error',
+                    )}
+                  >
+                    <option value="">Elige el vehículo</option>
+                    {vehiculos.map((v) => (
+                      <option key={v.id} value={String(v.id)}>
+                        {v.placa} · {v.marca} {v.modelo}
+                        {v.otraBase && v.baseCodigo ? ` · ${v.baseCodigo}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <p
+                  id={idErrorVehiculo}
+                  className={cn('text-xs', errorVehiculo ? 'text-error' : 'text-muted-foreground')}
+                >
+                  {errorVehiculo ??
+                    'El odómetro no se pide ahora: se registra al culminar el servicio.'}
+                </p>
+              </div>
 
               <FormField
                 control={form.control}

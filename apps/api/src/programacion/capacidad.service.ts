@@ -42,7 +42,11 @@ export class CapacidadService {
           fecha: { gte: desde, lte: hasta },
           estado: { in: DIAS_VIGENTES },
           // REQ-080: cuenta para la cuadrilla del día; un día sin ella toma la del servicio.
-          OR: [{ cuadrillaId: { not: null } }, { servicio: { cuadrillaId: { not: null } } }],
+          // REQ-087: una cuadrilla armada no cuenta en la capacidad de ninguna cuadrilla.
+          OR: [
+            { cuadrillaId: { not: null } },
+            { armada: false, servicio: { cuadrillaId: { not: null } } },
+          ],
           servicio: {
             baseId: filtro.baseId,
             anuladoEn: null,
@@ -130,6 +134,8 @@ export class CapacidadService {
         cuadrillaId: null,
         anuladoEn: null,
         estado: { in: ESTADOS_ABIERTOS as EstadoServicio[] },
+        // REQ-087: con cuadrilla armada el servicio ya está asignado (a su personal).
+        cuadrillaArmada: false,
         OR: [
           { fechaProgramada: rango },
           { dias: { some: { fecha: rango, estado: { in: DIAS_VIGENTES } } } },

@@ -56,6 +56,9 @@ const seleccionDiaRegistro = {
   // REQ-080: turnos (nulo si es uno solo) y cuadrilla del día.
   turnos: true,
   cuadrilla: { select: { id: true, codigo: true, nombre: true } },
+  // REQ-087: cuadrilla armada y vehículo elegido al programar.
+  armada: true,
+  vehiculo: { select: { id: true, placa: true, marca: true, modelo: true } },
   estado: true,
   inicioReal: true,
   finReal: true,

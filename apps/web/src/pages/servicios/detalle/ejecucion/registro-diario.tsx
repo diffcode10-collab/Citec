@@ -219,7 +219,9 @@ export function RegistroDiario({
   const vigentes = dias.filter((d) => DIAS_VIGENTES.includes(d.estado));
   const anulado = servicio.anuladoEn !== null;
   const ejecutable =
-    !anulado && ESTADOS_EJECUTABLES.includes(servicio.estado) && servicio.cuadrillaId !== null;
+    !anulado &&
+    ESTADOS_EJECUTABLES.includes(servicio.estado) &&
+    (servicio.cuadrillaId !== null || Boolean(servicio.cuadrillaArmada));
   // El día que se trabaja ahora: el que está en curso o, si ninguno, el primero programado.
   const actual =
     vigentes.find((d) => d.estado === 'EN_CURSO') ??
@@ -377,7 +379,12 @@ function DiaItem({
   // REQ-080: los turnos del día y la cuadrilla que lo trabaja.
   const horario = [
     textoHorarioDia(dia, 'Sin horario'),
-    dia.cuadrilla ? `Cuadrilla ${dia.cuadrilla.nombre ?? dia.cuadrilla.codigo}` : null,
+    dia.cuadrilla
+      ? `Cuadrilla ${dia.cuadrilla.nombre ?? dia.cuadrilla.codigo}`
+      : dia.armada
+        ? 'Cuadrilla armada'
+        : null,
+    dia.vehiculo ? `Vehículo ${dia.vehiculo.placa}` : null,
   ]
     .filter(Boolean)
     .join(' · ');

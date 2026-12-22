@@ -243,6 +243,8 @@ describe('Bolsa de servicios', () => {
     expect(enviados).toEqual([
       {
         cuadrillaId: 5,
+        // REQ-087: sin vehículos activos en el maestro, se programa sin vehículo.
+        vehiculoId: null,
         inicioTentativo: '2099-01-20T09:00',
         finTentativo: '2099-01-22T13:00',
         diasRequeridos: 2,
@@ -286,20 +288,19 @@ describe('Bolsa de servicios', () => {
     expect(screen.queryByRole('dialog', { name: 'Programar servicio' })).not.toBeInTheDocument();
   });
 
-  it('exige la cuadrilla y el inicio y fin tentativos antes de llamar a la API', async () => {
+  it('exige el inicio y fin tentativos y el personal antes de llamar a la API', async () => {
     const simulacion = abrir(USUARIO_DE_PRUEBA);
     const { usuario, dialogo } = await abrirProgramar();
 
     await usuario.click(dialogo.getByRole('button', { name: 'Programar' }));
 
     expect(
-      await dialogo.findByText('Elige la cuadrilla', { selector: '[data-slot="form-message"]' }),
-    ).toBeInTheDocument();
-    expect(
-      dialogo.getByText('Indica la fecha y hora de inicio', {
+      await dialogo.findByText('Indica la fecha y hora de inicio', {
         selector: '[data-slot="form-message"]',
       }),
     ).toBeInTheDocument();
+    // REQ-087: la cuadrilla ya no se pide; sí el personal que la forma.
+    expect(dialogo.getByText('Elige el personal')).toBeInTheDocument();
     expect(
       simulacion.mock.calls.filter(([url]) => String(url).endsWith('/programar')),
     ).toHaveLength(0);

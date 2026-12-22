@@ -440,9 +440,11 @@ function Resumen({
           <Dato etiqueta="Cuadrilla">
             {servicio.cuadrilla
               ? `${servicio.cuadrilla.codigo}${servicio.cuadrilla.nombre ? ` · ${servicio.cuadrilla.nombre}` : ''}`
-              : servicio.fechaProgramada
-                ? 'Por asignar'
-                : null}
+              : servicio.cuadrillaArmada
+                ? 'Cuadrilla armada (el personal de cada día)'
+                : servicio.fechaProgramada
+                  ? 'Por asignar'
+                  : null}
           </Dato>
           <Dato etiqueta="Próximo día">
             {servicio.fechaProgramada ? (
@@ -552,7 +554,7 @@ function DialogoConfirmarBase({
   const bases = useBases();
   const [baseId, setBaseId] = useState(String(servicio.baseId));
   // La cuadrilla es de una base: con cuadrilla asignada solo se confirma la base actual.
-  const puedeCambiar = servicio.cuadrillaId === null;
+  const puedeCambiar = servicio.cuadrillaId === null && !servicio.cuadrillaArmada;
   const mutacion = useMutation({
     mutationFn: () =>
       api.post(`/servicios/${servicio.id}/confirmar-base`, {
@@ -736,7 +738,10 @@ function BarraAcciones({
           <CalendarPlusIcon aria-hidden="true" />
           Programar
         </Button>
-      ) : abierto && servicio.cuadrillaId === null && homologacionPendiente ? (
+      ) : abierto &&
+        servicio.cuadrillaId === null &&
+        !servicio.cuadrillaArmada &&
+        homologacionPendiente ? (
         // Sin cuadrilla y con la homologación pendiente: se ve, deshabilitado y con el motivo.
         <Button variant="outline" size="sm" disabled title={MENSAJE_HOMOLOGACION_PENDIENTE}>
           <CalendarPlusIcon aria-hidden="true" />

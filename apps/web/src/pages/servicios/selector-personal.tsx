@@ -9,6 +9,7 @@ import {
   type Disponibilidad,
   type Integrante,
   type PersonaDisponible,
+  type PlantillaCuadrilla,
   useDisponibilidad,
 } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
@@ -19,6 +20,11 @@ import { cn } from '@/lib/utils';
  * gris con «Asignado a otra actividad» y no se puede elegir; igual quien no está habilitado. Se
  * filtra por base y se busca por nombre; se marca al líder. Si se elige personal de otra base,
  * se avisa con quién coordinar su traslado.
+ *
+ * REQ-087: se puede elegir a cualquiera, de cualquier base; la base y la cuadrilla de cada
+ * persona se muestran solo como referencia. Lo elegido es la cuadrilla (armada) del servicio.
+ * Con `cuadrilla`, ofrece además el atajo de precargar una cuadrilla del maestro: si después se
+ * agrega a alguien que no es de ella, deja de ser esa cuadrilla y pasa a ser una armada.
  *
  * Lo usan «Programar servicio» (todos los días del plan) y el cambio de personal de un día.
  */
@@ -41,6 +47,19 @@ function bloqueo(persona: PersonaDisponible): { titulo: string; detalle: string 
   return null;
 }
 
+/** Cargo y perfil de mano de obra en un solo texto (sin repetir si dicen lo mismo). */
+function cargoOPerfil(persona: PersonaDisponible): string {
+  const cargo = persona.cargo?.nombre ?? null;
+  const perfil = persona.perfil ?? null;
+  return [...new Set([cargo, perfil].filter((t): t is string => Boolean(t)))].join(' · ');
+}
+
+/** Cuadrilla del maestro a la que pertenece (referencial). */
+function textoCuadrilla(persona: PersonaDisponible): string {
+  if (!persona.cuadrilla) return '';
+  return [persona.cuadrilla.codigo, persona.cuadrilla.nombre].filter(Boolean).join(' · ');
+}
+
 /** Personal precargado de una cuadrilla: líder e integrantes que estén disponibles. */
 export function precargaDeCuadrilla(datos: Disponibilidad, cuadrillaId: number): Integrante[] {
   const plantilla = datos.cuadrillas.find((c) => c.id === cuadrillaId);
@@ -61,7 +80,7 @@ export function SelectorPersonal({
   dias,
   valor,
   onCambiar,
-  cuadrillaId = null,
+  cuadrilla,
   disabled = false,
   invalido = false,
   descripcionId,
@@ -71,8 +90,14 @@ export function SelectorPersonal({
   dias: readonly DiaConsulta[];
   valor: readonly Integrante[];
   onCambiar: (valor: Integrante[]) => void;
-  /** Al elegir otra cuadrilla, se precargan sus integrantes disponibles. */
-  cuadrillaId?: number | null;
+  /**
+   * REQ-087: atajo opcional. `valor` es la cuadrilla del maestro con que se guarda (o `null`:
+   * cuadrilla armada); al elegir una se precargan sus integrantes disponibles.
+   */
+  cuadrilla?: {
+    valor: number | null;
+    onCambiar: (cuadrillaId: number | null, plantilla: PlantillaCuadrilla | null) => void;
+  };
   disabled?: boolean;
   invalido?: boolean;
   /** Id del mensaje de error o ayuda del formulario. */
@@ -80,10 +105,15 @@ export function SelectorPersonal({
 }) {
   const consulta = useDisponibilidad(servicioId, dias);
   const datos = consulta.data;
-  const [base, setBase] = useState<string | null>(null);
+  const cuadrillaId = cuadrilla?.valor ?? null;
+  const [base, setBase] = useState<string>(TODAS);
   const [busqueda, setBusqueda] = useState('');
   const [quitados, setQuitados] = useState<string[]>([]);
-  const precargada = useRef<number | null>(null);
+  /** Código de la cuadrilla que dejó de serlo al agregar a alguien de fuera. */
+  const [dejoDeSer, setDejoDeSer] = useState<string | null>(null);
+  // Si ya llega personal elegido (se copió de otro día), la cuadrilla no lo vuelve a precargar.
+  const precargada = useRef<number | null>(valor.length > 0 ? cuadrillaId : null);
+  const idCuadrilla = useId();
   const idBase = useId();
   const idBuscar = useId();
   const idResumen = useId();
@@ -92,11 +122,16 @@ export function SelectorPersonal({
 
   const personas = useMemo(() => datos?.personas ?? [], [datos]);
   const porId = useMemo(() => new Map(personas.map((p) => [p.id, p])), [personas]);
-  const baseElegida = base ?? (datos ? String(datos.baseId) : TODAS);
+  const baseElegida = base;
+  const plantilla = datos?.cuadrillas.find((c) => c.id === cuadrillaId) ?? null;
 
   // Elegir otra cuadrilla precarga a sus integrantes disponibles.
   useEffect(() => {
-    if (!datos || cuadrillaId === null || precargada.current === cuadrillaId) return;
+    if (cuadrillaId === null) {
+      precargada.current = null;
+      return;
+    }
+    if (!datos || precargada.current === cuadrillaId) return;
     precargada.current = cuadrillaId;
     onCambiar(precargaDeCuadrilla(datos, cuadrillaId));
     setQuitados([]);
@@ -122,7 +157,8 @@ export function SelectorPersonal({
       (baseElegida === TODAS || String(p.base.id) === baseElegida || elegidos.has(p.id)) &&
       (texto === '' ||
         p.nombre.toLocaleLowerCase('es').includes(texto) ||
-        (p.cargo?.nombre.toLocaleLowerCase('es').includes(texto) ?? false)),
+        cargoOPerfil(p).toLocaleLowerCase('es').includes(texto) ||
+        textoCuadrilla(p).toLocaleLowerCase('es').includes(texto)),
   );
   const deOtraBase = valor
     .map((v) => porId.get(v.personaId))
@@ -136,6 +172,23 @@ export function SelectorPersonal({
     }
     // El primero que se elige queda como líder; se puede cambiar.
     onCambiar([...valor, { personaId: persona.id, esLider: lider === undefined }]);
+    // REQ-087: con alguien de fuera ya no es la cuadrilla del maestro: es una cuadrilla armada.
+    if (
+      cuadrilla &&
+      plantilla &&
+      plantilla.liderId !== persona.id &&
+      !plantilla.integranteIds.includes(persona.id)
+    ) {
+      setDejoDeSer(plantilla.codigo);
+      cuadrilla.onCambiar(null, null);
+    }
+  }
+
+  function elegirCuadrilla(texto: string) {
+    const elegida = datos?.cuadrillas.find((c) => String(c.id) === texto) ?? null;
+    setDejoDeSer(null);
+    setQuitados([]);
+    cuadrilla?.onCambiar(elegida?.id ?? null, elegida);
   }
 
   function marcarLider(personaId: number) {
@@ -162,6 +215,28 @@ export function SelectorPersonal({
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
+      {cuadrilla ? (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={idCuadrilla} className="text-xs text-muted-foreground">
+            Precargar una cuadrilla (opcional)
+          </label>
+          <select
+            id={idCuadrilla}
+            value={cuadrillaId === null ? '' : String(cuadrillaId)}
+            onChange={(evento) => elegirCuadrilla(evento.target.value)}
+            disabled={disabled}
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <option value="">Sin cuadrilla: armarla con el personal</option>
+            {datos.cuadrillas.map((c) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.codigo}
+                {c.nombre ? ` · ${c.nombre}` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       <div className="grid gap-2 sm:grid-cols-[15rem_1fr]">
         <div className="flex flex-col gap-1">
           <label htmlFor={idBase} className="text-xs text-muted-foreground">
@@ -196,7 +271,7 @@ export function SelectorPersonal({
               id={idBuscar}
               type="search"
               autoComplete="off"
-              placeholder="Nombre o cargo"
+              placeholder="Nombre, cargo o cuadrilla"
               value={busqueda}
               onChange={(evento) => setBusqueda(evento.target.value)}
               disabled={disabled}
@@ -216,7 +291,25 @@ export function SelectorPersonal({
         ) : (
           'sin líder'
         )}
+        {cuadrilla ? (
+          <>
+            {' · '}
+            {plantilla ? (
+              <>
+                Cuadrilla <span className="font-medium text-foreground">{plantilla.codigo}</span>
+              </>
+            ) : (
+              'cuadrilla armada para este servicio'
+            )}
+          </>
+        ) : null}
       </p>
+      {dejoDeSer ? (
+        <p role="status" className="text-sm text-info">
+          Agregaste a alguien que no es de la cuadrilla {dejoDeSer}: se guarda como una cuadrilla
+          armada para este servicio. Las cuadrillas del maestro no cambian.
+        </p>
+      ) : null}
       {quitados.length > 0 ? (
         <p role="status" className="text-sm text-advertencia">
           Se quitó a {quitados.join(', ')}: ya no está disponible esos días.
@@ -230,11 +323,25 @@ export function SelectorPersonal({
         aria-invalid={invalido || undefined}
         className={cn(
           'max-h-72 divide-y overflow-y-auto overscroll-contain rounded-md border',
+          // Desde 640 px, columnas alineadas: casilla, nombre, cargo o perfil, base, cuadrilla.
+          'sm:grid sm:grid-cols-[auto_minmax(9rem,1.5fr)_minmax(5rem,1fr)_auto_minmax(5rem,1fr)_minmax(4rem,max-content)]',
           invalido && 'border-error',
         )}
       >
+        {/* Encabezado solo visual: cada dato ya se nombra en su fila. */}
+        <li
+          aria-hidden="true"
+          className="sticky top-0 z-10 col-span-full hidden grid-cols-subgrid items-center gap-x-3 bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground sm:grid"
+        >
+          <span />
+          <span>Personal</span>
+          <span>Cargo o perfil</span>
+          <span>Base</span>
+          <span>Cuadrilla</span>
+          <span />
+        </li>
         {visibles.length === 0 ? (
-          <li className="px-3 py-3 text-sm text-muted-foreground">
+          <li className="col-span-full px-3 py-3 text-sm text-muted-foreground">
             {texto ? 'Nadie coincide con la búsqueda.' : 'Esta base no tiene personal activo.'}
           </li>
         ) : (
@@ -299,12 +406,15 @@ function FilaPersona({
   const idCasilla = useId();
   const idMotivo = useId();
   const motivo = bloqueo(persona);
+  const cargo = cargoOPerfil(persona);
+  const cuadrilla = textoCuadrilla(persona);
   // Quien ya no está disponible pero sigue elegido se puede desmarcar.
   const bloqueada = motivo !== null && !elegido;
   return (
     <li
       className={cn(
         'flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5',
+        'sm:col-span-full sm:grid sm:grid-cols-subgrid',
         bloqueada && 'bg-muted/40 text-muted-foreground',
         elegido && 'bg-primary/5',
       )}
@@ -328,40 +438,56 @@ function FilaPersona({
         <span className={cn('truncate text-sm', !bloqueada && 'font-medium text-foreground')}>
           {persona.nombre}
         </span>
-        <span className="truncate text-xs text-muted-foreground">
-          {[persona.cargo?.nombre, persona.base.codigo].filter(Boolean).join(' · ')}
-          {persona.otraBase ? ' · otra base' : ''}
+        {/* En pantallas angostas, los datos van debajo del nombre. */}
+        <span className="truncate text-xs text-muted-foreground sm:hidden">
+          {[cargo, persona.base.codigo, cuadrilla].filter(Boolean).join(' · ')}
         </span>
       </label>
-      {motivo ? (
-        <span id={idMotivo} className="flex min-w-0 flex-col items-end text-right text-xs">
-          <span className="inline-flex items-center gap-1 rounded-sm border bg-background px-1.5 py-0.5 font-medium whitespace-nowrap text-muted-foreground">
-            {persona.ocupado ? (
-              <BanIcon aria-hidden="true" className="size-3" />
-            ) : (
-              <CircleAlertIcon aria-hidden="true" className="size-3" />
-            )}
-            {motivo.titulo}
+      <span className="hidden truncate text-sm sm:block" title={cargo || undefined}>
+        {cargo || '—'}
+      </span>
+      <span className="hidden text-sm sm:block" title={persona.base.nombre}>
+        {persona.base.codigo}
+      </span>
+      <span className="hidden truncate text-sm sm:block" title={cuadrilla || undefined}>
+        {cuadrilla || '—'}
+      </span>
+      <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 sm:max-w-52">
+        {motivo ? (
+          <span id={idMotivo} className="flex min-w-0 flex-col items-end text-right text-xs">
+            <span className="inline-flex items-center gap-1 rounded-sm border bg-background px-1.5 py-0.5 font-medium whitespace-nowrap text-muted-foreground">
+              {persona.ocupado ? (
+                <BanIcon aria-hidden="true" className="size-3" />
+              ) : (
+                <CircleAlertIcon aria-hidden="true" className="size-3" />
+              )}
+              {motivo.titulo}
+            </span>
+            {motivo.detalle ? (
+              <span
+                className="cifras mt-0.5 line-clamp-2 text-muted-foreground"
+                title={motivo.detalle}
+              >
+                {motivo.detalle}
+              </span>
+            ) : null}
           </span>
-          {motivo.detalle ? (
-            <span className="cifras mt-0.5 text-muted-foreground">{motivo.detalle}</span>
-          ) : null}
-        </span>
-      ) : null}
-      {elegido ? (
-        <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-xs">
-          <input
-            type="radio"
-            name={nombreLider}
-            checked={elegido.esLider}
-            onChange={onLider}
-            disabled={disabled}
-            aria-label={`Líder: ${persona.nombre}`}
-            className="size-4 accent-primary"
-          />
-          <span aria-hidden="true">Líder</span>
-        </label>
-      ) : null}
+        ) : null}
+        {elegido ? (
+          <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-xs">
+            <input
+              type="radio"
+              name={nombreLider}
+              checked={elegido.esLider}
+              onChange={onLider}
+              disabled={disabled}
+              aria-label={`Líder: ${persona.nombre}`}
+              className="size-4 accent-primary"
+            />
+            <span aria-hidden="true">Líder</span>
+          </label>
+        ) : null}
+      </span>
     </li>
   );
 }

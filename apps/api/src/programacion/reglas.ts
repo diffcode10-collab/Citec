@@ -22,6 +22,7 @@ const seleccionProgramable = {
   baseId: true,
   estado: true,
   cuadrillaId: true,
+  cuadrillaArmada: true,
   fechaAsignacion: true,
   fechaLimite: true,
   fechaProgramada: true,
@@ -75,6 +76,18 @@ export async function exigirCuadrilla(tx: Tx, cuadrillaId: number, baseId: numbe
   }
 }
 
+/**
+ * REQ-087: el vehículo que se elige al programar existe y está activo. Puede ser de otra base,
+ * igual que el personal.
+ */
+export async function exigirVehiculo(tx: Tx, vehiculoId: number) {
+  const vehiculo = await tx.vehiculo.findFirst({
+    where: { id: vehiculoId, activo: true },
+    select: { id: true },
+  });
+  if (!vehiculo) throw new BadRequestException('El vehículo indicado no existe o está inactivo');
+}
+
 /** El motivo existe en el catálogo indicado y está activo. */
 export async function exigirMotivo(
   tx: Tx,
@@ -105,7 +118,7 @@ export async function avisosDeCapacidad(
       // REQ-080: cuenta la cuadrilla del día; un día sin ella toma la del servicio.
       OR: [
         { cuadrillaId: datos.cuadrillaId },
-        { cuadrillaId: null, servicio: { cuadrillaId: datos.cuadrillaId } },
+        { cuadrillaId: null, armada: false, servicio: { cuadrillaId: datos.cuadrillaId } },
       ],
       servicio: { anuladoEn: null, estado: { not: 'CANCELADO' } },
     },

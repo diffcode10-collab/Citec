@@ -259,6 +259,32 @@ describe('Gantt de programación', () => {
     expect(within(barras[1]!).getByText('13:00–17:00')).toBeInTheDocument();
   });
 
+  it('REQ-087: una cuadrilla armada tiene su fila, con sus integrantes y su capacidad', async () => {
+    const armada = {
+      ...AGENDA[0],
+      id: 12,
+      codigoActa: 'ACTA-CTL-ARMADA',
+      instalacion: { id: 5, numero: '000999', razonSocial: 'Cliente Armado S.A.' },
+      cuadrillaId: null,
+      cuadrilla: null,
+      armada: true,
+    };
+    // Dos días con el mismo personal son la misma cuadrilla: una sola fila.
+    const otroDia = { ...armada, id: 13, instalacion: { ...armada.instalacion, numero: '001000' } };
+    abrir(USUARIO_DE_PRUEBA, [AGENDA[0], armada, otroDia]);
+
+    const filas = await screen.findAllByRole('button', { name: /Cuadrilla armada/ });
+    expect(filas).toHaveLength(1);
+    expect(filas[0]).toHaveTextContent('Juan Pérez, Elsa Díaz');
+    expect(filas[0]).toHaveTextContent('Capacidad: 2 personas');
+    expect(await screen.findByText('000999')).toBeInTheDocument();
+    expect(screen.getByText('001000')).toBeInTheDocument();
+    // La cuadrilla del maestro conserva su fila.
+    expect(screen.getByRole('button', { name: /CTL-01/ })).toBeInTheDocument();
+    await userEvent.setup().click(filas[0]!);
+    expect(await screen.findByText(/no está en el maestro de cuadrillas/)).toBeInTheDocument();
+  });
+
   it('un servicio sin fecha límite se dibuja y no se marca vencido (REQ-054)', async () => {
     abrir(USUARIO_DE_PRUEBA, [{ ...AGENDA[0], fechaLimite: null }]);
 

@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 22/12/2026. `test` tiene hasta REQ-073; `dev` lleva además REQ-074 a 086 (pedido del 22/12/2026), pendientes de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 22/12/2026. `test` tiene hasta REQ-086 (desplegado el 22/12/2026); `dev` lleva además REQ-087 (cuadrilla armada), pendiente de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -12,14 +12,15 @@ Corte del 22/12/2026. `test` tiene hasta REQ-073; `dev` lleva además REQ-074 a 
 | Planificador de CITEC (fuera del contrato: adenda, ver [16](16-fuera-de-contrato.md)) | REQ-063 a 068 | 6 implementados |
 | Menú, rediseño visual, formularios y homologación por requisito | REQ-069 a 072 | 4 implementados |
 | Base B2B de Solgas (adenda) | REQ-073 | 1 implementado |
-| Pedido del 22/12/2026 (REQ-083 va a la adenda) | REQ-074 a 086 | 13 implementados en `dev` |
-| **Total** | **86** | **85 implementados y 1 parcial** |
+| Pedido del 22/12/2026 (REQ-083 va a la adenda) | REQ-074 a 086 | 13 implementados |
+| Cuadrilla armada al programar (por clasificar) | REQ-087 | 1 implementado en `dev` |
+| **Total** | **87** | **86 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Lleva REQ-074 a 086, que todavía no están en `test` |
+| Desarrollo | `dev` | Lleva REQ-087, que todavía no está en `test` |
 | Pruebas | `test` | Desplegado en el VPS el 17/12/2026 con REQ-001 a 068 y todas las migraciones (respaldo previo `2026-12-17_1101`). El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex; después del despliegue, el plan de acción de los 14 motivos de reprogramación (3 con una propuesta de DIFFCODE, porque no están en el planificador), 127 filas de kits y 361 conteos de stock de Lima y Sur (ver `docs/09`, P16) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
@@ -32,7 +33,7 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 
 | Comando | Resultado |
 |---|---|
-| `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
+| `pnpm test` | **708 pruebas** · `@citec/api` 250 · `@citec/web` 251 · `@citec/shared` 207 |
 | `pnpm test` | **697 pruebas** · `@citec/api` 246 · `@citec/web` 246 · `@citec/shared` 205 |
 
 > Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
@@ -167,6 +168,20 @@ Trece pedidos de Gerencia tras usar `test`. Todos están en `dev`; ninguno se re
 - **Mantenimiento por kilometraje**: fecha y odómetro del último mantenimiento más la frecuencia en km; el sistema calcula cuándo toca el siguiente.
 - **Alertas** en la pantalla de Vehículos: mantenimiento cercano o pasado, SOAT y revisión técnica por vencer o vencidos. Umbrales en Parámetros → Vehículos: 500 km y 30 días por defecto.
 - Límite: las alertas todavía no salen en Inicio ni por correo.
+
+## Cuadrilla armada al programar (REQ-087)
+
+Pedido de Gerencia del 22/12/2026, después de usar «Programar servicio» en `test`. Está en `dev`; no se revisó todavía con usuarios.
+
+- **Formulario**: ya no se elige primero la cuadrilla. Orden: inicio y fin tentativos, cantidad de días, días a trabajar, personal y vehículo.
+- **Personal**: lista a todo el personal activo de todas las bases, con su cargo o perfil, su base y su cuadrilla del maestro. La base y la cuadrilla son referencia: se puede elegir a cualquiera. Lo elegido es la cuadrilla (armada) de ese servicio; las cuadrillas del maestro no cambian.
+- **Atajo**: «Precargar una cuadrilla (opcional)» trae a los integrantes libres de una cuadrilla del maestro. Si no se agrega a nadie de fuera, el servicio se guarda con esa cuadrilla, como antes; si se agrega a alguien de fuera, pasa a ser una cuadrilla armada.
+- **Se mantiene**: un líder por día, y no se puede elegir a quien ya tiene otro servicio a la misma hora ni a quien no está habilitado. El personal de otra base sigue avisando con quién coordinar el traslado.
+- **Por día**: «Cada día con su propio personal» deja armar el personal de cada día por separado.
+- **Vehículo**: se elige al programar (cualquier vehículo activo; se propone el de la cuadrilla precargada). Es obligatorio en el formulario si hay vehículos activos. El odómetro no se pide al programar: se registra al culminar, en el vehículo elegido.
+- **Gantt**: cada cuadrilla armada tiene su fila «Cuadrilla armada», con sus integrantes y su capacidad, que es la cantidad de personas asignadas. El mismo personal en varios servicios o días es la misma fila. Los formatos FO-OP-07 y FO-OP-08 y la nota diaria también la agrupan así.
+- **Datos**: `servicio_dia.armada` y `servicio_dia.vehiculoId`; `servicio.cuadrillaArmada` distingue «programado con cuadrilla armada» de «por asignar».
+- Límites: la API acepta programar sin vehículo (la obligación está en el formulario). La capacidad semanal en servicios por día (REQ-065) sigue siendo solo de las cuadrillas del maestro; una cuadrilla armada no entra en ese cálculo. «Agregar día» y «Reprogramar día» conservan la cuadrilla armada y su personal, pero no dejan cambiar el vehículo.
 
 ### Revisión del diseño adaptable (REQ-085)
 
