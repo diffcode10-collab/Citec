@@ -1209,7 +1209,7 @@
       "modulo": "Programación",
       "criterios_aceptacion": [
         "Cada día del plan admite uno o más turnos, cada uno con su hora de inicio y de fin; los turnos de un día no se cruzan",
-        "Cada día del plan puede tener su propia cuadrilla; por defecto se propone la misma del primer día",
+        "Cada día del plan tiene una sola cuadrilla, que puede ser distinta de la de otros días; por defecto se propone la del primer día",
         "La disponibilidad del personal y la capacidad de la cuadrilla se validan por turno y por día",
         "El campo «Cantidad de días» tiene controles para subir y bajar el número",
         "El formulario «Programar servicio» resalta con color la acción principal, los avisos y los cruces de horario",
@@ -1256,8 +1256,8 @@
         "La placa es única; un vehículo no se borra, se inactiva con motivo",
         "Cada cuadrilla puede tener un vehículo asignado",
         "Al culminar un servicio se puede registrar el odómetro del vehículo; no acepta un valor menor que el anterior y queda el historial de lecturas",
-        "Cada vehículo guarda la fecha y el odómetro de su último mantenimiento y cada cuánto le toca, por kilómetros o por tiempo",
-        "El sistema alerta cuando falta poco para el mantenimiento y para el vencimiento del SOAT o de la revisión técnica; los umbrales son configurables",
+        "Cada vehículo guarda la fecha y el odómetro de su último mantenimiento y cada cuántos kilómetros le toca el siguiente",
+        "El sistema alerta cuando faltan pocos kilómetros para el mantenimiento y cuando está por vencer el SOAT o la revisión técnica; los umbrales son configurables",
         "Los cambios quedan en la bitácora"
       ]
     },
@@ -1298,6 +1298,7 @@
       "modulo": "Programación",
       "criterios_aceptacion": [
         "Por cada servicio, la nota incluye: número y nombre de la instalación, dirección, enlace a Google Maps, ubigeo (distrito, provincia y departamento), contacto, y serie y capacidad del tanque",
+        "El contacto de la instalación (nombre, teléfono y correo) lo registra CITEC a mano en el maestro de instalaciones",
         "Debajo, separados por una línea, van el servicio (actividad) y el comentario con las indicaciones",
         "Un dato que no existe se omite; no se muestra la etiqueta vacía",
         "El texto se copia listo para pegar en WhatsApp"
