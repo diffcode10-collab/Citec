@@ -1,4 +1,10 @@
-import { CAPACIDAD_DIA_MAX, CAPACIDAD_DIA_MIN } from '@citec/shared';
+import {
+  CAPACIDAD_DIA_MAX,
+  CAPACIDAD_DIA_MIN,
+  errorDocumentoPersona,
+  errorNombrePersona,
+  errorTelefonoPersona,
+} from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlertIcon, CircleCheckIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
@@ -126,11 +132,27 @@ function HabilitadoBadge({ persona }: { persona: Persona }) {
 
 // ───────────── Personas ─────────────
 
+/** Regla de `@citec/shared` (mensaje o `null`) como validación de Zod: la misma que usa la API. */
+const con = (regla: (texto: string) => string | null) => (texto: string, ctx: z.RefinementCtx) => {
+  const mensaje = regla(texto);
+  if (mensaje) ctx.addIssue({ code: 'custom', message: mensaje });
+};
+
 const esquemaPersona = z.object({
-  nombres: z.string().trim().min(2, 'Indica los nombres').max(120),
-  apellidos: z.string().trim().min(2, 'Indica los apellidos').max(120),
-  documento: z.string().trim().max(20),
-  telefono: z.string().trim().max(30),
+  nombres: z
+    .string()
+    .trim()
+    .min(2, 'Indica los nombres')
+    .max(120)
+    .superRefine(con(errorNombrePersona)),
+  apellidos: z
+    .string()
+    .trim()
+    .min(2, 'Indica los apellidos')
+    .max(120)
+    .superRefine(con(errorNombrePersona)),
+  documento: z.string().trim().max(12).superRefine(con(errorDocumentoPersona)),
+  telefono: z.string().trim().max(30).superRefine(con(errorTelefonoPersona)),
   cargoId: z.string(),
   baseId: z.string().min(1, 'Elige la base'),
   sctrVence: z.string(),
@@ -277,9 +299,19 @@ function DialogoPersona({
                 name="documento"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Documento</FormLabel>
+                    <FormLabel>DNI o carné de extranjería</FormLabel>
                     <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        autoComplete="off"
+                        inputMode="numeric"
+                        maxLength={12}
+                        disabled={enviando}
+                        {...field}
+                        // Solo números: lo demás no llega a escribirse.
+                        onChange={(evento) =>
+                          field.onChange(evento.target.value.replace(/\D/g, ''))
+                        }
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -292,7 +324,17 @@ function DialogoPersona({
                   <FormItem>
                     <FormLabel>Teléfono</FormLabel>
                     <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
+                      <Input
+                        type="tel"
+                        autoComplete="off"
+                        inputMode="tel"
+                        maxLength={20}
+                        disabled={enviando}
+                        {...field}
+                        onChange={(evento) =>
+                          field.onChange(evento.target.value.replace(/[^\d +]/g, ''))
+                        }
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -380,47 +422,50 @@ function DialogoPersona({
               />
             ) : null}
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <FormField
-                control={form.control}
-                name="sctrVence"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>SCTR vence</FormLabel>
-                    <FormControl>
-                      <Input type="date" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="examenMedicoVence"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Examen médico vence</FormLabel>
-                    <FormControl>
-                      <Input type="date" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="induccionVence"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Inducción vence</FormLabel>
-                    <FormControl>
-                      <Input type="date" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
+            <fieldset className="grid gap-3">
+              <legend className="mb-3 text-sm font-medium">Fechas de vencimiento</legend>
+              <div className="grid items-start gap-4 sm:grid-cols-3">
+                <FormField
+                  control={form.control}
+                  name="sctrVence"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>SCTR</FormLabel>
+                      <FormControl>
+                        <Input type="date" disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="examenMedicoVence"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Examen médico</FormLabel>
+                      <FormControl>
+                        <Input type="date" disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="induccionVence"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Inducción</FormLabel>
+                      <FormControl>
+                        <Input type="date" disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </fieldset>
 
             <DialogFooter className="mt-1">
               <Button
