@@ -118,7 +118,7 @@ El `.env` y el `Caddyfile` son comunes a los dos ambientes: un cambio de `infra/
 
 - `citec_prod.dump` y `citec_test.dump`: `pg_dump` en formato custom (comprimido), verificado con `pg_restore --list`.
 - `roles.sql`: usuarios de PostgreSQL (`pg_dumpall --globals-only`).
-- `adjuntos_prod.tar.gz` y `adjuntos_test.tar.gz`: los volúmenes de adjuntos.
+- `adjuntos_prod.tar.gz` y `adjuntos_test.tar.gz`: los volúmenes de adjuntos (se leen directamente; no hace falta que la API esté desplegada).
 - `SHA256SUMS`.
 
 Borra los respaldos de más de 14 días (`RESPALDO_RETENCION_DIAS`), copia la carpeta fuera del VPS con `rclone` si `RESPALDO_RCLONE_DESTINO` está definido (retención externa: `RESPALDO_RCLONE_RETENCION_DIAS`, 30 días por defecto) y anota cada paso en `RESPALDO_DIR/respaldo.log`. Si algo falla, sale con error y lo deja en el registro. Esto complementa los backups semanales de Hostinger.
