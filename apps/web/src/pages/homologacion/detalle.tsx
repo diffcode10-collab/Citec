@@ -11,14 +11,17 @@ import {
   transicionesHomologacion,
 } from '@citec/shared';
 import {
+  ArrowRightLeftIcon,
+  BotIcon,
+  ChevronDownIcon,
   CircleCheckIcon,
   CircleDashedIcon,
   FileIcon,
   LoaderCircleIcon,
-  MoreHorizontalIcon,
   PlusIcon,
+  SendIcon,
 } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -40,6 +43,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -57,6 +61,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { api, ApiError, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { NOMBRE_ROL, type Rol } from '@/lib/sesion';
 import { ACCEPT_ARCHIVOS, descargarArchivoServicio, subirSustentoRequisito } from '@/lib/ejecucion';
 import { formatearFechaHora } from '@/lib/formato';
 import {
@@ -785,9 +790,10 @@ function FilaRequisito({
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {anulado ? (
             <Badge variant="outline">Anulado</Badge>
-          ) : (
+          ) : siguientes.length === 0 ? (
+            // Si el estado se puede cambiar, lo muestra el selector de la derecha.
             <HomologacionBadge estado={requisito.estado} />
-          )}
+          ) : null}
           {requisito.estado === 'CONCLUIDO' && requisito.subsanadoPor ? (
             <span>
               por {requisito.subsanadoPor.nombre} · {formatearFechaHora(requisito.subsanadoEn)}
@@ -829,49 +835,68 @@ function FilaRequisito({
         )}
       </div>
       {operable ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`Acciones del requisito ${requisito.descripcion}`}
-            >
-              <MoreHorizontalIcon aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {siguientes.map((hacia) => (
-              <DropdownMenuItem
-                key={hacia}
-                onSelect={() => onAccion({ tipo: 'estado', requisito, hacia })}
-              >
-                {textoAccionRequisito(requisito.estado, hacia)}
-              </DropdownMenuItem>
-            ))}
-            {abierta ? (
-              <>
-                {siguientes.length > 0 ? <DropdownMenuSeparator /> : null}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {siguientes.length > 0 ? (
+            // REQ-079: el estado se cambia con un selector a la vista, no con un menú de tres puntos.
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Cambiar estado del requisito ${requisito.descripcion}`}
+                >
+                  <span className="text-muted-foreground">Estado:</span>
+                  {NOMBRE_ESTADO_HOMOLOGACION[requisito.estado]}
+                  <ChevronDownIcon aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Cambiar estado</DropdownMenuLabel>
+                {siguientes.map((hacia) => (
+                  <DropdownMenuItem
+                    key={hacia}
+                    onSelect={() => onAccion({ tipo: 'estado', requisito, hacia })}
+                  >
+                    {textoAccionRequisito(requisito.estado, hacia)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {abierta ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Acciones del requisito ${requisito.descripcion}`}
+                >
+                  Opciones
+                  <ChevronDownIcon aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => onAccion({ tipo: 'sustento', requisito })}>
                   {requisito.sustento ? 'Reemplazar sustento' : 'Adjuntar sustento'}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => onAccion({ tipo: 'editar', requisito })}>
                   Editar
                 </DropdownMenuItem>
-              </>
-            ) : null}
-            {registrar && abierta ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  onSelect={() => onAccion({ tipo: 'anular', requisito })}
-                >
-                  Anular
-                </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+                {registrar ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onSelect={() => onAccion({ tipo: 'anular', requisito })}
+                    >
+                      Anular
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </div>
       ) : null}
     </li>
   );
@@ -984,15 +1009,28 @@ function BloqueRequisitos({
 
 // ───────────── Historial y comentarios ─────────────
 
-function cambioDeEstado(entrada: EntradaHomologacion): string | null {
+/** Qué hizo la entrada: un cambio de estado de la homologación, un comentario o una acción. */
+function accionDeEntrada(entrada: EntradaHomologacion): string | null {
   const antes = (entrada.antes as { estadoHomologacion?: EstadoHomologacion } | null)
     ?.estadoHomologacion;
   const despues = (entrada.despues as { estadoHomologacion?: EstadoHomologacion } | null)
     ?.estadoHomologacion;
-  if (!despues) return null;
-  return antes
-    ? `${NOMBRE_ESTADO_HOMOLOGACION[antes]} → ${NOMBRE_ESTADO_HOMOLOGACION[despues]}`
-    : NOMBRE_ESTADO_HOMOLOGACION[despues];
+  if (despues) {
+    return antes
+      ? `Homologación: ${NOMBRE_ESTADO_HOMOLOGACION[antes]} → ${NOMBRE_ESTADO_HOMOLOGACION[despues]}`
+      : `Homologación: ${NOMBRE_ESTADO_HOMOLOGACION[despues]}`;
+  }
+  // Un comentario suelto no tiene «después»; lo demás son acciones sobre los requisitos.
+  return entrada.despues ? 'Requisitos' : null;
+}
+
+function iniciales(nombre: string): string {
+  return nombre
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((parte) => parte[0]!.toUpperCase())
+    .join('');
 }
 
 const esquemaComentario = z.object({
@@ -1010,6 +1048,16 @@ function BloqueHistorial({ servicio }: { servicio: DetalleHomologacion }) {
     defaultValues: { comentario: '' },
   });
   const enviando = form.formState.isSubmitting;
+  const { usuario } = useAuth();
+  // La API entrega lo más reciente primero; una conversación se lee de arriba hacia abajo.
+  const mensajes = [...servicio.historial].reverse();
+  const lista = useRef<HTMLOListElement>(null);
+  const ultimo = mensajes.at(-1)?.id;
+  useEffect(() => {
+    // Como en un chat, la vista queda en el último mensaje.
+    const nodo = lista.current;
+    if (nodo) nodo.scrollTop = nodo.scrollHeight;
+  }, [ultimo]);
 
   async function enviar({ comentario }: { comentario: string }) {
     try {
@@ -1026,12 +1074,79 @@ function BloqueHistorial({ servicio }: { servicio: DetalleHomologacion }) {
       <h2 id="titulo-historial-homologacion" className="mb-3 text-sm font-semibold">
         Comentarios e historial
       </h2>
+      {mensajes.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
+      ) : (
+        // REQ-079: el historial se lee como una conversación; lo propio va a la derecha.
+        <ol
+          ref={lista}
+          aria-label="Historial de la homologación"
+          className="flex max-h-[32rem] flex-col gap-3 overflow-y-auto rounded-lg border bg-muted/40 p-3"
+        >
+          {mensajes.map((entrada) => {
+            const accion = accionDeEntrada(entrada);
+            const autor = entrada.usuario?.nombre ?? 'Sistema';
+            const rol = entrada.usuario?.rol ? NOMBRE_ROL[entrada.usuario.rol as Rol] : null;
+            const propio =
+              entrada.usuario !== null && String(entrada.usuario.id) === String(usuario?.id);
+            return (
+              <li
+                key={entrada.id}
+                className={cn(
+                  'flex max-w-[85%] items-end gap-2',
+                  propio && 'flex-row-reverse self-end',
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
+                    propio
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-background text-foreground ring-1 ring-border',
+                  )}
+                >
+                  {entrada.usuario ? iniciales(autor) : <BotIcon className="size-4" />}
+                </span>
+                <div
+                  className={cn(
+                    'min-w-0 rounded-2xl px-3 py-2 text-sm shadow-xs',
+                    propio ? 'rounded-br-sm bg-primary/10' : 'rounded-bl-sm bg-background',
+                  )}
+                >
+                  <p className="text-xs font-semibold">
+                    {propio ? 'Tú' : autor}
+                    {rol ? (
+                      <span className="font-normal text-muted-foreground"> · {rol}</span>
+                    ) : null}
+                  </p>
+                  {accion ? (
+                    <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <ArrowRightLeftIcon aria-hidden="true" className="size-3.5 shrink-0" />
+                      {accion}
+                    </p>
+                  ) : null}
+                  {entrada.comentario ? (
+                    <p className="mt-1 break-words whitespace-pre-line">{entrada.comentario}</p>
+                  ) : null}
+                  <time
+                    dateTime={entrada.fecha}
+                    className="cifras mt-1 block text-right text-[0.6875rem] text-muted-foreground"
+                  >
+                    {formatearFechaHora(entrada.fecha)}
+                  </time>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
       {servicio.requiereHomologacion ? (
         <Form {...form}>
           <form
             onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
             noValidate
-            className="mb-5 grid gap-2"
+            className="mt-4 grid gap-2 border-t pt-4"
           >
             <FormField
               control={form.control}
@@ -1043,7 +1158,7 @@ function BloqueHistorial({ servicio }: { servicio: DetalleHomologacion }) {
                     <Textarea
                       rows={2}
                       maxLength={1000}
-                      placeholder="Escribe un comentario para el equipo"
+                      placeholder="Escribe un mensaje para el equipo"
                       disabled={enviando}
                       {...field}
                     />
@@ -1057,47 +1172,14 @@ function BloqueHistorial({ servicio }: { servicio: DetalleHomologacion }) {
                 {form.formState.errors.root.message}
               </p>
             ) : null}
-            <Button type="submit" size="sm" variant="outline" disabled={enviando} className="w-fit">
+            <Button type="submit" size="sm" disabled={enviando} className="w-fit justify-self-end">
               {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-              Comentar
+              <SendIcon aria-hidden="true" />
+              Enviar
             </Button>
           </form>
         </Form>
       ) : null}
-      {servicio.historial.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
-      ) : (
-        <ol className="relative flex flex-col gap-4 before:absolute before:top-1.5 before:bottom-1.5 before:left-[3px] before:w-px before:bg-border">
-          {servicio.historial.map((entrada) => {
-            const cambio = cambioDeEstado(entrada);
-            return (
-              <li key={entrada.id} className="relative pl-5">
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1.5 left-0 size-[7px] rounded-full bg-muted-foreground"
-                />
-                <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
-                  {cambio ?? (entrada.comentario && !entrada.despues ? 'Comentario' : 'Requisitos')}
-                  <time
-                    dateTime={entrada.fecha}
-                    className="cifras text-xs font-normal text-muted-foreground"
-                  >
-                    {formatearFechaHora(entrada.fecha)}
-                  </time>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {entrada.usuario?.nombre ?? 'Sistema'}
-                </p>
-                {entrada.comentario ? (
-                  <p className="mt-1 max-w-[70ch] text-sm whitespace-pre-line">
-                    {entrada.comentario}
-                  </p>
-                ) : null}
-              </li>
-            );
-          })}
-        </ol>
-      )}
     </section>
   );
 }
