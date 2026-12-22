@@ -19,16 +19,16 @@ import {
   type FiltroTablero,
   type IndicadorCumplimiento,
   type ResumenCumplimiento,
-  type SemanaAvance,
 } from '@/lib/datos';
 import { formatearFecha, formatearFechaHora, formatearPorcentaje } from '@/lib/formato';
 import { cn } from '@/lib/utils';
+import { CurvaS } from './inicio-curva-s';
 import { nombreMes } from './inicio-produccion';
 
 /**
  * Indicadores de cumplimiento del panel de inicio (REQ-066, fuera del contrato): lo programado
- * en el mes frente a lo ejecutado, a tiempo, pendiente, reprogramado y vencido, con el avance
- * semanal y las reprogramaciones por causa. Las cifras llegan calculadas del servidor (las
+ * en el mes frente a lo ejecutado, a tiempo, pendiente, reprogramado y vencido, con la curva S
+ * (REQ-088) y las reprogramaciones por causa. Las cifras llegan calculadas del servidor (las
  * fórmulas están en `@citec/shared`, `cumplimiento.ts`).
  */
 
@@ -162,160 +162,6 @@ function Indicadores({
         </button>
       ))}
     </div>
-  );
-}
-
-// ───────────── Avance semanal (programado acumulado frente a ejecutado acumulado) ─────────────
-
-/** Colores de estado de docs/12 (Programado azul, Ejecutado verde), validados para daltonismo. */
-const SERIES = [
-  {
-    clave: 'programadoAcumulado',
-    nombre: 'Programado acumulado',
-    clase: 'fill-estado-programado',
-    muestra: 'bg-estado-programado',
-  },
-  {
-    clave: 'ejecutadoAcumulado',
-    nombre: 'Ejecutado acumulado',
-    clase: 'fill-estado-ejecutado',
-    muestra: 'bg-estado-ejecutado',
-  },
-] as const;
-
-const ANCHO = 520;
-const ALTO = 200;
-const MARGEN = { arriba: 18, derecha: 8, abajo: 34, izquierda: 32 };
-
-function textoSemana(semana: SemanaAvance): string {
-  return `${formatearFecha(semana.desde).slice(0, 5)} al ${formatearFecha(semana.hasta).slice(0, 5)}`;
-}
-
-function AvanceSemanal({ semanas }: { semanas: SemanaAvance[] }) {
-  const tituloId = useId();
-  const maximo = Math.max(
-    1,
-    ...semanas.map((s) => Math.max(s.programadoAcumulado, s.ejecutadoAcumulado ?? 0)),
-  );
-  const altoPlot = ALTO - MARGEN.arriba - MARGEN.abajo;
-  const anchoPlot = ANCHO - MARGEN.izquierda - MARGEN.derecha;
-  const anchoGrupo = anchoPlot / Math.max(semanas.length, 1);
-  const anchoBarra = Math.min(26, (anchoGrupo - 18) / 2);
-  const y = (valor: number) => MARGEN.arriba + altoPlot - (valor / maximo) * altoPlot;
-  return (
-    <figure
-      aria-labelledby={tituloId}
-      className="flex min-w-0 flex-col gap-3 rounded-lg border bg-background p-4"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <figcaption id={tituloId}>
-          <span className="block text-sm font-semibold">Avance semanal</span>
-          <span className="block text-xs text-muted-foreground">
-            Programado acumulado frente a ejecutado acumulado, por semana del mes
-          </span>
-        </figcaption>
-        <ul className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          {SERIES.map((serie) => (
-            <li key={serie.clave} className="flex items-center gap-1.5">
-              <span aria-hidden="true" className={cn('size-2.5 rounded-sm', serie.muestra)} />
-              {serie.nombre}
-            </li>
-          ))}
-        </ul>
-      </div>
-      <svg viewBox={`0 0 ${ANCHO} ${ALTO}`} className="block h-auto w-full" aria-hidden="true">
-        <line
-          x1={MARGEN.izquierda}
-          x2={ANCHO - MARGEN.derecha}
-          y1={y(0)}
-          y2={y(0)}
-          className="stroke-border"
-        />
-        {semanas.map((semana, indice) => {
-          const centro = MARGEN.izquierda + anchoGrupo * indice + anchoGrupo / 2;
-          return (
-            <g key={semana.numero}>
-              {SERIES.map((serie, i) => {
-                const valor = semana[serie.clave];
-                const x = centro - anchoBarra - 2 + i * (anchoBarra + 4);
-                if (valor === null) {
-                  return (
-                    <text
-                      key={serie.clave}
-                      x={x + anchoBarra / 2}
-                      y={y(0) - 4}
-                      textAnchor="middle"
-                      className="fill-muted-foreground text-[10px]"
-                    >
-                      —
-                    </text>
-                  );
-                }
-                return (
-                  <g key={serie.clave}>
-                    <rect
-                      x={x}
-                      y={y(valor)}
-                      width={anchoBarra}
-                      height={Math.max(0, y(0) - y(valor))}
-                      rx={2}
-                      className={serie.clase}
-                    />
-                    <text
-                      x={x + anchoBarra / 2}
-                      y={y(valor) - 4}
-                      textAnchor="middle"
-                      className="cifras fill-foreground text-[10px]"
-                    >
-                      {valor}
-                    </text>
-                  </g>
-                );
-              })}
-              <text
-                x={centro}
-                y={ALTO - MARGEN.abajo + 14}
-                textAnchor="middle"
-                className="fill-foreground text-[11px] font-medium"
-              >
-                Sem. {semana.numero}
-              </text>
-              <text
-                x={centro}
-                y={ALTO - MARGEN.abajo + 27}
-                textAnchor="middle"
-                className="cifras fill-muted-foreground text-[10px]"
-              >
-                {textoSemana(semana)}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-      <div className="sr-only">
-        <table>
-          <caption>Avance semanal del mes: programado acumulado y ejecutado acumulado.</caption>
-          <thead>
-            <tr>
-              <th scope="col">Semana</th>
-              <th scope="col">Programado acumulado</th>
-              <th scope="col">Ejecutado acumulado</th>
-            </tr>
-          </thead>
-          <tbody>
-            {semanas.map((semana) => (
-              <tr key={semana.numero}>
-                <th scope="row">
-                  Semana {semana.numero}, {textoSemana(semana)}
-                </th>
-                <td>{semana.programadoAcumulado}</td>
-                <td>{semana.ejecutadoAcumulado ?? 'Aún no empieza'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </figure>
   );
 }
 
@@ -684,7 +530,7 @@ export function CumplimientoDelMes({
             onAbrir={(indicador, ayuda) => setAbierta({ indicador, ayuda })}
           />
           <div className="grid gap-4 lg:grid-cols-2">
-            <AvanceSemanal semanas={datos.semanas} />
+            <CurvaS curva={datos.curva} mes={datos.mes} hoy={datos.fecha} />
             <CausasDelMes cumplimiento={datos} />
           </div>
           {datos.porBase.length > 1 ? <CumplimientoPorBase cumplimiento={datos} /> : null}

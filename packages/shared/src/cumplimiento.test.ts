@@ -4,6 +4,8 @@ import {
   causasDelMes,
   clasificarCumplimiento,
   corteDelMes,
+  curvaDelAnio,
+  curvaDelMes,
   ejecutadoATiempo,
   enIndicadorCumplimiento,
   mesDeReprogramacion,
@@ -183,6 +185,50 @@ describe('indicadores de cumplimiento (REQ-066)', () => {
       cumplimiento: null,
       porcentajeATiempo: null,
     });
+  });
+
+  it('curva S del mes (REQ-088): acumulado por día, sin ejecutado en los días que no llegan', () => {
+    const servicios = [
+      culminado('2026-12-03', { diasDelPlan: ['2026-12-02'] }),
+      culminado('2026-12-16', { diasDelPlan: ['2026-12-09', '2026-12-16'] }),
+      servicio({ diasDelPlan: ['2026-12-22'] }),
+      servicio({ estado: 'CANCELADO', diasDelPlan: ['2026-12-05'] }),
+    ];
+    const curva = curvaDelMes(servicios, contexto);
+    expect(curva).toHaveLength(31);
+    const punto = (dia: string) => curva.find((p) => p.periodo === dia);
+    expect(punto('2026-12-01')).toEqual({
+      periodo: '2026-12-01',
+      programadoAcumulado: 0,
+      ejecutadoAcumulado: 0,
+    });
+    expect(punto('2026-12-03')).toMatchObject({ programadoAcumulado: 1, ejecutadoAcumulado: 1 });
+    expect(punto('2026-12-09')).toMatchObject({ programadoAcumulado: 2, ejecutadoAcumulado: 1 });
+    // Hoy (17) todavía cuenta; desde mañana no hay ejecutado.
+    expect(punto('2026-12-17')).toMatchObject({ programadoAcumulado: 2, ejecutadoAcumulado: 2 });
+    expect(punto('2026-12-18')).toMatchObject({ programadoAcumulado: 2, ejecutadoAcumulado: null });
+    // Cierra en los totales del mes.
+    expect(punto('2026-12-31')).toMatchObject({ programadoAcumulado: 3, ejecutadoAcumulado: null });
+    expect(resumirCumplimiento(servicios, [], contexto).programados).toBe(3);
+  });
+
+  it('curva S del año (REQ-088): suma los meses de enero a diciembre', () => {
+    const servicios = [
+      culminado('2026-10-20', { diasDelPlan: ['2026-10-19'] }),
+      // Días en noviembre y diciembre: cuenta en los dos meses; se ejecutó en diciembre.
+      culminado('2026-12-02', { diasDelPlan: ['2026-11-30', '2026-12-01'] }),
+      servicio({ diasDelPlan: ['2026-12-22'] }),
+    ];
+    const curva = curvaDelAnio(servicios, contexto);
+    expect(curva.map((p) => p.periodo)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`),
+    );
+    expect(curva.map((p) => p.programadoAcumulado)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 4]);
+    expect(curva.map((p) => p.ejecutadoAcumulado)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2]);
+    // En un año que aún no llega a diciembre, los meses futuros no tienen ejecutado.
+    const anterior = curvaDelAnio(servicios, { mes: '2026-12', hoy: '2026-10-25' });
+    expect(anterior.map((p) => p.ejecutadoAcumulado).slice(9)).toEqual([1, null, null]);
+    expect(() => curvaDelAnio([], { mes: '2026-13', hoy: '2026-12-17' })).toThrow(RangeError);
   });
 
   it('avance semanal: programado acumulado frente a ejecutado acumulado', () => {

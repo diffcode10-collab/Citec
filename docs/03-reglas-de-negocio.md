@@ -223,7 +223,7 @@ Con la valorización FINAL el servicio se liquida con Solgas: se le envía el ac
   - **Pendientes** = programados − ejecutados (programados del mes que no se ejecutaron en él, aunque se ejecuten después).
   - **Reprogramaciones:** las del historial cuya **fecha movida** cae en el mes (sin ella, la fecha en que se registró). **Por causa**, de mayor a menor.
   - **Vencido acumulado:** servicios de cualquier mes con la fecha límite pasada y sin culminar al **corte**: hoy en el mes actual (igual que la tarjeta del día) o el último día de un mes pasado.
-  - **Avance semanal:** por semana del mes (de lunes a domingo, recortada al mes), programado acumulado (por el primer día del plan en el mes) frente a ejecutado acumulado (por el día de culminación); las semanas que aún no empiezan no tienen ejecutado.
+  - **Curva S (REQ-088):** programado acumulado (por el primer día del plan en el mes) frente a ejecutado acumulado (por el día de culminación). **Por día** del mes, o **por mes** del año (suma de los programados y ejecutados de cada mes, de enero a diciembre). Los días y meses que aún no llegan no tienen ejecutado.
   - Cada indicador abre la lista de sus servicios (los porcentajes, la de los servicios con que se calculan).
 
 ## 7. Plazos contractuales con Solgas (Contrato 351)
