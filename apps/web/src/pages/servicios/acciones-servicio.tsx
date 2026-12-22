@@ -4,14 +4,25 @@ import {
   MAX_DIAS_SERVICIO,
   PRIORIDADES,
   type Prioridad,
+  erroresDeTurnos,
+  MAX_TURNOS_DIA,
+  resumenTurnos,
   textoRango,
+  turnosDe,
   validarPlan,
 } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { CircleAlertIcon, LoaderCircleIcon, XIcon } from 'lucide-react';
-import { useCallback, useId, useState } from 'react';
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  LoaderCircleIcon,
+  MinusIcon,
+  PlusIcon,
+  XIcon,
+} from 'lucide-react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -514,11 +525,41 @@ const FECHA_HORA = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
 /** Horario por defecto de un día si el inicio y fin tentativos no dan uno válido. */
 const HORARIO_POR_DEFECTO = { horaInicio: '08:00', horaFin: '17:00' } as const;
 
+/** Valor del selector de cuadrilla de un día: la cuadrilla principal del servicio. */
+const CUADRILLA_DEL_SERVICIO = '';
+
+/**
+ * Día del plan en el formulario (REQ-080): uno o más turnos y su cuadrilla (vacío: la principal).
+ */
 const esquemaDia = z.object({
   fecha: z.string(),
-  horaInicio: z.string().regex(HORA, 'Hora de inicio HH:mm'),
-  horaFin: z.string().regex(HORA, 'Hora de fin HH:mm'),
+  turnos: z
+    .array(
+      z.object({
+        horaInicio: z.string().regex(HORA, 'Hora de inicio HH:mm'),
+        horaFin: z.string().regex(HORA, 'Hora de fin HH:mm'),
+      }),
+    )
+    .min(1),
+  cuadrillaId: z.string(),
 });
+type DiaFormulario = z.infer<typeof esquemaDia>;
+
+/** El día como lo esperan las reglas y la API: con el inicio del primer turno y el fin del último. */
+function diaParaPlan(dia: DiaFormulario) {
+  const turnos = turnosDe({ horaInicio: null, horaFin: null, turnos: dia.turnos });
+  const resumen = resumenTurnos(turnos);
+  return {
+    fecha: dia.fecha,
+    horaInicio: resumen.horaInicio ?? '',
+    horaFin: resumen.horaFin ?? '',
+    turnos,
+  };
+}
+
+/** `true` si algún día va con una cuadrilla distinta de la principal. */
+const hayOtraCuadrilla = (dias: readonly DiaFormulario[], principal: string) =>
+  dias.some((d) => d.cuadrillaId !== CUADRILLA_DEL_SERVICIO && d.cuadrillaId !== principal);
 
 function esquemaProgramar(plazo: { desde: string; hasta: string | null }) {
   return z
@@ -538,7 +579,10 @@ function esquemaProgramar(plazo: { desde: string; hasta: string | null }) {
       personal: z.array(z.object({ personaId: z.number(), esLider: z.boolean() })),
     })
     .superRefine((valores, ctx) => {
-      if (valores.personal.length === 0) {
+      // Con cuadrillas distintas por día, cada día toma el personal de su cuadrilla (REQ-080).
+      if (hayOtraCuadrilla(valores.dias, valores.cuadrillaId)) {
+        // Sin personal que validar.
+      } else if (valores.personal.length === 0) {
         ctx.addIssue({ code: 'custom', message: 'Elige el personal', path: ['personal'] });
       } else if (valores.personal.filter((p) => p.esLider).length !== 1) {
         ctx.addIssue({ code: 'custom', message: 'Marca al líder', path: ['personal'] });
@@ -553,7 +597,7 @@ function esquemaProgramar(plazo: { desde: string; hasta: string | null }) {
         inicioTentativo: valores.inicioTentativo,
         finTentativo: valores.finTentativo,
         diasRequeridos: Number(valores.diasRequeridos),
-        dias: valores.dias,
+        dias: valores.dias.map(diaParaPlan),
       });
       const tentativos = errores.filter((e) => /tentativo/.test(e));
       const deDias = errores.filter((e) => !/tentativo/.test(e));
@@ -654,8 +698,13 @@ export function DialogoProgramar({
       : null;
   const errorDias = form.formState.errors.dias?.message;
   const personal = form.watch('personal');
-  const cuadrillaId = Number(form.watch('cuadrillaId')) || null;
+  const cuadrillaPrincipal = form.watch('cuadrillaId');
+  const cuadrillaId = Number(cuadrillaPrincipal) || null;
   const errorPersonal = form.formState.errors.personal?.message;
+  const otraCuadrilla = hayOtraCuadrilla(dias, cuadrillaPrincipal);
+  // Días con sus turnos, para consultar quién está libre (el descanso entre turnos no ocupa).
+  const diasConsulta = useMemo(() => dias.map(diaParaPlan), [dias]);
+  const diasCompletos = requeridos > 0 && dias.length === requeridos;
 
   function alternarDia(fecha: string) {
     const actuales = form.getValues('dias');
@@ -665,18 +714,61 @@ export function DialogoProgramar({
           ...actuales,
           {
             fecha,
-            ...horarioPorDefecto(form.getValues('inicioTentativo'), form.getValues('finTentativo')),
+            turnos: [
+              horarioPorDefecto(form.getValues('inicioTentativo'), form.getValues('finTentativo')),
+            ],
+            cuadrillaId: CUADRILLA_DEL_SERVICIO,
           },
         ].sort((a, b) => a.fecha.localeCompare(b.fecha));
     form.setValue('dias', siguientes, { shouldValidate: form.formState.isSubmitted });
   }
 
-  function cambiarHora(fecha: string, campo: 'horaInicio' | 'horaFin', valor: string) {
+  /** Cambia un día del plan (sus turnos o su cuadrilla). */
+  function cambiarDia(fecha: string, cambio: (dia: DiaFormulario) => DiaFormulario) {
     form.setValue(
       'dias',
-      form.getValues('dias').map((d) => (d.fecha === fecha ? { ...d, [campo]: valor } : d)),
+      form.getValues('dias').map((d) => (d.fecha === fecha ? cambio(d) : d)),
       { shouldValidate: form.formState.isSubmitted },
     );
+  }
+
+  function cambiarHora(
+    fecha: string,
+    indice: number,
+    campo: 'horaInicio' | 'horaFin',
+    valor: string,
+  ) {
+    cambiarDia(fecha, (dia) => ({
+      ...dia,
+      turnos: dia.turnos.map((t, i) => (i === indice ? { ...t, [campo]: valor } : t)),
+    }));
+  }
+
+  /** Agrega un turno después del último: empieza una hora después y dura hasta cuatro horas. */
+  function agregarTurno(fecha: string) {
+    cambiarDia(fecha, (dia) => {
+      const ultimo = dia.turnos.at(-1)!;
+      const hora = (h: number) => `${String(Math.min(h, 23)).padStart(2, '0')}:00`;
+      const inicio = Math.min(Number(ultimo.horaFin.slice(0, 2)) + 1, 22);
+      return {
+        ...dia,
+        turnos: [...dia.turnos, { horaInicio: hora(inicio), horaFin: hora(inicio + 4) }],
+      };
+    });
+  }
+
+  function quitarTurno(fecha: string, indice: number) {
+    cambiarDia(fecha, (dia) => ({ ...dia, turnos: dia.turnos.filter((_, i) => i !== indice) }));
+  }
+
+  /** Sube o baja la cantidad de días con las flechas, entre 1 y el tope. */
+  function ajustarDias(paso: 1 | -1) {
+    const actual = Number(form.getValues('diasRequeridos')) || 0;
+    const siguiente = Math.min(Math.max(actual + paso, 1), MAX_DIAS_SERVICIO);
+    form.setValue('diasRequeridos', String(siguiente), {
+      shouldValidate: form.formState.isSubmitted,
+      shouldDirty: true,
+    });
   }
 
   /** Al indicar el inicio tentativo, el calendario salta a ese mes. */
@@ -692,11 +784,26 @@ export function DialogoProgramar({
         inicioTentativo: valores.inicioTentativo,
         finTentativo: valores.finTentativo,
         diasRequeridos: Number(valores.diasRequeridos),
-        dias: valores.dias,
+        dias: valores.dias.map((dia) => {
+          const plan = diaParaPlan(dia);
+          return {
+            fecha: plan.fecha,
+            horaInicio: plan.horaInicio,
+            horaFin: plan.horaFin,
+            // REQ-080: los turnos solo si son varios; la cuadrilla solo si no es la principal.
+            ...(plan.turnos.length > 1 && { turnos: plan.turnos }),
+            ...(dia.cuadrillaId !== CUADRILLA_DEL_SERVICIO && {
+              cuadrillaId: Number(dia.cuadrillaId),
+            }),
+          };
+        }),
         prioridad: valores.prioridad || null,
         // Sin marcar, decide la API: si algún horario cae fuera de contrato, la marca sola.
         coordinadoConCliente: valores.coordinadoConCliente ? true : undefined,
-        personal: valores.personal,
+        // Con cuadrillas distintas por día, la API asigna a cada día el personal de su cuadrilla.
+        personal: hayOtraCuadrilla(valores.dias, valores.cuadrillaId)
+          ? undefined
+          : valores.personal,
       });
       toast.success('Servicio programado');
       await refrescar(queryClient, servicio.id);
@@ -782,7 +889,7 @@ export function DialogoProgramar({
                   </FormItem>
                 )}
               />
-              <div className="grid gap-4 sm:grid-cols-[1fr_1fr_8rem]">
+              <div className="grid gap-4 sm:grid-cols-[1fr_1fr_9.5rem]">
                 <FormField
                   control={form.control}
                   name="inicioTentativo"
@@ -833,16 +940,42 @@ export function DialogoProgramar({
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Cantidad de días</FormLabel>
-                      <FormControl>
-                        <Input
-                          inputMode="numeric"
-                          autoComplete="off"
-                          maxLength={2}
-                          required
-                          disabled={enviando}
-                          {...field}
-                        />
-                      </FormControl>
+                      {/* REQ-080: flechas para subir y bajar; el número también se escribe. */}
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="size-9 shrink-0"
+                          disabled={enviando || (Number(field.value) || 0) <= 1}
+                          onClick={() => ajustarDias(-1)}
+                          aria-label="Un día menos"
+                        >
+                          <MinusIcon aria-hidden="true" />
+                        </Button>
+                        <FormControl>
+                          <Input
+                            inputMode="numeric"
+                            autoComplete="off"
+                            maxLength={2}
+                            required
+                            disabled={enviando}
+                            className="cifras min-w-0 text-center"
+                            {...field}
+                          />
+                        </FormControl>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="size-9 shrink-0"
+                          disabled={enviando || (Number(field.value) || 0) >= MAX_DIAS_SERVICIO}
+                          onClick={() => ajustarDias(1)}
+                          aria-label="Un día más"
+                        >
+                          <PlusIcon aria-hidden="true" />
+                        </Button>
+                      </div>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -872,69 +1005,174 @@ export function DialogoProgramar({
                     >
                       {errorDias ?? (
                         <>
-                          <span className="cifras font-medium text-foreground">
+                          {/* Verde cuando están todos los días; ámbar mientras falten. */}
+                          <span
+                            className={cn(
+                              'cifras inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium',
+                              diasCompletos
+                                ? 'bg-exito-fondo text-exito'
+                                : 'bg-advertencia-fondo text-advertencia',
+                            )}
+                          >
+                            {diasCompletos ? (
+                              <CircleCheckIcon aria-hidden="true" className="size-3.5" />
+                            ) : null}
                             {dias.length} de {requeridos || '—'}
                           </span>{' '}
-                          día(s) elegido(s). El horario de cada día parte del inicio y fin
-                          tentativos.
+                          día(s) elegido(s). Cada día puede tener varios turnos y su propia
+                          cuadrilla.
                         </>
                       )}
                     </p>
                     {dias.length > 0 ? (
                       <ul className="flex flex-col divide-y rounded-md border">
                         {dias.map((dia) => {
-                          const horas = horasEntre(dia.horaInicio, dia.horaFin);
+                          const turnos = turnosDe({
+                            horaInicio: null,
+                            horaFin: null,
+                            turnos: dia.turnos,
+                          });
+                          const errores = erroresDeTurnos(turnos);
+                          const horas = resumenTurnos(turnos).horas;
                           const etiqueta = fmtDiaCorto.format(new Date(`${dia.fecha}T00:00:00Z`));
+                          const nombre = nombreDia(dia.fecha);
                           return (
                             <li
                               key={dia.fecha}
-                              className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5"
+                              className={cn(
+                                'flex flex-col gap-1.5 px-2 py-2',
+                                errores.length > 0 && 'bg-error-fondo',
+                              )}
                             >
-                              <span className="cifras w-24 text-sm font-medium first-letter:uppercase">
-                                {etiqueta}
-                              </span>
-                              <Input
-                                type="time"
-                                step={60}
-                                className="h-8 w-28"
-                                value={dia.horaInicio}
-                                disabled={enviando}
-                                aria-label={`Hora de inicio del ${nombreDia(dia.fecha)}`}
-                                onChange={(e) =>
-                                  cambiarHora(dia.fecha, 'horaInicio', e.target.value)
-                                }
-                              />
-                              <span aria-hidden="true" className="text-muted-foreground">
-                                –
-                              </span>
-                              <Input
-                                type="time"
-                                step={60}
-                                className="h-8 w-28"
-                                value={dia.horaFin}
-                                disabled={enviando}
-                                aria-label={`Hora de fin del ${nombreDia(dia.fecha)}`}
-                                onChange={(e) => cambiarHora(dia.fecha, 'horaFin', e.target.value)}
-                              />
-                              <span
-                                className={cn(
-                                  'cifras text-xs',
-                                  horas ? 'text-muted-foreground' : 'text-error',
-                                )}
-                              >
-                                {horas ? `${Number(horas)} h` : 'Fin antes del inicio'}
-                              </span>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="ml-auto size-8"
-                                disabled={enviando}
-                                onClick={() => alternarDia(dia.fecha)}
-                                aria-label={`Quitar el ${nombreDia(dia.fecha)}`}
-                              >
-                                <XIcon aria-hidden="true" />
-                              </Button>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="cifras text-sm font-medium first-letter:uppercase">
+                                  {etiqueta}
+                                </span>
+                                <span
+                                  className={cn(
+                                    'cifras text-xs',
+                                    errores.length > 0
+                                      ? 'font-medium text-error'
+                                      : 'text-muted-foreground',
+                                  )}
+                                >
+                                  {errores.length > 0
+                                    ? errores[0] === 'los turnos se cruzan'
+                                      ? 'Los turnos se cruzan'
+                                      : 'Fin antes del inicio'
+                                    : horas
+                                      ? `${Number(horas)} h`
+                                      : ''}
+                                </span>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="ml-auto size-8"
+                                  disabled={enviando}
+                                  onClick={() => alternarDia(dia.fecha)}
+                                  aria-label={`Quitar el ${nombre}`}
+                                >
+                                  <XIcon aria-hidden="true" />
+                                </Button>
+                              </div>
+                              {dia.turnos.map((turno, indice) => {
+                                const sufijo =
+                                  dia.turnos.length > 1 ? ` del turno ${indice + 1}` : '';
+                                return (
+                                  <div
+                                    // Los turnos no tienen identidad propia: su posición los nombra.
+                                    key={indice}
+                                    className="flex flex-wrap items-center gap-x-2 gap-y-1"
+                                  >
+                                    {dia.turnos.length > 1 ? (
+                                      <span className="basis-full text-xs text-muted-foreground sm:w-14 sm:basis-auto">
+                                        Turno {indice + 1}
+                                      </span>
+                                    ) : null}
+                                    <Input
+                                      type="time"
+                                      step={60}
+                                      className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
+                                      value={turno.horaInicio}
+                                      disabled={enviando}
+                                      aria-label={`Hora de inicio${sufijo} del ${nombre}`}
+                                      onChange={(e) =>
+                                        cambiarHora(dia.fecha, indice, 'horaInicio', e.target.value)
+                                      }
+                                    />
+                                    <span aria-hidden="true" className="text-muted-foreground">
+                                      –
+                                    </span>
+                                    <Input
+                                      type="time"
+                                      step={60}
+                                      className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
+                                      value={turno.horaFin}
+                                      disabled={enviando}
+                                      aria-label={`Hora de fin${sufijo} del ${nombre}`}
+                                      onChange={(e) =>
+                                        cambiarHora(dia.fecha, indice, 'horaFin', e.target.value)
+                                      }
+                                    />
+                                    {dia.turnos.length > 1 ? (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-8"
+                                        disabled={enviando}
+                                        onClick={() => quitarTurno(dia.fecha, indice)}
+                                        aria-label={`Quitar el turno ${indice + 1} del ${nombre}`}
+                                      >
+                                        <MinusIcon aria-hidden="true" />
+                                      </Button>
+                                    ) : null}
+                                  </div>
+                                );
+                              })}
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                                {dia.turnos.length < MAX_TURNOS_DIA ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8"
+                                    disabled={enviando}
+                                    onClick={() => agregarTurno(dia.fecha)}
+                                    aria-label={`Agregar un turno al ${nombre}`}
+                                  >
+                                    <PlusIcon aria-hidden="true" />
+                                    Turno
+                                  </Button>
+                                ) : null}
+                                {(cuadrillas.data?.length ?? 0) > 1 ? (
+                                  <select
+                                    className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-60"
+                                    value={dia.cuadrillaId}
+                                    disabled={enviando}
+                                    aria-label={`Cuadrilla del ${nombre}`}
+                                    onChange={(e) =>
+                                      cambiarDia(dia.fecha, (d) => ({
+                                        ...d,
+                                        cuadrillaId: e.target.value,
+                                      }))
+                                    }
+                                  >
+                                    <option value={CUADRILLA_DEL_SERVICIO}>
+                                      Cuadrilla principal
+                                    </option>
+                                    {cuadrillas.data
+                                      ?.filter((c) => String(c.id) !== cuadrillaPrincipal)
+                                      .map((c) => (
+                                        <option key={c.id} value={String(c.id)}>
+                                          {c.codigo}
+                                          {c.nombre ? ` · ${c.nombre}` : ''}
+                                        </option>
+                                      ))}
+                                  </select>
+                                ) : null}
+                              </div>
                             </li>
                           );
                         })}
@@ -950,19 +1188,29 @@ export function DialogoProgramar({
                   id={idAyudaPersonal}
                   className={cn('text-sm', errorPersonal ? 'text-error' : 'text-muted-foreground')}
                 >
-                  {errorPersonal ??
-                    'La cuadrilla precarga a sus integrantes libres. Quien ya trabaja en otro servicio esos días no se puede elegir.'}
+                  {otraCuadrilla
+                    ? null
+                    : (errorPersonal ??
+                      'La cuadrilla precarga a sus integrantes libres. Quien ya trabaja en otro servicio esos días no se puede elegir.')}
                 </p>
-                <SelectorPersonal
-                  servicioId={servicio.id}
-                  dias={dias}
-                  valor={personal}
-                  onCambiar={cambiarPersonal}
-                  cuadrillaId={cuadrillaId}
-                  disabled={enviando}
-                  invalido={Boolean(errorPersonal)}
-                  descripcionId={idAyudaPersonal}
-                />
+                {otraCuadrilla ? (
+                  <p role="status" className="rounded-md bg-info-fondo px-3 py-2 text-sm text-info">
+                    Hay días con otra cuadrilla: cada día toma el personal de su cuadrilla (quien
+                    esté ocupado se omite). Después puedes ajustarlo día por día en «Días de
+                    trabajo».
+                  </p>
+                ) : (
+                  <SelectorPersonal
+                    servicioId={servicio.id}
+                    dias={diasConsulta}
+                    valor={personal}
+                    onCambiar={cambiarPersonal}
+                    cuadrillaId={cuadrillaId}
+                    disabled={enviando}
+                    invalido={Boolean(errorPersonal)}
+                    descripcionId={idAyudaPersonal}
+                  />
+                )}
               </fieldset>
 
               <FormField

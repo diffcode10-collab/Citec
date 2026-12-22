@@ -11,6 +11,7 @@ import {
   ETIQUETA_HOMOLOGACION_LISTA,
   etiquetaPrioridad,
   homologacionLista,
+  lineasNotaServicio,
   textoNumeroDia,
 } from '@citec/shared';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -30,6 +31,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
 import { useDescarga } from '@/lib/control';
 import { useAgenda, type ServicioAgenda } from '@/lib/datos';
+import { textoHorarioDia } from '@/lib/dias';
 import { hoyISO } from '@/lib/formato';
 import { textoPersonal } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
@@ -139,18 +141,24 @@ export function construirNota(
       `👥 ${nombreCuadrilla} — ${contar(grupo.servicios.length, 'servicio', 'servicios')}`,
     );
     for (const servicio of grupo.servicios) {
-      const hora = servicio.horaProgramada
-        ? `${servicio.horaProgramada}${servicio.horaFin ? `–${servicio.horaFin}` : ''}`
-        : 'Sin hora';
+      // REQ-080: con varios turnos, «08:00–12:00 y 14:00–18:00».
+      const hora = textoHorarioDia({
+        horaInicio: servicio.horaProgramada,
+        horaFin: servicio.horaFin,
+        turnos: servicio.turnos,
+      });
       // REQ-057: un servicio de varios días dice qué día del plan es («día 2/4»).
       const dia =
         servicio.dia && servicio.dia.total > 1
           ? ` · Día ${textoNumeroDia(servicio.dia.numero, servicio.dia.total)}`
           : '';
+      lineas.push('');
       lineas.push(
         `• ${hora}${dia} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
       );
       lineas.push(`   ${servicio.actividad.nombre} · Acta ${servicio.codigoActa}`);
+      // REQ-086: datos de la instalación, «---» y el servicio con su comentario.
+      if (servicio.nota) lineas.push(...lineasNotaServicio(servicio.nota));
       // REQ-059: quién va ese día (el personal asignado al día, no la plantilla).
       const personal = textoPersonal(servicio.personal);
       if (personal) lineas.push(`   Personal: ${personal}`);

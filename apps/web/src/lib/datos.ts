@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
   CategoriaMotivo,
   CausaReprogramacion,
+  DatosNotaServicio,
   EstadoDia,
   EstadoHomologacion,
   EstadoServicio,
@@ -189,6 +190,8 @@ export interface ServicioAgenda {
   horaProgramada: string | null;
   /** `HH:mm` de fin del día, o null. */
   horaFin?: string | null;
+  /** REQ-080: turnos del día (uno o varios). La cuadrilla de la fila es la de ese día. */
+  turnos?: { horaInicio: string; horaFin: string }[] | null;
   /** Horas estimadas del día (decimal como texto) o null. */
   duracionHoras: string | null;
   /** El día dentro del plan del servicio (ausente en datos anteriores a REQ-057). */
@@ -205,6 +208,8 @@ export interface ServicioAgenda {
   cuadrilla: { id: number; codigo: string; nombre: string | null };
   /** REQ-059: personal asignado ese día (la cuadrilla real del día), con el líder primero. */
   personal?: PersonalDia[];
+  /** REQ-086: datos de la instalación y del servicio para la nota diaria. */
+  nota?: DatosNotaServicio;
 }
 
 /** Filtro del Gantt de programación. `baseId = null` deja la consulta en pausa. */

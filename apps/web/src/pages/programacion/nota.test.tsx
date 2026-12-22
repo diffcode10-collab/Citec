@@ -229,6 +229,67 @@ describe('Nota diaria: prioridad (REQ-055)', () => {
   });
 });
 
+describe('Nota diaria: turnos del día (REQ-080)', () => {
+  it('un día con dos turnos muestra los dos horarios', () => {
+    const nota = construirNota(
+      [
+        {
+          ...AGENDA[0]!,
+          horaProgramada: '08:00',
+          horaFin: '18:00',
+          turnos: [
+            { horaInicio: '08:00', horaFin: '12:00' },
+            { horaInicio: '14:00', horaFin: '18:00' },
+          ],
+        },
+      ] as Parameters<typeof construirNota>[0],
+      'Lima',
+      HOY,
+    );
+    expect(nota).toContain('• 08:00–12:00 y 14:00–18:00');
+  });
+});
+
+describe('Nota diaria: datos de la instalación (REQ-086)', () => {
+  it('cada servicio lleva los datos de la instalación, «---» y el servicio con su comentario', () => {
+    const nota = construirNota(
+      [
+        {
+          ...AGENDA[0]!,
+          nota: {
+            numeroInstalacion: '000777',
+            nombreInstalacion: 'AGRICOLA FICTICIA S.A.',
+            direccion: 'Carretera Ficticia km 1',
+            mapa: 'https://maps.example/abc',
+            ubigeo: 'DISTRITO - PROVINCIA - DEPARTAMENTO',
+            contacto: 'Persona Ficticia - 900 000 001 / contacto@example.com',
+            serie: 'T1234567 - 1000',
+            servicio: 'Mantenimiento',
+            comentario: null,
+          },
+        },
+      ] as Parameters<typeof construirNota>[0],
+      'Lima',
+      HOY,
+    );
+    expect(nota).toContain(
+      [
+        'N° Instalación: 000777',
+        'Nombre de Instalación: AGRICOLA FICTICIA S.A.',
+        'Dirección: Carretera Ficticia km 1',
+        'Maps: https://maps.example/abc',
+        'Ubigeo: DISTRITO - PROVINCIA - DEPARTAMENTO',
+        'Contacto: Persona Ficticia - 900 000 001 / contacto@example.com',
+        'Serie: T1234567 - 1000',
+        '---',
+        'Servicio: Mantenimiento',
+      ].join('\n'),
+    );
+    // Sin comentario, la etiqueta no aparece.
+    expect(nota).not.toContain('Comentario:');
+  });
+});
+
 describe('Nota diaria: programación por días (REQ-057)', () => {
   it('cada día de un servicio de varios días dice qué día del plan es y su horario', () => {
     const base = AGENDA[0]!;

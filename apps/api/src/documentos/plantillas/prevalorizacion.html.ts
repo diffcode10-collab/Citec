@@ -1,5 +1,5 @@
 import { SeccionLinea } from '../../generated/prisma/enums.js';
-import { cantidad, dia, diaLima, esc, escONada, numero } from '../formato.js';
+import { cantidad, dia, diaLima, esc, escONada, fechaHoraLima, numero } from '../formato.js';
 import type { FichaPrevalorizacion, LineaFicha, SeccionFicha } from '../prevalorizacion.js';
 import { documentoHtml } from './base.js';
 
@@ -25,6 +25,8 @@ const ESTILOS = `
   .firmas { display: flex; gap: 18px; margin-top: 46px; page-break-inside: avoid; }
   .firma { flex: 1; text-align: center; border-top: 0.8px solid #1a1a1a; padding-top: 4px; font-size: 8px; }
   .firma strong { display: block; font-size: 8.5px; }
+  .firma .cargo, .firma .sello { display: block; }
+  .firma .sello { color: #555; font-size: 7px; }
 `;
 
 const fila = (etiqueta: string, valor: string) =>
@@ -56,12 +58,9 @@ function filaLinea(linea: LineaFicha, grua: boolean): string {
   </tr>`;
 }
 
-function htmlSeccion(seccion: SeccionFicha, factor: string): string {
+function htmlSeccion(seccion: SeccionFicha): string {
   const grua = seccion.seccion === SeccionLinea.GRUA;
-  const titulo =
-    seccion.seccion === SeccionLinea.SUMINISTRO
-      ? `${seccion.titulo} (costo de compra × factor ${factor})`
-      : seccion.titulo;
+  const titulo = seccion.titulo;
   const partes = [
     `<tr class="seccion"><td colspan="8">${esc(seccion.codigo)}. ${esc(titulo)}</td></tr>`,
   ];
@@ -92,7 +91,6 @@ function htmlSeccion(seccion: SeccionFicha, factor: string): string {
 /** HTML de la «Ficha de control operativo» (prevalorización). Todo el texto va escapado. */
 export function htmlPrevalorizacion(ficha: FichaPrevalorizacion): string {
   const c = ficha.cabecera;
-  const factor = numero(ficha.factorRentabilidad, 2);
   const [suministros, ...servicio] = ficha.secciones;
 
   const izquierda = [
@@ -137,10 +135,10 @@ export function htmlPrevalorizacion(ficha: FichaPrevalorizacion): string {
     </tr></thead>
     <tbody>
       <tr class="grupo"><td colspan="8">A. SUMINISTROS</td></tr>
-      ${htmlSeccion(suministros!, factor)}
+      ${htmlSeccion(suministros!)}
       ${totalFila('total', 'TOTAL SUMINISTROS', numero(ficha.totalSuministrosUsd))}
       <tr class="grupo"><td colspan="8">B. SERVICIO</td></tr>
-      ${servicio.map((s) => htmlSeccion(s, factor)).join('\n')}
+      ${servicio.map((s) => htmlSeccion(s)).join('\n')}
       ${totalFila('total', 'TOTAL SERVICIO', numero(ficha.totalServicioUsd))}
       ${totalFila('final', 'TOTAL FINAL EN DÓLARES (SIN IGV)', numero(ficha.totalSinIgvUsd))}
       ${totalFila('subtotal', `IGV (${numero(ficha.igvPorcentaje)} %)`, numero(ficha.igvUsd))}
@@ -151,14 +149,18 @@ export function htmlPrevalorizacion(ficha: FichaPrevalorizacion): string {
   <div class="leyenda">${esc(LEYENDA_IGV)}.</div>
   <div class="tc">Tipo de cambio: S/ ${esc(numero(ficha.tipoCambio, 4))} por USD (${esc(dia(ficha.fechaTipoCambio))}), congelado en la versión.</div>
   <section class="firmas">
-    <div class="firma"><strong>Elaborado por</strong>CITEC${ficha.elaboradoPor ? ` · ${esc(ficha.elaboradoPor)}` : ''}</div>
+    <div class="firma">
+      <strong>Elaborado por</strong>CITEC${ficha.elaboradoPor ? ` · ${esc(ficha.elaboradoPor)}` : ''}
+      ${ficha.elaboradoCargo ? `<span class="cargo">${esc(ficha.elaboradoCargo)}</span>` : ''}
+      ${ficha.cerrada ? `<span class="sello">Firma electrónica · ${esc(fechaHoraLima(ficha.firmadoEn))}</span>` : ''}
+    </div>
     <div class="firma"><strong>Revisado por</strong>Ingeniero del cliente${c.ingenieroCliente ? ` · ${esc(c.ingenieroCliente)}` : ''}</div>
-    <div class="firma"><strong>Conformidad</strong>&nbsp;</div>
+    ${ficha.fase === 'VALORIZACION' ? '<div class="firma"><strong>Conformidad</strong>&nbsp;</div>' : ''}
   </section>`;
 
   return documentoHtml({
-    titulo: 'FICHA DE CONTROL OPERATIVO',
-    subtitulo: 'Prevalorización del servicio',
+    titulo: ficha.titulo,
+    subtitulo: ficha.subtitulo,
     codigo: ficha.numeroCotizacion ?? `Versión ${ficha.numeroVersion}`,
     detalleCodigo: `Acta ${c.codigoActa}`,
     estilos: ESTILOS,

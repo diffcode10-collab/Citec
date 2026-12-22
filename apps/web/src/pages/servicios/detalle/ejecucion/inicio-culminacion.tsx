@@ -42,6 +42,7 @@ import {
   iniciarServicio,
   refrescarServicio,
   useHorasValorizacion,
+  useVehiculoDelServicio,
   type CamposEjecucion,
 } from '@/lib/ejecucion';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
@@ -180,15 +181,38 @@ function horasValidas(texto: string): boolean {
  * `conDia`: se cierra un día del plan (REQ-058) y se piden lo realizado (obligatorio) y las
  * horas ejecutadas (opcional: si faltan, la API toma las que hay entre inicio y cierre).
  */
-function crearEsquema(modo: Modo, inicioReal: string | null, conDia: boolean) {
+function crearEsquema(
+  modo: Modo,
+  inicioReal: string | null,
+  conDia: boolean,
+  /** REQ-083: último odómetro del vehículo; la lectura nueva no puede ser menor. */
+  odometroAnterior: number | null,
+) {
   return z
     .object({
+      odometroKm: z.string().trim(),
       fechaHora: z.string().min(1, 'Indica la fecha y hora'),
       comentario: z.string().trim().max(1000, 'Máximo 1000 caracteres'),
       realizado: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
       horasEjecutadas: z.string().trim(),
     })
     .superRefine((valores, ctx) => {
+      if (modo === 'culminacion' && valores.odometroKm !== '') {
+        const km = Number(valores.odometroKm);
+        if (!/^\d{1,7}$/.test(valores.odometroKm)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Indica los kilómetros en números enteros, sin puntos ni comas',
+            path: ['odometroKm'],
+          });
+        } else if (odometroAnterior !== null && km < odometroAnterior) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `No puede ser menor que el anterior (${odometroAnterior.toLocaleString('es-PE')} km)`,
+            path: ['odometroKm'],
+          });
+        }
+      }
       if (modo === 'culminacion' && conDia) {
         if (valores.realizado.length < 3) {
           ctx.addIssue({
@@ -248,9 +272,14 @@ export function DialogoRegistro({
   const culminar = modo === 'culminacion';
   // REQ-058: al cerrar un día se registra lo realizado y las horas ejecutadas.
   const registraDia = culminar && dia !== null;
+  // REQ-083: si la cuadrilla tiene vehículo, se puede registrar su odómetro al cerrar.
+  const vehiculo = useVehiculoDelServicio(servicio.id, culminar).data ?? null;
   const form = useForm<ValoresRegistro>({
-    resolver: zodResolver(crearEsquema(modo, inicioReal, registraDia)),
+    resolver: zodResolver(
+      crearEsquema(modo, inicioReal, registraDia, vehiculo?.odometroKm ?? null),
+    ),
     defaultValues: {
+      odometroKm: '',
       fechaHora: aFechaHoraLocal(new Date()),
       comentario: '',
       realizado: '',
@@ -271,7 +300,12 @@ export function DialogoRegistro({
           registraDia
             ? { realizado: valores.realizado, horasEjecutadas: valores.horasEjecutadas }
             : undefined,
+          vehiculo && valores.odometroKm !== '' ? Number(valores.odometroKm) : undefined,
         );
+        if (vehiculo && valores.odometroKm !== '') {
+          await queryClient.invalidateQueries({ queryKey: ['vehiculos'] });
+          await queryClient.invalidateQueries({ queryKey: ['servicio', servicio.id, 'vehiculo'] });
+        }
         toast.success(
           resultado.plazoValorizacion
             ? 'Culminación registrada. Corre el plazo de valorización.'
@@ -381,6 +415,34 @@ export function DialogoRegistro({
                   )}
                 />
               </>
+            ) : null}
+            {culminar && vehiculo ? (
+              <FormField
+                control={form.control}
+                name="odometroKm"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Odómetro del vehículo {vehiculo.placa} (km)</FormLabel>
+                    <FormControl>
+                      <Input
+                        inputMode="numeric"
+                        autoComplete="off"
+                        className="cifras w-36"
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Opcional. Última lectura:{' '}
+                      <span className="cifras">
+                        {vehiculo.odometroKm.toLocaleString('es-PE')} km
+                      </span>
+                      .
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             ) : null}
             {culminar ? (
               <FormField

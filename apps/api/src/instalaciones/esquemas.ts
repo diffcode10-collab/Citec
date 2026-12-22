@@ -70,6 +70,13 @@ export const crearInstalacion = z.object({
   zonaMovilizacion: textoOpcional(60),
   contactoNombre: textoOpcional(120),
   contactoTelefono: textoOpcional(60),
+  contactoCorreo: z
+    .string()
+    .trim()
+    .max(120, 'Máximo 120 caracteres')
+    .refine((v) => v === '' || z.email().safeParse(v).success, 'El correo no es válido')
+    .transform((v) => (v === '' ? null : v))
+    .nullish(),
   observaciones: textoOpcional(2000),
 });
 export type CrearInstalacion = z.infer<typeof crearInstalacion>;

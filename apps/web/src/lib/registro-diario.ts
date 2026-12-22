@@ -54,6 +54,9 @@ export interface DiaRegistro {
   horaInicio: string | null;
   horaFin: string | null;
   horasEstimadas: string | null;
+  /** REQ-080: turnos (nulo si es uno solo) y cuadrilla del día. */
+  turnos?: { horaInicio: string; horaFin: string }[] | null;
+  cuadrilla?: { id: number; codigo: string; nombre: string | null } | null;
   estado: EstadoDia;
   inicioReal: string | null;
   finReal: string | null;

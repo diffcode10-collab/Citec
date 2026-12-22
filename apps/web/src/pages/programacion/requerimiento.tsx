@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import {
   ChevronRightIcon,
   FileSpreadsheetIcon,
+  FileTextIcon,
   LoaderCircleIcon,
   PackageIcon,
   TriangleAlertIcon,
@@ -32,7 +33,7 @@ import {
 import { mensajeDeError } from '@/lib/api';
 import { useBases } from '@/lib/datos';
 import {
-  descargarExcelRequerimiento,
+  descargarRequerimiento,
   formatearCantidad,
   useRequerimientoMateriales,
   type FiltroRequerimiento,
@@ -293,7 +294,7 @@ export function PaginaRequerimientoMateriales() {
   const [desde, setDesde] = useState(semana.desde);
   const [hasta, setHasta] = useState(semana.hasta);
   const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(() => new Set());
-  const [descargando, setDescargando] = useState(false);
+  const [descargando, setDescargando] = useState<'excel' | 'pdf' | null>(null);
   const tituloTabla = useId();
 
   const rangoInvalido = desde !== '' && hasta !== '' && desde > hasta;
@@ -316,14 +317,14 @@ export function PaginaRequerimientoMateriales() {
     });
   }
 
-  async function descargar() {
-    setDescargando(true);
+  async function descargar(formato: 'excel' | 'pdf') {
+    setDescargando(formato);
     try {
-      await descargarExcelRequerimiento(filtro);
+      await descargarRequerimiento(filtro, formato);
     } catch (error) {
       toast.error(mensajeDeError(error));
     } finally {
-      setDescargando(false);
+      setDescargando(null);
     }
   }
 
@@ -334,21 +335,36 @@ export function PaginaRequerimientoMateriales() {
     <>
       <PageHeader
         titulo="Requerimiento de materiales"
-        descripcion="Suministros de la prevalorización cerrada y kit de materiales de los servicios programados en el rango, agrupados por material y comparados con el stock de cada base."
+        descripcion="Suministros de la prevalorización cerrada y kit de materiales de los servicios programados en el rango que aún no se ejecutan, agrupados por material y comparados con el stock de cada base."
         acciones={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!puedeDescargar}
-            onClick={() => void descargar()}
-          >
-            {descargando ? (
-              <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
-            ) : (
-              <FileSpreadsheetIcon aria-hidden="true" />
-            )}
-            Descargar Excel
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!puedeDescargar}
+              onClick={() => void descargar('pdf')}
+            >
+              {descargando === 'pdf' ? (
+                <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
+              ) : (
+                <FileTextIcon aria-hidden="true" />
+              )}
+              Descargar PDF
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!puedeDescargar}
+              onClick={() => void descargar('excel')}
+            >
+              {descargando === 'excel' ? (
+                <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
+              ) : (
+                <FileSpreadsheetIcon aria-hidden="true" />
+              )}
+              Descargar Excel
+            </Button>
+          </>
         }
       />
 

@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
@@ -170,6 +170,43 @@ describe('Pestaña Ejecución', () => {
     expect(bloque.getByText('Ana Lista Demo')).toBeInTheDocument();
     expect(bloque.getByText('Ejecutado', { selector: 'span[data-estado]' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Registrar culminación' })).not.toBeInTheDocument();
+  });
+
+  it('al culminar pide el odómetro del vehículo de la cuadrilla y no acepta uno menor (REQ-083)', async () => {
+    const cuerpos: unknown[] = [];
+    abrir({
+      'GET /servicios/10/vehiculo': {
+        status: 200,
+        cuerpo: {
+          vehiculo: {
+            id: 4,
+            placa: 'ABC-123',
+            marca: 'Marca ficticia',
+            modelo: 'Modelo Uno',
+            odometroKm: 20000,
+          },
+        },
+      },
+      'POST /servicios/10/culminar': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar culminación' }));
+    const odometro = await dialogo.findByLabelText('Odómetro del vehículo ABC-123 (km)');
+    await usuario.type(odometro, '19500');
+    await usuario.click(dialogo.getByRole('button', { name: 'Registrar culminación' }));
+    expect(await dialogo.findByText(/No puede ser menor que el anterior/)).toBeInTheDocument();
+    expect(cuerpos).toEqual([]);
+
+    await usuario.clear(odometro);
+    await usuario.type(odometro, '20180');
+    await usuario.click(dialogo.getByRole('button', { name: 'Registrar culminación' }));
+    await vi.waitFor(() => expect(cuerpos).toHaveLength(1));
+    expect(cuerpos[0]).toMatchObject({ odometroKm: 20180 });
   });
 
   it('si falta la prevalorización (regla R1) muestra el aviso y el enlace', async () => {

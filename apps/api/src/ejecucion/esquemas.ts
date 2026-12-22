@@ -50,6 +50,16 @@ export const culminar = z.object({
   realizado: textoOpcional(2000),
   /** REQ-058: horas ejecutadas del día. Si no se indican, las que hay entre inicio y cierre. */
   horasEjecutadas: horasDia.nullish(),
+  /**
+   * REQ-083: odómetro del vehículo de la cuadrilla al terminar el día. Opcional; no acepta un
+   * valor menor que el anterior.
+   */
+  odometroKm: z
+    .number('Indica el odómetro')
+    .int('El odómetro es un número entero de kilómetros')
+    .min(0, 'No puede ser negativo')
+    .max(9_999_999, 'Máximo 9 999 999 km')
+    .nullish(),
 });
 export type Culminar = z.infer<typeof culminar>;
 

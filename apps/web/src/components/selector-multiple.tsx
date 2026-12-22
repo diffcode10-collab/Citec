@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { SearchIcon } from 'lucide-react';
+import { PlusIcon, SearchIcon, SparklesIcon } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
@@ -9,6 +9,8 @@ export interface OpcionSelector {
   etiqueta: string;
   /** Texto secundario a la derecha (precio, unidad…). */
   detalle?: string;
+  /** Va primero y con la marca «Recomendado» (REQ-076). */
+  recomendada?: boolean;
 }
 
 /** Minúsculas y sin tildes, para que «valvula» encuentre «VÁLVULA». */
@@ -29,6 +31,8 @@ export function SelectorMultiple({
   placeholder = 'Buscar…',
   vacio = 'Sin resultados.',
   disabled,
+  onCrear,
+  textoCrear = 'Agregar nuevo',
 }: {
   opciones: OpcionSelector[];
   seleccion: string[];
@@ -38,17 +42,27 @@ export function SelectorMultiple({
   placeholder?: string;
   vacio?: string;
   disabled?: boolean;
+  /**
+   * Si se indica, la lista ofrece crear un elemento nuevo (REQ-075). Recibe lo escrito en el
+   * buscador, para proponerlo como nombre.
+   */
+  onCrear?: (texto: string) => void;
+  textoCrear?: string;
 }) {
   const [consulta, setConsulta] = useState('');
   const idLista = useId();
 
   const visibles = useMemo(() => {
     const palabras = normalizar(consulta).split(/\s+/).filter(Boolean);
-    if (palabras.length === 0) return opciones;
-    return opciones.filter((o) => {
-      const texto = normalizar(`${o.etiqueta} ${o.detalle ?? ''}`);
-      return palabras.every((p) => texto.includes(p));
-    });
+    const filtradas =
+      palabras.length === 0
+        ? opciones
+        : opciones.filter((o) => {
+            const texto = normalizar(`${o.etiqueta} ${o.detalle ?? ''}`);
+            return palabras.every((p) => texto.includes(p));
+          });
+    // Lo recomendado va primero; dentro de cada grupo se conserva el orden recibido.
+    return [...filtradas.filter((o) => o.recomendada), ...filtradas.filter((o) => !o.recomendada)];
   }, [opciones, consulta]);
 
   function alternar(id: string) {
@@ -117,7 +131,15 @@ export function SelectorMultiple({
                     onChange={() => alternar(opcion.id)}
                     className="mt-0.5 size-4 shrink-0 accent-primary"
                   />
-                  <span className="min-w-0 flex-1 break-words">{opcion.etiqueta}</span>
+                  <span className="min-w-0 flex-1 break-words">
+                    {opcion.etiqueta}
+                    {opcion.recomendada ? (
+                      <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 align-middle text-[0.6875rem] font-medium whitespace-nowrap text-primary">
+                        <SparklesIcon aria-hidden="true" className="size-3" />
+                        Recomendado
+                      </span>
+                    ) : null}
+                  </span>
                   {opcion.detalle ? (
                     <span className="cifras shrink-0 text-xs whitespace-nowrap text-muted-foreground">
                       {opcion.detalle}
@@ -129,6 +151,18 @@ export function SelectorMultiple({
           })
         )}
       </ul>
+
+      {onCrear ? (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onCrear(consulta.trim())}
+          className="flex w-fit items-center gap-1.5 text-sm font-medium text-primary underline-offset-2 hover:underline disabled:opacity-60"
+        >
+          <PlusIcon aria-hidden="true" className="size-4" />
+          {consulta.trim() ? `${textoCrear}: «${consulta.trim()}»` : textoCrear}
+        </button>
+      ) : null}
 
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span aria-live="polite">

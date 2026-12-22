@@ -83,11 +83,106 @@ export function dentroDelRango(fecha: string, desde: string, hasta: string | nul
   return fecha >= desde && (hasta === null || fecha <= hasta);
 }
 
+/** Turno de trabajo dentro de un día (REQ-080): un día puede tener varios, sin cruzarse. */
+// Alias (no interfaz) para que se pueda guardar tal cual en una columna JSON.
+export type Turno = {
+  horaInicio: string;
+  horaFin: string;
+};
+
+/** Tope de turnos por día (evita errores de captura). */
+export const MAX_TURNOS_DIA = 4;
+
+/**
+ * Turnos de un día, ordenados por hora de inicio. Sin lista de turnos, el día tiene uno solo con
+ * su hora de inicio y de fin; sin horas (días migrados de antes de REQ-057), ninguno.
+ */
+export function turnosDe(dia: {
+  horaInicio: string | null;
+  horaFin: string | null;
+  turnos?: readonly Turno[] | null;
+}): Turno[] {
+  if (dia.turnos && dia.turnos.length > 0) {
+    return dia.turnos
+      .map((t) => ({ horaInicio: t.horaInicio, horaFin: t.horaFin }))
+      .sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
+  }
+  return dia.horaInicio && dia.horaFin
+    ? [{ horaInicio: dia.horaInicio, horaFin: dia.horaFin }]
+    : [];
+}
+
+/** Lee los turnos guardados (JSON). `null` si no hay o no tienen la forma esperada. */
+export function leerTurnos(valor: unknown): Turno[] | null {
+  if (!Array.isArray(valor) || valor.length === 0) return null;
+  const turnos: Turno[] = [];
+  for (const item of valor as unknown[]) {
+    const t = item as Partial<Turno> | null;
+    if (!t || typeof t.horaInicio !== 'string' || typeof t.horaFin !== 'string') return null;
+    if (!esHora(t.horaInicio) || !esHora(t.horaFin)) return null;
+    turnos.push({ horaInicio: t.horaInicio, horaFin: t.horaFin });
+  }
+  return turnos;
+}
+
+/**
+ * Errores de los turnos de un día: cada uno termina después de empezar y no se cruzan (uno puede
+ * empezar a la hora en que termina el anterior). Recibe los turnos ya ordenados (`turnosDe`).
+ */
+export function erroresDeTurnos(turnos: readonly Turno[]): string[] {
+  if (turnos.length === 0) return ['indica el horario'];
+  if (turnos.length > MAX_TURNOS_DIA) return [`admite hasta ${MAX_TURNOS_DIA} turnos`];
+  if (turnos.some((t) => horasEntre(t.horaInicio, t.horaFin) === null)) {
+    return ['la hora de fin debe ser posterior a la de inicio'];
+  }
+  for (let i = 1; i < turnos.length; i += 1) {
+    if (turnos[i]!.horaInicio < turnos[i - 1]!.horaFin) return ['los turnos se cruzan'];
+  }
+  return [];
+}
+
+/**
+ * Resumen del día a partir de sus turnos: empieza con el primero, termina con el último y suma
+ * las horas de cada turno (el descanso entre turnos no cuenta). `horas` es `null` si algún turno
+ * no es válido.
+ */
+export function resumenTurnos(turnos: readonly Turno[]): {
+  horaInicio: string | null;
+  horaFin: string | null;
+  horas: string | null;
+} {
+  if (turnos.length === 0) return { horaInicio: null, horaFin: null, horas: null };
+  let total = 0;
+  let valido = true;
+  for (const t of turnos) {
+    const horas = horasEntre(t.horaInicio, t.horaFin);
+    if (horas === null) valido = false;
+    else total += Number(horas);
+  }
+  return {
+    horaInicio: turnos[0]!.horaInicio,
+    horaFin: turnos.reduce((fin, t) => (t.horaFin > fin ? t.horaFin : fin), turnos[0]!.horaFin),
+    horas: valido ? total.toFixed(2) : null,
+  };
+}
+
+/** «08:00–12:00» o «08:00–12:00 y 14:00–18:00». Vacío si no hay turnos. */
+export function textoTurnos(turnos: readonly Turno[]): string {
+  const partes = turnos.map((t) => `${t.horaInicio}–${t.horaFin}`);
+  if (partes.length <= 1) return partes[0] ?? '';
+  return `${partes.slice(0, -1).join(', ')} y ${partes.at(-1)}`;
+}
+
 /** Día del plan tal como se elige al programar. */
 export interface DiaPlan {
   fecha: string;
+  /** Inicio del primer turno y fin del último. */
   horaInicio: string;
   horaFin: string;
+  /** REQ-080: turnos del día. Sin ellos, uno solo de `horaInicio` a `horaFin`. */
+  turnos?: Turno[] | null;
+  /** REQ-080: cuadrilla de ese día. Sin ella, la del servicio. */
+  cuadrillaId?: number | null;
 }
 
 export interface PlanProgramacion {
@@ -126,7 +221,8 @@ export function fechaLarga(fecha: string): string {
  * Valida el plan de días al programar (REQ-057):
  * - la cantidad de días coincide con los días elegidos (1 a 60) y no hay fechas repetidas;
  * - cada día y el inicio y fin tentativos están dentro de asignación – fecha límite (estricto);
- * - el fin tentativo es posterior al inicio y cada día termina después de empezar.
+ * - el fin tentativo es posterior al inicio, cada turno termina después de empezar y los turnos
+ *   de un día no se cruzan (REQ-080).
  *
  * Un día fuera del inicio y fin tentativos no es error: se avisa.
  */
@@ -167,10 +263,8 @@ export function validarPlan(plan: PlanProgramacion): ResultadoPlan {
     } else if (!dentroDelRango(dia.fecha, inicioDia, finDia)) {
       advertencias.push(`El día ${diaCorto(dia.fecha)} está fuera del inicio y fin tentativos`);
     }
-    if (horasEntre(dia.horaInicio, dia.horaFin) === null) {
-      errores.push(
-        `El día ${diaCorto(dia.fecha)}: la hora de fin debe ser posterior a la de inicio`,
-      );
+    for (const error of erroresDeTurnos(turnosDe(dia))) {
+      errores.push(`El día ${diaCorto(dia.fecha)}: ${error}`);
     }
   }
   return { errores, advertencias };

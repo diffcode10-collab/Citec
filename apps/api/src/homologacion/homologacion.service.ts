@@ -144,7 +144,8 @@ export class HomologacionService {
             antes: true,
             despues: true,
             fecha: true,
-            usuario: { select: { id: true, nombre: true } },
+            // REQ-079: el rol dice de qué área viene cada mensaje del historial.
+            usuario: { select: { id: true, nombre: true, rol: true } },
           },
         },
       },

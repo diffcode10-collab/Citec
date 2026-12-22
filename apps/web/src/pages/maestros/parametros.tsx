@@ -83,6 +83,7 @@ const NOMBRE_GRUPO: Record<string, string> = {
   cotizacion: 'Cotización',
   valorizacion: 'Valorización',
   notificaciones: 'Notificaciones',
+  vehiculos: 'Vehículos',
   general: 'General',
 };
 

@@ -136,6 +136,70 @@ describe('Programación por días (REQ-057)', () => {
   const vigentes = (dias: DiaRespuesta[]) =>
     dias.filter((d) => ['PROGRAMADO', 'EN_CURSO', 'EJECUTADO'].includes(d.estado));
 
+  // ───────────── Nota diaria (REQ-086) ─────────────
+
+  it('REQ-086: la agenda trae los datos de la nota diaria, del maestro y de Solgas', async () => {
+    const servicioId = await crearServicio();
+    const servicio = await prisma.servicio.findUniqueOrThrow({
+      where: { id: servicioId },
+      select: { instalacionId: true, instalacion: { select: { numero: true } } },
+    });
+    // El correo del contacto se valida al registrarlo en el maestro.
+    await http()
+      .patch(`/api/instalaciones/${servicio.instalacionId}`)
+      .set(coordinacion.auth)
+      .send({ contactoCorreo: 'no-es-un-correo' })
+      .expect(400);
+    await http()
+      .patch(`/api/instalaciones/${servicio.instalacionId}`)
+      .set(coordinacion.auth)
+      .send({
+        contactoNombre: 'Persona Ficticia',
+        contactoTelefono: '900 000 001',
+        contactoCorreo: 'contacto@example.com',
+      })
+      .expect(200);
+    await prisma.instalacionSolgas.create({
+      data: {
+        numero: servicio.instalacion.numero,
+        nombreInstalacion: 'AGRICOLA FICTICIA S.A.',
+        direccionOsinergmin: 'Carretera Ficticia km 1',
+        distritoOsinergmin: 'DISTRITO',
+        provinciaOsinergmin: 'PROVINCIA',
+        departamentoOsinergmin: 'DEPARTAMENTO',
+        latitud: -12.5,
+        longitud: -76.5,
+      },
+    });
+    const tanque = await prisma.tanque.create({
+      data: { instalacionId: servicio.instalacionId, serie: unico('T'), capacidadGal: 1000 },
+    });
+    await prisma.servicio.update({
+      where: { id: servicioId },
+      data: { tanqueId: tanque.id, indicaciones: 'Trasiego entre tanques' },
+    });
+    const cuadrillaId = await crearCuadrilla();
+    await post(`/servicios/${servicioId}/programar`, plan(cuadrillaId, ['2026-12-09'])).expect(201);
+
+    const agenda = await get(
+      `/programacion?baseId=${bases.CTL}&desde=2026-12-09&hasta=2026-12-09`,
+    ).expect(200);
+    const fila = (agenda.body as { id: number; nota: Record<string, string | null> }[]).find(
+      (f) => f.id === servicioId,
+    )!;
+    expect(fila.nota).toEqual({
+      numeroInstalacion: servicio.instalacion.numero,
+      nombreInstalacion: 'AGRICOLA FICTICIA S.A.',
+      direccion: 'Carretera Ficticia km 1',
+      mapa: 'https://www.google.com/maps?q=-12.5,-76.5',
+      ubigeo: 'DISTRITO - PROVINCIA - DEPARTAMENTO',
+      contacto: 'Persona Ficticia - 900 000 001 / contacto@example.com',
+      serie: `${tanque.serie} - 1000`,
+      servicio: 'Actividad',
+      comentario: 'Trasiego entre tanques',
+    });
+  });
+
   // ───────────── Programar ─────────────
 
   it('programa varios días no seguidos dentro del plazo y deja el resumen en el servicio', async () => {

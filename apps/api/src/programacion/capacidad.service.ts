@@ -41,9 +41,10 @@ export class CapacidadService {
         where: {
           fecha: { gte: desde, lte: hasta },
           estado: { in: DIAS_VIGENTES },
+          // REQ-080: cuenta para la cuadrilla del día; un día sin ella toma la del servicio.
+          OR: [{ cuadrillaId: { not: null } }, { servicio: { cuadrillaId: { not: null } } }],
           servicio: {
             baseId: filtro.baseId,
-            cuadrillaId: { not: null },
             anuladoEn: null,
             estado: { not: 'CANCELADO' },
           },
@@ -51,6 +52,9 @@ export class CapacidadService {
         select: {
           fecha: true,
           servicioId: true,
+          cuadrilla: {
+            select: { id: true, codigo: true, nombre: true, capacidadDia: true, activo: true },
+          },
           servicio: {
             select: {
               cuadrilla: {
@@ -71,7 +75,7 @@ export class CapacidadService {
     const cuadrillas = new Map(cuadrillasActivas.map((c) => [c.id, c]));
     const servicios = new Map<number, Map<string, Set<number>>>();
     for (const dia of diasServicio) {
-      const cuadrilla = dia.servicio.cuadrilla!;
+      const cuadrilla = (dia.cuadrilla ?? dia.servicio.cuadrilla)!;
       if (!cuadrillas.has(cuadrilla.id)) cuadrillas.set(cuadrilla.id, cuadrilla);
       const porDia = servicios.get(cuadrilla.id) ?? new Map<string, Set<number>>();
       servicios.set(cuadrilla.id, porDia);

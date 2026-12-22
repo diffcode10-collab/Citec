@@ -487,29 +487,31 @@ export function TendenciaValorizacion({ tendencia }: { tendencia: PuntoTendencia
       </div>
 
       {/* Representación accesible del gráfico. */}
-      <table className="sr-only">
-        <caption>Prevalorizado y valorizado por mes, en USD sin IGV.</caption>
-        <thead>
-          <tr>
-            <th scope="col">Mes</th>
-            {SERIES.map((serie) => (
-              <th key={serie.clave} scope="col">
-                {serie.nombre}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {tendencia.map((punto) => (
-            <tr key={punto.mes}>
-              <th scope="row">{nombreMes(punto.mes)}</th>
+      <div className="sr-only">
+        <table>
+          <caption>Prevalorizado y valorizado por mes, en USD sin IGV.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Mes</th>
               {SERIES.map((serie) => (
-                <td key={serie.clave}>{formatearDinero(punto[serie.clave], 'USD')}</td>
+                <th key={serie.clave} scope="col">
+                  {serie.nombre}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {tendencia.map((punto) => (
+              <tr key={punto.mes}>
+                <th scope="row">{nombreMes(punto.mes)}</th>
+                {SERIES.map((serie) => (
+                  <td key={serie.clave}>{formatearDinero(punto[serie.clave], 'USD')}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }

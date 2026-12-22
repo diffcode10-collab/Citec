@@ -13,6 +13,7 @@ import {
   marcarRepetidos,
   ResultadoImportacion,
 } from '../comun/excel.js';
+import { leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
@@ -57,6 +58,7 @@ const camposInstalacion = {
   zonaMovilizacion: true,
   contactoNombre: true,
   contactoTelefono: true,
+  contactoCorreo: true,
   observaciones: true,
   activo: true,
   creadoEn: true,
@@ -257,6 +259,7 @@ export class InstalacionesService {
         },
         tx,
       );
+      await this.completarTanquesEnTx(tx, autor, instalacionId);
       return creado;
     });
   }
@@ -274,6 +277,7 @@ export class InstalacionesService {
         { entidad: 'Tanque', entidadId: id, accion: 'EDITAR', antes, despues, usuarioId: autor.id },
         tx,
       );
+      await this.completarTanquesEnTx(tx, autor, antes.instalacionId);
       return despues;
     });
   }
@@ -296,6 +300,7 @@ export class InstalacionesService {
         },
         tx,
       );
+      if (activo) await this.completarTanquesEnTx(tx, autor, despues.instalacionId);
       return despues;
     });
   }
@@ -432,6 +437,61 @@ export class InstalacionesService {
       { timeout: 120_000, maxWait: 10_000 },
     );
     return { ...resultado, cargado: true };
+  }
+
+  // ── Tanque de los servicios (REQ-074) ──
+
+  /**
+   * Completa el tanque de los servicios abiertos que no lo tienen, con la misma regla del alta:
+   * el identificador del acta es la serie de un único tanque activo de la instalación.
+   * Sirve para los servicios que se crearon antes de cargar los tanques.
+   */
+  async completarTanquesDeServicios(autor: UsuarioSesion) {
+    return this.prisma.$transaction((tx) => this.completarTanquesEnTx(tx, autor), {
+      timeout: 120_000,
+      maxWait: 10_000,
+    });
+  }
+
+  private async completarTanquesEnTx(tx: Tx, autor: UsuarioSesion, instalacionId?: number) {
+    const servicios = await tx.servicio.findMany({
+      where: {
+        tanqueId: null,
+        anuladoEn: null,
+        estado: { notIn: ['EJECUTADO', 'CANCELADO'] },
+        ...(instalacionId !== undefined && { instalacionId }),
+      },
+      select: {
+        id: true,
+        codigoActa: true,
+        instalacion: {
+          select: { tanques: { where: { activo: true }, select: { id: true, serie: true } } },
+        },
+      },
+      orderBy: { id: 'asc' },
+    });
+    let completados = 0;
+    for (const servicio of servicios) {
+      const acta = leerCodigoActa(servicio.codigoActa);
+      if (!acta) continue;
+      const tanque = tanquePorIdentificador(acta.identificador, servicio.instalacion.tanques);
+      if (!tanque) continue;
+      await tx.servicio.update({ where: { id: servicio.id }, data: { tanqueId: tanque.id } });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: servicio.id,
+          accion: 'EDITAR',
+          antes: { tanqueId: null },
+          despues: { tanqueId: tanque.id, serie: tanque.serie },
+          motivo: 'Tanque identificado por el código de acta',
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      completados += 1;
+    }
+    return { revisados: servicios.length, completados };
   }
 
   /** Lee una coordenada (admite negativos, a diferencia de `FilaExcel.decimal`). */

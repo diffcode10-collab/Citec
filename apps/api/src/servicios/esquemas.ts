@@ -148,7 +148,7 @@ export const filtroBolsa = z.object({
    */
   liquidacion: z.enum(ESTADOS_LIQUIDACION, 'Estado de liquidación no válido').optional(),
   incluirAnulados: booleanoConsulta,
-  /** Busca por código de acta o número de instalación. */
+  /** Busca por código de acta, número de instalación, razón social o nombre según Solgas. */
   q: z.string().trim().max(100).optional(),
   pagina: z.coerce.number().int().min(1).default(1),
   porPagina: z.coerce.number().int().min(1).max(200).default(25),

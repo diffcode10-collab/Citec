@@ -476,12 +476,34 @@ export function culminarServicio(
   comentario?: string,
   /** REQ-058: lo realizado en el día y las horas ejecutadas (decimal como texto). */
   dia?: { realizado?: string; horasEjecutadas?: string },
+  /** REQ-083: odómetro del vehículo de la cuadrilla, en kilómetros. */
+  odometroKm?: number,
 ) {
   return api.post<ResultadoCulminar>(`/servicios/${servicioId}/culminar`, {
     fechaHora,
     comentario: comentario || undefined,
     realizado: dia?.realizado || undefined,
     horasEjecutadas: dia?.horasEjecutadas || undefined,
+    odometroKm,
+  });
+}
+
+/** REQ-083: vehículo de la cuadrilla que cierra el día (o el servicio), con su último odómetro. */
+export interface VehiculoDelServicio {
+  id: number;
+  placa: string;
+  marca: string;
+  modelo: string;
+  odometroKm: number;
+}
+
+export function useVehiculoDelServicio(servicioId: number, habilitado = true) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'vehiculo'],
+    queryFn: () =>
+      api.get<{ vehiculo: VehiculoDelServicio | null }>(`/servicios/${servicioId}/vehiculo`),
+    enabled: habilitado,
+    select: (datos) => datos.vehiculo,
   });
 }
 
@@ -644,11 +666,19 @@ export function descargarArchivoServicio(archivo: { id: number; nombreOriginal: 
   return descargar(`/archivos/${archivo.id}/descargar`, archivo.nombreOriginal);
 }
 
-export function descargarExcelRequerimiento({ baseId, desde, hasta }: FiltroRequerimiento) {
+export function descargarExcelRequerimiento(filtro: FiltroRequerimiento) {
+  return descargarRequerimiento(filtro, 'excel');
+}
+
+/** REQ-084: el requerimiento en Excel o en PDF, con los filtros de la pantalla. */
+export function descargarRequerimiento(
+  { baseId, desde, hasta }: FiltroRequerimiento,
+  formato: 'excel' | 'pdf',
+) {
   const consulta = new URLSearchParams({ desde, hasta });
   if (baseId !== null) consulta.set('baseId', String(baseId));
   return descargar(
-    `/requerimiento-materiales/excel?${consulta.toString()}`,
-    `requerimiento-materiales-${desde}-a-${hasta}.xlsx`,
+    `/requerimiento-materiales/${formato}?${consulta.toString()}`,
+    `requerimiento-materiales-${desde}-a-${hasta}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`,
   );
 }

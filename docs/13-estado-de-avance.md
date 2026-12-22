@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 17/12/2026. `test` tiene hasta REQ-068 (desplegado el 17/12/2026); `dev` está igual. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 22/12/2026. `test` tiene hasta REQ-073; `dev` lleva además REQ-074 a 086 (pedido del 22/12/2026), pendientes de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -10,13 +10,16 @@ Corte del 17/12/2026. `test` tiene hasta REQ-068 (desplegado el 17/12/2026); `de
 | Ajustes de la reunión del 28/11 | REQ-042 a 060 | 18 implementados y 1 parcial (REQ-048) |
 | Levantamiento de actividades 2026 | REQ-061 y 062 | 2 implementados |
 | Planificador de CITEC (fuera del contrato: adenda, ver [16](16-fuera-de-contrato.md)) | REQ-063 a 068 | 6 implementados |
-| **Total** | **68** | **67 implementados y 1 parcial** |
+| Menú, rediseño visual, formularios y homologación por requisito | REQ-069 a 072 | 4 implementados |
+| Base B2B de Solgas (adenda) | REQ-073 | 1 implementado |
+| Pedido del 22/12/2026 (REQ-083 va a la adenda) | REQ-074 a 086 | 13 implementados en `dev` |
+| **Total** | **86** | **85 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Al día, igual que `test` |
+| Desarrollo | `dev` | Lleva REQ-074 a 086, que todavía no están en `test` |
 | Pruebas | `test` | Desplegado en el VPS el 17/12/2026 con REQ-001 a 068 y todas las migraciones (respaldo previo `2026-12-17_1101`). El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex; después del despliegue, el plan de acción de los 14 motivos de reprogramación (3 con una propuesta de DIFFCODE, porque no están en el planificador), 127 filas de kits y 361 conteos de stock de Lima y Sur (ver `docs/09`, P16) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
@@ -30,7 +33,7 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Comando | Resultado |
 |---|---|
 | `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
-| `pnpm test` | **622 pruebas** · `@citec/api` 226 · `@citec/web` 224 · `@citec/shared` 172 |
+| `pnpm test` | **697 pruebas** · `@citec/api` 246 · `@citec/web` 246 · `@citec/shared` 205 |
 
 > Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
 
@@ -135,6 +138,57 @@ Decisiones a confirmar con CITEC:
 - Los datos son de referencia: se guardan aparte (`instalacion_solgas`) y se buscan por número de instalación. No cambian la razón social, la dirección ni los tanques del maestro.
 - Volver a importar reemplaza los datos de la instalación por los del archivo; cada cambio queda en la bitácora. Las altas de una importación se anotan en una sola entrada.
 - Una instalación puede tener varios tanques en el SAP: se muestran todos, con su capacidad. Los que el SAP tiene sin serie salen como «Sin serie».
+
+## Pedido del 22/12/2026 (REQ-074 a 086)
+
+Trece pedidos de Gerencia tras usar `test`. Todos están en `dev`; ninguno se revisó todavía con usuarios.
+
+| Requerimiento | Estado | Qué hace |
+|---|---|---|
+| REQ-074 Tanque por código de acta | Implementado | El servicio toma su tanque de la serie que trae el código de acta. `POST /instalaciones/completar-tanques-servicios` completa los servicios ya cargados (hay que llamarlo una vez en cada ambiente) |
+| REQ-075 Crear ítem desde «Agregar línea» | Implementado | Gerencia y Coordinación crean un material o un perfil de mano de obra sin salir de la prevalorización |
+| REQ-076 Recomendar por tanque | Implementado | «Agregar línea» pone primero, marcado «Recomendado», lo que aplica a la capacidad del tanque del servicio |
+| REQ-077 Historial de «Otros adicionales» | Implementado · por clasificar | Al agregar una línea de «Otros» se ofrecen los conceptos ya usados en servicios de la misma actividad (descripción y unidad, no el costo) |
+| REQ-078 PDF de la prevalorización | Implementado | Nombre del archivo, título y firmas según el pedido |
+| REQ-079 Homologación: selector e historial | Implementado | El estado de cada requisito se cambia con un selector visible y el historial se lee como una conversación |
+| REQ-080 Turnos y cuadrilla por día | Implementado · por clasificar | Cada día del plan puede tener hasta 4 turnos y su propia cuadrilla (una por día). El contador de días elegidos cambia de color y se ajusta con flechas |
+| REQ-081 Formulario de persona | Implementado | Fechas alineadas y validación de documento, nombres y teléfono (reglas en `packages/shared`) |
+| REQ-082 Bolsa de servicios | Implementado | Busca también por el nombre de la instalación y ordena los filtros |
+| REQ-083 Módulo de vehículos | Implementado · adenda | Maestros → Vehículos: placa, documentos, odómetro y mantenimiento por kilometraje, con alertas. Detalle abajo |
+| REQ-084 Requerimiento de materiales | Implementado | Deja fuera los servicios ya ejecutados y se descarga en PDF |
+| REQ-085 Revisión del diseño adaptable | Implementado | Las 27 pantallas revisadas a 375, 768 y 1280 px. Detalle abajo |
+| REQ-086 Nota diaria con datos mínimos | Implementado | Cada servicio de la nota lleva instalación, dirección, contacto (nombre, teléfono y correo, registrados a mano por CITEC en la instalación) y tanque; lo que falta no sale |
+
+### Vehículos (REQ-083)
+
+- **Datos**: placa (única, 6 o 7 letras y números), marca, modelo, año, base, SOAT y revisión técnica con su vencimiento. No se borra: se inactiva con motivo y deja de estar en su cuadrilla.
+- **Cuadrilla**: cada cuadrilla puede llevar un vehículo activo de su base (Maestros → Cuadrillas).
+- **Odómetro**: se registra a mano, al registrar un mantenimiento o al culminar un servicio (o cerrar un día); toma el vehículo de la cuadrilla del día. No acepta un valor menor que el anterior y cada lectura queda en el historial.
+- **Mantenimiento por kilometraje**: fecha y odómetro del último mantenimiento más la frecuencia en km; el sistema calcula cuándo toca el siguiente.
+- **Alertas** en la pantalla de Vehículos: mantenimiento cercano o pasado, SOAT y revisión técnica por vencer o vencidos. Umbrales en Parámetros → Vehículos: 500 km y 30 días por defecto.
+- Límite: las alertas todavía no salen en Inicio ni por correo.
+
+### Revisión del diseño adaptable (REQ-085)
+
+Se recorrieron las 27 pantallas con datos ficticios en una base local, a 375, 768 y 1280 px de ancho, midiendo si la página se desplaza en horizontal y abriendo los diálogos más largos en un móvil de 375 × 600.
+
+| Hallazgo | Dónde | Corrección |
+|---|---|---|
+| La página se desplazaba 492 px en horizontal en móvil y 516 px en tablet | Gantt de Programación y ficha de un servicio programado | Los textos para lector de pantalla (`.sr-only`) se escapaban de los contenedores con desplazamiento. Regla base en `globals.css`: todo contenedor con desplazamiento queda posicionado y los recorta |
+| La página se desplazaba 34 px en tablet | Inicio (gráficos de cumplimiento y de producción) | La tabla accesible de cada gráfico va dentro de un contenedor oculto: una tabla ignora el ancho de 1 px de `.sr-only` |
+| Unos 40 diálogos no tenían alto máximo: en un móvil bajo el contenido quedaba fuera de la pantalla | Diálogos de toda la app | El diálogo base tiene alto máximo (`100dvh − 2rem`) y desplazamiento vertical |
+| Las horas de un turno se partían en dos renglones | Programar servicio, móvil | La etiqueta «Turno n» va en su renglón y las dos horas comparten el ancho |
+| El código de acta se partía casi letra por letra | Bolsa de servicios, móvil | Ancho mínimo en la columna; la tabla se desplaza dentro de su contenedor |
+| Casilla «Solo con alertas» con un área táctil de 16 px | Vehículos | La etiqueta completa es el área táctil (32 px de alto) |
+
+Resultado: ninguna pantalla se desplaza en horizontal en los tres anchos; las tablas anchas se desplazan dentro de su contenedor.
+
+Lo que no cubrió la revisión:
+
+- Se hizo en un navegador de escritorio que emula el ancho, no en teléfonos reales.
+- La base local no tiene tarifario ni materiales: la prevalorización, el requerimiento de materiales y los reportes se midieron con pocas filas o vacíos.
+- Los PDF no se revisaron (tienen tamaño de página fijo).
+- Los encabezados que ordenan las tablas miden 24 px de alto: cumplen el mínimo de accesibilidad, pero son ajustados para el dedo.
 
 ## Correcciones tras la revisión con datos de demostración (28/11)
 

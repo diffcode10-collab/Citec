@@ -35,6 +35,14 @@ Origen: el Excel «Base de datos B2B» de Solgas, hoja «Consultas unitarias», 
 
 La carga de la base en `test` es trabajo de DIFFCODE (ver la sección 3).
 
+### Pedidos de Gerencia del 22/12/2026
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-083 Módulo de vehículos: documentos, odómetro y mantenimiento | El contrato no incluye gestión de flota; antes el sistema solo guardaba la placa de la cuadrilla. Implementado en `dev` el 22/12/2026 |
+
+Del mismo pedido quedan por clasificar (sección 3): REQ-077 (historial de otros adicionales por actividad) y REQ-080 (turnos por día y cuadrilla distinta por día). El resto (REQ-074 a 076, 078, 079, 081, 082 y 084 a 086) se trata como ajustes sobre lo ya construido.
+
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 
 CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escrito (cláusula 19.4). Si no se firma un intercambio sin costo, van a la adenda.
@@ -53,3 +61,5 @@ CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escri
 El contrato incluye 2 rondas de ajustes en las pruebas con usuarios. Hay que separar qué cambios de la reunión del 28/11 (REQ-042 a REQ-060) son ajustes y cuáles son funciones nuevas. Candidatos a función nueva: REQ-050 (importación del Excel de asignados), REQ-052 (módulo Operaciones), REQ-056 (Homologación con rol SOMA), REQ-057 (programación por días) y REQ-058 (registro diario de ejecución).
 
 También se puede considerar la carga y depuración de datos que hizo DIFFCODE: el levantamiento de actividades 2026 (REQ-061) y los datos del planificador.
+
+Del pedido del 22/12/2026: REQ-077 es una función nueva de apoyo al analista y REQ-080 amplía la programación por días (REQ-057) con turnos y cuadrilla por día. La clasificación de estos dos es una propuesta de DIFFCODE, pendiente de confirmar.

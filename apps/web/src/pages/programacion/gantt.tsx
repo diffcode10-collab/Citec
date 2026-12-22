@@ -53,6 +53,7 @@ import {
   type CuadrillaDetalle,
   type PersonaCuadrilla,
 } from '@/lib/datos';
+import { textoHorarioDia } from '@/lib/dias';
 import { textoPersonal } from '@/lib/personal-dia';
 import { formatearFecha, formatearFechaHora, formatearPorcentaje, hoyISO } from '@/lib/formato';
 import type { Rol } from '@/lib/sesion';
@@ -260,9 +261,12 @@ function BarraServicio({
   const { icono: Icono, clases, etiqueta } = PRESENTACION_ESTADO[estadoDeBarra(servicio)];
   const vencido = esVencido(servicio);
   const dia = textoDia(servicio);
-  const horario = servicio.horaProgramada
-    ? `${servicio.horaProgramada}${servicio.horaFin ? `–${servicio.horaFin}` : ''}`
-    : 'Sin hora';
+  // REQ-080: con varios turnos, «08:00–12:00 y 14:00–18:00».
+  const horario = textoHorarioDia({
+    horaInicio: servicio.horaProgramada,
+    horaFin: servicio.horaFin,
+    turnos: servicio.turnos,
+  });
   const retraso = ejecucion.retrasado ? textoRetraso(ejecucion.horasRetraso) : null;
   const duracion = servicio.duracionHoras ? `${Number(servicio.duracionHoras)} h` : null;
   const prioridad = etiquetaPrioridad(servicio.prioridad);

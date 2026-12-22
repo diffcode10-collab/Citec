@@ -451,13 +451,17 @@ export type FormatoDocumento = 'pdf' | 'excel';
  * con `fetch` y el token de la sesión, y se guarda como blob (no sirve un `<a href>` directo).
  */
 export function descargarDocumentoVersion(
-  version: { id: number; numero: number; numeroCotizacion?: string | null },
+  version: { id: number; numero: number; numeroCotizacion?: string | null; estado?: string },
   formato: FormatoDocumento,
   codigoActa?: string,
 ): Promise<void> {
-  // Todas las versiones comparten la cotización: el número de versión las distingue.
-  const prefijo = version.numeroCotizacion ?? codigoActa ?? '';
+  // REQ-078: el nombre lleva la fase. Hasta el cierre preliminar es la prevalorización.
+  const fase =
+    version.estado === 'BORRADOR' || version.estado === 'PRELIMINAR'
+      ? 'prevalorizacion'
+      : 'valorizacion';
+  const prefijo = codigoActa ?? version.numeroCotizacion ?? '';
   const base = `${prefijo ? `${prefijo}-` : ''}v${version.numero}`;
-  const nombre = `valorizacion-${base.replace(/[^\w.-]+/g, '_')}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`;
+  const nombre = `${fase}-${base.replace(/[^\w.-]+/g, '_')}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`;
   return descargarArchivo(`/valorizaciones/${version.id}/${formato}`, nombre);
 }

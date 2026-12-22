@@ -60,6 +60,7 @@ import {
 } from '@/components/ui/table';
 import { mensajeDeError } from '@/lib/api';
 import { useCatalogoItems } from '@/lib/datos';
+import { textoHorarioDia } from '@/lib/dias';
 import {
   esDecimalPositivo,
   formatearCantidad,
@@ -373,8 +374,13 @@ function DiaItem({
   const vigente = DIAS_VIGENTES.includes(dia.estado);
   const tituloId = `dia-${dia.id}`;
   const totales = textoTotales(dia.costoTotal);
-  const horario =
-    dia.horaInicio && dia.horaFin ? `${dia.horaInicio}–${dia.horaFin}` : 'Sin horario';
+  // REQ-080: los turnos del día y la cuadrilla que lo trabaja.
+  const horario = [
+    textoHorarioDia(dia, 'Sin horario'),
+    dia.cuadrilla ? `Cuadrilla ${dia.cuadrilla.nombre ?? dia.cuadrilla.codigo}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <li

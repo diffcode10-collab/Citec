@@ -55,7 +55,7 @@ import {
   formatearFechaHora,
   formatearMonto,
 } from '@/lib/formato';
-import { puedeOperar } from '@/lib/permisos';
+import { puedeAdministrar, puedeOperar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import {
   accionesValorizacion,
@@ -84,6 +84,7 @@ import {
 } from '@/lib/valorizacion';
 import { SelectorMultiple, type OpcionSelector } from '@/components/selector-multiple';
 import { DialogoEnviarValidacion } from './detalle/valorizacion/dialogos';
+import { DialogoNuevoItem, type MaterialCreado, type PerfilCreado } from './dialogo-nuevo-item';
 import {
   BotonesDescarga,
   ErrorRaiz,
@@ -127,6 +128,22 @@ interface PartidaOpcion {
   descripcion: string;
   unidad: string;
   tarifaVigente?: TarifaVigente | null;
+}
+
+/** `GET /servicios/:id/recomendaciones-tanque` (REQ-076). */
+interface RecomendacionesTanque {
+  tanque: { serie: string; capacidadGal: string } | null;
+  partidaIds: number[];
+  materialIds: number[];
+}
+
+/** `GET /servicios/:id/historial-otros` (REQ-077). */
+interface AdicionalHistorial {
+  descripcion: string;
+  unidad: string | null;
+  veces: number;
+  ultimoCosto: string;
+  moneda: Moneda;
 }
 
 interface MaterialOpcion {
@@ -280,6 +297,8 @@ function DialogoLinea({
   partidas,
   materiales,
   perfiles,
+  recomendaciones,
+  puedeCrear = false,
   onCerrar,
 }: {
   versionId: number;
@@ -290,10 +309,23 @@ function DialogoLinea({
   partidas: PartidaOpcion[];
   materiales: MaterialOpcion[];
   perfiles: PerfilOpcion[];
+  /** REQ-076: lo que aplica al tanque del servicio va primero y marcado. */
+  recomendaciones?: RecomendacionesTanque;
+  /** REQ-075: quien administra maestros puede crear un material o un perfil desde la lista. */
+  puedeCrear?: boolean;
   onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
   const editando = linea !== null;
+  /** Texto del buscador con el que se abre «Nuevo material» o «Nuevo perfil»; `null` = cerrado. */
+  const [nuevoItem, setNuevoItem] = useState<string | null>(null);
+  // REQ-077: adicionales que llevaron otros servicios de la misma actividad.
+  const historialOtros = useQuery({
+    queryKey: ['servicio', servicioId, 'historial-otros'],
+    queryFn: () => api.get<AdicionalHistorial[]>(`/servicios/${servicioId}/historial-otros`),
+    enabled: seccion === 'OTRO' && !editando,
+    staleTime: 60_000,
+  });
   const resolver = useMemo(() => zodResolver(validarLinea(seccion, editando)), [seccion, editando]);
 
   const form = useForm<ValoresLinea>({
@@ -363,6 +395,7 @@ function DialogoLinea({
           detalle: m.precioVigente
             ? formatearDinero(m.precioVigente.costo, m.precioVigente.moneda)
             : undefined,
+          recomendada: recomendaciones?.materialIds.includes(m.id),
         }))
       : seccion === 'MANO_OBRA'
         ? perfiles.map((p) => ({
@@ -376,7 +409,51 @@ function DialogoLinea({
             detalle: p.tarifaVigente
               ? formatearDinero(p.tarifaVigente.monto, p.tarifaVigente.moneda)
               : undefined,
+            recomendada: recomendaciones?.partidaIds.includes(p.id),
           }));
+
+  const hayRecomendadas = opcionesSelector.some((o) => o.recomendada);
+  const tanqueRecomendado = recomendaciones?.tanque
+    ? `${recomendaciones.tanque.serie} (${Number(recomendaciones.tanque.capacidadGal)} gal)`
+    : null;
+  // Las partidas son del tarifario del contrato: no se crean desde aquí.
+  const tipoNuevo =
+    puedeCrear && !editando
+      ? seccion === 'SUMINISTRO'
+        ? ('material' as const)
+        : seccion === 'MANO_OBRA'
+          ? ('perfil' as const)
+          : null
+      : null;
+
+  /**
+   * El ítem recién creado queda marcado y propone sus datos, sin esperar a que la lista se
+   * vuelva a cargar del maestro.
+   */
+  async function alCrearItem(item: MaterialCreado | PerfilCreado) {
+    const id = String(item.id);
+    form.setValue('seleccion', [...form.getValues('seleccion'), id]);
+    if (form.getValues('seleccion').length === 1) {
+      if ('nombre' in item) {
+        form.setValue('perfilId', id);
+        form.setValue('descripcion', item.nombre);
+        form.setValue('unidad', item.unidad);
+        form.setValue('moneda', item.moneda);
+        form.setValue('costoUnitario', item.costo);
+      } else {
+        form.setValue('materialId', id);
+        form.setValue('descripcion', `${item.codigo} · ${item.descripcion}`);
+        form.setValue('unidad', item.unidad);
+        if (item.precioVigente) form.setValue('moneda', item.precioVigente.moneda);
+      }
+    }
+    toast.success(
+      'nombre' in item ? 'Perfil creado en el maestro' : 'Material creado en el maestro',
+    );
+    await queryClient.invalidateQueries({
+      queryKey: ['nombre' in item ? 'perfiles-mano-obra' : 'materiales'],
+    });
+  }
 
   /** Con uno solo se propone todo (como antes); con varios, cada línea toma lo suyo. */
   function cambiarSeleccion(ids: string[]) {
@@ -548,7 +625,17 @@ function DialogoLinea({
                       seleccion={seleccionadas}
                       onCambiar={cambiarSeleccion}
                       disabled={enviando}
+                      onCrear={tipoNuevo ? setNuevoItem : undefined}
+                      textoCrear={
+                        tipoNuevo === 'perfil' ? 'Agregar nuevo perfil' : 'Agregar nuevo material'
+                      }
                     />
+                    {hayRecomendadas && tanqueRecomendado ? (
+                      <p className="text-xs text-muted-foreground">
+                        «Recomendado» es lo que aplica al tanque {tanqueRecomendado}. Puedes agregar
+                        cualquier otro.
+                      </p>
+                    ) : null}
                     <FormDescription>
                       {varias
                         ? 'Se agrega una línea por cada elemento, con su precio vigente y la misma cantidad.'
@@ -562,6 +649,47 @@ function DialogoLinea({
                   </FormItem>
                 )}
               />
+            ) : null}
+
+            {seccion === 'OTRO' && !editando && (historialOtros.data?.length ?? 0) > 0 ? (
+              <section aria-labelledby="otros-historial" className="flex flex-col gap-2">
+                <h3 id="otros-historial" className="text-sm font-medium">
+                  Usados en servicios de esta actividad
+                </h3>
+                <ul className="max-h-44 overflow-y-auto rounded-md border bg-background">
+                  {historialOtros.data?.map((adicional) => (
+                    <li key={adicional.descripcion} className="border-b last:border-b-0">
+                      <button
+                        type="button"
+                        disabled={enviando}
+                        onClick={() => {
+                          form.setValue('descripcion', adicional.descripcion, {
+                            shouldValidate: form.formState.isSubmitted,
+                          });
+                          form.setValue('unidad', adicional.unidad ?? '');
+                        }}
+                        className="flex w-full items-start gap-2.5 px-3 py-2 text-left text-sm hover:bg-primary-50 focus-visible:bg-primary-50 focus-visible:outline-none"
+                      >
+                        <span className="min-w-0 flex-1 break-words">
+                          {adicional.descripcion}
+                          {adicional.unidad ? (
+                            <span className="text-muted-foreground"> · {adicional.unidad}</span>
+                          ) : null}
+                        </span>
+                        <span className="cifras shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground">
+                          {adicional.veces === 1 ? '1 vez' : `${adicional.veces} veces`}
+                          <br />
+                          Último: {formatearDinero(adicional.ultimoCosto, adicional.moneda)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  Elegir uno llena la descripción y la unidad. El costo es solo referencia:
+                  regístralo de nuevo.
+                </p>
+              </section>
             ) : null}
 
             {varias ? null : (
@@ -786,6 +914,14 @@ function DialogoLinea({
           </form>
         </Form>
       </DialogContent>
+      {nuevoItem !== null && tipoNuevo ? (
+        <DialogoNuevoItem
+          tipo={tipoNuevo}
+          textoInicial={nuevoItem}
+          onCreado={alCrearItem}
+          onCerrar={() => setNuevoItem(null)}
+        />
+      ) : null}
     </Dialog>
   );
 }
@@ -1652,6 +1788,17 @@ function EditorVersion({
     staleTime: 60_000,
   });
 
+  // REQ-076: partidas y materiales que aplican al tanque del servicio.
+  const recomendaciones = useQuery({
+    queryKey: ['servicio', servicio.id, 'recomendaciones-tanque'],
+    queryFn: () =>
+      api.get<RecomendacionesTanque>(`/servicios/${servicio.id}/recomendaciones-tanque`),
+    enabled: editable,
+    staleTime: 60_000,
+  });
+  const { usuario } = useAuth();
+  const puedeCrear = puedeAdministrar(usuario?.rol);
+
   async function actualizar(nueva: Version) {
     guardarVersionEnCache(queryClient, servicio.id, nueva);
     await refrescarValorizacion(queryClient, servicio.id);
@@ -1755,6 +1902,8 @@ function EditorVersion({
           partidas={partidas.data ?? []}
           materiales={materiales.data ?? []}
           perfiles={perfiles.data ?? []}
+          recomendaciones={recomendaciones.data}
+          puedeCrear={puedeCrear}
           onCerrar={() => setAlta(null)}
         />
       ) : null}

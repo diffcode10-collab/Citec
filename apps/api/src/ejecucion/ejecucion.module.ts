@@ -20,6 +20,7 @@ import {
   UsuarioSesion,
 } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { DocumentosModule } from '../documentos/documentos.module.js';
 import { MaterialesModule } from '../materiales/materiales.module.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import { TarifarioModule } from '../tarifario/tarifario.module.js';
@@ -102,6 +103,12 @@ export class EjecucionController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.ejecucion.iniciar(id, datos, autor);
+  }
+
+  /** REQ-083: vehículo cuyo odómetro se puede registrar al culminar. */
+  @Get('servicios/:id/vehiculo')
+  vehiculo(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.ejecucion.vehiculo(id, usuario);
   }
 
   @Post('servicios/:id/culminar')
@@ -194,12 +201,28 @@ export class RequerimientoMaterialesController {
       disposition: `attachment; filename="requerimiento-materiales-${desde}-a-${hasta}.xlsx"`,
     });
   }
+
+  /** REQ-084: el requerimiento en PDF, con los mismos filtros de la pantalla. */
+  @Get('pdf')
+  async pdf(
+    @Query(new ZodPipe(consultaRequerimiento)) filtro: ConsultaRequerimiento,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const archivo = await this.requerimiento.pdfDocumento(filtro, usuario);
+    const desde = filtro.desde.toISOString().slice(0, 10);
+    const hasta = filtro.hasta.toISOString().slice(0, 10);
+    return new StreamableFile(archivo, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="requerimiento-materiales-${desde}-a-${hasta}.pdf"`,
+    });
+  }
 }
 
 @Module({
   imports: [
     ActividadesModule,
     ArchivosModule,
+    DocumentosModule,
     TarifarioModule,
     TipoCambioModule,
     ParametrosModule,
