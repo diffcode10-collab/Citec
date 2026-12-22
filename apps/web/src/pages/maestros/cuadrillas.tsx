@@ -87,6 +87,9 @@ interface Cuadrilla {
   placaUnidad: string | null;
   /** Servicios por día (REQ-065); `null` usa el parámetro general. */
   capacidadDia: number | null;
+  /** REQ-083: vehículo en que se traslada. */
+  vehiculoId: number | null;
+  vehiculo: { id: number; placa: string; marca: string; modelo: string } | null;
   activo: boolean;
   base: RefCatalogo;
   lider: Persona | null;
@@ -102,6 +105,7 @@ const PARAM_ACTIVO: Record<Estado, boolean | undefined> = {
 const TODAS_BASES = '__todas__';
 const SIN_CARGO = '__sin__';
 const SIN_LIDER = '__sin__';
+const SIN_VEHICULO = '__sin__';
 const SIN_PERFIL = '__sin__';
 
 function nombreCompleto(persona: Persona): string {
@@ -677,6 +681,7 @@ const esquemaCuadrilla = z.object({
       `Indica un número entero de ${CAPACIDAD_DIA_MIN} a ${CAPACIDAD_DIA_MAX}, o déjalo vacío`,
     ),
   liderId: z.string(),
+  vehiculoId: z.string(),
   personaIds: z.array(z.number().int().positive()),
 });
 type ValoresCuadrilla = z.infer<typeof esquemaCuadrilla>;
@@ -705,6 +710,7 @@ function DialogoCuadrilla({
       placaUnidad: '',
       capacidadDia: '',
       liderId: SIN_LIDER,
+      vehiculoId: SIN_VEHICULO,
       personaIds: [],
     },
   });
@@ -719,6 +725,7 @@ function DialogoCuadrilla({
         placaUnidad: cuadrilla?.placaUnidad ?? '',
         capacidadDia: cuadrilla?.capacidadDia == null ? '' : String(cuadrilla.capacidadDia),
         liderId: cuadrilla?.liderId ? String(cuadrilla.liderId) : SIN_LIDER,
+        vehiculoId: cuadrilla?.vehiculoId ? String(cuadrilla.vehiculoId) : SIN_VEHICULO,
         personaIds: cuadrilla?.integrantes.map((i) => i.id) ?? [],
       });
     }
@@ -734,9 +741,21 @@ function DialogoCuadrilla({
     enabled: abierto && baseId !== '',
   });
   const personasLista = personas.data ?? [];
+  // REQ-083: vehículos activos de la base, para asignar uno a la cuadrilla.
+  const vehiculos = useQuery({
+    queryKey: ['vehiculos', { base: baseId, estado: 'activos' }],
+    queryFn: () =>
+      api.get<{ id: number; placa: string; marca: string; modelo: string }[]>('/vehiculos', {
+        query: { baseId: Number(baseId), activo: true },
+      }),
+    enabled: abierto && baseId !== '',
+  });
+  const vehiculosLista = vehiculos.data ?? [];
+  const conVehiculo = form.watch('vehiculoId') !== SIN_VEHICULO;
 
   async function enviar(valores: ValoresCuadrilla) {
     const liderId = valores.liderId === SIN_LIDER ? null : Number(valores.liderId);
+    const vehiculoId = valores.vehiculoId === SIN_VEHICULO ? null : Number(valores.vehiculoId);
     const capacidadDia = valores.capacidadDia === '' ? null : Number(valores.capacidadDia);
     try {
       if (editando) {
@@ -746,6 +765,7 @@ function DialogoCuadrilla({
           placaUnidad: valores.placaUnidad || null,
           capacidadDia,
           liderId,
+          vehiculoId,
           personaIds: valores.personaIds,
         });
         toast.success('Cuadrilla actualizada');
@@ -757,6 +777,7 @@ function DialogoCuadrilla({
           placaUnidad: valores.placaUnidad || null,
           capacidadDia,
           liderId,
+          vehiculoId,
           personaIds: valores.personaIds,
         });
         toast.success('Cuadrilla creada');
@@ -855,17 +876,54 @@ function DialogoCuadrilla({
               />
               <FormField
                 control={form.control}
-                name="placaUnidad"
+                name="vehiculoId"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Placa de la unidad</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
+                    <FormLabel>Vehículo</FormLabel>
+                    <Select
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      disabled={enviando || baseId === ''}
+                    >
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Sin vehículo" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value={SIN_VEHICULO}>Sin vehículo</SelectItem>
+                        {vehiculosLista.map((vehiculo) => (
+                          <SelectItem key={vehiculo.id} value={String(vehiculo.id)}>
+                            {vehiculo.placa} · {vehiculo.marca} {vehiculo.modelo}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {vehiculos.isSuccess && vehiculosLista.length === 0
+                        ? 'La base no tiene vehículos: regístralos en Maestros → Vehículos.'
+                        : 'Al culminar un servicio se registra su odómetro.'}
+                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
               />
+              {conVehiculo ? null : (
+                <FormField
+                  control={form.control}
+                  name="placaUnidad"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Placa de la unidad</FormLabel>
+                      <FormControl>
+                        <Input autoComplete="off" disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormDescription>Solo si el vehículo no está registrado.</FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
               <FormField
                 control={form.control}
                 name="capacidadDia"
@@ -1065,7 +1123,7 @@ function SeccionCuadrillas({ operar, bases }: { operar: boolean; bases: Base[] }
       }),
       col.accessor('placaUnidad', {
         header: 'Placa',
-        cell: (ctx) => ctx.row.original.placaUnidad ?? '—',
+        cell: (ctx) => ctx.row.original.vehiculo?.placa ?? ctx.row.original.placaUnidad ?? '—',
         meta: { className: 'w-28' },
       }),
       col.accessor('capacidadDia', {

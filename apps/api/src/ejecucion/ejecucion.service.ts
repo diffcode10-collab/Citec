@@ -6,13 +6,14 @@ import {
 } from '@nestjs/common';
 import { horasEntreInstantes } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
-import { exigirBase, UsuarioSesion } from '../comun/sesion.js';
+import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { EstadoServicio } from '../generated/prisma/enums.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES, DIAS_VIGENTES, sincronizarResumen } from '../programacion/resumen.js';
 import { ValorizacionService } from '../valorizacion/valorizacion.service.js';
+import { registrarLecturaEnTx } from '../vehiculos/vehiculos.service.js';
 import { Culminar, Iniciar } from './esquemas.js';
 
 /** Margen para relojes desfasados entre el navegador y el servidor. */
@@ -160,9 +161,11 @@ export class EjecucionService {
         horasEjecutadas: Prisma.Decimal | null;
       } | null = null;
       let quedan = 0;
+      let diaCerradoId: number | null = null;
       if (dias !== null) {
         const dia = dias.find((d) => d.estado === 'EN_CURSO') ?? dias[0];
         if (!dia) throw new ConflictException('El servicio no tiene días por trabajar');
+        diaCerradoId = dia.id;
         if (dia.inicioReal && cierre < dia.inicioReal) {
           throw new BadRequestException(
             'La culminación no puede ser anterior al inicio registrado',
@@ -190,6 +193,23 @@ export class EjecucionService {
         quedan = dias.length - 1;
       } else if (servicio.inicioReal && cierre < servicio.inicioReal) {
         throw new BadRequestException('La culminación no puede ser anterior al inicio registrado');
+      }
+
+      // REQ-083: odómetro del vehículo de la cuadrilla del día (o de la del servicio).
+      if (datos.odometroKm != null) {
+        const vehiculo = await this.vehiculoDelCierre(tx, servicioId, diaCerradoId);
+        if (!vehiculo) {
+          const mensaje =
+            'La cuadrilla no tiene un vehículo asignado: asígnalo en Maestros → Cuadrillas';
+          throw new BadRequestException({ message: mensaje, errores: { odometroKm: [mensaje] } });
+        }
+        await registrarLecturaEnTx(tx, this.bitacora, {
+          vehiculoId: vehiculo.id,
+          km: datos.odometroKm,
+          origen: 'SERVICIO',
+          servicioId,
+          usuarioId: autor.id,
+        });
       }
 
       const horas = await this.parametros.numero('HORAS_VALORIZACION', tx);
@@ -353,10 +373,46 @@ export class EjecucionService {
   }
 
   /**
+   * REQ-083: vehículo cuyo odómetro se registra al cerrar: el de la cuadrilla del día (REQ-080) o,
+   * si el día no tiene, el de la cuadrilla del servicio. `null` si no hay vehículo activo.
+   */
+  private async vehiculoDelCierre(
+    tx: Tx | PrismaService,
+    servicioId: number,
+    diaId: number | null,
+  ) {
+    const vehiculo = {
+      select: { id: true, placa: true, marca: true, modelo: true, odometroKm: true, activo: true },
+    } as const;
+    const origen = await tx.servicio.findUnique({
+      where: { id: servicioId },
+      select: {
+        cuadrilla: { select: { vehiculo } },
+        dias: { where: { id: diaId ?? -1 }, select: { cuadrilla: { select: { vehiculo } } } },
+      },
+    });
+    const encontrado = (origen?.dias[0]?.cuadrilla ?? origen?.cuadrilla)?.vehiculo ?? null;
+    return encontrado?.activo ? encontrado : null;
+  }
+
+  /** REQ-083: vehículo del próximo cierre del servicio, para pedir su odómetro al culminar. */
+  async vehiculo(servicioId: number, usuario: UsuarioSesion) {
+    const servicio = await this.prisma.servicio.findFirst({
+      where: { id: servicioId, ...filtroBase(usuario) },
+      select: { id: true },
+    });
+    if (!servicio) throw new NotFoundException('No se encontró el servicio');
+    const dias = await this.diasPendientes(this.prisma, servicioId);
+    const dia = dias?.find((d) => d.estado === 'EN_CURSO') ?? dias?.[0] ?? null;
+    const vehiculo = await this.vehiculoDelCierre(this.prisma, servicioId, dia?.id ?? null);
+    return { vehiculo };
+  }
+
+  /**
    * Días por trabajar (programados o en curso) por fecha, con su número dentro del plan.
    * `null` si el servicio no tiene días (datos anteriores a REQ-057): se ejecuta como un todo.
    */
-  private async diasPendientes(tx: Tx, servicioId: number) {
+  private async diasPendientes(tx: Tx | PrismaService, servicioId: number) {
     const dias = await tx.servicioDia.findMany({
       where: { servicioId, estado: { in: DIAS_VIGENTES } },
       orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }, { id: 'asc' }],

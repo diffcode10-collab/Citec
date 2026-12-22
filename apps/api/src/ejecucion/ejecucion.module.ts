@@ -105,6 +105,12 @@ export class EjecucionController {
     return this.ejecucion.iniciar(id, datos, autor);
   }
 
+  /** REQ-083: vehículo cuyo odómetro se puede registrar al culminar. */
+  @Get('servicios/:id/vehiculo')
+  vehiculo(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.ejecucion.vehiculo(id, usuario);
+  }
+
   @Post('servicios/:id/culminar')
   @Roles(...ROLES_OPERACION)
   culminar(

@@ -120,6 +120,8 @@ export const crearCuadrilla = z.object({
   placaUnidad: textoOpcional(15),
   /** REQ-065: servicios por día; `null` usa el parámetro CAPACIDAD_CUADRILLA_DIA. */
   capacidadDia: capacidadDia.nullish(),
+  /** REQ-083: vehículo en que se traslada la cuadrilla. */
+  vehiculoId: id.nullish(),
   personaIds: z.array(id).default([]),
 });
 export type CrearCuadrilla = z.infer<typeof crearCuadrilla>;
@@ -131,6 +133,7 @@ export const editarCuadrilla = z.object({
   liderId: id.nullish(),
   placaUnidad: textoOpcional(15),
   capacidadDia: capacidadDia.nullish(),
+  vehiculoId: id.nullish(),
   personaIds: z.array(id).optional(),
 });
 export type EditarCuadrilla = z.infer<typeof editarCuadrilla>;

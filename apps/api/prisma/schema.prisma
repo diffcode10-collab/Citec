@@ -170,6 +170,7 @@ model Base {
   asignaciones  AsignacionPersonal[]
   conteosStock  ConteoStock[]
   stockMinimos  StockMinimo[]
+  vehiculos     Vehiculo[]
 
   @@map("base")
 }
@@ -208,6 +209,7 @@ model Usuario {
   gastosDia            GastoDia[]              @relation("GastoDiaCreadoPor")
   sugerenciasMaterial  SugerenciaMaterial[]
   conteosStock         ConteoStock[]
+  lecturasOdometro     LecturaOdometro[]
 
   @@map("usuario")
 }
@@ -413,12 +415,15 @@ model Cuadrilla {
   placaUnidad   String?  @db.VarChar(15)
   /// Servicios por día que atiende (REQ-065). Sin valor, el parámetro CAPACIDAD_CUADRILLA_DIA.
   capacidadDia  Int?
+  /// REQ-083: vehículo en que se traslada la cuadrilla.
+  vehiculoId    Int?
   activo        Boolean  @default(true)
   creadoEn      DateTime @default(now())
   actualizadoEn DateTime @updatedAt
 
   base        Base                  @relation(fields: [baseId], references: [id])
   lider       Persona?              @relation(fields: [liderId], references: [id])
+  vehiculo    Vehiculo?             @relation(fields: [vehiculoId], references: [id])
   integrantes CuadrillaIntegrante[]
   servicios   Servicio[]
   /// REQ-080: días que trabaja la cuadrilla (cada día del servicio tiene la suya).
@@ -831,6 +836,7 @@ model Servicio {
   dias                   ServicioDia[]
   /// Datos de cobro de Solgas y envío del acta de liquidación (REQ-068).
   controlSolgas          ControlSolgas?
+  lecturasOdometro       LecturaOdometro[]
 
   @@index([instalacionId])
   @@index([instalacionId, actividadId])
@@ -1287,4 +1293,64 @@ model Notificacion {
 
   @@index([estado])
   @@map("notificacion")
+}
+
+// ───────────── Vehículos (REQ-083, fuera del contrato) ─────────────
+
+enum OrigenLecturaOdometro {
+  MANUAL
+  SERVICIO
+  MANTENIMIENTO
+}
+
+/// Vehículo en que se traslada una cuadrilla: documentos, odómetro y mantenimiento por km.
+model Vehiculo {
+  id                        Int       @id @default(autoincrement())
+  placa                     String    @unique @db.VarChar(10)
+  marca                     String    @db.VarChar(60)
+  modelo                    String    @db.VarChar(60)
+  anio                      Int?
+  baseId                    Int
+  /// N.° de póliza o aseguradora del SOAT.
+  soat                      String?   @db.VarChar(60)
+  soatVence                 DateTime? @db.Date
+  /// N.° de certificado de la revisión técnica.
+  revisionTecnica           String?   @db.VarChar(60)
+  revisionTecnicaVence      DateTime? @db.Date
+  /// Última lectura registrada: nunca baja.
+  odometroKm                Int       @default(0)
+  ultimoMantenimientoFecha  DateTime? @db.Date
+  ultimoMantenimientoKm     Int?
+  /// Cada cuántos kilómetros toca el mantenimiento.
+  frecuenciaMantenimientoKm Int?
+  activo                    Boolean   @default(true)
+  creadoEn                  DateTime  @default(now())
+  actualizadoEn             DateTime  @updatedAt
+
+  base       Base              @relation(fields: [baseId], references: [id])
+  cuadrillas Cuadrilla[]
+  lecturas   LecturaOdometro[]
+
+  @@index([baseId])
+  @@map("vehiculo")
+}
+
+/// Historial de lecturas del odómetro: al culminar un servicio, a mano o en un mantenimiento.
+model LecturaOdometro {
+  id           Int                   @id @default(autoincrement())
+  vehiculoId   Int
+  km           Int
+  kmAnterior   Int
+  origen       OrigenLecturaOdometro @default(MANUAL)
+  servicioId   Int?
+  nota         String?               @db.VarChar(300)
+  usuarioId    Int?
+  registradoEn DateTime              @default(now())
+
+  vehiculo Vehiculo  @relation(fields: [vehiculoId], references: [id])
+  servicio Servicio? @relation(fields: [servicioId], references: [id])
+  usuario  Usuario?  @relation(fields: [usuarioId], references: [id])
+
+  @@index([vehiculoId, registradoEn])
+  @@map("lectura_odometro")
 }
