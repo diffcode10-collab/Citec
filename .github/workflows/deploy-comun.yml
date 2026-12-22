@@ -167,6 +167,11 @@ jobs:
           echo "api-$AMBIENTE: \$estado"
           if [ "\$estado" != healthy ]; then dc logs --tail 80 api-$AMBIENTE; exit 1; fi
           docker image prune -f >/dev/null
+          # Se conservan las 5 versiones más recientes de cada imagen para poder volver atrás.
+          for repo in "$REGISTRO/citec-api" "$REGISTRO/citec-web"; do
+            docker images "\$repo" --format '{{.Tag}}' | { grep '^sha-' || true; } | tail -n +6 |
+              while read -r t; do docker rmi "\$repo:\$t" >/dev/null || true; done
+          done
           EOF
 
       - name: Comprobar /api/health por el dominio público

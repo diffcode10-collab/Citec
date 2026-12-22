@@ -2,7 +2,7 @@
 # Respaldo diario de CITEC (REQ-038): bases citec_prod y citec_test + adjuntos de cada ambiente.
 #
 # - pg_dump en formato custom (comprimido) de cada base, más los roles (pg_dumpall --globals-only).
-# - tar.gz de los adjuntos (volúmenes uploads_prod y uploads_test).
+# - tar.gz de los adjuntos (volúmenes uploads_prod y uploads_test, leídos directamente).
 # - Sumas SHA-256 de todo, retención de N días en el VPS (14 por defecto).
 # - Copia fuera del VPS con rclone si RESPALDO_RCLONE_DESTINO está definido.
 # - Registro en $RESPALDO_DIR/respaldo.log. Sale con código distinto de 0 si algo falló.
@@ -72,15 +72,19 @@ for base in "${BASES[@]}"; do
 done
 dc exec -T postgres pg_dumpall -U "$PG_SUPERUSUARIO" --globals-only >"$TEMPORAL/roles.sql"
 
-# 2. Adjuntos de cada ambiente (por el contenedor de la API, que monta el volumen)
+# 2. Adjuntos de cada ambiente. Se lee el volumen directamente (con la imagen de postgres, que ya
+# está en el servidor): así no depende de que la API del ambiente esté desplegada ni del registro.
+PROYECTO="${COMPOSE_PROJECT_NAME:-citec}"
 for amb in "${AMBIENTES[@]}"; do
   archivo="$TEMPORAL/adjuntos_$amb.tar.gz"
-  if servicio_corriendo "api-$amb"; then
-    comando=(exec -T "api-$amb" tar -czf - -C /data uploads)
-  else
-    comando=(run --rm --no-deps -T --entrypoint tar "api-$amb" -czf - -C /data uploads)
+  volumen="${PROYECTO}_uploads_$amb"
+  if ! docker volume inspect "$volumen" >/dev/null 2>&1; then
+    registrar "AVISO sin adjuntos $amb: el volumen $volumen aún no existe"
+    continue
   fi
-  if dc "${comando[@]}" >"$archivo" 2>"$TEMPORAL/adjuntos_$amb.err" && gzip -t "$archivo"; then
+  if docker run --rm --network none -v "$volumen:/data/uploads:ro" --entrypoint tar \
+    postgres:16-alpine -czf - -C /data uploads >"$archivo" 2>"$TEMPORAL/adjuntos_$amb.err" &&
+    gzip -t "$archivo"; then
     rm -f "$TEMPORAL/adjuntos_$amb.err"
     registrar "OK adjuntos $amb ($(du -h "$archivo" | cut -f1))"
   else
