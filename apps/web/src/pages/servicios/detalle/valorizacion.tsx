@@ -269,6 +269,7 @@ function LineaDeTiempo({
               version={{
                 id: version.id,
                 numero: version.numero,
+                estado: version.estado,
                 numeroCotizacion: actual.numeroCotizacion,
               }}
               codigoActa={codigoActa}

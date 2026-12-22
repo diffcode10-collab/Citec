@@ -1,5 +1,5 @@
 import { Prisma } from '../generated/prisma/client.js';
-import { EstadoValorizacion, SeccionLinea } from '../generated/prisma/enums.js';
+import { EstadoValorizacion, Rol, SeccionLinea } from '../generated/prisma/enums.js';
 import { D, redondear, sumar } from './formato.js';
 
 /**
@@ -26,7 +26,7 @@ export const seleccionFicha = {
   totalUsd: true,
   creadoEn: true,
   cerradoEn: true,
-  creadoPor: { select: { nombre: true } },
+  creadoPor: { select: { nombre: true, rol: true } },
   lineas: {
     orderBy: [{ orden: 'asc' }, { id: 'asc' }],
     select: {
@@ -111,6 +111,32 @@ export interface SeccionFicha {
   subtotalUsd: Prisma.Decimal;
 }
 
+export type FaseDocumento = 'PREVALORIZACION' | 'VALORIZACION';
+
+/** La prevalorización termina con el cierre preliminar; lo que sigue es la valorización. */
+export function faseDeEstado(estado: EstadoValorizacion): FaseDocumento {
+  return estado === EstadoValorizacion.BORRADOR || estado === EstadoValorizacion.PRELIMINAR
+    ? 'PREVALORIZACION'
+    : 'VALORIZACION';
+}
+
+/** Nombre del archivo que se descarga: lleva la fase en la que está la versión. */
+export function nombreDocumento(ficha: FichaPrevalorizacion): string {
+  const prefijo = ficha.fase === 'PREVALORIZACION' ? 'prevalorizacion' : 'valorizacion';
+  return `${prefijo}-${ficha.cabecera.codigoActa}-v${ficha.numeroVersion}`;
+}
+
+const CARGO_POR_ROL: Record<Rol, string> = {
+  GERENCIA: 'Gerencia',
+  COORDINACION: 'Coordinación',
+  SUPERVISOR: 'Supervisor',
+  ANALISTA: 'Analista',
+  PRACTICANTE: 'Practicante',
+  ALMACEN: 'Almacén',
+  ADMINISTRACION: 'Administración',
+  SOMA: 'SOMA',
+};
+
 export interface FichaPrevalorizacion {
   versionId: number;
   numeroVersion: number;
@@ -124,6 +150,15 @@ export interface FichaPrevalorizacion {
   factorRentabilidad: Prisma.Decimal;
   igvPorcentaje: Prisma.Decimal;
   elaboradoPor: string | null;
+  /** Cargo de quien elaboró (su rol en el sistema), para la firma electrónica. */
+  elaboradoCargo: string | null;
+  /** Momento de la firma electrónica: el cierre de la versión, o su creación si sigue abierta. */
+  firmadoEn: Date;
+  /** BORRADOR y PRELIMINAR son la prevalorización; las versiones siguientes, la valorización. */
+  fase: FaseDocumento;
+  /** Título del documento: «COTIZACIÓN» desde el cierre preliminar. */
+  titulo: string;
+  subtitulo: string;
   cabecera: {
     actividadPrincipal: string;
     numeroInstalacion: string;
@@ -203,6 +238,7 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
     return { seccion, codigo, titulo, lineas, subtotalUsd: sumaLineas };
   });
 
+  const fase = faseDeEstado(registro.estado);
   const s = registro.servicio;
   const lider = s.cuadrilla?.lider;
   const alcance = s.codigoServicio
@@ -221,6 +257,15 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
     factorRentabilidad: D(registro.factorRentabilidad),
     igvPorcentaje: D(registro.igvPorcentaje),
     elaboradoPor: registro.creadoPor?.nombre ?? null,
+    elaboradoCargo: registro.creadoPor ? CARGO_POR_ROL[registro.creadoPor.rol] : null,
+    firmadoEn: registro.cerradoEn ?? registro.creadoEn,
+    fase,
+    titulo:
+      registro.estado === EstadoValorizacion.PRELIMINAR
+        ? 'COTIZACIÓN'
+        : 'FICHA DE CONTROL OPERATIVO',
+    subtitulo:
+      fase === 'PREVALORIZACION' ? 'Prevalorización del servicio' : 'Valorización del servicio',
     cabecera: {
       actividadPrincipal: s.actividad.nombre,
       numeroInstalacion: s.instalacion.numero,

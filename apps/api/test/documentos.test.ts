@@ -262,13 +262,17 @@ describe(
         'Los precios no incluyen IGV',
         'Elaborado por',
         'Revisado por',
-        'Conformidad',
         'Costo propuesto supervisor USD',
         'Ingeniero Demo',
         'Líder Ficticio',
       ]) {
         expect(html).toContain(texto);
       }
+      // REQ-078: en borrador sigue siendo la ficha; sin el texto del factor ni conformidad.
+      expect(html).toContain('<h1>FICHA DE CONTROL OPERATIVO</h1>');
+      expect(html).not.toContain('factor');
+      expect(html).not.toContain('Conformidad');
+      expect(html).not.toContain('Firma electrónica');
       expect(html).not.toMatch(/<script/i);
       expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
       // REQ-051: el servicio se identifica por el código de acta; la OT ya no aparece.
@@ -286,6 +290,12 @@ describe(
         await app.get(DocumentosService).ficha(versionId, usuario),
       );
       expect(cerrada).not.toContain('class="marca-agua"');
+      // REQ-078: desde el cierre preliminar es una cotización, con firma electrónica y cargo.
+      expect(cerrada).toContain('<h1>COTIZACIÓN</h1>');
+      expect(cerrada).toContain('Prevalorización del servicio');
+      expect(cerrada).toContain('<span class="cargo">Coordinación</span>');
+      expect(cerrada).toContain('Firma electrónica');
+      expect(cerrada).not.toContain('Conformidad');
       expect(cerrada).toMatch(/CTC-CTL-\d{4}-\d{3}/);
     });
 
@@ -299,6 +309,7 @@ describe(
         .expect(200);
       expect(pdf.headers['content-type']).toContain('application/pdf');
       expect(pdf.headers['content-disposition']).toContain('.pdf');
+      expect(pdf.headers['content-disposition']).toContain('filename="prevalorizacion-');
       expect((pdf.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
 
       const excel = await request(app.getHttpServer())

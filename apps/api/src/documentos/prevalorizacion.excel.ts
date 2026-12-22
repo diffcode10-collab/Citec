@@ -56,7 +56,7 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
 
   const c = ficha.cabecera;
   hoja.mergeCells('A1:H1');
-  hoja.getCell('A1').value = `FICHA DE CONTROL OPERATIVO${ficha.cerrada ? '' : ' — BORRADOR'}`;
+  hoja.getCell('A1').value = `${ficha.titulo}${ficha.cerrada ? '' : ' — BORRADOR'}`;
   hoja.getCell('A1').font = { bold: true, size: 14, color: { argb: AZUL } };
   hoja.getCell('A1').alignment = { horizontal: 'center' };
   hoja.mergeCells('A2:H2');
@@ -155,10 +155,7 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
   ficha.secciones.forEach((seccion, indice) => {
     if (indice === 0) filaTitulo('A. SUMINISTROS', AZUL, true);
     if (indice === 1) filaTitulo('B. SERVICIO', AZUL, true);
-    const titulo =
-      seccion.seccion === SeccionLinea.SUMINISTRO
-        ? `${seccion.codigo}. ${seccion.titulo} (costo de compra × factor ${numero(ficha.factorRentabilidad)})`
-        : `${seccion.codigo}. ${seccion.titulo}`;
+    const titulo = `${seccion.codigo}. ${seccion.titulo}`;
     filaTitulo(titulo, 'FFDBE4EE');
     for (const linea of seccion.lineas) {
       const fila = hoja.getRow(filaActual);
@@ -219,10 +216,11 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
 
   filaActual += 4;
   const firmas: [string, string][] = [
-    ['A', 'Elaborado por (CITEC)'],
+    ['A', `Elaborado por (CITEC)${ficha.elaboradoCargo ? ` · ${ficha.elaboradoCargo}` : ''}`],
     ['C', 'Revisado por (Ingeniero del cliente)'],
-    ['F', 'Conformidad'],
   ];
+  // La conformidad se firma en la valorización, no en la prevalorización.
+  if (ficha.fase === 'VALORIZACION') firmas.push(['F', 'Conformidad']);
   for (const [col, texto] of firmas) {
     const celda = hoja.getCell(`${col}${filaActual}`);
     celda.value = texto;

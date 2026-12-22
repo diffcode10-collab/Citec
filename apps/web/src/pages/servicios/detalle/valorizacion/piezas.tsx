@@ -69,7 +69,7 @@ export function BotonesDescarga({
   tamano = 'sm',
   className,
 }: {
-  version: { id: number; numero: number; numeroCotizacion?: string | null };
+  version: { id: number; numero: number; numeroCotizacion?: string | null; estado?: string };
   /** Da nombre al archivo si la versión aún no tiene número de cotización. */
   codigoActa?: string;
   tamano?: 'sm' | 'xs';
