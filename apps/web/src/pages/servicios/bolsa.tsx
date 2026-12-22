@@ -15,6 +15,7 @@ import {
   MapPinIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  SlidersHorizontalIcon,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -318,6 +319,9 @@ export function PaginaBolsa({
     setAccion({ tipo, servicio });
   }
 
+  // En móvil los filtros se pliegan; en escritorio siempre están a la vista.
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
+
   const filtrosActivos =
     base !== TODAS ||
     actividad !== TODAS ||
@@ -350,257 +354,289 @@ export function PaginaBolsa({
       />
 
       <form
-        className="mb-4 flex flex-wrap items-end gap-3"
+        className="mb-4 flex flex-col gap-3 rounded-lg border bg-card p-3"
         onSubmit={(evento) => {
           evento.preventDefault();
           aplicarFiltro(() => setBusqueda(q));
         }}
       >
-        <div className="grid gap-1.5">
-          <Label htmlFor="serv-q">Buscar</Label>
-          <Input
-            id="serv-q"
-            type="search"
-            value={q}
-            onChange={(evento) => setQ(evento.target.value)}
-            placeholder="Código de acta o N.° de instalación"
-            autoComplete="off"
-            className="w-56"
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="serv-base">Base</Label>
-          <Select value={base} onValueChange={(valor) => aplicarFiltro(() => setBase(valor))}>
-            <SelectTrigger id="serv-base" className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={TODAS}>Todas las bases</SelectItem>
-              {(bases.data ?? []).map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  {b.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="serv-actividad">Actividad</Label>
-          <Select
-            value={actividad}
-            onValueChange={(valor) => aplicarFiltro(() => setActividad(valor))}
-          >
-            <SelectTrigger id="serv-actividad" className="w-48">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={TODAS}>Todas las actividades</SelectItem>
-              {(actividades.data ?? []).map((a) => (
-                <SelectItem key={a.id} value={String(a.id)}>
-                  {a.codigo} · {a.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="serv-estado">Estado</Label>
-          <Select
-            value={estado}
-            onValueChange={(valor) => aplicarFiltro(() => setEstado(valor))}
-            disabled={listos}
-          >
-            <SelectTrigger id="serv-estado" className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={TODOS}>Todos los estados</SelectItem>
-              {ESTADOS_SERVICIO.map((e) => (
-                <SelectItem key={e} value={e}>
-                  {ETIQUETA_ESTADO[e]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="serv-homologacion">Homologación</Label>
-          <Select
-            value={homologacion}
-            onValueChange={(valor) => aplicarFiltro(() => setHomologacion(valor))}
-          >
-            <SelectTrigger id="serv-homologacion" className="w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={TODOS}>Con o sin homologación</SelectItem>
-              <SelectItem value={REQUIERE}>Requiere homologación</SelectItem>
-              <SelectItem value={NO_REQUIERE}>No requiere homologación</SelectItem>
-              {ESTADOS_HOMOLOGACION.map((e) => (
-                <SelectItem key={e} value={e}>
-                  {ETIQUETA_HOMOLOGACION[e]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {verLiquidacion ? (
-          <div className="grid gap-1.5">
-            <Label htmlFor="serv-liquidacion">Liquidación</Label>
-            <Select
-              value={liquidacion}
-              onValueChange={(valor) => {
-                aplicarFiltro(() => setLiquidacion(valor));
-                soltarEnlace();
-              }}
-            >
-              <SelectTrigger id="serv-liquidacion" className="w-48">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={TODOS}>Cualquier liquidación</SelectItem>
-                {ESTADOS_LIQUIDACION.map((e) => (
-                  <SelectItem key={e} value={e}>
-                    {ETIQUETAS_LIQUIDACION[e]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="grid min-w-0 flex-1 basis-64 gap-1.5">
+            <Label htmlFor="serv-q">Buscar</Label>
+            <Input
+              id="serv-q"
+              type="search"
+              value={q}
+              onChange={(evento) => setQ(evento.target.value)}
+              placeholder="Acta, N.° o nombre de la instalación"
+              autoComplete="off"
+              className="w-full"
+            />
           </div>
-        ) : null}
-        <div className="grid gap-1.5">
-          <Label htmlFor="serv-desde">Límite desde</Label>
-          <Input
-            id="serv-desde"
-            type="date"
-            value={desde}
-            max={hasta || undefined}
-            disabled={sinFechaLimite}
-            onChange={(evento) => aplicarFiltro(() => setDesde(evento.target.value))}
-            className="w-40"
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="serv-hasta">Límite hasta</Label>
-          <Input
-            id="serv-hasta"
-            type="date"
-            value={hasta}
-            min={desde || undefined}
-            disabled={sinFechaLimite}
-            onChange={(evento) => aplicarFiltro(() => setHasta(evento.target.value))}
-            className="w-40"
-          />
-        </div>
-        <Button
-          type="button"
-          variant={listos ? 'default' : 'outline'}
-          aria-pressed={listos}
-          onClick={() =>
-            aplicarFiltro(() => {
-              const nuevo = !listos;
-              setListos(nuevo);
-              if (nuevo) setEstado(TODOS);
-            })
-          }
-        >
-          Listos para programar
-        </Button>
-        <Button
-          type="button"
-          variant={sinFechaLimite ? 'default' : 'outline'}
-          aria-pressed={sinFechaLimite}
-          onClick={() =>
-            aplicarFiltro(() => {
-              const nuevo = !sinFechaLimite;
-              setSinFechaLimite(nuevo);
-              // El rango de fechas límite no aplica a quien no la tiene.
-              if (nuevo) {
-                setDesde('');
-                setHasta('');
-              }
-            })
-          }
-        >
-          <CalendarOffIcon aria-hidden="true" />
-          Sin fecha límite
-        </Button>
-        {verLotes ? (
-          <div className="grid gap-1.5">
-            <Label htmlFor="serv-lote">Lote de Solgas</Label>
-            <Select value={lote} onValueChange={(valor) => aplicarFiltro(() => setLote(valor))}>
-              <SelectTrigger id="serv-lote" className="w-44">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={TODOS}>Todos los lotes</SelectItem>
-                {(lotes.data?.datos ?? []).map((l) => (
-                  <SelectItem key={l.id} value={String(l.id)}>
-                    {l.codigo}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
-        <Button
-          type="button"
-          variant={porRevisar ? 'default' : 'outline'}
-          aria-pressed={porRevisar}
-          onClick={() => aplicarFiltro(() => setPorRevisar(!porRevisar))}
-        >
-          <FileDiffIcon aria-hidden="true" />
-          Por revisar (importación)
-        </Button>
-        <Button
-          type="button"
-          variant={baseSinConfirmar ? 'default' : 'outline'}
-          aria-pressed={baseSinConfirmar}
-          onClick={() => aplicarFiltro(() => setBaseSinConfirmar(!baseSinConfirmar))}
-        >
-          <MapPinIcon aria-hidden="true" />
-          Base por confirmar
-        </Button>
-        <Button
-          type="button"
-          variant={sinFicha ? 'default' : 'outline'}
-          aria-pressed={sinFicha}
-          onClick={() => aplicarFiltro(() => setSinFicha(!sinFicha))}
-        >
-          <FilePlus2Icon aria-hidden="true" />
-          Sin ficha
-        </Button>
-        <Button type="submit" variant="outline">
-          Buscar
-        </Button>
-        {filtrosActivos ? (
+          <Button type="submit">
+            Buscar
+          </Button>
           <Button
             type="button"
-            variant="ghost"
-            onClick={() =>
-              aplicarFiltro(() => {
-                setQ('');
-                setBusqueda('');
-                setBase(TODAS);
-                setActividad(TODAS);
-                setEstado(TODOS);
-                setDesde('');
-                setHasta('');
-                setListos(false);
-                setSinFechaLimite(false);
-                setLote(TODOS);
-                setPorRevisar(false);
-                setBaseSinConfirmar(false);
-                setSinFicha(false);
-                setHomologacion(TODOS);
-                setLiquidacion(TODOS);
-                soltarEnlace();
-              })
-            }
+            variant="outline"
+            className="md:hidden"
+            aria-expanded={filtrosAbiertos}
+            aria-controls="serv-filtros"
+            onClick={() => setFiltrosAbiertos(!filtrosAbiertos)}
           >
-            Limpiar
+            <SlidersHorizontalIcon aria-hidden="true" />
+            Filtros
           </Button>
-        ) : null}
+          {filtrosActivos ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() =>
+                aplicarFiltro(() => {
+                  setQ('');
+                  setBusqueda('');
+                  setBase(TODAS);
+                  setActividad(TODAS);
+                  setEstado(TODOS);
+                  setDesde('');
+                  setHasta('');
+                  setListos(false);
+                  setSinFechaLimite(false);
+                  setLote(TODOS);
+                  setPorRevisar(false);
+                  setBaseSinConfirmar(false);
+                  setSinFicha(false);
+                  setHomologacion(TODOS);
+                  setLiquidacion(TODOS);
+                  soltarEnlace();
+                })
+              }
+            >
+              Limpiar
+            </Button>
+          ) : null}
+        </div>
+        <div
+          id="serv-filtros"
+          className={cn('flex-col gap-3 md:flex', filtrosAbiertos ? 'flex' : 'hidden')}
+        >
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="serv-base">Base</Label>
+              <Select value={base} onValueChange={(valor) => aplicarFiltro(() => setBase(valor))}>
+                <SelectTrigger id="serv-base" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={TODAS}>Todas las bases</SelectItem>
+                  {(bases.data ?? []).map((b) => (
+                    <SelectItem key={b.id} value={String(b.id)}>
+                      {b.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="serv-actividad">Actividad</Label>
+              <Select
+                value={actividad}
+                onValueChange={(valor) => aplicarFiltro(() => setActividad(valor))}
+              >
+                <SelectTrigger id="serv-actividad" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={TODAS}>Todas las actividades</SelectItem>
+                  {(actividades.data ?? []).map((a) => (
+                    <SelectItem key={a.id} value={String(a.id)}>
+                      {a.codigo} · {a.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="serv-estado">Estado</Label>
+              <Select
+                value={estado}
+                onValueChange={(valor) => aplicarFiltro(() => setEstado(valor))}
+                disabled={listos}
+              >
+                <SelectTrigger id="serv-estado" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={TODOS}>Todos los estados</SelectItem>
+                  {ESTADOS_SERVICIO.map((e) => (
+                    <SelectItem key={e} value={e}>
+                      {ETIQUETA_ESTADO[e]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="serv-homologacion">Homologación</Label>
+              <Select
+                value={homologacion}
+                onValueChange={(valor) => aplicarFiltro(() => setHomologacion(valor))}
+              >
+                <SelectTrigger id="serv-homologacion" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={TODOS}>Con o sin homologación</SelectItem>
+                  <SelectItem value={REQUIERE}>Requiere homologación</SelectItem>
+                  <SelectItem value={NO_REQUIERE}>No requiere homologación</SelectItem>
+                  {ESTADOS_HOMOLOGACION.map((e) => (
+                    <SelectItem key={e} value={e}>
+                      {ETIQUETA_HOMOLOGACION[e]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {verLiquidacion ? (
+              <div className="grid min-w-0 gap-1.5">
+                <Label htmlFor="serv-liquidacion">Liquidación</Label>
+                <Select
+                  value={liquidacion}
+                  onValueChange={(valor) => {
+                    aplicarFiltro(() => setLiquidacion(valor));
+                    soltarEnlace();
+                  }}
+                >
+                  <SelectTrigger id="serv-liquidacion" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={TODOS}>Cualquier liquidación</SelectItem>
+                    {ESTADOS_LIQUIDACION.map((e) => (
+                      <SelectItem key={e} value={e}>
+                        {ETIQUETAS_LIQUIDACION[e]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="serv-desde">Límite desde</Label>
+              <Input
+                id="serv-desde"
+                type="date"
+                value={desde}
+                max={hasta || undefined}
+                disabled={sinFechaLimite}
+                onChange={(evento) => aplicarFiltro(() => setDesde(evento.target.value))}
+                className="w-full"
+              />
+            </div>
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="serv-hasta">Límite hasta</Label>
+              <Input
+                id="serv-hasta"
+                type="date"
+                value={hasta}
+                min={desde || undefined}
+                disabled={sinFechaLimite}
+                onChange={(evento) => aplicarFiltro(() => setHasta(evento.target.value))}
+                className="w-full"
+              />
+            </div>
+            {verLotes ? (
+              <div className="grid min-w-0 gap-1.5">
+                <Label htmlFor="serv-lote">Lote de Solgas</Label>
+                <Select value={lote} onValueChange={(valor) => aplicarFiltro(() => setLote(valor))}>
+                  <SelectTrigger id="serv-lote" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={TODOS}>Todos los lotes</SelectItem>
+                    {(lotes.data?.datos ?? []).map((l) => (
+                      <SelectItem key={l.id} value={String(l.id)}>
+                        {l.codigo}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+          </div>
+          <div
+            role="group"
+            aria-label="Filtros rápidos"
+            className="flex flex-wrap items-center gap-2 border-t pt-3"
+          >
+            <span className="text-sm text-muted-foreground">Filtros rápidos:</span>
+            <Button
+              type="button"
+              size="sm"
+              variant={listos ? 'default' : 'outline'}
+              aria-pressed={listos}
+              onClick={() =>
+                aplicarFiltro(() => {
+                  const nuevo = !listos;
+                  setListos(nuevo);
+                  if (nuevo) setEstado(TODOS);
+                })
+              }
+            >
+              Listos para programar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={sinFechaLimite ? 'default' : 'outline'}
+              aria-pressed={sinFechaLimite}
+              onClick={() =>
+                aplicarFiltro(() => {
+                  const nuevo = !sinFechaLimite;
+                  setSinFechaLimite(nuevo);
+                  // El rango de fechas límite no aplica a quien no la tiene.
+                  if (nuevo) {
+                    setDesde('');
+                    setHasta('');
+                  }
+                })
+              }
+            >
+              <CalendarOffIcon aria-hidden="true" />
+              Sin fecha límite
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={porRevisar ? 'default' : 'outline'}
+              aria-pressed={porRevisar}
+              onClick={() => aplicarFiltro(() => setPorRevisar(!porRevisar))}
+            >
+              <FileDiffIcon aria-hidden="true" />
+              Por revisar (importación)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={baseSinConfirmar ? 'default' : 'outline'}
+              aria-pressed={baseSinConfirmar}
+              onClick={() => aplicarFiltro(() => setBaseSinConfirmar(!baseSinConfirmar))}
+            >
+              <MapPinIcon aria-hidden="true" />
+              Base por confirmar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={sinFicha ? 'default' : 'outline'}
+              aria-pressed={sinFicha}
+              onClick={() => aplicarFiltro(() => setSinFicha(!sinFicha))}
+            >
+              <FilePlus2Icon aria-hidden="true" />
+              Sin ficha
+            </Button>
+          </div>
+        </div>
       </form>
 
       {consulta.isError ? (
