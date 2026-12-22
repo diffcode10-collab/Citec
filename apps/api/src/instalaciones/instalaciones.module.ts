@@ -38,11 +38,15 @@ import {
   FiltroInstalaciones,
   filtroInstalaciones,
 } from './esquemas.js';
+import { DatosSolgasService } from './datos-solgas.service.js';
 import { InstalacionesService } from './instalaciones.service.js';
 
 @Controller('instalaciones')
 export class InstalacionesController {
-  constructor(private readonly instalaciones: InstalacionesService) {}
+  constructor(
+    private readonly instalaciones: InstalacionesService,
+    private readonly datosSolgas: DatosSolgasService,
+  ) {}
 
   @Get()
   listar(
@@ -71,6 +75,27 @@ export class InstalacionesController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.instalaciones.importar(archivo, consulta.simular, autor);
+  }
+
+  // REQ-073: datos de referencia de Solgas por instalación (base B2B).
+  @Get('datos-solgas/plantilla')
+  @Roles(...ROLES_ADMIN)
+  async plantillaDatosSolgas() {
+    return new StreamableFile(await this.datosSolgas.plantilla(), {
+      type: TIPO_XLSX,
+      disposition: 'attachment; filename="plantilla-datos-solgas.xlsx"',
+    });
+  }
+
+  @Post('datos-solgas/importar')
+  @Roles(...ROLES_ADMIN)
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_IMPORTACION } }))
+  importarDatosSolgas(
+    @UploadedFile() archivo: ArchivoSubido | undefined,
+    @Query(new ZodPipe(consultaImportar)) consulta: ConsultaImportar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.datosSolgas.importar(archivo, consulta.simular, autor);
   }
 
   @Get('por-numero/:numero')
@@ -167,7 +192,7 @@ export class InstalacionesController {
 
 @Module({
   controllers: [InstalacionesController],
-  providers: [InstalacionesService],
-  exports: [InstalacionesService],
+  providers: [InstalacionesService, DatosSolgasService],
+  exports: [InstalacionesService, DatosSolgasService],
 })
 export class InstalacionesModule {}

@@ -15,6 +15,7 @@ import {
   XCircleIcon,
 } from 'lucide-react';
 import {
+  enlaceGoogleMaps,
   ETIQUETAS_CAMPO_IMPORTACION,
   homologacionLista,
   MENSAJE_HOMOLOGACION_PENDIENTE,
@@ -76,6 +77,7 @@ import {
   puedeDesprogramar,
   puedeProgramar,
   useServicio,
+  type DatosSolgas,
   type HistorialEntrada,
   type ServicioDetalle,
   type ServicioRef,
@@ -104,6 +106,71 @@ function Dato({
         {vacio ? <span className="text-muted-foreground">—</span> : children}
       </dd>
     </div>
+  );
+}
+
+/**
+ * REQ-073: datos de referencia de Solgas de la instalación (base B2B), dentro del bloque
+ * «Instalación». Sin datos cargados lo dice en una línea, sin campos vacíos.
+ */
+function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
+  if (solgas === undefined) return null;
+  if (solgas === null) {
+    return (
+      <Dato etiqueta="Datos de Solgas" ancho>
+        <span className="text-muted-foreground">
+          La base de Solgas no tiene datos de esta instalación.
+        </span>
+      </Dato>
+    );
+  }
+  const coordenadas =
+    solgas.latitud !== null && solgas.longitud !== null
+      ? `${Number(solgas.latitud)}, ${Number(solgas.longitud)}`
+      : null;
+  return (
+    <>
+      <Dato etiqueta="Nombre de la instalación">{solgas.nombreInstalacion}</Dato>
+      <Dato etiqueta="Canal">{solgas.canal}</Dato>
+      <Dato etiqueta="Ficha según SAP">
+        {solgas.fichaSap ? <span className="cifras">{solgas.fichaSap}</span> : null}
+      </Dato>
+      <Dato etiqueta="Dirección Osinergmin" ancho>
+        {solgas.direccionOsinergmin}
+      </Dato>
+      <Dato etiqueta="Distrito Osinergmin">{solgas.distritoOsinergmin}</Dato>
+      <Dato etiqueta="Provincia Osinergmin">{solgas.provinciaOsinergmin}</Dato>
+      <Dato etiqueta="Departamento Osinergmin">{solgas.departamentoOsinergmin}</Dato>
+      <Dato etiqueta="Latitud y longitud" ancho>
+        {coordenadas ? (
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="cifras">{coordenadas}</span>
+            <a
+              href={enlaceGoogleMaps(Number(solgas.latitud), Number(solgas.longitud))}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:underline"
+            >
+              <MapPinIcon aria-hidden="true" className="size-4 shrink-0" />
+              Ver en Google Maps
+              <span className="sr-only"> (se abre en otra pestaña)</span>
+            </a>
+          </span>
+        ) : null}
+      </Dato>
+      <Dato etiqueta="Serie del tanque en el SAP" ancho>
+        {solgas.tanquesSap.length > 0 ? (
+          <ul className="flex flex-col gap-0.5">
+            {solgas.tanquesSap.map((tanque, indice) => (
+              <li key={indice} className="cifras">
+                {tanque.serie ?? 'Sin serie'}
+                {tanque.capacidadGal ? ` · ${Number(tanque.capacidadGal)} gal` : ''}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </Dato>
+    </>
   );
 }
 
@@ -331,6 +398,7 @@ function Resumen({
               </span>
             ) : null}
           </Dato>
+          <DatosDeSolgas solgas={servicio.instalacion.solgas} />
         </Bloque>
 
         <Bloque titulo="Actividad">

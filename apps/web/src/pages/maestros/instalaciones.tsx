@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
+import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -899,6 +900,40 @@ function SheetDetalle({
 
 // ───────────── Importación ─────────────
 
+interface ResultadoImportacionSolgas extends ResultadoImportacion {
+  actualizadas: number;
+  sinCambios: number;
+}
+
+/**
+ * REQ-073: datos de referencia de Solgas por instalación (base B2B). Se muestran en el resumen
+ * del servicio; no cambian las instalaciones ni sus tanques.
+ */
+function DialogoImportarSolgas({ onCerrar }: { onCerrar: () => void }) {
+  const queryClient = useQueryClient();
+  return (
+    <ImportarDialog<ResultadoImportacionSolgas>
+      titulo="Importar datos de Solgas"
+      descripcion="Una fila por instalación, con los datos de la base B2B de Solgas: nombre, canal, ficha según SAP, dirección de Osinergmin, coordenadas y tanques según SAP. Se muestran en el resumen del servicio y no cambian las instalaciones ni sus tanques. Si la instalación ya tiene datos, se reemplazan por los del archivo. Máximo 2000 filas por archivo."
+      rutaImportar="/instalaciones/datos-solgas/importar"
+      rutaPlantilla="/instalaciones/datos-solgas/plantilla"
+      nombrePlantilla="plantilla-datos-solgas.xlsx"
+      resumen={(res) => [
+        [res.cargado ? 'Instalaciones nuevas' : 'Instalaciones por agregar', res.nuevas],
+        [res.cargado ? 'Actualizadas' : 'Por actualizar', res.actualizadas],
+        ['Sin cambios', res.sinCambios],
+      ]}
+      onCargado={async (res) => {
+        toast.success(
+          `Datos de Solgas importados: ${res.nuevas} nuevas y ${res.actualizadas} actualizadas.`,
+        );
+        await queryClient.invalidateQueries({ queryKey: ['servicio'] });
+      }}
+      onCerrar={onCerrar}
+    />
+  );
+}
+
 function DialogoImportar({ onCerrar }: { onCerrar: () => void }) {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1070,6 +1105,7 @@ export function PaginaInstalaciones() {
   );
   const [detalle, setDetalle] = useState<number | null>(null);
   const [importar, setImportar] = useState(false);
+  const [importarSolgas, setImportarSolgas] = useState(false);
   const [cambioEstado, setCambioEstado] = useState<{
     instalacion: InstalacionListado;
     activar: boolean;
@@ -1122,10 +1158,16 @@ export function PaginaInstalaciones() {
         acciones={
           <>
             {admin ? (
-              <Button variant="outline" onClick={() => setImportar(true)}>
-                <UploadIcon aria-hidden="true" />
-                Importar
-              </Button>
+              <>
+                <Button variant="outline" onClick={() => setImportarSolgas(true)}>
+                  <UploadIcon aria-hidden="true" />
+                  Importar datos de Solgas
+                </Button>
+                <Button variant="outline" onClick={() => setImportar(true)}>
+                  <UploadIcon aria-hidden="true" />
+                  Importar
+                </Button>
+              </>
             ) : null}
             {operar ? (
               <Button onClick={() => setDialogo({ abierto: true, instalacion: null })}>
@@ -1350,6 +1392,7 @@ export function PaginaInstalaciones() {
       />
 
       {importar ? <DialogoImportar onCerrar={() => setImportar(false)} /> : null}
+      {importarSolgas ? <DialogoImportarSolgas onCerrar={() => setImportarSolgas(false)} /> : null}
 
       <MotivoDialog
         abierto={cambioEstado !== null}

@@ -27,6 +27,8 @@ Material (familia: válvulas, tanques, mangueras, manómetros, accesorios…) �
  └─ StockMinimo (REQ-067: base, mínimo; sin mínimo = no se vigila)
 TipoCambio (fecha, compra/venta, fuente oficial)
 
+InstalacionSolgas (REQ-073, adenda: datos de referencia de la base B2B de Solgas por número de instalación: nombre, canal, ficha SAP, dirección de Osinergmin, coordenadas, tanques según SAP; sin relación con Instalacion)
+
 LoteImportacion (L-AAAAMMDD-NN, archivo y su huella, usuario, contadores, detalle fila por fila) — REQ-050
 
 Servicio  ⟵ unidad de control  (código de acta de Solgas, único)

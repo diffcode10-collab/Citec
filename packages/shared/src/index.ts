@@ -3,6 +3,7 @@ export * from './bases';
 export * from './capacidad';
 export * from './control-solgas';
 export * from './cumplimiento';
+export * from './datos-solgas';
 export * from './estados-servicio';
 export * from './homologacion';
 export * from './horas-trabajadas';

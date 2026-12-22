@@ -21,6 +21,7 @@ import {
   Rol,
   TipoCatalogo,
 } from '../generated/prisma/enums.js';
+import { DatosSolgasService } from '../instalaciones/datos-solgas.service.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
 import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
@@ -114,6 +115,7 @@ export class ServiciosService {
     private readonly prisma: PrismaService,
     private readonly bitacora: BitacoraService,
     private readonly programacion: ProgramacionService,
+    private readonly datosSolgas: DatosSolgasService,
   ) {}
 
   // ───────────── Registro ─────────────
@@ -726,8 +728,11 @@ export class ServiciosService {
     if (!servicio) throw new NotFoundException('No se encontró el servicio');
     // REQ-064: nivel de escalamiento según los umbrales vigentes (parámetros).
     const umbrales = await this.programacion.umbralesEscalamiento();
+    // REQ-073: datos de referencia de Solgas de la instalación (base B2B), si los hay.
+    const solgas = await this.datosSolgas.porNumero(servicio.instalacion.numero);
     return {
       ...servicio,
+      instalacion: { ...servicio.instalacion, solgas },
       escalamiento: nivelEscalamiento(servicio.reprogramaciones, umbrales),
     };
   }

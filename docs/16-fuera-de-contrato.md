@@ -25,6 +25,16 @@ Estado al 17/12/2026: los seis están implementados en `dev` (PR #30 a #35, con 
 
 Datos cargados en `test` desde el planificador (trabajo de DIFFCODE, ver la sección 3): instalaciones y tanques, cuadrillas, motivos de reprogramación, tipos de documento, 115 partidas del tarifario y 546 materiales del kardex. Después del despliegue: el plan de acción de los 14 motivos de reprogramación, 127 filas de kits y 361 conteos de stock.
 
+### Base B2B de Solgas (21/12/2026)
+
+Origen: el Excel «Base de datos B2B» de Solgas, hoja «Consultas unitarias», que CITEC consulta por número de instalación. Pedido de Gerencia del 21/12/2026.
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-073 Datos de Solgas por instalación en el resumen del servicio | El contrato cubre el maestro de instalaciones de CITEC; integrar la base de Solgas (ficha SAP, dirección de Osinergmin, tanques según SAP) es una fuente de datos nueva |
+
+La carga de la base en `test` es trabajo de DIFFCODE (ver la sección 3).
+
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 
 CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escrito (cláusula 19.4). Si no se firma un intercambio sin costo, van a la adenda.
