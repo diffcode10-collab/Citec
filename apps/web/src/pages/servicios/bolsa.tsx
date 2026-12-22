@@ -706,7 +706,7 @@ export function PaginaBolsa({
                       key={servicio.id}
                       className={cn('hover:bg-accent/60', servicio.anuladoEn && 'opacity-60')}
                     >
-                      <TableCell className="max-w-44 px-3 align-top whitespace-normal">
+                      <TableCell className="max-w-44 min-w-36 px-3 align-top whitespace-normal">
                         <Link
                           to="/servicios/$servicioId"
                           params={{ servicioId: String(servicio.id) }}

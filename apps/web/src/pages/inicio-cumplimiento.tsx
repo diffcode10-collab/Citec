@@ -292,27 +292,29 @@ function AvanceSemanal({ semanas }: { semanas: SemanaAvance[] }) {
           );
         })}
       </svg>
-      <table className="sr-only">
-        <caption>Avance semanal del mes: programado acumulado y ejecutado acumulado.</caption>
-        <thead>
-          <tr>
-            <th scope="col">Semana</th>
-            <th scope="col">Programado acumulado</th>
-            <th scope="col">Ejecutado acumulado</th>
-          </tr>
-        </thead>
-        <tbody>
-          {semanas.map((semana) => (
-            <tr key={semana.numero}>
-              <th scope="row">
-                Semana {semana.numero}, {textoSemana(semana)}
-              </th>
-              <td>{semana.programadoAcumulado}</td>
-              <td>{semana.ejecutadoAcumulado ?? 'Aún no empieza'}</td>
+      <div className="sr-only">
+        <table>
+          <caption>Avance semanal del mes: programado acumulado y ejecutado acumulado.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Semana</th>
+              <th scope="col">Programado acumulado</th>
+              <th scope="col">Ejecutado acumulado</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {semanas.map((semana) => (
+              <tr key={semana.numero}>
+                <th scope="row">
+                  Semana {semana.numero}, {textoSemana(semana)}
+                </th>
+                <td>{semana.programadoAcumulado}</td>
+                <td>{semana.ejecutadoAcumulado ?? 'Aún no empieza'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }

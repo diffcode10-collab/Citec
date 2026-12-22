@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "citec-api",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@citec/api", "dev"],
+      "port": 3310
+    },
+    {
+      "name": "citec-web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@citec/web", "dev"],
+      "port": 5310
+    }
+  ]
+}

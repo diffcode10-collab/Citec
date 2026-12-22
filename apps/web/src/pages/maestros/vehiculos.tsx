@@ -1038,7 +1038,10 @@ export function PaginaVehiculos() {
                   <SelectItem value="inactivos">Solo inactivos</SelectItem>
                 </SelectContent>
               </Select>
-              <span className="flex items-center gap-2 text-sm">
+              <label
+                htmlFor={idAlertas}
+                className="flex min-h-8 cursor-pointer items-center gap-2 text-sm"
+              >
                 <input
                   id={idAlertas}
                   type="checkbox"
@@ -1046,8 +1049,8 @@ export function PaginaVehiculos() {
                   onChange={(evento) => setSoloAlertas(evento.target.checked)}
                   className="size-4 accent-primary"
                 />
-                <label htmlFor={idAlertas}>Solo con alertas</label>
-              </span>
+                Solo con alertas
+              </label>
             </div>
           }
           vacio={{

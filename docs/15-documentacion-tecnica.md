@@ -36,6 +36,7 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `catalogos` | Catálogos editables (códigos del acta, tipos, motivos…) y bases. Los de la importación de Solgas (servicio de Solgas, alcance, rubro, clasificación) se alimentan solos; el servicio de Solgas se mapea a la actividad principal (`actividadId`). Los motivos de reprogramación llevan su plan de acción (`accion`: categoría, responsable, acción sugerida, plazo en días; tabla `motivo_accion`) | REQ-010, REQ-050, REQ-064 |
 | `parametros` | Parámetros tipados y condiciones horarias (recargos) | REQ-012 |
 | `personal` | Personas (habilitación por SCTR, examen médico e inducción) y cuadrillas (con su capacidad en servicios por día, `capacidadDia`; `null` = el parámetro) | REQ-007, REQ-065 |
+| `vehiculos` | Vehículos de las cuadrillas (adenda): documentos con vencimiento, odómetro con historial (`POST /vehiculos/:id/odometro`; no retrocede), mantenimiento por kilometraje (`POST /vehiculos/:id/mantenimiento`) y alertas calculadas en `packages/shared/src/vehiculos.ts` con los parámetros `VEHICULO_AVISO_KM_MANTENIMIENTO` y `VEHICULO_AVISO_DIAS_VENCIMIENTO`. `GET /servicios/:id/vehiculo` dice qué vehículo lleva el próximo cierre; `culminar` acepta `odometroKm` | REQ-083 |
 | `instalaciones` | Instalaciones y tanques, importación desde Excel con validación previa | REQ-008 |
 | `tarifario` | Partidas y tarifas con vigencia, importación del tarifario | REQ-009 |
 | `actividades` | Actividades principales, ayuda memoria (partidas sugeridas por capacidad) y kit de materiales por rango de capacidad (`/actividades/:id/kit-materiales`; importación `POST /actividades/kit-materiales/importar?simular=true\|false` y plantilla `GET /actividades/kit-materiales/plantilla`, solo Gerencia y Coordinación; el SOMA no lo ve) | REQ-009, REQ-035, REQ-061, REQ-063 |
@@ -68,6 +69,8 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `components/` | Piezas comunes (tabla de datos, diálogos de confirmación y de motivo, insignias de estado) y `ui/` (shadcn/ui) |
 | `styles/` | Tokens de la marca ([12-paleta-de-colores.md](12-paleta-de-colores.md)) |
 
+Diseño adaptable (REQ-085): la app se revisa a 375, 768 y 1280 px. Ninguna pantalla debe desplazarse en horizontal; las tablas anchas van en un contenedor `overflow-x-auto` (queda posicionado por una regla base de `globals.css`, para que recorte los textos `.sr-only`). El diálogo base ya limita su alto y se desplaza: no hace falta repetirlo en cada diálogo.
+
 El token de acceso vive **solo en memoria** (nunca en `localStorage`); al recargar, la sesión se recupera con la cookie httpOnly de refresco.
 
 ## 4. Paquete compartido (`packages/shared`)
@@ -95,7 +98,7 @@ Esquema completo en `apps/api/prisma/schema.prisma`; el dominio se explica en [0
 |---|---|
 | Acceso | `base`, `usuario`, `usuario_base`, `sesion` (refresh tokens por hash), `bitacora` |
 | Configuración | `catalogo_item`, `motivo_accion` (plan de acción del motivo de reprogramación, 1:1), `parametro`, `condicion_horaria`, `tipo_cambio`, `correlativo` |
-| Recursos | `persona`, `cuadrilla`, `cuadrilla_integrante` |
+| Recursos | `persona`, `cuadrilla` (con `vehiculoId`), `cuadrilla_integrante`, `vehiculo`, `lectura_odometro` (REQ-083) |
 | Instalaciones | `instalacion`, `tanque`, `instalacion_solgas` (datos de referencia de Solgas por número de instalación, REQ-073) |
 | Tarifario | `actividad_principal`, `partida`, `tarifa_partida` (vigencias), `actividad_partida` (ayuda memoria), `kit_material` (kit por actividad y rango de capacidad), `material`, `precio_material`, `conteo_stock` (conteos por material y base, anulables con motivo), `stock_minimo`, `perfil_mano_obra` |
 | Servicio | `servicio` (código de acta único; datos de Solgas, lote, `baseConfirmada` y `revisarImportacion`; programación, ejecución y montos de control), `historial_servicio`, `lote_importacion` (L-AAAAMMDD-NN con el detalle fila por fila) |
