@@ -172,16 +172,20 @@ describe('Instalaciones', () => {
     });
     expect(enBitacora?.motivo).toBe('Tanque identificado por el código de acta');
 
-    // La ruta de completado es de Gerencia y Coordinación; repetirla no cambia nada.
+    // La ruta de completado es de Gerencia y Coordinación.
     await request(app.getHttpServer())
       .post('/api/instalaciones/completar-tanques-servicios')
       .set(analista.auth)
       .expect(403);
-    const repetido = await request(app.getHttpServer())
+    // La base de pruebas se comparte: solo se comprueba lo de esta instalación.
+    await prisma.tanque.create({
+      data: { instalacionId: instalacion.id, serie: otraSerie, capacidadGal: 500 },
+    });
+    await request(app.getHttpServer())
       .post('/api/instalaciones/completar-tanques-servicios')
       .set(coordinacion.auth)
       .expect(201);
-    expect(repetido.body.completados).toBe(0);
-    expect((await leer(deOtroTanque.id)).tanqueId).toBeNull();
+    expect((await leer(deOtroTanque.id)).tanqueId).not.toBeNull();
+    expect((await leer(ejecutado.id)).tanqueId).toBeNull();
   });
 });
