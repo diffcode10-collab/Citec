@@ -547,6 +547,58 @@ describe('Ficha de prevalorización', () => {
     expect(cuerpos[0]).toMatchObject({ seccion: 'MANO_OBRA', cantidad: '1', unidad: 'H-H' });
   });
 
+  it('REQ-075: crea un material desde la lista, lo guarda en el maestro y queda marcado', async () => {
+    const materiales: Record<string, unknown>[] = [];
+    let creado: Record<string, unknown> | undefined;
+    abrir(
+      {
+        'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+        'GET /materiales': () => ({ status: 200, cuerpo: materiales }),
+        'POST /materiales': ({ cuerpo }) => {
+          creado = cuerpo as Record<string, unknown>;
+          const nuevo = {
+            id: 31,
+            codigo: 'NUEVO-01',
+            descripcion: 'Empaque ficticio',
+            unidad: 'UND',
+            precioVigente: { costo: '12.5000', moneda: 'PEN' },
+          };
+          materiales.push(nuevo);
+          return { status: 201, cuerpo: nuevo };
+        },
+      },
+      { ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' },
+    );
+    const usuario = userEvent.setup();
+
+    const seccion = (await screen.findByRole('heading', { name: 'A. Suministros' })).closest(
+      'section',
+    )!;
+    await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    await usuario.type(dialogo.getByRole('searchbox'), 'Empaque ficticio');
+    await usuario.click(dialogo.getByRole('button', { name: /Agregar nuevo material/ }));
+
+    const nuevo = within(await screen.findByRole('dialog', { name: 'Nuevo material' }));
+    // Lo escrito en el buscador se propone como descripción.
+    expect(nuevo.getByLabelText('Descripción')).toHaveValue('Empaque ficticio');
+    await usuario.type(nuevo.getByLabelText('Código'), 'nuevo-01');
+    await usuario.type(nuevo.getByLabelText('Costo vigente (opcional)'), '12.5');
+    await usuario.click(nuevo.getByRole('button', { name: 'Crear material' }));
+
+    expect(await screen.findByText('Material creado en el maestro')).toBeInTheDocument();
+    expect(creado).toMatchObject({
+      codigo: 'NUEVO-01',
+      descripcion: 'Empaque ficticio',
+      unidad: 'UND',
+      precio: { costo: '12.5', moneda: 'PEN' },
+    });
+    // De vuelta en «Agregar línea»: el material nuevo está en la lista, marcado.
+    const linea = within(await screen.findByRole('dialog', { name: /Agregar línea/ }));
+    expect(await linea.findByRole('checkbox', { name: /NUEVO-01/ })).toBeChecked();
+    expect(linea.getByLabelText('Unidad')).toHaveValue('UND');
+  });
+
   it('descarga el PDF de la versión con el token en Authorization', async () => {
     let autorizacion: string | null = null;
     abrir({
