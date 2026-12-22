@@ -6,6 +6,7 @@ import {
   type NivelEscalamiento,
   NOMBRE_ESTADO_HOMOLOGACION,
   type Prioridad,
+  type TanqueSap,
 } from '@citec/shared';
 import { CircleAlertIcon } from 'lucide-react';
 import { SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
@@ -46,9 +47,29 @@ export interface ServicioLista {
   revisarImportacion?: boolean;
   /** REQ-050: lote de importación que creó el servicio. */
   lote?: { id: number; codigo: string } | null;
-  instalacion: { id: number; numero: string; razonSocial: string };
+  instalacion: {
+    id: number;
+    numero: string;
+    razonSocial: string;
+    /** REQ-073: solo en el detalle. `null` si la base de Solgas no tiene la instalación. */
+    solgas?: DatosSolgas | null;
+  };
   base: RefCorta;
   actividad: RefCorta;
+}
+
+/** REQ-073: datos de referencia de Solgas por instalación (base B2B). */
+export interface DatosSolgas {
+  nombreInstalacion: string | null;
+  canal: string | null;
+  fichaSap: string | null;
+  direccionOsinergmin: string | null;
+  distritoOsinergmin: string | null;
+  provinciaOsinergmin: string | null;
+  departamentoOsinergmin: string | null;
+  latitud: string | null;
+  longitud: string | null;
+  tanquesSap: TanqueSap[];
 }
 
 export interface HistorialEntrada {

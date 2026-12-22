@@ -122,6 +122,20 @@ Revisión de código (17/12/2026), corregida en los PR #36 a #39:
 
 Desplegados en `test` el 17/12/2026, con el plan de acción de los motivos, los kits (127 filas) y el stock (361 conteos de Lima y Sur) ya cargados.
 
+## Base B2B de Solgas (REQ-073)
+
+Fuera del contrato (ver [16-fuera-de-contrato.md](16-fuera-de-contrato.md)). Pedido de Gerencia del 21/12/2026.
+
+| Requerimiento | Estado | Qué hace |
+|---|---|---|
+| REQ-073 Datos de Solgas por instalación | Implementado en `dev` | Ficha → Resumen → «Instalación»: nombre de la instalación, canal, ficha según SAP, dirección, distrito, provincia y departamento de Osinergmin, latitud y longitud con enlace a Google Maps y las series de los tanques según SAP. Se cargan en Maestros → Instalaciones → «Importar datos de Solgas» (Gerencia y Coordinación), con plantilla y simulación. |
+
+Decisiones a confirmar con CITEC:
+
+- Los datos son de referencia: se guardan aparte (`instalacion_solgas`) y se buscan por número de instalación. No cambian la razón social, la dirección ni los tanques del maestro.
+- Volver a importar reemplaza los datos de la instalación por los del archivo; cada cambio queda en la bitácora. Las altas de una importación se anotan en una sola entrada.
+- Una instalación puede tener varios tanques en el SAP: se muestran todos, con su capacidad. Los que el SAP tiene sin serie salen como «Sin serie».
+
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
 Al tomar las capturas del manual se recorrió la app con datos ficticios y se corrigió:

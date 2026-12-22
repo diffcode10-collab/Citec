@@ -292,6 +292,60 @@ describe('Ficha del servicio', () => {
     expect(await screen.findByText('Escalar a Gerencia')).toBeInTheDocument();
   });
 
+  it('REQ-073: el bloque «Instalación» muestra los datos de Solgas con el enlace a Google Maps', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO,
+      instalacion: {
+        ...SERVICIO.instalacion,
+        solgas: {
+          nombreInstalacion: 'CONT-CLIENTE FICTICIO',
+          canal: 'DC',
+          fichaSap: '00000-400-2020',
+          direccionOsinergmin: 'AV. FICTICIA 123',
+          distritoOsinergmin: 'DISTRITO DEMO',
+          provinciaOsinergmin: 'PROVINCIA DEMO',
+          departamentoOsinergmin: 'DEPARTAMENTO DEMO',
+          latitud: '-12.1200000',
+          longitud: '-77.0300000',
+          tanquesSap: [
+            { serie: 'TQ-0001', capacidadGal: '1000' },
+            { serie: null, capacidadGal: '500' },
+          ],
+        },
+      },
+    });
+
+    const bloque = within(await screen.findByRole('region', { name: 'Instalación' }));
+    for (const texto of [
+      'CONT-CLIENTE FICTICIO',
+      'DC',
+      '00000-400-2020',
+      'AV. FICTICIA 123',
+      'DISTRITO DEMO',
+      'PROVINCIA DEMO',
+      'DEPARTAMENTO DEMO',
+      'TQ-0001 · 1000 gal',
+      'Sin serie · 500 gal',
+    ]) {
+      expect(bloque.getByText(texto)).toBeInTheDocument();
+    }
+    const enlace = bloque.getByRole('link', { name: /Ver en Google Maps/ });
+    expect(enlace).toHaveAttribute('href', 'https://www.google.com/maps?q=-12.12,-77.03');
+    expect(enlace).toHaveAttribute('target', '_blank');
+  });
+
+  it('REQ-073: sin datos de Solgas lo indica en una línea', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO,
+      instalacion: { ...SERVICIO.instalacion, solgas: null },
+    });
+    const bloque = within(await screen.findByRole('region', { name: 'Instalación' }));
+    expect(
+      bloque.getByText('La base de Solgas no tiene datos de esta instalación.'),
+    ).toBeInTheDocument();
+    expect(bloque.queryByText('Ficha según SAP')).not.toBeInTheDocument();
+  });
+
   it('reprogramar desde la ficha exige el motivo y la acción tomada', async () => {
     const simulacion = abrir();
     const usuario = userEvent.setup();

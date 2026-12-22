@@ -96,7 +96,7 @@ Esquema completo en `apps/api/prisma/schema.prisma`; el dominio se explica en [0
 | Acceso | `base`, `usuario`, `usuario_base`, `sesion` (refresh tokens por hash), `bitacora` |
 | Configuración | `catalogo_item`, `motivo_accion` (plan de acción del motivo de reprogramación, 1:1), `parametro`, `condicion_horaria`, `tipo_cambio`, `correlativo` |
 | Recursos | `persona`, `cuadrilla`, `cuadrilla_integrante` |
-| Instalaciones | `instalacion`, `tanque` |
+| Instalaciones | `instalacion`, `tanque`, `instalacion_solgas` (datos de referencia de Solgas por número de instalación, REQ-073) |
 | Tarifario | `actividad_principal`, `partida`, `tarifa_partida` (vigencias), `actividad_partida` (ayuda memoria), `kit_material` (kit por actividad y rango de capacidad), `material`, `precio_material`, `conteo_stock` (conteos por material y base, anulables con motivo), `stock_minimo`, `perfil_mano_obra` |
 | Servicio | `servicio` (código de acta único; datos de Solgas, lote, `baseConfirmada` y `revisarImportacion`; programación, ejecución y montos de control), `historial_servicio`, `lote_importacion` (L-AAAAMMDD-NN con el detalle fila por fila) |
 | Valorización | `version_valorizacion` (snapshot de tipo de cambio, factor, recargo e IGV), `linea_valorizacion` (valores congelados), `sugerencia_partida`, `sugerencia_material`, `adicional`, `diferencia`, `archivo`, `control_solgas` (datos de cobro de Solgas, uno por servicio, REQ-068) |
