@@ -524,7 +524,8 @@ describe('Ficha del servicio', () => {
     await usuario.click(await screen.findByRole('button', { name: 'Programar' }));
     expect(screen.queryByRole('button', { name: 'Quitar programación' })).not.toBeInTheDocument();
     const dialogo = within(await screen.findByRole('dialog', { name: 'Programar servicio' }));
-    expect(dialogo.getByRole('combobox', { name: 'Cuadrilla' })).toBeInTheDocument();
+    // REQ-087: ya no se elige primero la cuadrilla.
+    expect(dialogo.queryByRole('combobox', { name: 'Cuadrilla' })).not.toBeInTheDocument();
     expect(dialogo.getByLabelText('Inicio tentativo')).toHaveValue('');
     expect(dialogo.getByLabelText('Cantidad de días')).toHaveValue('1');
     // El calendario solo deja marcar días del plazo (aquí, desde hoy hasta la fecha límite).

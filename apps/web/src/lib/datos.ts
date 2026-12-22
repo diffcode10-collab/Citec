@@ -1,3 +1,4 @@
+import { claveCuadrillaArmada } from '@citec/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
   CategoriaMotivo,
@@ -206,6 +207,13 @@ export interface ServicioAgenda {
   base: { codigo: string; nombre: string };
   actividad: { codigo: string; nombre: string };
   cuadrilla: { id: number; codigo: string; nombre: string | null };
+  /**
+   * REQ-087: cuadrilla armada al programar (no es del maestro; la forma el `personal`). Su
+   * `cuadrillaId` es un número negativo que solo sirve para agrupar la fila (`normalizarAgenda`).
+   */
+  armada?: boolean;
+  /** REQ-087: vehículo elegido al programar. */
+  vehiculo?: { id: number; placa: string; marca: string; modelo: string } | null;
   /** REQ-059: personal asignado ese día (la cuadrilla real del día), con el líder primero. */
   personal?: PersonalDia[];
   /** REQ-086: datos de la instalación y del servicio para la nota diaria. */
@@ -224,18 +232,56 @@ export interface FiltroAgenda {
  * Servicios programados en el rango para el Gantt por base. Devuelve filas listas para
  * agrupar por cuadrilla y por día. `keepPreviousData` evita el parpadeo al navegar el rango.
  */
+/** Lo que devuelve la API: una cuadrilla armada llega sin cuadrilla del maestro. */
+type ServicioAgendaApi = Omit<ServicioAgenda, 'cuadrillaId' | 'cuadrilla'> & {
+  cuadrillaId: number | null;
+  cuadrilla: ServicioAgenda['cuadrilla'] | null;
+};
+
+export const CODIGO_CUADRILLA_ARMADA = 'Cuadrilla armada';
+
+/**
+ * REQ-087: da a cada cuadrilla armada una fila propia. El mismo personal es la misma cuadrilla
+ * (una fila del Gantt y un grupo de la nota diaria); se nombra por su líder y su tamaño, que es
+ * su capacidad. El id es negativo y solo vale dentro de esta respuesta.
+ */
+export function normalizarAgenda(filas: readonly ServicioAgendaApi[]): ServicioAgenda[] {
+  const ids = new Map<string, number>();
+  return filas.map((fila) => {
+    if (fila.cuadrilla !== null && fila.cuadrillaId !== null) return fila as ServicioAgenda;
+    const personal = fila.personal ?? [];
+    const clave = claveCuadrillaArmada(personal.map((p) => p.personaId));
+    const id = ids.get(clave) ?? -(ids.size + 1);
+    ids.set(clave, id);
+    const lider = personal.find((p) => p.esLider) ?? personal[0];
+    const tamano = `${personal.length} ${personal.length === 1 ? 'persona' : 'personas'}`;
+    return {
+      ...fila,
+      armada: true,
+      cuadrillaId: id,
+      cuadrilla: {
+        id,
+        codigo: CODIGO_CUADRILLA_ARMADA,
+        nombre: lider ? `${lider.nombre} · ${tamano}` : tamano,
+      },
+    };
+  });
+}
+
 export function useAgenda({ desde, hasta, baseId, cuadrillaId = null }: FiltroAgenda) {
   return useQuery({
     queryKey: ['programacion', { desde, hasta, baseId, cuadrillaId }],
-    queryFn: () =>
-      api.get<ServicioAgenda[]>('/programacion', {
-        query: {
-          desde,
-          hasta,
-          baseId: baseId ?? undefined,
-          cuadrillaId: cuadrillaId ?? undefined,
-        },
-      }),
+    queryFn: async () =>
+      normalizarAgenda(
+        await api.get<ServicioAgendaApi[]>('/programacion', {
+          query: {
+            desde,
+            hasta,
+            baseId: baseId ?? undefined,
+            cuadrillaId: cuadrillaId ?? undefined,
+          },
+        }),
+      ),
     enabled: baseId !== null && desde !== '' && hasta !== '',
     placeholderData: keepPreviousData,
   });

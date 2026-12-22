@@ -57,6 +57,9 @@ export interface DiaRegistro {
   /** REQ-080: turnos (nulo si es uno solo) y cuadrilla del día. */
   turnos?: { horaInicio: string; horaFin: string }[] | null;
   cuadrilla?: { id: number; codigo: string; nombre: string | null } | null;
+  /** REQ-087: cuadrilla armada y vehículo elegido al programar. */
+  armada?: boolean;
+  vehiculo?: { id: number; placa: string; marca: string; modelo: string } | null;
   estado: EstadoDia;
   inicioReal: string | null;
   finReal: string | null;

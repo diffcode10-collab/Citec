@@ -37,6 +37,8 @@ export interface ServicioLista {
   estadoHomologacion: EstadoHomologacion | null;
   reprogramaciones: number;
   cuadrillaId: number | null;
+  /** REQ-087: programado con una cuadrilla armada (sin cuadrilla del maestro). */
+  cuadrillaArmada?: boolean;
   fechaProgramada: string | null;
   /** ISO. Inicio real de la ejecución; con él ya no se quita la programación. */
   inicioReal?: string | null;
@@ -196,18 +198,23 @@ export function bloqueadoPorHomologacion(servicio: {
 }
 
 /**
- * Se puede programar (asignar cuadrilla, día y hora) un servicio abierto que aún no tiene
- * cuadrilla. Si ya la tiene, el cambio de fecha va por «Reprogramar» (con motivo y contador).
+ * Se puede programar (personal, días y horas) un servicio abierto que aún no tiene cuadrilla,
+ * ni del maestro ni armada (REQ-087). Si ya la tiene, el cambio de fecha va por «Reprogramar»
+ * (con motivo y contador).
  */
 export function puedeProgramar(servicio: {
   estado: EstadoServicio;
   anuladoEn: string | null;
   cuadrillaId: number | null;
+  cuadrillaArmada?: boolean;
   requiereHomologacion?: boolean;
   estadoHomologacion?: EstadoHomologacion | null;
 }): boolean {
   return (
-    esActionable(servicio) && servicio.cuadrillaId === null && !bloqueadoPorHomologacion(servicio)
+    esActionable(servicio) &&
+    servicio.cuadrillaId === null &&
+    !servicio.cuadrillaArmada &&
+    !bloqueadoPorHomologacion(servicio)
   );
 }
 

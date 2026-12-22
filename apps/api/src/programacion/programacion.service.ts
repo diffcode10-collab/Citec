@@ -55,6 +55,7 @@ import {
 import {
   avisosDeCapacidad,
   exigirCuadrilla,
+  exigirVehiculo,
   exigirMotivo,
   ServicioProgramable,
   validarProgramable,
@@ -85,6 +86,7 @@ const seleccionServicio = {
   requiereHomologacion: true,
   estadoHomologacion: true,
   cuadrillaId: true,
+  cuadrillaArmada: true,
   inicioReal: true,
   culminadoEn: true,
   instalacion: { select: { id: true, numero: true, razonSocial: true } },
@@ -105,6 +107,9 @@ export const seleccionDia = {
   turnos: true,
   cuadrillaId: true,
   cuadrilla: { select: { id: true, codigo: true, nombre: true } },
+  // REQ-087: cuadrilla armada y vehículo elegido al programar.
+  armada: true,
+  vehiculo: { select: { id: true, placa: true, marca: true, modelo: true } },
   estado: true,
   inicioReal: true,
   finReal: true,
@@ -247,12 +252,18 @@ export class ProgramacionService {
   async programar(servicioId: number, datos: Programar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await validarProgramable(tx, servicioId, autor, 'programar');
-      // REQ-080: cada día tiene una cuadrilla; sin indicarla, la del servicio.
-      const cuadrillaDe = (dia: { cuadrillaId?: number }) => dia.cuadrillaId ?? datos.cuadrillaId;
-      const cuadrillaIds = [...new Set([datos.cuadrillaId, ...datos.dias.map(cuadrillaDe)])];
+      // REQ-080: cada día tiene una cuadrilla; sin indicarla, la del servicio. REQ-087: `null` es
+      // una cuadrilla armada (el personal elegido es la cuadrilla de ese día).
+      const cuadrillaDe = (dia: { cuadrillaId?: number | null }): number | null =>
+        dia.cuadrillaId !== undefined ? dia.cuadrillaId : (datos.cuadrillaId ?? null);
+      const cuadrillaIds = [
+        ...new Set(datos.dias.map(cuadrillaDe).filter((id): id is number => id !== null)),
+      ];
       for (const cuadrillaId of cuadrillaIds) {
         await exigirCuadrilla(tx, cuadrillaId, servicio.baseId);
       }
+      const vehiculoId = datos.vehiculoId ?? null;
+      if (vehiculoId !== null) await exigirVehiculo(tx, vehiculoId);
 
       const { errores, advertencias } = validarPlan({
         fechaAsignacion: aDia(servicio.fechaAsignacion),
@@ -263,15 +274,42 @@ export class ProgramacionService {
         dias: datos.dias,
       });
       if (errores.length > 0) throw errorDeValidacion(errores);
-      // REQ-059: el personal elegido se reparte entre los días (cada día con un líder).
-      const elegido = datos.personal
-        ? personalPorDia(
-            datos.personal,
-            datos.dias.map((d) => d.fecha),
-          )
-        : null;
-      if (elegido && elegido.errores.length > 0) {
-        throw errorDeValidacion(elegido.errores, 'personal');
+      // REQ-059: el personal elegido se reparte entre los días (cada día con un líder). REQ-087:
+      // un día puede traer su propio personal; los demás usan el general.
+      const conPersonalPropio = datos.dias.filter((d) => d.personal !== undefined);
+      const sinPersonalPropio = datos.dias.filter((d) => d.personal === undefined);
+      const general =
+        datos.personal && sinPersonalPropio.length > 0
+          ? personalPorDia(
+              datos.personal,
+              sinPersonalPropio.map((d) => d.fecha),
+            )
+          : null;
+      const erroresPersonal = [
+        ...(general?.errores ?? []),
+        ...conPersonalPropio.flatMap((d) => [
+          ...(new Set(d.personal!.map((i) => i.personaId)).size < d.personal!.length
+            ? ['Una persona está repetida en el personal']
+            : []),
+          ...erroresDelDia(d.personal!, d.fecha),
+        ]),
+      ];
+      if (erroresPersonal.length > 0) {
+        throw errorDeValidacion([...new Set(erroresPersonal)], 'personal');
+      }
+      /** Personal elegido por fecha; un día que no está aquí toma la plantilla de su cuadrilla. */
+      const elegidoPorFecha = new Map<string, IntegranteDia[]>([
+        ...Object.entries(general?.porFecha ?? {}),
+        ...conPersonalPropio.map((d) => [d.fecha, d.personal!] as [string, IntegranteDia[]]),
+      ]);
+      const armadaSinPersonal = datos.dias.find(
+        (d) => cuadrillaDe(d) === null && !elegidoPorFecha.has(d.fecha),
+      );
+      if (armadaSinPersonal) {
+        throw errorDeValidacion(
+          ['Elige el personal: sin una cuadrilla, las personas elegidas forman la cuadrilla'],
+          'personal',
+        );
       }
 
       const previos = await tx.servicioDia.findMany({
@@ -297,7 +335,8 @@ export class ProgramacionService {
           'Hay horas fuera del horario contractual: se marcó como coordinado con el cliente',
         );
       }
-      // La capacidad se revisa por cuadrilla, en los días que trabaja cada una.
+      // La capacidad se revisa por cuadrilla, en los días que trabaja cada una (una cuadrilla
+      // armada no tiene capacidad en servicios: la limita su propio personal).
       for (const cuadrillaId of cuadrillaIds) {
         const fechas = dias.filter((d) => d.cuadrillaId === cuadrillaId).map((d) => d.fecha);
         advertencias.push(
@@ -320,6 +359,8 @@ export class ProgramacionService {
           horasEstimadas: dia.horasEstimadas,
           turnos: dia.guardar,
           cuadrillaId: dia.cuadrillaId,
+          armada: dia.cuadrillaId === null,
+          vehiculoId,
           creadoPorId: autor.id,
         })),
       });
@@ -335,35 +376,42 @@ export class ProgramacionService {
         },
       });
       // Sin personal elegido, la plantilla de la cuadrilla de cada día (quien no esté libre se
-      // omite).
-      const plantillas = new Map<number, IntegranteDia[]>();
-      if (!elegido) {
-        for (const cuadrillaId of cuadrillaIds) {
-          plantillas.set(cuadrillaId, await integrantesDePlantilla(tx, cuadrillaId));
-        }
-      }
+      // omite). El personal elegido es estricto: si alguien no puede ir, no se programa.
       const destino = nuevos.map((d) => ({
         ...d,
         fecha: aDia(d.fecha),
         turnos: leerTurnos(d.turnos),
       }));
-      advertencias.push(
-        ...(await asignarPersonal(tx, {
-          servicioId,
-          baseServicioId: servicio.baseId,
-          dias: destino,
-          porDia: new Map(
-            destino.map((d) => [
-              d.id,
-              elegido
-                ? elegido.porFecha[d.fecha]!
-                : (plantillas.get(d.cuadrillaId ?? datos.cuadrillaId) ?? []),
-            ]),
-          ),
-          estricto: elegido !== null,
-          autorId: autor.id,
-        })),
-      );
+      const conElegido = destino.filter((d) => elegidoPorFecha.has(d.fecha));
+      const conPlantilla = destino.filter((d) => !elegidoPorFecha.has(d.fecha));
+      if (conElegido.length > 0) {
+        advertencias.push(
+          ...(await asignarPersonal(tx, {
+            servicioId,
+            baseServicioId: servicio.baseId,
+            dias: conElegido,
+            porDia: new Map(conElegido.map((d) => [d.id, elegidoPorFecha.get(d.fecha)!])),
+            estricto: true,
+            autorId: autor.id,
+          })),
+        );
+      }
+      if (conPlantilla.length > 0) {
+        const plantillas = new Map<number, IntegranteDia[]>();
+        for (const cuadrillaId of new Set(conPlantilla.map((d) => d.cuadrillaId!))) {
+          plantillas.set(cuadrillaId, await integrantesDePlantilla(tx, cuadrillaId));
+        }
+        advertencias.push(
+          ...(await asignarPersonal(tx, {
+            servicioId,
+            baseServicioId: servicio.baseId,
+            dias: conPlantilla,
+            porDia: new Map(conPlantilla.map((d) => [d.id, plantillas.get(d.cuadrillaId!) ?? []])),
+            estricto: false,
+            autorId: autor.id,
+          })),
+        );
+      }
       await tx.servicio.update({
         where: { id: servicioId },
         data: {
@@ -383,15 +431,28 @@ export class ProgramacionService {
         cuadrillaId: dias[0]!.cuadrillaId,
         fechaProgramada: dias[0]!.fecha,
         dias: dias.map((d) => d.fecha),
-        ...(cuadrillaIds.length > 1 && {
+        ...((cuadrillaIds.length > 1 ||
+          (cuadrillaIds.length === 1 && dias.some((d) => d.cuadrillaId === null))) && {
           cuadrillasPorDia: Object.fromEntries(dias.map((d) => [d.fecha, d.cuadrillaId])),
         }),
+        ...(dias.some((d) => d.cuadrillaId === null) && { cuadrillaArmada: true }),
+        ...(vehiculoId !== null && { vehiculoId }),
         ...(dias.some((d) => d.guardar) && {
           turnos: Object.fromEntries(dias.filter((d) => d.guardar).map((d) => [d.fecha, d.turnos])),
         }),
         inicioTentativo: datos.inicioTentativo,
         finTentativo: datos.finTentativo,
-        personal: datos.personal ?? 'plantilla de la cuadrilla',
+        personal:
+          elegidoPorFecha.size === 0
+            ? 'plantilla de la cuadrilla'
+            : conPersonalPropio.length > 0
+              ? Object.fromEntries(
+                  [...elegidoPorFecha].map(([fecha, lista]) => [
+                    fecha,
+                    lista.map((i) => ({ personaId: i.personaId, esLider: i.esLider })),
+                  ]),
+                )
+              : datos.personal,
       };
       await tx.historialServicio.create({
         data: {
@@ -526,38 +587,45 @@ export class ProgramacionService {
   async agregarDia(servicioId: number, datos: AgregarDia, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await validarProgramable(tx, servicioId, autor, 'agregar días a');
-      if (servicio.cuadrillaId === null) {
+      const ultimo = await tx.servicioDia.findFirst({
+        where: { servicioId, estado: { in: DIAS_VIGENTES } },
+        orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
+        select: { id: true, cuadrillaId: true, armada: true, vehiculoId: true },
+      });
+      // REQ-087: un servicio con cuadrilla armada no tiene cuadrilla del maestro, pero sí días.
+      if (servicio.cuadrillaId === null && !servicio.cuadrillaArmada) {
         throw new ConflictException('El servicio no está programado: prográmalo primero');
       }
       const horario = horarioDelDia(datos);
       if (horario.errores.length > 0) throw errorDeValidacion(horario.errores.map(mayuscula));
-      // REQ-080: el día puede ir con otra cuadrilla; sin indicarla, la del servicio.
-      const cuadrillaId = datos.cuadrillaId ?? servicio.cuadrillaId;
-      if (datos.cuadrillaId !== undefined) {
+      // REQ-080: el día puede ir con otra cuadrilla; sin indicarla, la del último día del plan
+      // (REQ-087: que puede ser una cuadrilla armada).
+      const anterior = ultimo
+        ? (ultimo.cuadrillaId ?? (ultimo.armada ? null : servicio.cuadrillaId))
+        : servicio.cuadrillaId;
+      const cuadrillaId = datos.cuadrillaId !== undefined ? datos.cuadrillaId : anterior;
+      if (datos.cuadrillaId != null) {
         await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
       }
       const advertencias = await this.validarFechaNueva(tx, servicio, datos.fecha);
       advertencias.push(...(await this.avisosDeHorario([horario], tx)));
-      advertencias.push(
-        ...(await avisosDeCapacidad(tx, {
-          cuadrillaId,
-          servicioId,
-          fechas: [aFechaDia(datos.fecha)],
-          capacidad: await this.capacidadDe(tx, cuadrillaId),
-        })),
-      );
+      if (cuadrillaId !== null) {
+        advertencias.push(
+          ...(await avisosDeCapacidad(tx, {
+            cuadrillaId,
+            servicioId,
+            fechas: [aFechaDia(datos.fecha)],
+            capacidad: await this.capacidadDe(tx, cuadrillaId),
+          })),
+        );
+      }
       // REQ-059: sin personal indicado, el del último día del plan (o la plantilla).
       const errorPersonal = datos.personal ? erroresDelDia(datos.personal, datos.fecha) : [];
       if (errorPersonal.length > 0) throw errorDeValidacion(errorPersonal, 'personal');
-      const ultimo = await tx.servicioDia.findFirst({
-        where: { servicioId, estado: { in: DIAS_VIGENTES } },
-        orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
-        select: { id: true },
-      });
       const integrantes =
         datos.personal ??
         // Con otra cuadrilla, su plantilla; con la misma, el personal del último día.
-        (datos.cuadrillaId !== undefined && datos.cuadrillaId !== servicio.cuadrillaId
+        (cuadrillaId !== null && cuadrillaId !== anterior
           ? await integrantesDePlantilla(tx, cuadrillaId)
           : await this.personalPorDefecto(tx, ultimo?.id ?? null, cuadrillaId));
       const dia = await tx.servicioDia.create({
@@ -570,6 +638,8 @@ export class ProgramacionService {
           horasEstimadas: horario.horasEstimadas,
           turnos: horario.guardar,
           cuadrillaId,
+          armada: cuadrillaId === null,
+          vehiculoId: ultimo?.vehiculoId ?? null,
           creadoPorId: autor.id,
         },
         select: { id: true },
@@ -667,7 +737,9 @@ export class ProgramacionService {
     });
     if (!dia) {
       throw new ConflictException(
-        servicio.cuadrillaId === null && servicio.fechaProgramada === null
+        servicio.cuadrillaId === null &&
+          !servicio.cuadrillaArmada &&
+          servicio.fechaProgramada === null
           ? 'El servicio no está programado: prográmalo primero'
           : 'El servicio no tiene días por empezar para reprogramar',
       );
@@ -711,13 +783,13 @@ export class ProgramacionService {
     const horaInicio = horario?.horaInicio ?? inicioBase;
     const horaFin = horario?.horaFin ?? finBase;
     const horas = horario ? horario.horasEstimadas : dia.horasEstimadas;
-    const cuadrillaId = datos.cuadrillaId ?? dia.cuadrillaId ?? servicio.cuadrillaId;
-    if (datos.cuadrillaId !== undefined) {
+    // REQ-087: un día con cuadrilla armada no hereda la cuadrilla del servicio.
+    const anterior = dia.cuadrillaId ?? (dia.armada ? null : servicio.cuadrillaId);
+    const cuadrillaId = datos.cuadrillaId !== undefined ? datos.cuadrillaId : anterior;
+    if (datos.cuadrillaId != null) {
       await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
     }
-    const cambiaCuadrilla =
-      datos.cuadrillaId !== undefined &&
-      datos.cuadrillaId !== (dia.cuadrillaId ?? servicio.cuadrillaId);
+    const cambiaCuadrilla = datos.cuadrillaId !== undefined && datos.cuadrillaId !== anterior;
     const advertencias = await this.validarFechaNueva(tx, servicio, datos.fecha, dia.id);
     // REQ-059: el día nuevo lleva el personal indicado o el del día que se reprograma.
     const errorPersonal = datos.personal ? erroresDelDia(datos.personal, datos.fecha) : [];
@@ -758,6 +830,8 @@ export class ProgramacionService {
         horasEstimadas: horas,
         turnos: horario?.guardar,
         cuadrillaId,
+        armada: cuadrillaId === null,
+        vehiculoId: dia.vehiculoId,
         reprogramadoDeId: dia.id,
         motivoId: datos.motivoId,
         creadoPorId: autor.id,
@@ -1061,7 +1135,7 @@ export class ProgramacionService {
     });
     if (!servicio) throw new NotFoundException('No se encontró el servicio');
     const fechas = [...new Set(filtro.dias.map((d) => d.fecha))];
-    const [personas, ocupaciones, bases, cuadrillas] = await Promise.all([
+    const [personas, ocupaciones, bases, cuadrillas, vehiculos] = await Promise.all([
       this.prisma.persona.findMany({
         where: { activo: true, baseId: filtro.baseId },
         select: {
@@ -1073,6 +1147,20 @@ export class ProgramacionService {
           induccionVence: true,
           cargo: { select: { id: true, nombre: true } },
           base: { select: { id: true, codigo: true, nombre: true } },
+          perfilManoObra: { select: { nombre: true } },
+          // REQ-087: su cuadrilla del maestro, solo como referencia (no limita a quién se elige).
+          lidera: {
+            where: { activo: true },
+            select: { id: true, codigo: true, nombre: true },
+            orderBy: { codigo: 'asc' },
+            take: 1,
+          },
+          cuadrillas: {
+            where: { cuadrilla: { activo: true } },
+            select: { cuadrilla: { select: { id: true, codigo: true, nombre: true } } },
+            orderBy: { cuadrilla: { codigo: 'asc' } },
+            take: 1,
+          },
         },
         orderBy: [{ apellidos: 'asc' }, { nombres: 'asc' }],
       }),
@@ -1089,9 +1177,23 @@ export class ProgramacionService {
           codigo: true,
           nombre: true,
           liderId: true,
+          vehiculoId: true,
           integrantes: { select: { personaId: true } },
         },
         orderBy: { codigo: 'asc' },
+      }),
+      // REQ-087: vehículos activos para elegir al programar (los de la base del servicio primero).
+      this.prisma.vehiculo.findMany({
+        where: { activo: true },
+        select: {
+          id: true,
+          placa: true,
+          marca: true,
+          modelo: true,
+          baseId: true,
+          base: { select: { codigo: true } },
+        },
+        orderBy: { placa: 'asc' },
       }),
     ]);
     const supervisores = await supervisoresPorBase(
@@ -1115,7 +1217,9 @@ export class ProgramacionService {
         apellidos: p.apellidos,
         nombre: `${p.nombres} ${p.apellidos}`,
         cargo: p.cargo,
+        perfil: p.perfilManoObra?.nombre ?? null,
         base: p.base,
+        cuadrilla: p.lidera[0] ?? p.cuadrillas[0]?.cuadrilla ?? null,
         otraBase: p.base.id !== servicio.baseId,
         habilitado,
         motivosNoHabilitado: [...motivos],
@@ -1150,8 +1254,19 @@ export class ProgramacionService {
         codigo: c.codigo,
         nombre: c.nombre,
         liderId: c.liderId,
+        vehiculoId: c.vehiculoId,
         integranteIds: c.integrantes.map((i) => i.personaId).filter((id) => id !== c.liderId),
       })),
+      vehiculos: vehiculos
+        .map((v) => ({
+          id: v.id,
+          placa: v.placa,
+          marca: v.marca,
+          modelo: v.modelo,
+          baseCodigo: v.base?.codigo ?? null,
+          otraBase: v.baseId !== servicio.baseId,
+        }))
+        .sort((a, b) => Number(a.otraBase) - Number(b.otraBase)),
       personas: lista,
     };
   }
@@ -1182,8 +1297,11 @@ export class ProgramacionService {
           { cuadrillaId: filtro.cuadrillaId ?? { not: null } },
           {
             cuadrillaId: null,
+            armada: false,
             servicio: { cuadrillaId: filtro.cuadrillaId ?? { not: null } },
           },
+          // REQ-087: las cuadrillas armadas salen cuando no se filtra por una cuadrilla.
+          ...(filtro.cuadrillaId === undefined ? [{ armada: true }] : []),
         ],
         servicio: {
           AND: [filtroBase(usuario), { baseId: filtro.baseId }, { anuladoEn: null }],
@@ -1198,6 +1316,8 @@ export class ProgramacionService {
         horasEstimadas: true,
         turnos: true,
         cuadrilla: { select: { id: true, codigo: true, nombre: true } },
+        armada: true,
+        vehiculo: { select: { id: true, placa: true, marca: true, modelo: true } },
         estado: true,
         inicioReal: true,
         finReal: true,
@@ -1280,8 +1400,11 @@ export class ProgramacionService {
         duracionHoras: dia.horasEstimadas,
         // REQ-080: los turnos del día y la cuadrilla de ese día (puede no ser la del servicio).
         turnos: turnosDe({ ...dia, turnos: leerTurnos(dia.turnos) }),
-        cuadrillaId: dia.cuadrilla?.id ?? resumen.cuadrillaId,
-        cuadrilla: dia.cuadrilla ?? resumen.cuadrilla,
+        // REQ-087: una cuadrilla armada no tiene cuadrilla del maestro (la forma su personal).
+        cuadrillaId: dia.cuadrilla?.id ?? (dia.armada ? null : resumen.cuadrillaId),
+        cuadrilla: dia.cuadrilla ?? (dia.armada ? null : resumen.cuadrilla),
+        armada: dia.armada,
+        vehiculo: dia.vehiculo,
         inicioReal: dia.inicioReal,
         culminadoEn: dia.finReal,
         dia: { id: dia.id, numero: dia.numero, total: _count.dias, estado: dia.estado },
@@ -1332,6 +1455,8 @@ export class ProgramacionService {
         horasEstimadas: true,
         turnos: true,
         cuadrillaId: true,
+        armada: true,
+        vehiculoId: true,
         estado: true,
       },
     });

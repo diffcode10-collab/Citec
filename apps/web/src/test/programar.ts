@@ -1,4 +1,4 @@
-import { fireEvent, screen, type within } from '@testing-library/react';
+import { fireEvent, type within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { Disponibilidad, PersonaDisponible } from '@/lib/personal-dia';
 
@@ -15,7 +15,9 @@ export function personaPrueba(
     apellidos: resto.join(' '),
     nombre,
     cargo: { id: 1, nombre: 'Técnico' },
+    perfil: null,
     base: { id: 1, codigo: 'CTL', nombre: 'Lima' },
+    cuadrilla: null,
     otraBase: false,
     habilitado: true,
     motivosNoHabilitado: [],
@@ -43,7 +45,17 @@ export function disponibilidadPrueba(cambios: Partial<Disponibilidad> = {}): Dis
         supervisores: [{ id: 7, nombre: 'Supervisor Ficticio', correo: null }],
       },
     ],
-    cuadrillas: [{ id: 5, codigo: 'CTL-01', nombre: 'Alfa', liderId: 101, integranteIds: [102] }],
+    cuadrillas: [
+      {
+        id: 5,
+        codigo: 'CTL-01',
+        nombre: 'Alfa',
+        liderId: 101,
+        integranteIds: [102],
+        vehiculoId: null,
+      },
+    ],
+    vehiculos: [],
     personas: [personaPrueba(101, 'Rosa Quispe'), personaPrueba(102, 'Luis Ramos')],
     ...cambios,
   };
@@ -55,9 +67,9 @@ export const DISPONIBILIDAD_SIMULADA = {
 };
 
 /**
- * Completa el diálogo «Programar servicio» (REQ-057): cuadrilla, inicio y fin tentativos y los
- * días marcados en el calendario; el personal lo precarga la cuadrilla (REQ-059, con
- * `DISPONIBILIDAD_SIMULADA`). Las fechas de prueba son de 2099 para que siempre estén dentro
+ * Completa el diálogo «Programar servicio» (REQ-057): inicio y fin tentativos, los días marcados
+ * en el calendario y, ya con los días, la cuadrilla que precarga al personal (REQ-087: es un
+ * atajo opcional; `cuadrilla: null` lo omite). Usa `DISPONIBILIDAD_SIMULADA`. Las fechas de prueba son de 2099 para que siempre estén dentro
  * del plazo.
  */
 export async function completarProgramacion(
@@ -68,7 +80,7 @@ export async function completarProgramacion(
     cantidad?: number;
     inicio?: string;
     fin?: string;
-    cuadrilla?: string;
+    cuadrilla?: string | null;
     /** `false` si la prueba no simula la cuadrilla 5 con su personal. */
     esperarPersonal?: boolean;
   } = {},
@@ -77,10 +89,6 @@ export async function completarProgramacion(
   const ordenados = [...dias].sort();
   const inicio = opciones.inicio ?? '09:00';
   const fin = opciones.fin ?? '13:00';
-  await usuario.click(dialogo.getByRole('combobox', { name: 'Cuadrilla' }));
-  await usuario.click(
-    await screen.findByRole('option', { name: opciones.cuadrilla ?? 'CTL-01 · Alfa' }),
-  );
   fireEvent.change(dialogo.getByLabelText('Inicio tentativo'), {
     target: { value: `${ordenados[0]}T${inicio}` },
   });
@@ -96,11 +104,20 @@ export async function completarProgramacion(
   for (const dia of dias) {
     await usuario.click(dialogo.getByRole('checkbox', { name: nombreDiaPrueba(dia) }));
   }
-  // REQ-059: con los días elegidos, la cuadrilla precarga a su personal libre (líder marcado).
-  if (opciones.esperarPersonal !== false) {
+  // REQ-087: la cuadrilla es un atajo que precarga a su personal libre (líder marcado).
+  if (opciones.cuadrilla !== null) {
+    await usuario.selectOptions(
+      await dialogo.findByLabelText(ATAJO_CUADRILLA),
+      opciones.cuadrilla ?? 'CTL-01 · Alfa',
+    );
+  }
+  if (opciones.cuadrilla !== null && opciones.esperarPersonal !== false) {
     await dialogo.findByRole('radio', { name: 'Líder: Rosa Quispe', checked: true });
   }
 }
+
+/** Etiqueta del atajo que precarga una cuadrilla del maestro. */
+export const ATAJO_CUADRILLA = 'Precargar una cuadrilla (opcional)';
 
 const fmt = new Intl.DateTimeFormat('es-PE', {
   weekday: 'long',

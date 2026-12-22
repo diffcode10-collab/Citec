@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { claveCuadrillaArmada } from '@citec/shared';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -59,6 +60,10 @@ const seleccionDiaFormato = {
   horaInicio: true,
   horaFin: true,
   horasEstimadas: true,
+  // REQ-080 y REQ-087: cuadrilla del día, cuadrilla armada y vehículo elegido al programar.
+  cuadrillaId: true,
+  armada: true,
+  vehiculo: { select: { placa: true } },
   personal: seleccionPersonalDia,
   servicio: {
     select: {
@@ -190,12 +195,14 @@ export class DocumentosService {
       where: {
         fecha: { gte: desde, lte: hasta },
         estado: { in: DIAS_VIGENTES },
+        // REQ-087: también los días con cuadrilla armada (sin cuadrilla del maestro).
+        OR: [
+          { cuadrillaId: { not: null } },
+          { armada: true },
+          { servicio: { cuadrillaId: { not: null } } },
+        ],
         servicio: {
-          AND: [
-            filtroBase(usuario),
-            { baseId, cuadrillaId: { not: null } },
-            { anuladoEn: null, estado: { not: 'CANCELADO' } },
-          ],
+          AND: [filtroBase(usuario), { baseId }, { anuladoEn: null, estado: { not: 'CANCELADO' } }],
         },
       },
       select: seleccionDiaFormato,
@@ -207,7 +214,10 @@ export class DocumentosService {
         { servicioId: 'asc' },
       ],
     });
-    const ids = [...new Set(dias.map((d) => d.servicio.cuadrillaId!))];
+    // La cuadrilla de un día: la suya (REQ-080) o la del servicio; `null` si es armada.
+    const cuadrillaDe = (d: RegistroDiaFormato) =>
+      d.cuadrillaId ?? (d.armada ? null : d.servicio.cuadrillaId);
+    const ids = [...new Set(dias.map(cuadrillaDe).filter((id): id is number => id !== null))];
     const cuadrillas = await this.prisma.cuadrilla.findMany({
       where: {
         baseId,
@@ -234,7 +244,28 @@ export class DocumentosService {
       },
       orderBy: { codigo: 'asc' },
     });
-    return cuadrillas.map((c) => ({
+    // REQ-087: una fila por cuadrilla armada (mismo personal = misma cuadrilla).
+    const armadas = new Map<string, RegistroDiaFormato[]>();
+    for (const d of dias.filter((x) => cuadrillaDe(x) === null)) {
+      const clave = claveCuadrillaArmada(d.personal.map((p) => p.persona.id));
+      armadas.set(clave, [...(armadas.get(clave) ?? []), d]);
+    }
+    const filasArmadas: CuadrillaFormato[] = [...armadas.values()].map((suyos, indice) => {
+      const personal = presentarPersonal(suyos[0]!.personal);
+      const lider = personal.find((p) => p.esLider);
+      return {
+        id: -(indice + 1),
+        codigo: 'Cuadrilla armada',
+        nombre: `${personal.length} ${personal.length === 1 ? 'persona' : 'personas'}`,
+        placa: suyos.find((d) => d.vehiculo)?.vehiculo?.placa ?? null,
+        lider: lider?.nombre ?? null,
+        integrantes: personal
+          .filter((p) => !p.esLider)
+          .map((p) => ({ nombre: p.nombre, cargo: p.cargo })),
+        servicios: suyos.map(aServicioFormato),
+      };
+    });
+    const fijas: CuadrillaFormato[] = cuadrillas.map((c) => ({
       id: c.id,
       codigo: c.codigo,
       nombre: c.nombre,
@@ -246,7 +277,8 @@ export class DocumentosService {
           nombre: `${i.persona.nombres} ${i.persona.apellidos}`,
           cargo: i.persona.cargo?.nombre ?? null,
         })),
-      servicios: dias.filter((d) => d.servicio.cuadrillaId === c.id).map(aServicioFormato),
+      servicios: dias.filter((d) => cuadrillaDe(d) === c.id).map(aServicioFormato),
     }));
+    return [...fijas, ...filasArmadas];
   }
 }

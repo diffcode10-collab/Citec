@@ -47,7 +47,11 @@ export interface PersonaDisponible {
   apellidos: string;
   nombre: string;
   cargo: { id: number; nombre: string } | null;
+  /** REQ-087: perfil de mano de obra; se muestra junto al cargo. */
+  perfil: string | null;
   base: { id: number; codigo: string; nombre: string };
+  /** REQ-087: su cuadrilla del maestro, solo como referencia (no limita a quién se elige). */
+  cuadrilla: { id: number; codigo: string; nombre: string | null } | null;
   /** No es de la base del servicio: hay que coordinar su traslado con el supervisor. */
   otraBase: boolean;
   habilitado: boolean;
@@ -73,6 +77,18 @@ export interface PlantillaCuadrilla {
   nombre: string | null;
   liderId: number | null;
   integranteIds: number[];
+  /** REQ-083: vehículo de la cuadrilla; se propone al programar. */
+  vehiculoId: number | null;
+}
+
+/** REQ-087: vehículo activo que se puede elegir al programar. */
+export interface VehiculoDisponible {
+  id: number;
+  placa: string;
+  marca: string;
+  modelo: string;
+  baseCodigo: string | null;
+  otraBase: boolean;
 }
 
 export interface Disponibilidad {
@@ -81,6 +97,7 @@ export interface Disponibilidad {
   baseId: number;
   bases: BaseConSupervisores[];
   cuadrillas: PlantillaCuadrilla[];
+  vehiculos: VehiculoDisponible[];
   personas: PersonaDisponible[];
 }
 

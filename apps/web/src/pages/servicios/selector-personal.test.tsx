@@ -104,14 +104,14 @@ describe('Selector de personal (REQ-059)', () => {
     expect(casilla('Rosa Quispe')).toBeEnabled();
   });
 
-  it('filtra por base: empieza en la del servicio y puede mostrar todas u otra', async () => {
+  it('lista al personal de todas las bases (REQ-087) y se puede filtrar por una', async () => {
     const { usuario } = abrirSelector();
     await screen.findByText('Rosa Quispe');
-    expect(screen.queryByText('Jorge Norte')).not.toBeInTheDocument();
     const base = screen.getByLabelText('Base');
-    expect(base).toHaveValue('1');
-    await usuario.selectOptions(base, 'Todas las bases');
+    expect(base).toHaveValue('todas');
     expect(screen.getByText('Jorge Norte')).toBeInTheDocument();
+    await usuario.selectOptions(base, '1');
+    expect(screen.queryByText('Jorge Norte')).not.toBeInTheDocument();
     await usuario.selectOptions(base, '2');
     expect(screen.queryByText('Rosa Quispe')).not.toBeInTheDocument();
     expect(screen.getByText('Jorge Norte')).toBeInTheDocument();

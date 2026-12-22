@@ -43,6 +43,8 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  ├─ RequisitoHomologacion (descripción, observación, estado propio, sustento = Archivo, concluido por/en, anulación con motivo) — REQ-056, REQ-072
  ├─ Plan de días (REQ-057): inicio y fin tentativos, cantidad de días, último día
  │   └─ cada día (REQ-080): hasta 4 turnos (hora de inicio y fin de cada uno) y su propia cuadrilla, una por día
+ │   └─ cuadrilla armada (REQ-087): el día va sin cuadrilla del maestro y su personal es la cuadrilla; cada día guarda
+ │      además el vehículo elegido al programar (su odómetro se registra al culminar)
  │     └─ ServicioDia (n.°, fecha, hora inicio/fin, horas estimadas, estado PROGRAMADO / EN_CURSO / EJECUTADO / REPROGRAMADO / ANULADO,
  │                     inicio y fin reales, horas ejecutadas, lo realizado, cerrado por, reprogramado de → día anterior,
  │                     motivo, anulación con motivo)

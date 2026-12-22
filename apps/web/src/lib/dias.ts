@@ -32,6 +32,10 @@ export interface DiaServicio {
   /** REQ-080: cuadrilla de ese día (puede ser distinta de la de otros días). */
   cuadrillaId?: number | null;
   cuadrilla?: { id: number; codigo: string; nombre: string | null } | null;
+  /** REQ-087: cuadrilla armada (sin cuadrilla del maestro: la forma el personal del día). */
+  armada?: boolean;
+  /** REQ-087: vehículo elegido al programar. */
+  vehiculo?: { id: number; placa: string; marca: string; modelo: string } | null;
   estado: EstadoDia;
   /** ISO (fecha y hora). */
   inicioReal: string | null;
