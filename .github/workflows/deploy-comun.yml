@@ -154,7 +154,7 @@ jobs:
           dc pull api-$AMBIENTE web-$AMBIENTE
           dc up -d postgres caddy
           dc up -d --no-deps api-$AMBIENTE web-$AMBIENTE
-          dc exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+          dc exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null
 
           echo "Esperando a que api-$AMBIENTE esté sana..."
           id="\$(dc ps -q api-$AMBIENTE)"
