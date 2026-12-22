@@ -1,4 +1,10 @@
-import { CAPACIDAD_DIA_MAX, CAPACIDAD_DIA_MIN } from '@citec/shared';
+import {
+  CAPACIDAD_DIA_MAX,
+  CAPACIDAD_DIA_MIN,
+  errorDocumentoPersona,
+  errorNombrePersona,
+  errorTelefonoPersona,
+} from '@citec/shared';
 import { z } from 'zod';
 
 /** Texto opcional: recorta espacios y convierte el vacío en `null`. */
@@ -35,11 +41,37 @@ export type CambioEstado = z.infer<typeof cambioEstado>;
 
 // ── Personas ──
 
+/** Convierte una regla de `@citec/shared` (mensaje o `null`) en una validación de Zod. */
+const con = (regla: (texto: string) => string | null) => (texto: string, ctx: z.RefinementCtx) => {
+  const mensaje = regla(texto);
+  if (mensaje) ctx.addIssue({ code: 'custom', message: mensaje });
+};
+
+/** Texto opcional que, si viene, debe cumplir una regla compartida con el formulario (REQ-081). */
+const textoValidado = (max: number, regla: (texto: string) => string | null) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Máximo ${max} caracteres`)
+    .superRefine(con(regla))
+    .transform((v) => (v === '' ? null : v))
+    .nullish();
+
 export const crearPersona = z.object({
-  nombres: z.string().trim().min(2, 'Indica los nombres').max(120),
-  apellidos: z.string().trim().min(2, 'Indica los apellidos').max(120),
-  documento: textoOpcional(20),
-  telefono: textoOpcional(30),
+  nombres: z
+    .string()
+    .trim()
+    .min(2, 'Indica los nombres')
+    .max(120)
+    .superRefine(con(errorNombrePersona)),
+  apellidos: z
+    .string()
+    .trim()
+    .min(2, 'Indica los apellidos')
+    .max(120)
+    .superRefine(con(errorNombrePersona)),
+  documento: textoValidado(20, errorDocumentoPersona),
+  telefono: textoValidado(30, errorTelefonoPersona),
   cargoId: id.nullish(),
   baseId: id,
   sctrVence: fechaOpcional,
