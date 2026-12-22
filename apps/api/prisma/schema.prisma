@@ -421,6 +421,8 @@ model Cuadrilla {
   lider       Persona?              @relation(fields: [liderId], references: [id])
   integrantes CuadrillaIntegrante[]
   servicios   Servicio[]
+  /// REQ-080: días que trabaja la cuadrilla (cada día del servicio tiene la suya).
+  dias        ServicioDia[]
 
   @@unique([baseId, codigo])
   @@map("cuadrilla")
@@ -852,6 +854,11 @@ model ServicioDia {
   horaInicio       String?   @db.VarChar(5)
   horaFin          String?   @db.VarChar(5)
   horasEstimadas   Decimal?  @db.Decimal(5, 2)
+  /// REQ-080: turnos del día (`[{horaInicio, horaFin}]`) cuando son varios; `horaInicio` y
+  /// `horaFin` guardan el inicio del primero y el fin del último. Nulo: un solo turno.
+  turnos           Json?
+  /// REQ-080: cuadrilla de ese día (puede ser distinta de la de otros días del servicio).
+  cuadrillaId      Int?
   estado           EstadoDia @default(PROGRAMADO)
   // Ejecución del día (el registro diario de lo realizado y gastado es REQ-058)
   inicioReal       DateTime?
@@ -869,6 +876,7 @@ model ServicioDia {
   creadoEn         DateTime  @default(now())
 
   servicio       Servicio             @relation(fields: [servicioId], references: [id])
+  cuadrilla      Cuadrilla?           @relation(fields: [cuadrillaId], references: [id])
   cerradoPor     Usuario?             @relation("DiaCerradoPor", fields: [cerradoPorId], references: [id])
   creadoPor      Usuario?             @relation("DiaCreadoPor", fields: [creadoPorId], references: [id])
   reprogramadoDe ServicioDia?         @relation("DiaReprogramado", fields: [reprogramadoDeId], references: [id])
@@ -880,6 +888,7 @@ model ServicioDia {
 
   @@index([servicioId])
   @@index([fecha])
+  @@index([cuadrillaId, fecha])
   @@map("servicio_dia")
 }
 
@@ -1116,22 +1125,22 @@ model Adicional {
 /// Requisito que pide la homologación del servicio (REQ-056). El analista lo registra y el SOMA
 /// lo subsana (con observación y archivo de sustento). No se borra: se anula con motivo.
 model RequisitoHomologacion {
-  id              Int       @id @default(autoincrement())
+  id              Int                @id @default(autoincrement())
   servicioId      Int
-  descripcion     String    @db.VarChar(300)
-  observacion     String?   @db.VarChar(1000)
+  descripcion     String             @db.VarChar(300)
+  observacion     String?            @db.VarChar(1000)
   /// Archivo de sustento (módulo de archivos del servicio).
-  sustentoId      Int?      @unique
+  sustentoId      Int?               @unique
   /// Estado propio del requisito (REQ-072): el mismo flujo que la homologación. El de la
   /// homologación se calcula con los de sus requisitos.
   estado          EstadoHomologacion @default(ELABORADO)
   /// `subsanado` es «estado = CONCLUIDO»; se mantiene junto con el estado.
-  subsanado       Boolean   @default(false)
+  subsanado       Boolean            @default(false)
   subsanadoEn     DateTime?
   subsanadoPorId  Int?
   creadoPorId     Int?
-  creadoEn        DateTime  @default(now())
-  actualizadoEn   DateTime  @updatedAt
+  creadoEn        DateTime           @default(now())
+  actualizadoEn   DateTime           @updatedAt
   anuladoEn       DateTime?
   motivoAnulacion String?
 

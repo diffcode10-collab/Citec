@@ -11,10 +11,10 @@ import type { ServicioRef } from './servicio-comun';
 // Valores ficticios: asignado el 05/01/2099 con fecha límite el 25/01/2099.
 const CUADRILLAS = [{ id: 5, codigo: 'CTL-01', nombre: 'Alfa', baseId: 1 }];
 
-function abrir(servicio: Partial<ServicioRef> = {}) {
+function abrir(servicio: Partial<ServicioRef> = {}, cuadrillas = CUADRILLAS) {
   const enviados: Record<string, unknown>[] = [];
   simularApi({
-    'GET /cuadrillas': { status: 200, cuerpo: CUADRILLAS },
+    'GET /cuadrillas': { status: 200, cuerpo: cuadrillas },
     ...DISPONIBILIDAD_SIMULADA,
     'POST /servicios/10/programar': ({ cuerpo }) => {
       enviados.push(cuerpo as Record<string, unknown>);
@@ -114,5 +114,86 @@ describe('Programar servicio por días (REQ-057)', () => {
     });
     expect(dialogo.getByRole('alert')).toHaveTextContent('La fecha límite (01/02/2020) ya pasó');
     expect(dialogo.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Turnos y cuadrilla por día (REQ-080)', () => {
+  it('las flechas suben y bajan la cantidad de días, sin bajar de 1', async () => {
+    const { dialogo, usuario } = abrir();
+    const cantidad = dialogo.getByLabelText('Cantidad de días');
+    expect(cantidad).toHaveValue('1');
+    expect(dialogo.getByRole('button', { name: 'Un día menos' })).toBeDisabled();
+    await usuario.click(dialogo.getByRole('button', { name: 'Un día más' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Un día más' }));
+    expect(cantidad).toHaveValue('3');
+    await usuario.click(dialogo.getByRole('button', { name: 'Un día menos' }));
+    expect(cantidad).toHaveValue('2');
+  });
+
+  it('un día con dos turnos: avisa si se cruzan y los envía con el inicio y fin del día', async () => {
+    const { dialogo, enviados, usuario } = abrir();
+    await completarProgramacion(dialogo, usuario, {
+      dias: ['2099-01-07'],
+      cantidad: 1,
+      inicio: '08:00',
+      fin: '12:00',
+    });
+    const dia = nombreDiaPrueba('2099-01-07');
+    await usuario.click(dialogo.getByRole('button', { name: `Agregar un turno al ${dia}` }));
+    // El segundo turno empieza después del primero.
+    const inicio2 = dialogo.getByLabelText(`Hora de inicio del turno 2 del ${dia}`);
+    expect(inicio2).toHaveValue('13:00');
+    expect(dialogo.getByText('8 h')).toBeInTheDocument();
+
+    // Si se cruza con el primero, se avisa y no se envía.
+    fireEvent.change(inicio2, { target: { value: '11:00' } });
+    expect(dialogo.getByText('Los turnos se cruzan')).toBeInTheDocument();
+    await usuario.click(dialogo.getByRole('button', { name: 'Programar' }));
+    expect(await dialogo.findByText(/los turnos se cruzan/)).toBeInTheDocument();
+    expect(enviados).toHaveLength(0);
+
+    fireEvent.change(inicio2, { target: { value: '14:00' } });
+    fireEvent.change(dialogo.getByLabelText(`Hora de fin del turno 2 del ${dia}`), {
+      target: { value: '18:00' },
+    });
+    await usuario.click(dialogo.getByRole('button', { name: 'Programar' }));
+    await vi.waitFor(() => expect(enviados).toHaveLength(1));
+    expect(enviados[0]).toMatchObject({
+      dias: [
+        {
+          fecha: '2099-01-07',
+          horaInicio: '08:00',
+          horaFin: '18:00',
+          turnos: [
+            { horaInicio: '08:00', horaFin: '12:00' },
+            { horaInicio: '14:00', horaFin: '18:00' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('un día con otra cuadrilla: se envía su cuadrilla y el personal lo pone cada cuadrilla', async () => {
+    const { dialogo, enviados, usuario } = abrir({}, [
+      ...CUADRILLAS,
+      { id: 6, codigo: 'CTL-02', nombre: 'Beta', baseId: 1 },
+    ]);
+    await completarProgramacion(dialogo, usuario, {
+      dias: ['2099-01-07', '2099-01-08'],
+      cantidad: 2,
+    });
+    await usuario.selectOptions(
+      dialogo.getByLabelText(`Cuadrilla del ${nombreDiaPrueba('2099-01-08')}`),
+      '6',
+    );
+    expect(dialogo.getByRole('status')).toHaveTextContent(
+      'cada día toma el personal de su cuadrilla',
+    );
+    await usuario.click(dialogo.getByRole('button', { name: 'Programar' }));
+    await vi.waitFor(() => expect(enviados).toHaveLength(1));
+    const [envio] = enviados as { dias: Record<string, unknown>[]; personal?: unknown }[];
+    expect(envio!.dias[0]).not.toHaveProperty('cuadrillaId');
+    expect(envio!.dias[1]).toMatchObject({ fecha: '2099-01-08', cuadrillaId: 6 });
+    expect(envio!.personal).toBeUndefined();
   });
 });

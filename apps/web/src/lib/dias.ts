@@ -2,7 +2,14 @@
  * Días de trabajo del servicio (REQ-057): consulta y acciones (agregar, reprogramar y anular un
  * día). Las reglas las valida la API; aquí solo se arman las llamadas.
  */
-import { type EstadoDia, ESTADOS_DIA_PENDIENTES, ESTADOS_DIA_VIGENTES } from '@citec/shared';
+import {
+  type EstadoDia,
+  ESTADOS_DIA_PENDIENTES,
+  ESTADOS_DIA_VIGENTES,
+  textoTurnos,
+  type Turno,
+  turnosDe,
+} from '@citec/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import type { PersonalDia } from './personal-dia';
@@ -20,6 +27,11 @@ export interface DiaServicio {
   horaFin: string | null;
   /** Decimal como texto. */
   horasEstimadas: string | null;
+  /** REQ-080: turnos del día (uno o varios); el descanso entre turnos no cuenta en las horas. */
+  turnos?: Turno[] | null;
+  /** REQ-080: cuadrilla de ese día (puede ser distinta de la de otros días). */
+  cuadrillaId?: number | null;
+  cuadrilla?: { id: number; codigo: string; nombre: string | null } | null;
   estado: EstadoDia;
   /** ISO (fecha y hora). */
   inicioReal: string | null;
@@ -36,6 +48,23 @@ export interface DiaServicio {
   reprogramadoA: { id: number; fecha: string } | null;
   /** REQ-059: personal asignado ese día (vigente), con el líder primero. */
   personal?: PersonalDia[];
+}
+
+/**
+ * Horario de un día con sus turnos (REQ-080): «08:00–12:00» o «08:00–12:00 y 14:00–18:00». Sin
+ * horas devuelve `vacio`.
+ */
+export function textoHorarioDia(
+  dia: { horaInicio: string | null; horaFin?: string | null; turnos?: readonly Turno[] | null },
+  vacio = 'Sin hora',
+): string {
+  if (!dia.horaInicio) return vacio;
+  const turnos = turnosDe({
+    horaInicio: dia.horaInicio,
+    horaFin: dia.horaFin ?? null,
+    turnos: dia.turnos,
+  });
+  return turnos.length > 0 ? textoTurnos(turnos) : dia.horaInicio;
 }
 
 export const esVigente = (dia: DiaServicio) => ESTADOS_DIA_VIGENTES.includes(dia.estado);
@@ -61,7 +90,14 @@ export interface ResultadoDia {
 
 export function agregarDia(
   servicioId: number,
-  datos: { fecha: string; horaInicio: string; horaFin: string; motivo: string },
+  datos: {
+    fecha: string;
+    horaInicio: string;
+    horaFin: string;
+    motivo: string;
+    turnos?: Turno[];
+    cuadrillaId?: number;
+  },
 ) {
   return api.post<ResultadoDia>(`/servicios/${servicioId}/dias`, datos);
 }

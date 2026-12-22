@@ -8,7 +8,7 @@
  *
  * Fechas como `AAAA-MM-DD` y horas como `HH:mm` (24 h, hora de Lima).
  */
-import { diaCorto, esHora } from './programacion-dias';
+import { diaCorto, esHora, textoTurnos, type Turno } from './programacion-dias';
 
 /** Etiqueta del personal que no se puede elegir porque ya trabaja en otro servicio. */
 export const ETIQUETA_OCUPADO = 'Asignado a otra actividad';
@@ -17,6 +17,8 @@ export const ETIQUETA_OCUPADO = 'Asignado a otra actividad';
 export interface Horario {
   horaInicio: string | null;
   horaFin: string | null;
+  /** REQ-080: turnos del día. Con varios, el descanso entre turnos queda libre. */
+  turnos?: readonly Turno[] | null;
 }
 
 export interface DiaConHorario extends Horario {
@@ -33,16 +35,31 @@ function intervalo(h: Horario): [number, number] | null {
   return fin > inicio ? [inicio, fin] : null;
 }
 
+/** Intervalos de cada turno del día, o `null` si alguno no es válido (día completo). */
+function intervalos(h: Horario): [number, number][] | null {
+  if (!h.turnos || h.turnos.length < 2) {
+    const unico = intervalo(h);
+    return unico ? [unico] : null;
+  }
+  const lista: [number, number][] = [];
+  for (const turno of h.turnos) {
+    const uno = intervalo(turno);
+    if (!uno) return null;
+    lista.push(uno);
+  }
+  return lista;
+}
+
 /**
  * `true` si dos horarios del mismo día se cruzan. Terminar a la hora en que empieza el otro no
  * es cruce (08:00–12:00 y 12:00–16:00 se pueden hacer seguidos). Si alguno no tiene horas, se
  * toma el día completo: siempre se cruzan.
  */
 export function horariosSeCruzan(a: Horario, b: Horario): boolean {
-  const x = intervalo(a);
-  const y = intervalo(b);
-  if (!x || !y) return true;
-  return x[0] < y[1] && y[0] < x[1];
+  const xs = intervalos(a);
+  const ys = intervalos(b);
+  if (!xs || !ys) return true;
+  return xs.some((x) => ys.some((y) => x[0] < y[1] && y[0] < x[1]));
 }
 
 /**
@@ -146,5 +163,6 @@ export function avisoOtraBase(datos: {
 
 /** «08:00–12:00» o «día completo» si el día no tiene horas. */
 export function textoHorario(h: Horario): string {
+  if (h.turnos && h.turnos.length > 1 && intervalos(h)) return textoTurnos(h.turnos);
   return intervalo(h) ? `${h.horaInicio}–${h.horaFin}` : 'día completo';
 }

@@ -2,7 +2,7 @@
  * Personal de cada día de trabajo (REQ-059): disponibilidad del personal para unos días y edición
  * del personal de un día. Las reglas (ocupado, habilitado, un líder por día) las valida la API.
  */
-import { horasEntre } from '@citec/shared';
+import { erroresDeTurnos, type Turno, turnosDe } from '@citec/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from './api';
 
@@ -27,6 +27,8 @@ export interface DiaConsulta {
   fecha: string;
   horaInicio?: string | null;
   horaFin?: string | null;
+  /** REQ-080: turnos del día; el descanso entre turnos no ocupa a la persona. */
+  turnos?: readonly Turno[] | null;
 }
 
 export interface OcupacionPersona {
@@ -35,6 +37,7 @@ export interface OcupacionPersona {
   codigoActa: string;
   horaInicio: string | null;
   horaFin: string | null;
+  turnos?: Turno[] | null;
 }
 
 /** Persona con su disponibilidad, de `GET /api/programacion/disponibilidad`. */
@@ -81,15 +84,23 @@ export interface Disponibilidad {
   personas: PersonaDisponible[];
 }
 
-/** `2099-01-20T08:00-12:00,2099-01-21` (sin horas válidas: el día completo). */
+/**
+ * `2099-01-20T08:00-12:00,2099-01-21` (sin horas válidas: el día completo). Con varios turnos,
+ * `2099-01-20T08:00-12:00+14:00-18:00` (REQ-080).
+ */
 export function textoDiasConsulta(dias: readonly DiaConsulta[]): string {
   return [...dias]
     .sort((a, b) => a.fecha.localeCompare(b.fecha))
-    .map((d) =>
-      d.horaInicio && d.horaFin && horasEntre(d.horaInicio, d.horaFin)
-        ? `${d.fecha}T${d.horaInicio}-${d.horaFin}`
-        : d.fecha,
-    )
+    .map((d) => {
+      const turnos = turnosDe({
+        horaInicio: d.horaInicio ?? null,
+        horaFin: d.horaFin ?? null,
+        turnos: d.turnos,
+      });
+      return turnos.length > 0 && erroresDeTurnos(turnos).length === 0
+        ? `${d.fecha}T${turnos.map((t) => `${t.horaInicio}-${t.horaFin}`).join('+')}`
+        : d.fecha;
+    })
     .join(',');
 }
 

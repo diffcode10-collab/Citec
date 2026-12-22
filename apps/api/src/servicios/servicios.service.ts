@@ -472,7 +472,10 @@ export class ServiciosService {
     });
   }
 
-  /** Cambia la cuadrilla del servicio (sus días no cambian). Mismas reglas que programar. */
+  /**
+   * Cambia la cuadrilla del servicio y de sus días por trabajar (las fechas no cambian). Mismas
+   * reglas que programar.
+   */
   async reasignar(id: number, datos: Reasignar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await validarProgramable(tx, id, autor, 'reasignar');
@@ -494,6 +497,11 @@ export class ServiciosService {
         where: { id },
         data: { cuadrillaId: datos.cuadrillaId },
         select: seleccionDetalle,
+      });
+      // REQ-080: los días que faltan trabajar pasan a la nueva cuadrilla.
+      await tx.servicioDia.updateMany({
+        where: { servicioId: id, estado: 'PROGRAMADO' },
+        data: { cuadrillaId: datos.cuadrillaId },
       });
       await this.registrarHistorial(tx, {
         servicioId: id,

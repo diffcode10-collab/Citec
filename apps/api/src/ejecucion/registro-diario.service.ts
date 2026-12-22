@@ -53,6 +53,9 @@ const seleccionDiaRegistro = {
   horaInicio: true,
   horaFin: true,
   horasEstimadas: true,
+  // REQ-080: turnos (nulo si es uno solo) y cuadrilla del día.
+  turnos: true,
+  cuadrilla: { select: { id: true, codigo: true, nombre: true } },
   estado: true,
   inicioReal: true,
   finReal: true,

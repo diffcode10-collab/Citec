@@ -229,6 +229,27 @@ describe('Nota diaria: prioridad (REQ-055)', () => {
   });
 });
 
+describe('Nota diaria: turnos del día (REQ-080)', () => {
+  it('un día con dos turnos muestra los dos horarios', () => {
+    const nota = construirNota(
+      [
+        {
+          ...AGENDA[0]!,
+          horaProgramada: '08:00',
+          horaFin: '18:00',
+          turnos: [
+            { horaInicio: '08:00', horaFin: '12:00' },
+            { horaInicio: '14:00', horaFin: '18:00' },
+          ],
+        },
+      ] as Parameters<typeof construirNota>[0],
+      'Lima',
+      HOY,
+    );
+    expect(nota).toContain('• 08:00–12:00 y 14:00–18:00');
+  });
+});
+
 describe('Nota diaria: datos de la instalación (REQ-086)', () => {
   it('cada servicio lleva los datos de la instalación, «---» y el servicio con su comentario', () => {
     const nota = construirNota(

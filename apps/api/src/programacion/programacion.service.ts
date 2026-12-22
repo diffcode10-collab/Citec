@@ -9,12 +9,16 @@ import {
   armarDatosNota,
   choquesDeHorario,
   diaCorto as diaCortoTexto,
+  erroresDeTurnos,
   erroresDelDia,
-  horasEntre,
   type IntegranteDia,
+  leerTurnos,
   type NivelEscalamiento,
   nivelEscalamiento,
   personalPorDia,
+  resumenTurnos,
+  type Turno,
+  turnosDe,
   type UmbralesEscalamiento,
   validarCambioDeDia,
   validarPlan,
@@ -98,6 +102,9 @@ export const seleccionDia = {
   horaInicio: true,
   horaFin: true,
   horasEstimadas: true,
+  turnos: true,
+  cuadrillaId: true,
+  cuadrilla: { select: { id: true, codigo: true, nombre: true } },
   estado: true,
   inicioReal: true,
   finReal: true,
@@ -117,9 +124,35 @@ export const seleccionDia = {
 type DiaFila = Prisma.ServicioDiaGetPayload<{ select: typeof seleccionDia }>;
 
 /** Día con su personal asignado en la forma pública (REQ-059). */
-function presentarDia({ personal, ...dia }: DiaFila) {
-  return { ...dia, personal: presentarPersonal(personal) };
+function presentarDia({ personal, turnos, ...dia }: DiaFila) {
+  return {
+    ...dia,
+    // REQ-080: siempre la lista de turnos, aunque el día tenga uno solo.
+    turnos: turnosDe({ ...dia, turnos: leerTurnos(turnos) }),
+    personal: presentarPersonal(personal),
+  };
 }
+
+/**
+ * Horario de un día a partir de sus turnos (REQ-080): empieza con el primero, termina con el
+ * último y las horas estimadas son la suma de los turnos. La lista solo se guarda si son varios.
+ */
+function horarioDelDia(dia: { horaInicio: string; horaFin: string; turnos?: Turno[] | null }) {
+  const turnos = turnosDe(dia);
+  const errores = erroresDeTurnos(turnos);
+  const resumen = resumenTurnos(turnos);
+  return {
+    errores,
+    turnos,
+    horaInicio: resumen.horaInicio ?? dia.horaInicio,
+    horaFin: resumen.horaFin ?? dia.horaFin,
+    horasEstimadas: resumen.horas,
+    /** Para guardar: `undefined` deja la columna en nulo (un solo turno). */
+    guardar: turnos.length > 1 ? turnos : undefined,
+  };
+}
+
+const mayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
 /** `AAAA-MM-DD` → `Date` a medianoche UTC (columnas `date`). */
 const aFechaDia = (texto: string) => new Date(`${texto}T00:00:00.000Z`);
@@ -214,7 +247,12 @@ export class ProgramacionService {
   async programar(servicioId: number, datos: Programar, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await validarProgramable(tx, servicioId, autor, 'programar');
-      await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
+      // REQ-080: cada día tiene una cuadrilla; sin indicarla, la del servicio.
+      const cuadrillaDe = (dia: { cuadrillaId?: number }) => dia.cuadrillaId ?? datos.cuadrillaId;
+      const cuadrillaIds = [...new Set([datos.cuadrillaId, ...datos.dias.map(cuadrillaDe)])];
+      for (const cuadrillaId of cuadrillaIds) {
+        await exigirCuadrilla(tx, cuadrillaId, servicio.baseId);
+      }
 
       const { errores, advertencias } = validarPlan({
         fechaAsignacion: aDia(servicio.fechaAsignacion),
@@ -249,7 +287,9 @@ export class ProgramacionService {
         await anularDiasPendientes(tx, servicioId, 'Reemplazado por una nueva programación');
       }
 
-      const dias = [...datos.dias].sort((a, b) => a.fecha.localeCompare(b.fecha));
+      const dias = [...datos.dias]
+        .sort((a, b) => a.fecha.localeCompare(b.fecha))
+        .map((dia) => ({ ...dia, ...horarioDelDia(dia), cuadrillaId: cuadrillaDe(dia) }));
       const fueraDeHorario = await this.algunoFueraDeHorario(dias, tx);
       const coordinadoConCliente = datos.coordinadoConCliente ?? fueraDeHorario;
       if (fueraDeHorario && !datos.coordinadoConCliente) {
@@ -257,14 +297,18 @@ export class ProgramacionService {
           'Hay horas fuera del horario contractual: se marcó como coordinado con el cliente',
         );
       }
-      advertencias.push(
-        ...(await avisosDeCapacidad(tx, {
-          cuadrillaId: datos.cuadrillaId,
-          servicioId,
-          fechas: dias.map((d) => aFechaDia(d.fecha)),
-          capacidad: await this.capacidadDe(tx, datos.cuadrillaId),
-        })),
-      );
+      // La capacidad se revisa por cuadrilla, en los días que trabaja cada una.
+      for (const cuadrillaId of cuadrillaIds) {
+        const fechas = dias.filter((d) => d.cuadrillaId === cuadrillaId).map((d) => d.fecha);
+        advertencias.push(
+          ...(await avisosDeCapacidad(tx, {
+            cuadrillaId,
+            servicioId,
+            fechas: fechas.map(aFechaDia),
+            capacidad: await this.capacidadDe(tx, cuadrillaId),
+          })),
+        );
+      }
 
       await tx.servicioDia.createMany({
         data: dias.map((dia, indice) => ({
@@ -273,24 +317,48 @@ export class ProgramacionService {
           fecha: aFechaDia(dia.fecha),
           horaInicio: dia.horaInicio,
           horaFin: dia.horaFin,
-          horasEstimadas: horasEntre(dia.horaInicio, dia.horaFin),
+          horasEstimadas: dia.horasEstimadas,
+          turnos: dia.guardar,
+          cuadrillaId: dia.cuadrillaId,
           creadoPorId: autor.id,
         })),
       });
       const nuevos = await tx.servicioDia.findMany({
         where: { servicioId, estado: 'PROGRAMADO' },
-        select: { id: true, fecha: true, horaInicio: true, horaFin: true },
+        select: {
+          id: true,
+          fecha: true,
+          horaInicio: true,
+          horaFin: true,
+          turnos: true,
+          cuadrillaId: true,
+        },
       });
-      // Sin personal elegido, la plantilla de la cuadrilla (quien no esté libre se omite).
-      const plantilla = elegido ? [] : await integrantesDePlantilla(tx, datos.cuadrillaId);
-      const destino = nuevos.map((d) => ({ ...d, fecha: aDia(d.fecha) }));
+      // Sin personal elegido, la plantilla de la cuadrilla de cada día (quien no esté libre se
+      // omite).
+      const plantillas = new Map<number, IntegranteDia[]>();
+      if (!elegido) {
+        for (const cuadrillaId of cuadrillaIds) {
+          plantillas.set(cuadrillaId, await integrantesDePlantilla(tx, cuadrillaId));
+        }
+      }
+      const destino = nuevos.map((d) => ({
+        ...d,
+        fecha: aDia(d.fecha),
+        turnos: leerTurnos(d.turnos),
+      }));
       advertencias.push(
         ...(await asignarPersonal(tx, {
           servicioId,
           baseServicioId: servicio.baseId,
           dias: destino,
           porDia: new Map(
-            destino.map((d) => [d.id, elegido ? elegido.porFecha[d.fecha]! : plantilla]),
+            destino.map((d) => [
+              d.id,
+              elegido
+                ? elegido.porFecha[d.fecha]!
+                : (plantillas.get(d.cuadrillaId ?? datos.cuadrillaId) ?? []),
+            ]),
           ),
           estricto: elegido !== null,
           autorId: autor.id,
@@ -299,7 +367,8 @@ export class ProgramacionService {
       await tx.servicio.update({
         where: { id: servicioId },
         data: {
-          cuadrillaId: datos.cuadrillaId,
+          // La del primer día; `sincronizarResumen` la mantiene al avanzar el plan.
+          cuadrillaId: dias[0]!.cuadrillaId,
           inicioTentativo: aInstanteLima(datos.inicioTentativo),
           finTentativo: aInstanteLima(datos.finTentativo),
           prioridad: datos.prioridad ?? null,
@@ -311,9 +380,15 @@ export class ProgramacionService {
 
       const plan = {
         estado: 'PROGRAMADO',
-        cuadrillaId: datos.cuadrillaId,
+        cuadrillaId: dias[0]!.cuadrillaId,
         fechaProgramada: dias[0]!.fecha,
         dias: dias.map((d) => d.fecha),
+        ...(cuadrillaIds.length > 1 && {
+          cuadrillasPorDia: Object.fromEntries(dias.map((d) => [d.fecha, d.cuadrillaId])),
+        }),
+        ...(dias.some((d) => d.guardar) && {
+          turnos: Object.fromEntries(dias.filter((d) => d.guardar).map((d) => [d.fecha, d.turnos])),
+        }),
         inicioTentativo: datos.inicioTentativo,
         finTentativo: datos.finTentativo,
         personal: datos.personal ?? 'plantilla de la cuadrilla',
@@ -454,18 +529,21 @@ export class ProgramacionService {
       if (servicio.cuadrillaId === null) {
         throw new ConflictException('El servicio no está programado: prográmalo primero');
       }
-      const horas = horasEntre(datos.horaInicio, datos.horaFin);
-      if (horas === null) {
-        throw errorDeValidacion(['La hora de fin debe ser posterior a la de inicio']);
+      const horario = horarioDelDia(datos);
+      if (horario.errores.length > 0) throw errorDeValidacion(horario.errores.map(mayuscula));
+      // REQ-080: el día puede ir con otra cuadrilla; sin indicarla, la del servicio.
+      const cuadrillaId = datos.cuadrillaId ?? servicio.cuadrillaId;
+      if (datos.cuadrillaId !== undefined) {
+        await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
       }
       const advertencias = await this.validarFechaNueva(tx, servicio, datos.fecha);
-      advertencias.push(...(await this.avisosDeHorario([datos], tx)));
+      advertencias.push(...(await this.avisosDeHorario([horario], tx)));
       advertencias.push(
         ...(await avisosDeCapacidad(tx, {
-          cuadrillaId: servicio.cuadrillaId,
+          cuadrillaId,
           servicioId,
           fechas: [aFechaDia(datos.fecha)],
-          capacidad: await this.capacidadDe(tx, servicio.cuadrillaId),
+          capacidad: await this.capacidadDe(tx, cuadrillaId),
         })),
       );
       // REQ-059: sin personal indicado, el del último día del plan (o la plantilla).
@@ -478,15 +556,20 @@ export class ProgramacionService {
       });
       const integrantes =
         datos.personal ??
-        (await this.personalPorDefecto(tx, ultimo?.id ?? null, servicio.cuadrillaId));
+        // Con otra cuadrilla, su plantilla; con la misma, el personal del último día.
+        (datos.cuadrillaId !== undefined && datos.cuadrillaId !== servicio.cuadrillaId
+          ? await integrantesDePlantilla(tx, cuadrillaId)
+          : await this.personalPorDefecto(tx, ultimo?.id ?? null, cuadrillaId));
       const dia = await tx.servicioDia.create({
         data: {
           servicioId,
           numero: 0, // lo fija sincronizarResumen
           fecha: aFechaDia(datos.fecha),
-          horaInicio: datos.horaInicio,
-          horaFin: datos.horaFin,
-          horasEstimadas: horas,
+          horaInicio: horario.horaInicio,
+          horaFin: horario.horaFin,
+          horasEstimadas: horario.horasEstimadas,
+          turnos: horario.guardar,
+          cuadrillaId,
           creadoPorId: autor.id,
         },
         select: { id: true },
@@ -499,8 +582,9 @@ export class ProgramacionService {
             {
               id: dia.id,
               fecha: datos.fecha,
-              horaInicio: datos.horaInicio,
-              horaFin: datos.horaFin,
+              horaInicio: horario.horaInicio,
+              horaFin: horario.horaFin,
+              turnos: horario.turnos,
             },
           ],
           porDia: new Map([[dia.id, integrantes]]),
@@ -509,7 +593,13 @@ export class ProgramacionService {
         })),
       );
       await sincronizarResumen(tx, servicioId);
-      const despues = { fecha: datos.fecha, horaInicio: datos.horaInicio, horaFin: datos.horaFin };
+      const despues = {
+        fecha: datos.fecha,
+        horaInicio: horario.horaInicio,
+        horaFin: horario.horaFin,
+        cuadrillaId,
+        ...(horario.guardar && { turnos: horario.turnos }),
+      };
       await tx.historialServicio.create({
         data: {
           servicioId,
@@ -603,28 +693,51 @@ export class ProgramacionService {
           : 'El día ya no está vigente: no se puede reprogramar',
       );
     }
-    const horaInicio = datos.horaInicio ?? dia.horaInicio;
-    const horaFin = datos.horaFin ?? dia.horaFin;
-    const horas = horaInicio && horaFin ? horasEntre(horaInicio, horaFin) : dia.horasEstimadas;
-    if (horaInicio && horaFin && horas === null) {
-      throw errorDeValidacion(['La hora de fin debe ser posterior a la de inicio']);
+    // REQ-080: los turnos indicados; si solo llegan horas, un turno; si no, los del día.
+    const turnosNuevos =
+      datos.turnos ??
+      (datos.horaInicio !== undefined || datos.horaFin !== undefined
+        ? null
+        : leerTurnos(dia.turnos));
+    const inicioBase = datos.horaInicio ?? dia.horaInicio;
+    const finBase = datos.horaFin ?? dia.horaFin;
+    const horario =
+      inicioBase && finBase
+        ? horarioDelDia({ horaInicio: inicioBase, horaFin: finBase, turnos: turnosNuevos })
+        : null;
+    if (horario && horario.errores.length > 0) {
+      throw errorDeValidacion(horario.errores.map(mayuscula));
     }
+    const horaInicio = horario?.horaInicio ?? inicioBase;
+    const horaFin = horario?.horaFin ?? finBase;
+    const horas = horario ? horario.horasEstimadas : dia.horasEstimadas;
+    const cuadrillaId = datos.cuadrillaId ?? dia.cuadrillaId ?? servicio.cuadrillaId;
+    if (datos.cuadrillaId !== undefined) {
+      await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
+    }
+    const cambiaCuadrilla =
+      datos.cuadrillaId !== undefined &&
+      datos.cuadrillaId !== (dia.cuadrillaId ?? servicio.cuadrillaId);
     const advertencias = await this.validarFechaNueva(tx, servicio, datos.fecha, dia.id);
     // REQ-059: el día nuevo lleva el personal indicado o el del día que se reprograma.
     const errorPersonal = datos.personal ? erroresDelDia(datos.personal, datos.fecha) : [];
     if (errorPersonal.length > 0) throw errorDeValidacion(errorPersonal, 'personal');
     const integrantes =
-      datos.personal ?? (await this.personalPorDefecto(tx, dia.id, servicio.cuadrillaId));
+      datos.personal ??
+      // Con otra cuadrilla, su plantilla; con la misma, el personal del día que se reprograma.
+      (cambiaCuadrilla && cuadrillaId !== null
+        ? await integrantesDePlantilla(tx, cuadrillaId)
+        : await this.personalPorDefecto(tx, dia.id, cuadrillaId));
     if (horaInicio && horaFin) {
       advertencias.push(...(await this.avisosDeHorario([{ horaInicio, horaFin }], tx)));
     }
-    if (servicio.cuadrillaId !== null) {
+    if (cuadrillaId !== null) {
       advertencias.push(
         ...(await avisosDeCapacidad(tx, {
-          cuadrillaId: servicio.cuadrillaId,
+          cuadrillaId,
           servicioId,
           fechas: [aFechaDia(datos.fecha)],
-          capacidad: await this.capacidadDe(tx, servicio.cuadrillaId),
+          capacidad: await this.capacidadDe(tx, cuadrillaId),
         })),
       );
     }
@@ -643,6 +756,8 @@ export class ProgramacionService {
         horaInicio,
         horaFin,
         horasEstimadas: horas,
+        turnos: horario?.guardar,
+        cuadrillaId,
         reprogramadoDeId: dia.id,
         motivoId: datos.motivoId,
         creadoPorId: autor.id,
@@ -653,7 +768,7 @@ export class ProgramacionService {
       ...(await asignarPersonal(tx, {
         servicioId,
         baseServicioId: servicio.baseId,
-        dias: [{ id: nuevo.id, fecha: datos.fecha, horaInicio, horaFin }],
+        dias: [{ id: nuevo.id, fecha: datos.fecha, horaInicio, horaFin, turnos: horario?.turnos }],
         porDia: new Map([[nuevo.id, integrantes]]),
         estricto: datos.personal !== undefined,
         autorId: autor.id,
@@ -1012,6 +1127,7 @@ export class ProgramacionService {
           codigoActa: c.con.codigoActa,
           horaInicio: c.con.horaInicio,
           horaFin: c.con.horaFin,
+          turnos: c.con.turnos ?? null,
         })),
         disponible: habilitado && !ocupado,
       };
@@ -1061,12 +1177,16 @@ export class ProgramacionService {
       where: {
         fecha: { gte: filtro.desde, lte: filtro.hasta },
         estado: { in: DIAS_VIGENTES },
+        // REQ-080: manda la cuadrilla del día; un día sin ella toma la del servicio.
+        OR: [
+          { cuadrillaId: filtro.cuadrillaId ?? { not: null } },
+          {
+            cuadrillaId: null,
+            servicio: { cuadrillaId: filtro.cuadrillaId ?? { not: null } },
+          },
+        ],
         servicio: {
-          AND: [
-            filtroBase(usuario),
-            { baseId: filtro.baseId, cuadrillaId: filtro.cuadrillaId ?? { not: null } },
-            { anuladoEn: null },
-          ],
+          AND: [filtroBase(usuario), { baseId: filtro.baseId }, { anuladoEn: null }],
         },
       },
       select: {
@@ -1076,6 +1196,8 @@ export class ProgramacionService {
         horaInicio: true,
         horaFin: true,
         horasEstimadas: true,
+        turnos: true,
+        cuadrilla: { select: { id: true, codigo: true, nombre: true } },
         estado: true,
         inicioReal: true,
         finReal: true,
@@ -1156,6 +1278,10 @@ export class ProgramacionService {
         horaProgramada: dia.horaInicio,
         horaFin: dia.horaFin,
         duracionHoras: dia.horasEstimadas,
+        // REQ-080: los turnos del día y la cuadrilla de ese día (puede no ser la del servicio).
+        turnos: turnosDe({ ...dia, turnos: leerTurnos(dia.turnos) }),
+        cuadrillaId: dia.cuadrilla?.id ?? resumen.cuadrillaId,
+        cuadrilla: dia.cuadrilla ?? resumen.cuadrilla,
         inicioReal: dia.inicioReal,
         culminadoEn: dia.finReal,
         dia: { id: dia.id, numero: dia.numero, total: _count.dias, estado: dia.estado },
@@ -1204,6 +1330,8 @@ export class ProgramacionService {
         horaInicio: true,
         horaFin: true,
         horasEstimadas: true,
+        turnos: true,
+        cuadrillaId: true,
         estado: true,
       },
     });
