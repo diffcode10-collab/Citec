@@ -736,6 +736,12 @@ function BarraAcciones({
           <CalendarPlusIcon aria-hidden="true" />
           Programar
         </Button>
+      ) : abierto && servicio.cuadrillaId === null && homologacionPendiente ? (
+        // Sin cuadrilla y con la homologación pendiente: se ve, deshabilitado y con el motivo.
+        <Button variant="outline" size="sm" disabled title={MENSAJE_HOMOLOGACION_PENDIENTE}>
+          <CalendarPlusIcon aria-hidden="true" />
+          Programar
+        </Button>
       ) : null}
       {puedeDesprogramar(servicio) ? (
         <Button variant="outline" size="sm" onClick={() => onAccion('desprogramar')}>
