@@ -782,5 +782,19 @@ describe('Servicios (registro, estados y bolsa)', () => {
     expect(await buscar(codigoActa.slice(-12).toLowerCase())).toContain(creado.body.id);
     expect(await buscar(e.numero)).toContain(creado.body.id);
     expect(await buscar('ACTA-QUE-NO-EXISTE')).not.toContain(creado.body.id);
+
+    // REQ-082: también por razón social o por el nombre según Solgas, sin mayúsculas ni tildes.
+    const marca = unico('zq').toLowerCase();
+    await prisma.instalacion.update({
+      where: { id: e.instalacionId },
+      data: { razonSocial: `Compañía Ficticia ${marca} Ñandú S.A.` },
+    });
+    await prisma.instalacionSolgas.create({
+      data: { numero: e.numero, nombreInstalacion: `Estación ${marca} Óvalo` },
+    });
+    expect(await buscar(`COMPAÑIA FICTICIA ${marca}`)).toContain(creado.body.id);
+    expect(await buscar(`estacion ${marca} ovalo`)).toContain(creado.body.id);
+    expect(await buscar(`${marca} nandu`)).not.toContain(creado.body.id);
+    expect(await buscar(`100%_${marca}`)).not.toContain(creado.body.id);
   });
 });

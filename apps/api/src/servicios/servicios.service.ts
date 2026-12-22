@@ -109,6 +109,11 @@ export function mensajeActaRepetida(codigoActa: string): string {
   return `Ya existe un servicio con el código de acta ${codigoActa}`;
 }
 
+/** Minúsculas y sin tildes (la ñ se conserva), para comparar nombres. */
+function sinTildes(texto: string): string {
+  return texto.toLowerCase().replace(/[áéíóúü]/g, (letra) => 'aeiouu'['áéíóúü'.indexOf(letra)]!);
+}
+
 @Injectable()
 export class ServiciosService {
   constructor(
@@ -652,6 +657,8 @@ export class ServiciosService {
     if (filtro.liquidacion && usuario.rol === Rol.SOMA) {
       throw new ForbiddenException('Tu rol no puede filtrar por el estado de liquidación');
     }
+    // REQ-082: la búsqueda también encuentra por el nombre de la instalación.
+    const porNombre = filtro.q ? await this.instalacionesPorNombre(filtro.q) : [];
     const where: Prisma.ServicioWhereInput = {
       AND: [
         filtroBase(usuario),
@@ -686,6 +693,7 @@ export class ServiciosService {
               OR: [
                 { codigoActa: { contains: filtro.q, mode: 'insensitive' } },
                 { instalacion: { numero: { contains: filtro.q, mode: 'insensitive' } } },
+                ...(porNombre.length > 0 ? [{ instalacionId: { in: porNombre } }] : []),
               ],
             }
           : {},
@@ -703,6 +711,22 @@ export class ServiciosService {
       }),
     ]);
     return { total, pagina: filtro.pagina, porPagina: filtro.porPagina, datos };
+  }
+
+  /**
+   * Instalaciones cuya razón social o cuyo nombre según Solgas contiene el texto, sin distinguir
+   * mayúsculas ni tildes. Prisma no compara sin tildes: se hace en SQL.
+   */
+  private async instalacionesPorNombre(texto: string): Promise<number[]> {
+    const patron = `%${sinTildes(texto).replace(/[\\%_]/g, '\\$&')}%`;
+    const filas = await this.prisma.$queryRaw<{ id: number }[]>`
+      SELECT i.id
+      FROM instalacion i
+      LEFT JOIN instalacion_solgas s ON s.numero = i.numero
+      WHERE translate(lower(i."razonSocial"), 'áéíóúü', 'aeiouu') LIKE ${patron}
+         OR translate(lower(coalesce(s."nombreInstalacion", '')), 'áéíóúü', 'aeiouu') LIKE ${patron}
+      LIMIT 2000`;
+    return filas.map((fila) => fila.id);
   }
 
   async obtener(id: number, usuario: UsuarioSesion) {
