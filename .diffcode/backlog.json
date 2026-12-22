@@ -1100,6 +1100,21 @@
         "Gerencia y Coordinación pueden reabrir un requisito o la homologación concluida, con motivo; el SOMA no",
         "Cada cambio queda en el historial del servicio y en la bitácora"
       ]
+    },
+    {
+      "codigo": "REQ-073",
+      "nombre": "Datos de Solgas por instalación en el resumen del servicio",
+      "descripcion": "Pedido de Gerencia del 21/12/2026. La base B2B de Solgas (Excel «Consultas unitarias») trae, por número de instalación, datos que hoy se consultan fuera del sistema. Se cargan desde Excel y se muestran en el resumen del servicio, en el bloque «Instalación». Son datos de referencia: no cambian el maestro de instalaciones ni sus tanques. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "El resumen del servicio muestra, en el bloque «Instalación»: nombre de la instalación, canal, ficha según SAP, dirección, distrito, provincia y departamento de Osinergmin, y las series de los tanques según SAP con su capacidad",
+        "La latitud y longitud se muestran con un enlace «Ver en Google Maps»",
+        "Si la base no tiene datos de la instalación, el bloque lo indica y no muestra campos vacíos",
+        "Gerencia y Administración importan los datos desde Excel con plantilla, simulación y errores por fila; volver a importar actualiza los datos y el cambio queda en la bitácora",
+        "Los datos se buscan por número de instalación, aunque la instalación se haya creado después de la carga"
+      ]
     }
   ]
 }

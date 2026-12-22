@@ -472,6 +472,28 @@ model Instalacion {
   @@map("instalacion")
 }
 
+/// Datos de referencia de Solgas por instalación (base B2B, REQ-073). No dependen de que la
+/// instalación exista en el maestro: se buscan por su número.
+model InstalacionSolgas {
+  id                     Int      @id @default(autoincrement())
+  numero                 String   @unique @db.VarChar(20)
+  nombreInstalacion      String?  @db.VarChar(160)
+  canal                  String?  @db.VarChar(20)
+  fichaSap               String?  @db.VarChar(60)
+  direccionOsinergmin    String?  @db.VarChar(300)
+  distritoOsinergmin     String?  @db.VarChar(80)
+  provinciaOsinergmin    String?  @db.VarChar(80)
+  departamentoOsinergmin String?  @db.VarChar(80)
+  latitud                Decimal? @db.Decimal(10, 7)
+  longitud               Decimal? @db.Decimal(10, 7)
+  /// Tanques según el SAP de Solgas: [{ serie, capacidadGal }].
+  tanquesSap             Json     @default("[]")
+  creadoEn               DateTime @default(now())
+  actualizadoEn          DateTime @updatedAt
+
+  @@map("instalacion_solgas")
+}
+
 model Tanque {
   id              Int      @id @default(autoincrement())
   instalacionId   Int

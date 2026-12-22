@@ -21,7 +21,7 @@ Corte del 17/12/2026. `test` tiene hasta REQ-068 (desplegado el 17/12/2026); `de
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
 - El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
-- Los dominios son temporales (`*.sslip.io`) hasta que CITEC tenga los suyos.
+- Dominios de CITEC desde el 20/12/2026: producción `soft.citecservices.com` y pruebas `test.soft.citecservices.com`, con certificados de Let's Encrypt. Los temporales `*.sslip.io` ya no responden.
 
 ## Verificación automática
 
@@ -122,6 +122,20 @@ Revisión de código (17/12/2026), corregida en los PR #36 a #39:
 
 Desplegados en `test` el 17/12/2026, con el plan de acción de los motivos, los kits (127 filas) y el stock (361 conteos de Lima y Sur) ya cargados.
 
+## Base B2B de Solgas (REQ-073)
+
+Fuera del contrato (ver [16-fuera-de-contrato.md](16-fuera-de-contrato.md)). Pedido de Gerencia del 21/12/2026.
+
+| Requerimiento | Estado | Qué hace |
+|---|---|---|
+| REQ-073 Datos de Solgas por instalación | Implementado en `dev` | Ficha → Resumen → «Instalación»: nombre de la instalación, canal, ficha según SAP, dirección, distrito, provincia y departamento de Osinergmin, latitud y longitud con enlace a Google Maps y las series de los tanques según SAP. Se cargan en Maestros → Instalaciones → «Importar datos de Solgas» (Gerencia y Coordinación), con plantilla y simulación. |
+
+Decisiones a confirmar con CITEC:
+
+- Los datos son de referencia: se guardan aparte (`instalacion_solgas`) y se buscan por número de instalación. No cambian la razón social, la dirección ni los tanques del maestro.
+- Volver a importar reemplaza los datos de la instalación por los del archivo; cada cambio queda en la bitácora. Las altas de una importación se anotan en una sola entrada.
+- Una instalación puede tener varios tanques en el SAP: se muestran todos, con su capacidad. Los que el SAP tiene sin serie salen como «Sin serie».
+
 ## Correcciones tras la revisión con datos de demostración (28/11)
 
 Al tomar las capturas del manual se recorrió la app con datos ficticios y se corrigió:
@@ -144,7 +158,6 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 
 ### Depende de CITEC
 
-- **Dominios definitivos**: hoy se usan los temporales `*.sslip.io`.
 - **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
 - **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona) y se cargó en `test`. El 17/12 CITEC respondió las consultas L1 a L24 y se aplicaron: 101 partidas con tarifa, 52 materiales como suministro, 5 perfiles de mano de obra y 131 vínculos de ayuda memoria. Quedan pendientes L9, L11, L14 y L15 (`docs/09`, P15).
 - **Respaldo fuera del VPS**: copia de los respaldos a una cuenta de CITEC.
