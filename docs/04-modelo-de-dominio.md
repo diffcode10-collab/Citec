@@ -27,6 +27,10 @@ Material (familia: válvulas, tanques, mangueras, manómetros, accesorios…) �
  └─ StockMinimo (REQ-067: base, mínimo; sin mínimo = no se vigila)
 TipoCambio (fecha, compra/venta, fuente oficial)
 
+Vehiculo (REQ-083, adenda: placa única, marca, modelo, año, base, SOAT y revisión técnica con vencimiento, odómetro actual, último mantenimiento y frecuencia en km; se inactiva con motivo)
+ └─ LecturaOdometro (km, km anterior, origen: a mano / al culminar un servicio / mantenimiento, servicio, usuario; nunca baja)
+Cuadrilla ── Vehiculo (opcional: el vehículo en que se traslada)
+
 InstalacionSolgas (REQ-073, adenda: datos de referencia de la base B2B de Solgas por número de instalación: nombre, canal, ficha SAP, dirección de Osinergmin, coordenadas, tanques según SAP; sin relación con Instalacion)
 
 LoteImportacion (L-AAAAMMDD-NN, archivo y su huella, usuario, contadores, detalle fila por fila) — REQ-050
@@ -38,6 +42,7 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  ├─ ingeniero Solgas, requiere homologación sí/no + estado de homologación (REQ-056: Elaborado → Pendiente → Observado → Levantamiento → Concluido)
  ├─ RequisitoHomologacion (descripción, observación, estado propio, sustento = Archivo, concluido por/en, anulación con motivo) — REQ-056, REQ-072
  ├─ Plan de días (REQ-057): inicio y fin tentativos, cantidad de días, último día
+ │   └─ cada día (REQ-080): hasta 4 turnos (hora de inicio y fin de cada uno) y su propia cuadrilla, una por día
  │     └─ ServicioDia (n.°, fecha, hora inicio/fin, horas estimadas, estado PROGRAMADO / EN_CURSO / EJECUTADO / REPROGRAMADO / ANULADO,
  │                     inicio y fin reales, horas ejecutadas, lo realizado, cerrado por, reprogramado de → día anterior,
  │                     motivo, anulación con motivo)

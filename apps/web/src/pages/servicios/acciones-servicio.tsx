@@ -1086,14 +1086,14 @@ export function DialogoProgramar({
                                     className="flex flex-wrap items-center gap-x-2 gap-y-1"
                                   >
                                     {dia.turnos.length > 1 ? (
-                                      <span className="w-14 text-xs text-muted-foreground">
+                                      <span className="basis-full text-xs text-muted-foreground sm:w-14 sm:basis-auto">
                                         Turno {indice + 1}
                                       </span>
                                     ) : null}
                                     <Input
                                       type="time"
                                       step={60}
-                                      className="h-8 w-28"
+                                      className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
                                       value={turno.horaInicio}
                                       disabled={enviando}
                                       aria-label={`Hora de inicio${sufijo} del ${nombre}`}
@@ -1107,7 +1107,7 @@ export function DialogoProgramar({
                                     <Input
                                       type="time"
                                       step={60}
-                                      className="h-8 w-28"
+                                      className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
                                       value={turno.horaFin}
                                       disabled={enviando}
                                       aria-label={`Hora de fin${sufijo} del ${nombre}`}

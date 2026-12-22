@@ -39,7 +39,7 @@ La carga de la base en `test` es trabajo de DIFFCODE (ver la sección 3).
 
 | Requerimiento | Por qué está fuera del contrato |
 |---|---|
-| REQ-083 Módulo de vehículos: documentos, odómetro y mantenimiento | El contrato no incluye gestión de flota; hoy el sistema solo guarda la placa de la cuadrilla |
+| REQ-083 Módulo de vehículos: documentos, odómetro y mantenimiento | El contrato no incluye gestión de flota; antes el sistema solo guardaba la placa de la cuadrilla. Implementado en `dev` el 22/12/2026 |
 
 Del mismo pedido quedan por clasificar (sección 3): REQ-077 (historial de otros adicionales por actividad) y REQ-080 (turnos por día y cuadrilla distinta por día). El resto (REQ-074 a 076, 078, 079, 081, 082 y 084 a 086) se trata como ajustes sobre lo ya construido.
 
