@@ -829,6 +829,45 @@ describe('Kit de materiales por actividad y capacidad (REQ-063)', () => {
     expect(await proponer(sinTanques.id)).toEqual([[empaque.id, '2']]);
   });
 
+  it('REQ-076: recomienda los materiales del kit que aplican al tanque del servicio', async () => {
+    const actividad = await crearActividad();
+    const empaque = await crearMaterial({ costo: 10 });
+    const paraGrandes = await crearMaterial({ costo: 40 });
+    await prisma.kitMaterial.create({
+      data: { actividadId: actividad.id, materialId: empaque.id, cantidadPorTanque: 2 },
+    });
+    await prisma.kitMaterial.create({
+      data: {
+        actividadId: actividad.id,
+        materialId: paraGrandes.id,
+        capacidadMinGal: 2000,
+        cantidadPorTanque: 1,
+      },
+    });
+    const recomendaciones = async (servicioId: number) =>
+      (
+        await request(app.getHttpServer())
+          .get(`/api/servicios/${servicioId}/recomendaciones-tanque`)
+          .set(coordinacion.auth)
+          .expect(200)
+      ).body as { tanque: { serie: string } | null; materialIds: number[]; partidaIds: number[] };
+
+    // Tanque de 250 gal: aplica el empaque, no el material para tanques de 2000 gal o más.
+    const conTanque = await crearServicio(actividad.id, [250], { conTanqueDelServicio: true });
+    const propuesta = await recomendaciones(conTanque.id);
+    expect(propuesta.tanque?.serie).toBeTruthy();
+    expect(propuesta.materialIds).toEqual([empaque.id]);
+    expect(propuesta.partidaIds).toEqual([]);
+
+    // Sin tanque en el servicio no se recomienda nada: la lista se muestra completa.
+    const sinTanque = await crearServicio(actividad.id, [250]);
+    expect(await recomendaciones(sinTanque.id)).toEqual({
+      tanque: null,
+      partidaIds: [],
+      materialIds: [],
+    });
+  });
+
   // ───────────── Requerimiento de materiales ─────────────
 
   it('lo que se acepta en un borrador no saca el material del kit del requerimiento', async () => {
