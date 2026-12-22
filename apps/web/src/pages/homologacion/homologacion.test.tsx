@@ -69,7 +69,7 @@ const DETALLE = {
       antes: { estadoHomologacion: 'ELABORADO' },
       despues: { estadoHomologacion: 'PENDIENTE_HOMOLOGACION' },
       fecha: '2026-03-02T09:00:00.000Z',
-      usuario: { id: 2, nombre: 'Sofía SOMA' },
+      usuario: { id: 2, nombre: 'Sofía SOMA', rol: 'SOMA' },
     },
   ],
 };
@@ -216,16 +216,15 @@ describe('Módulo de Homologación (REQ-056)', () => {
     expect(within(filas[1]!).getByText('Pendiente de homologación')).toBeInTheDocument();
     // Lo concluido solo lo reabren Gerencia y Coordinación: el SOMA no ve esa opción.
     expect(
-      screen.queryByRole('button', { name: 'Acciones del requisito SCTR vigente' }),
-    ).toBeInTheDocument();
-    await usuario.click(
-      screen.getByRole('button', { name: 'Acciones del requisito SCTR vigente' }),
-    );
-    expect(screen.queryByRole('menuitem', { name: 'Reabrir requisito' })).not.toBeInTheDocument();
-    await usuario.keyboard('{Escape}');
+      screen.queryByRole('button', { name: 'Cambiar estado del requisito SCTR vigente' }),
+    ).not.toBeInTheDocument();
+    // REQ-079: el selector muestra el estado actual del requisito.
+    expect(
+      screen.getByRole('button', { name: 'Cambiar estado del requisito Charla de inducción' }),
+    ).toHaveTextContent('Estado:Pendiente de homologación');
 
     await usuario.click(
-      screen.getByRole('button', { name: 'Acciones del requisito Charla de inducción' }),
+      screen.getByRole('button', { name: 'Cambiar estado del requisito Charla de inducción' }),
     );
     await usuario.click(await screen.findByRole('menuitem', { name: 'Marcar observado' }));
     let dialogo = within(await screen.findByRole('dialog', { name: 'Marcar observado' }));
@@ -235,7 +234,7 @@ describe('Módulo de Homologación (REQ-056)', () => {
     await usuario.keyboard('{Escape}');
 
     await usuario.click(
-      screen.getByRole('button', { name: 'Acciones del requisito Charla de inducción' }),
+      screen.getByRole('button', { name: 'Cambiar estado del requisito Charla de inducción' }),
     );
     await usuario.click(await screen.findByRole('menuitem', { name: 'Marcar concluido' }));
     dialogo = within(await screen.findByRole('dialog', { name: 'Marcar concluido' }));
@@ -262,7 +261,7 @@ describe('Módulo de Homologación (REQ-056)', () => {
     await screen.findByRole('heading', { name: 'Homologación · Acta ACTA-HOM-0001' });
 
     await usuario.click(
-      screen.getByRole('button', { name: 'Acciones del requisito SCTR vigente' }),
+      screen.getByRole('button', { name: 'Cambiar estado del requisito SCTR vigente' }),
     );
     await usuario.click(await screen.findByRole('menuitem', { name: 'Reabrir requisito' }));
     const dialogo = within(await screen.findByRole('dialog', { name: 'Reabrir requisito' }));
@@ -277,5 +276,36 @@ describe('Módulo de Homologación (REQ-056)', () => {
     });
     // También se puede reabrir la homologación completa.
     expect(screen.getByRole('button', { name: 'Reabrir homologación' })).toBeEnabled();
+  });
+
+  it('REQ-079: el historial se lee como una conversación, con autor, rol y acción', async () => {
+    abrir({ ...SOMA, id: 2 }, '/homologacion/20', {
+      'GET /homologacion/20': {
+        status: 200,
+        cuerpo: {
+          ...DETALLE,
+          historial: [
+            {
+              id: 10,
+              comentario: 'Falta el SCTR del ayudante',
+              antes: null,
+              despues: null,
+              fecha: '2026-03-02T10:00:00.000Z',
+              usuario: { id: 7, nombre: 'Carla Coordina', rol: 'COORDINACION' },
+            },
+            ...DETALLE.historial,
+          ],
+        },
+      },
+    });
+    const historial = within(
+      await screen.findByRole('list', { name: 'Historial de la homologación' }),
+    );
+    const mensajes = historial.getAllByRole('listitem');
+    // Lo más antiguo arriba; lo propio se firma como «Tú».
+    expect(mensajes[0]).toHaveTextContent('Tú · SOMA');
+    expect(mensajes[0]).toHaveTextContent('Homologación: Elaborado → Pendiente de homologación');
+    expect(mensajes[1]).toHaveTextContent('Carla Coordina · Coordinación');
+    expect(mensajes[1]).toHaveTextContent('Falta el SCTR del ayudante');
   });
 });

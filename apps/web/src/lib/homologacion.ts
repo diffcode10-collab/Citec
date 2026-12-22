@@ -69,7 +69,7 @@ export interface EntradaHomologacion {
   antes: unknown;
   despues: unknown;
   fecha: string;
-  usuario: { id: number; nombre: string } | null;
+  usuario: { id: number; nombre: string; rol?: string } | null;
 }
 
 /** `GET /homologacion/:servicioId`: requisitos (también anulados) e historial de la homologación. */
