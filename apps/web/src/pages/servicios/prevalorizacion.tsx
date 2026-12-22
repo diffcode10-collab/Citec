@@ -137,6 +137,15 @@ interface RecomendacionesTanque {
   materialIds: number[];
 }
 
+/** `GET /servicios/:id/historial-otros` (REQ-077). */
+interface AdicionalHistorial {
+  descripcion: string;
+  unidad: string | null;
+  veces: number;
+  ultimoCosto: string;
+  moneda: Moneda;
+}
+
 interface MaterialOpcion {
   id: number;
   codigo: string;
@@ -310,6 +319,13 @@ function DialogoLinea({
   const editando = linea !== null;
   /** Texto del buscador con el que se abre «Nuevo material» o «Nuevo perfil»; `null` = cerrado. */
   const [nuevoItem, setNuevoItem] = useState<string | null>(null);
+  // REQ-077: adicionales que llevaron otros servicios de la misma actividad.
+  const historialOtros = useQuery({
+    queryKey: ['servicio', servicioId, 'historial-otros'],
+    queryFn: () => api.get<AdicionalHistorial[]>(`/servicios/${servicioId}/historial-otros`),
+    enabled: seccion === 'OTRO' && !editando,
+    staleTime: 60_000,
+  });
   const resolver = useMemo(() => zodResolver(validarLinea(seccion, editando)), [seccion, editando]);
 
   const form = useForm<ValoresLinea>({
@@ -633,6 +649,47 @@ function DialogoLinea({
                   </FormItem>
                 )}
               />
+            ) : null}
+
+            {seccion === 'OTRO' && !editando && (historialOtros.data?.length ?? 0) > 0 ? (
+              <section aria-labelledby="otros-historial" className="flex flex-col gap-2">
+                <h3 id="otros-historial" className="text-sm font-medium">
+                  Usados en servicios de esta actividad
+                </h3>
+                <ul className="max-h-44 overflow-y-auto rounded-md border bg-background">
+                  {historialOtros.data?.map((adicional) => (
+                    <li key={adicional.descripcion} className="border-b last:border-b-0">
+                      <button
+                        type="button"
+                        disabled={enviando}
+                        onClick={() => {
+                          form.setValue('descripcion', adicional.descripcion, {
+                            shouldValidate: form.formState.isSubmitted,
+                          });
+                          form.setValue('unidad', adicional.unidad ?? '');
+                        }}
+                        className="flex w-full items-start gap-2.5 px-3 py-2 text-left text-sm hover:bg-primary-50 focus-visible:bg-primary-50 focus-visible:outline-none"
+                      >
+                        <span className="min-w-0 flex-1 break-words">
+                          {adicional.descripcion}
+                          {adicional.unidad ? (
+                            <span className="text-muted-foreground"> · {adicional.unidad}</span>
+                          ) : null}
+                        </span>
+                        <span className="cifras shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground">
+                          {adicional.veces === 1 ? '1 vez' : `${adicional.veces} veces`}
+                          <br />
+                          Último: {formatearDinero(adicional.ultimoCosto, adicional.moneda)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  Elegir uno llena la descripción y la unidad. El costo es solo referencia:
+                  regístralo de nuevo.
+                </p>
+              </section>
             ) : null}
 
             {varias ? null : (

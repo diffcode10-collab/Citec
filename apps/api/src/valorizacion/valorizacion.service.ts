@@ -1279,6 +1279,82 @@ export class ValorizacionService {
   }
 
   /**
+   * REQ-077: adicionales de «B.5 Otros» que llevaron otros servicios de la misma actividad, como
+   * referencia al prevalorizar. No hay lista aparte: sale de las líneas de la última versión de
+   * cada servicio no anulado. Agrupa por descripción (sin distinguir mayúsculas ni tildes), con
+   * las veces que se usó (una por servicio) y el último costo registrado, que es solo referencia.
+   */
+  async historialOtros(servicioId: number, usuario: UsuarioSesion) {
+    await this.servicioConPermiso(this.prisma, servicioId, usuario);
+    const { actividadId } = await this.prisma.servicio.findUniqueOrThrow({
+      where: { id: servicioId },
+      select: { actividadId: true },
+    });
+    const lineas = await this.prisma.lineaValorizacion.findMany({
+      where: {
+        seccion: SeccionLinea.OTRO,
+        // `realizada` es nulo en la prevalorización: solo se descarta lo marcado «no realizada».
+        OR: [{ realizada: null }, { realizada: true }],
+        version: { servicio: { actividadId, anuladoEn: null, id: { not: servicioId } } },
+      },
+      select: {
+        descripcion: true,
+        unidad: true,
+        moneda: true,
+        costoUnitario: true,
+        version: { select: { servicioId: true, numero: true, creadoEn: true } },
+      },
+      orderBy: [{ version: { creadoEn: 'desc' } }, { id: 'asc' }],
+      take: 5000,
+    });
+    // Cada versión nueva copia las líneas de la anterior: cuenta solo la última de cada servicio.
+    const ultima = new Map<number, number>();
+    for (const l of lineas) {
+      const previa = ultima.get(l.version.servicioId) ?? 0;
+      if (l.version.numero > previa) ultima.set(l.version.servicioId, l.version.numero);
+    }
+    const grupos = new Map<
+      string,
+      {
+        descripcion: string;
+        unidad: string | null;
+        servicios: Set<number>;
+        ultimoCosto: string;
+        moneda: string;
+      }
+    >();
+    for (const l of lineas) {
+      if (ultima.get(l.version.servicioId) !== l.version.numero) continue;
+      // Los adicionales del registro diario entran como «Adicional #4: Andamio».
+      const descripcion = l.descripcion.replace(/^Adicional #\d+:\s*/i, '').trim();
+      if (descripcion === '') continue;
+      const clave = descripcion
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+      const grupo = grupos.get(clave);
+      if (grupo) {
+        grupo.servicios.add(l.version.servicioId);
+        grupo.unidad ??= l.unidad;
+      } else {
+        // Las líneas llegan de la más reciente a la más antigua: la primera fija texto y costo.
+        grupos.set(clave, {
+          descripcion,
+          unidad: l.unidad,
+          servicios: new Set([l.version.servicioId]),
+          ultimoCosto: D(l.costoUnitario).toString(),
+          moneda: l.moneda,
+        });
+      }
+    }
+    return [...grupos.values()]
+      .map(({ servicios, ...resto }) => ({ ...resto, veces: servicios.size }))
+      .sort((a, b) => b.veces - a.veces || a.descripcion.localeCompare(b.descripcion, 'es'))
+      .slice(0, 20);
+  }
+
+  /**
    * Genera y registra la sugerencia de partidas de la versión con `proponerPartidas` (tanque del
    * servicio o, si no lo indica, los de la instalación). Se omiten las partidas que ya están como
    * línea de la versión. Si la versión ya tiene sugerencias sin resolver, las devuelve sin

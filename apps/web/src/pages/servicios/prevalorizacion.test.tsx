@@ -640,6 +640,65 @@ describe('Ficha de prevalorización', () => {
     expect(linea.getByLabelText('Unidad')).toHaveValue('UND');
   });
 
+  it('REQ-077: B.5 muestra los adicionales usados en la actividad y elegir uno llena descripción y unidad', async () => {
+    let cuerpo: Record<string, unknown> | undefined;
+    abrir({
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+      'GET /servicios/10/historial-otros': {
+        status: 200,
+        cuerpo: [
+          {
+            descripcion: 'Andamio ficticio',
+            unidad: 'DIA',
+            veces: 3,
+            ultimoCosto: '120',
+            moneda: 'PEN',
+          },
+          {
+            descripcion: 'Obra civil ficticia',
+            unidad: null,
+            veces: 1,
+            ultimoCosto: '80',
+            moneda: 'USD',
+          },
+        ],
+      },
+      'POST /valorizaciones/50/lineas': ({ cuerpo: recibido }) => {
+        cuerpo = recibido as Record<string, unknown>;
+        return { status: 201, cuerpo: versionBase('BORRADOR', null) };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const seccion = (await screen.findByRole('heading', { name: 'B.5 Otros adicionales' })).closest(
+      'section',
+    )!;
+    await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
+    const dialogo = within(await screen.findByRole('dialog'));
+
+    expect(
+      await dialogo.findByRole('heading', { name: 'Usados en servicios de esta actividad' }),
+    ).toBeInTheDocument();
+    expect(dialogo.getByRole('button', { name: /Obra civil ficticia.*1 vez/ })).toBeInTheDocument();
+    await usuario.click(dialogo.getByRole('button', { name: /Andamio ficticio.*3 veces/ }));
+
+    expect(dialogo.getByLabelText('Descripción')).toHaveValue('Andamio ficticio');
+    expect(dialogo.getByLabelText('Unidad')).toHaveValue('DIA');
+    // El costo no se copia: se registra de nuevo.
+    const costo = dialogo.getByLabelText('Costo unitario');
+    expect(costo).toHaveValue('');
+    await usuario.type(costo, '150');
+    await usuario.click(dialogo.getByRole('button', { name: 'Agregar línea' }));
+
+    expect(await screen.findByText('Línea agregada')).toBeInTheDocument();
+    expect(cuerpo).toMatchObject({
+      seccion: 'OTRO',
+      descripcion: 'Andamio ficticio',
+      unidad: 'DIA',
+      costoUnitario: '150',
+    });
+  });
+
   it('descarga el PDF de la versión con el token en Authorization', async () => {
     let autorizacion: string | null = null;
     abrir({
