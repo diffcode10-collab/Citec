@@ -13,6 +13,7 @@ import type {
   ResumenHoras,
   SituacionPlan,
   TotalesPlanAccion,
+  TramoSeguimiento,
   UmbralesEscalamiento,
 } from '@citec/shared';
 import { api } from './api';
@@ -181,6 +182,7 @@ export interface DiaAgenda {
 export interface ServicioAgenda {
   /** Id del servicio (varios elementos pueden ser del mismo servicio, uno por día). */
   id: number;
+  baseId?: number;
   codigoActa: string;
   estado: EstadoServicio;
   /** ISO (Date serializado) o null si aún no tiene fecha límite (REQ-054). */
@@ -226,6 +228,8 @@ export interface FiltroAgenda {
   hasta: string;
   baseId: number | null;
   cuadrillaId?: number | null;
+  /** REQ-089: con `baseId = null`, consulta todas las bases del usuario. */
+  todasLasBases?: boolean;
 }
 
 /**
@@ -268,7 +272,13 @@ export function normalizarAgenda(filas: readonly ServicioAgendaApi[]): ServicioA
   });
 }
 
-export function useAgenda({ desde, hasta, baseId, cuadrillaId = null }: FiltroAgenda) {
+export function useAgenda({
+  desde,
+  hasta,
+  baseId,
+  cuadrillaId = null,
+  todasLasBases = false,
+}: FiltroAgenda) {
   return useQuery({
     queryKey: ['programacion', { desde, hasta, baseId, cuadrillaId }],
     queryFn: async () =>
@@ -282,7 +292,57 @@ export function useAgenda({ desde, hasta, baseId, cuadrillaId = null }: FiltroAg
           },
         }),
       ),
-    enabled: baseId !== null && desde !== '' && hasta !== '',
+    enabled: (baseId !== null || todasLasBases) && desde !== '' && hasta !== '',
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Servicio del Gantt de seguimiento (REQ-089), de cualquier estado, con su tramo: el rango
+ * completo (no solo los días de trabajo) y, si está vencido, desde cuándo se arrastra.
+ */
+export interface ServicioSeguimiento {
+  id: number;
+  baseId: number;
+  codigoActa: string;
+  estado: EstadoServicio;
+  fechaLimite: string | null;
+  reprogramaciones: number;
+  prioridad: Prioridad | null;
+  coordinadoConCliente: boolean;
+  requiereHomologacion: boolean;
+  estadoHomologacion: EstadoHomologacion | null;
+  /** Cuadrilla del maestro; `null` si es armada o si no tiene. */
+  cuadrillaId: number | null;
+  cuadrilla: { id: number; codigo: string; nombre: string | null } | null;
+  armada: boolean;
+  /** Solo de una cuadrilla armada: su personal, para ubicar su fila. */
+  personal: PersonalDia[];
+  vehiculo: { id: number; placa: string; marca: string; modelo: string } | null;
+  /** Días de trabajo del plan vigente, `AAAA-MM-DD`. */
+  diasProgramados: string[];
+  inicioReal: string | null;
+  culminadoEn: string | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  base: { id: number; codigo: string; nombre: string };
+  actividad: { codigo: string; nombre: string };
+  tramo: TramoSeguimiento;
+}
+
+/** Servicios de cualquier estado en el rango, para el Gantt de seguimiento (REQ-089). */
+export function useSeguimiento({
+  desde,
+  hasta,
+  baseId,
+  todasLasBases = false,
+}: Omit<FiltroAgenda, 'cuadrillaId'>) {
+  return useQuery({
+    queryKey: ['programacion', 'seguimiento', { desde, hasta, baseId }],
+    queryFn: () =>
+      api.get<ServicioSeguimiento[]>('/programacion/seguimiento', {
+        query: { desde, hasta, baseId: baseId ?? undefined },
+      }),
+    enabled: (baseId !== null || todasLasBases) && desde !== '' && hasta !== '',
     placeholderData: keepPreviousData,
   });
 }
@@ -314,16 +374,20 @@ export interface CuadrillaDetalle {
 /**
  * Cuadrillas de una base con su líder e integrantes (el mismo endpoint del maestro de
  * personal). Se usa para dibujar las filas del Gantt y mostrar el personal al pulsarlas.
- * Pasa `baseId = null` para no consultar.
+ * Pasa `baseId = null` para no consultar, salvo con `todasLasBases` (REQ-089).
  */
-export function useCuadrillasDetalle(baseId: number | null, soloActivas = true) {
+export function useCuadrillasDetalle(
+  baseId: number | null,
+  soloActivas = true,
+  todasLasBases = false,
+) {
   return useQuery({
     queryKey: ['cuadrillas', 'detalle', { baseId, activo: soloActivas }],
     queryFn: () =>
       api.get<CuadrillaDetalle[]>('/cuadrillas', {
         query: { baseId: baseId ?? undefined, activo: soloActivas ? true : undefined },
       }),
-    enabled: baseId !== null,
+    enabled: baseId !== null || todasLasBases,
     staleTime: 60_000,
   });
 }

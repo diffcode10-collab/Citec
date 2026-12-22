@@ -247,3 +247,11 @@ export const filtroAgenda = z.object({
   hasta: fecha,
 });
 export type FiltroAgenda = z.infer<typeof filtroAgenda>;
+
+/** Gantt de seguimiento (REQ-089): servicios de cualquier estado en el rango. */
+export const filtroSeguimiento = z.object({
+  baseId: idConsulta,
+  desde: fecha,
+  hasta: fecha,
+});
+export type FiltroSeguimiento = z.infer<typeof filtroSeguimiento>;

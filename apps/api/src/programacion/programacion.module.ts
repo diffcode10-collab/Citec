@@ -23,6 +23,8 @@ import {
   EditarPersonalDia,
   editarPersonalDia,
   FiltroAgenda,
+  filtroSeguimiento,
+  FiltroSeguimiento,
   filtroAgenda,
   FiltroCapacidad,
   filtroCapacidad,
@@ -36,6 +38,7 @@ import {
   reprogramarDia,
 } from './esquemas.js';
 import { CapacidadService } from './capacidad.service.js';
+import { SeguimientoService } from './seguimiento.service.js';
 import { PlanAccionService } from './plan-accion.service.js';
 import { ProgramacionService } from './programacion.service.js';
 
@@ -45,6 +48,7 @@ export class ProgramacionController {
     private readonly programacion: ProgramacionService,
     private readonly planAccion: PlanAccionService,
     private readonly capacidad: CapacidadService,
+    private readonly seguimiento: SeguimientoService,
   ) {}
 
   /**
@@ -69,6 +73,18 @@ export class ProgramacionController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     return this.planAccion.listar(filtro, usuario);
+  }
+
+  /**
+   * Servicios de cualquier estado para el Gantt de seguimiento (REQ-089): su rango y, si están
+   * vencidos, desde cuándo. Sin montos: lo ven todos los roles, en sus bases.
+   */
+  @Get('programacion/seguimiento')
+  seguimientoGantt(
+    @Query(new ZodPipe(filtroSeguimiento)) filtro: FiltroSeguimiento,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.seguimiento.listar(filtro, usuario);
   }
 
   /** Un elemento por día programado en el rango (REQ-057). */
@@ -165,7 +181,7 @@ export class ProgramacionController {
 @Module({
   imports: [ParametrosModule, NotificacionesModule],
   controllers: [ProgramacionController],
-  providers: [ProgramacionService, PlanAccionService, CapacidadService],
+  providers: [ProgramacionService, PlanAccionService, CapacidadService, SeguimientoService],
   exports: [ProgramacionService],
 })
 export class ProgramacionModule {}
