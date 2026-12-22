@@ -12,6 +12,7 @@ export * from './kit-materiales';
 export * from './personal-dias';
 export * from './nota-diaria';
 export * from './persona';
+export * from './vehiculos';
 export * from './plan-accion';
 export * from './prioridad';
 export * from './programacion-dias';

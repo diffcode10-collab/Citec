@@ -31,6 +31,7 @@ import { TarifarioModule } from './tarifario/tarifario.module.js';
 import { ValorizacionModule } from './valorizacion/valorizacion.module.js';
 import { TipoCambioModule } from './tipo-cambio/tipo-cambio.module.js';
 import { UsuariosModule } from './usuarios/usuarios.module.js';
+import { VehiculosModule } from './vehiculos/vehiculos.module.js';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { UsuariosModule } from './usuarios/usuarios.module.js';
     CatalogosModule,
     ParametrosModule,
     PersonalModule,
+    VehiculosModule,
     InstalacionesModule,
     TarifarioModule,
     ActividadesModule,

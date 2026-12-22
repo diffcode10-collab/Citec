@@ -20,10 +20,15 @@ const seleccionCuadrilla = {
   liderId: true,
   placaUnidad: true,
   capacidadDia: true,
+  vehiculoId: true,
   activo: true,
   creadoEn: true,
   actualizadoEn: true,
   base: { select: { id: true, codigo: true, nombre: true } },
+  // REQ-083: vehículo en que se traslada, con su odómetro (para registrarlo al culminar).
+  vehiculo: {
+    select: { id: true, placa: true, marca: true, modelo: true, odometroKm: true, activo: true },
+  },
   lider: { select: seleccionPersona },
   integrantes: {
     select: { persona: { select: seleccionPersona } },
@@ -44,7 +49,13 @@ function presentar({ lider, integrantes, ...resto }: CuadrillaFila) {
 }
 
 /** Versión compacta para la bitácora: ids en lugar de las personas completas. */
-function paraBitacora({ lider: _lider, integrantes, base: _base, ...resto }: CuadrillaFila) {
+function paraBitacora({
+  lider: _lider,
+  integrantes,
+  base: _base,
+  vehiculo: _vehiculo,
+  ...resto
+}: CuadrillaFila) {
   return { ...resto, personaIds: integrantes.map((i) => i.persona.id) };
 }
 
@@ -81,9 +92,11 @@ export class CuadrillasService {
       if (!base) throw new BadRequestException('La base indicada no existe o está inactiva');
       await this.validarCodigo(tx, datos.baseId, datos.codigo);
       await this.validarPersonas(tx, datos.baseId, datos.liderId ?? null, personaIds);
+      await this.validarVehiculo(tx, datos.baseId, datos.vehiculoId ?? null);
 
       const creada = await tx.cuadrilla.create({
         data: {
+          vehiculoId: datos.vehiculoId ?? null,
           codigo: datos.codigo,
           nombre: datos.nombre ?? null,
           baseId: datos.baseId,
@@ -126,6 +139,9 @@ export class CuadrillasService {
         campos.liderId != null && campos.liderId !== antes.liderId ? campos.liderId : null,
         personaIds ?? [],
       );
+      if (campos.vehiculoId != null && campos.vehiculoId !== antes.vehiculoId) {
+        await this.validarVehiculo(tx, antes.baseId, campos.vehiculoId);
+      }
 
       const despues = await tx.cuadrilla.update({
         where: { id },
@@ -187,6 +203,21 @@ export class CuadrillasService {
     if (repetida) {
       throw new ConflictException(`Ya existe una cuadrilla con el código ${codigo} en esta base`);
     }
+  }
+
+  /** REQ-083: el vehículo existe, está activo y es de la base de la cuadrilla. */
+  private async validarVehiculo(tx: Tx, baseId: number, vehiculoId: number | null) {
+    if (vehiculoId === null) return;
+    const vehiculo = await tx.vehiculo.findUnique({
+      where: { id: vehiculoId },
+      select: { placa: true, baseId: true, activo: true },
+    });
+    if (!vehiculo) throw new ConflictException('El vehículo indicado no existe');
+    if (vehiculo.baseId !== baseId) {
+      throw new ConflictException(`El vehículo ${vehiculo.placa} pertenece a otra base`);
+    }
+    if (!vehiculo.activo)
+      throw new ConflictException(`El vehículo ${vehiculo.placa} está inactivo`);
   }
 
   /** El líder y los integrantes deben ser personas activas de la base de la cuadrilla. */

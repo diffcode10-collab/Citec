@@ -22,6 +22,7 @@ import {
   SettingsIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
+  TruckIcon,
   UserCogIcon,
   UsersIcon,
   WarehouseIcon,
@@ -150,6 +151,7 @@ export const MENU: GrupoMenu[] = [
     entradas: [
       { titulo: 'Instalaciones', ruta: '/maestros/instalaciones', icono: Building2Icon },
       { titulo: 'Cuadrillas y personal', ruta: '/maestros/cuadrillas', icono: UsersIcon },
+      { titulo: 'Vehículos', ruta: '/maestros/vehiculos', icono: TruckIcon },
       {
         titulo: 'Actividades y partidas',
         ruta: '/maestros/actividades',

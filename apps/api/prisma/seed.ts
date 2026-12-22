@@ -213,6 +213,24 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     '6',
     'Días de trabajo de la semana desde el lunes (6 = lunes a sábado). Con ellos se calcula la capacidad semanal de cada cuadrilla',
   ],
+  // REQ-083: alertas de los vehículos. La migración 20261222140000_vehiculos los crea en las bases
+  // ya desplegadas.
+  [
+    'VEHICULO_AVISO_KM_MANTENIMIENTO',
+    'vehiculos',
+    'Aviso de mantenimiento (km)',
+    'NUMERO',
+    '500',
+    'Kilómetros antes del mantenimiento en que el vehículo empieza a avisar',
+  ],
+  [
+    'VEHICULO_AVISO_DIAS_VENCIMIENTO',
+    'vehiculos',
+    'Aviso de vencimiento de documentos (días)',
+    'NUMERO',
+    '30',
+    'Días antes del vencimiento del SOAT o de la revisión técnica en que el vehículo empieza a avisar',
+  ],
   // REQ-064: escalamiento de las reprogramaciones. La migración 20261217110000_plan_de_accion
   // los crea en las bases ya desplegadas.
   [

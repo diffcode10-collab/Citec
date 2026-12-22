@@ -17,6 +17,8 @@ const CUADRILLA = {
   liderId: null,
   placaUnidad: null,
   capacidadDia: 3,
+  vehiculoId: null,
+  vehiculo: null,
   activo: true,
   base: { id: 2, codigo: 'CTL', nombre: 'Lima' },
   lider: null,
@@ -41,6 +43,10 @@ function abrir() {
     'GET /catalogos/CARGO': { status: 200, cuerpo: [] },
     'GET /perfiles-mano-obra': { status: 200, cuerpo: [] },
     'GET /cuadrillas': { status: 200, cuerpo: CUADRILLAS },
+    'GET /vehiculos': {
+      status: 200,
+      cuerpo: [{ id: 5, placa: 'ABC-123', marca: 'Marca ficticia', modelo: 'Modelo Uno' }],
+    },
     'GET /parametros': {
       status: 200,
       cuerpo: [
@@ -120,8 +126,10 @@ describe('Maestro de cuadrillas: capacidad (REQ-065)', () => {
     const campo = within(dialogo).getByLabelText('Capacidad (servicios por día)');
     await usuario.clear(campo);
     await usuario.type(campo, '4');
+    // REQ-083: la cuadrilla puede llevar un vehículo; sin elegirlo, se guarda sin vehículo.
+    expect(within(dialogo).getByRole('combobox', { name: 'Vehículo' })).toBeInTheDocument();
     await usuario.click(within(dialogo).getByRole('button', { name: 'Guardar cambios' }));
     await vi.waitFor(() => expect(enviados).toHaveLength(1));
-    expect(enviados[0]!.cuerpo).toMatchObject({ capacidadDia: 4 });
+    expect(enviados[0]!.cuerpo).toMatchObject({ capacidadDia: 4, vehiculoId: null });
   });
 });
