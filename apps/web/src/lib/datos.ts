@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
   CategoriaMotivo,
   CausaReprogramacion,
+  DatosNotaServicio,
   EstadoDia,
   EstadoHomologacion,
   EstadoServicio,
@@ -205,6 +206,8 @@ export interface ServicioAgenda {
   cuadrilla: { id: number; codigo: string; nombre: string | null };
   /** REQ-059: personal asignado ese día (la cuadrilla real del día), con el líder primero. */
   personal?: PersonalDia[];
+  /** REQ-086: datos de la instalación y del servicio para la nota diaria. */
+  nota?: DatosNotaServicio;
 }
 
 /** Filtro del Gantt de programación. `baseId = null` deja la consulta en pausa. */

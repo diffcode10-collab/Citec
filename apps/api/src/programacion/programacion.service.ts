@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  armarDatosNota,
   choquesDeHorario,
   diaCorto as diaCortoTexto,
   erroresDelDia,
@@ -1082,6 +1083,26 @@ export class ProgramacionService {
         servicio: {
           select: {
             ...seleccionServicio,
+            // REQ-086: lo que la nota diaria dice de la instalación, el tanque y el servicio.
+            indicaciones: true,
+            tanque: { select: { serie: true, capacidadGal: true } },
+            instalacion: {
+              select: {
+                id: true,
+                numero: true,
+                razonSocial: true,
+                direccion: true,
+                distrito: true,
+                provincia: true,
+                departamento: true,
+                latitud: true,
+                longitud: true,
+                enlaceMapa: true,
+                contactoNombre: true,
+                contactoTelefono: true,
+                contactoCorreo: true,
+              },
+            },
             _count: { select: { dias: { where: { estado: { in: DIAS_VIGENTES } } } } },
           },
         },
@@ -1095,10 +1116,41 @@ export class ProgramacionService {
         { servicioId: 'asc' },
       ],
     });
+    // Datos de Solgas de las instalaciones del rango, para completar lo que falte en el maestro.
+    const numeros = [...new Set(dias.map((d) => d.servicio.instalacion.numero))];
+    const solgas = new Map(
+      (
+        await this.prisma.instalacionSolgas.findMany({
+          where: { numero: { in: numeros } },
+          select: {
+            numero: true,
+            nombreInstalacion: true,
+            direccionOsinergmin: true,
+            distritoOsinergmin: true,
+            provinciaOsinergmin: true,
+            departamentoOsinergmin: true,
+            latitud: true,
+            longitud: true,
+          },
+        })
+      ).map((s) => [s.numero, s]),
+    );
     return dias.map(({ servicio, ...dia }) => {
-      const { _count, ...resumen } = servicio;
+      const { _count, indicaciones, tanque, instalacion, ...resumen } = servicio;
       return {
         ...resumen,
+        instalacion: {
+          id: instalacion.id,
+          numero: instalacion.numero,
+          razonSocial: instalacion.razonSocial,
+        },
+        nota: armarDatosNota({
+          instalacion,
+          solgas: solgas.get(instalacion.numero) ?? null,
+          tanque,
+          actividad: resumen.actividad.nombre,
+          indicaciones,
+        }),
         // Del día: fecha, horario y ejecución real (el Gantt dibuja una barra por día).
         fechaProgramada: dia.fecha,
         horaProgramada: dia.horaInicio,
