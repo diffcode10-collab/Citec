@@ -644,11 +644,19 @@ export function descargarArchivoServicio(archivo: { id: number; nombreOriginal: 
   return descargar(`/archivos/${archivo.id}/descargar`, archivo.nombreOriginal);
 }
 
-export function descargarExcelRequerimiento({ baseId, desde, hasta }: FiltroRequerimiento) {
+export function descargarExcelRequerimiento(filtro: FiltroRequerimiento) {
+  return descargarRequerimiento(filtro, 'excel');
+}
+
+/** REQ-084: el requerimiento en Excel o en PDF, con los filtros de la pantalla. */
+export function descargarRequerimiento(
+  { baseId, desde, hasta }: FiltroRequerimiento,
+  formato: 'excel' | 'pdf',
+) {
   const consulta = new URLSearchParams({ desde, hasta });
   if (baseId !== null) consulta.set('baseId', String(baseId));
   return descargar(
-    `/requerimiento-materiales/excel?${consulta.toString()}`,
-    `requerimiento-materiales-${desde}-a-${hasta}.xlsx`,
+    `/requerimiento-materiales/${formato}?${consulta.toString()}`,
+    `requerimiento-materiales-${desde}-a-${hasta}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`,
   );
 }
