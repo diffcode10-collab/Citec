@@ -1321,6 +1321,23 @@
         "Al programar se elige el vehículo de la cuadrilla; el odómetro se pide recién al culminar",
         "El Gantt muestra la cuadrilla armada en la columna Cuadrilla, con sus integrantes y su capacidad, que es la cantidad de personas asignadas"
       ]
+    },
+    {
+      "codigo": "REQ-088",
+      "nombre": "Curva S del avance en el panel de inicio",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. La gráfica de avance semanal del panel de inicio pasa a ser una curva S: programado acumulado frente a ejecutado acumulado, por día del mes y por mes del año.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Panel de inicio",
+      "criterios_aceptacion": [
+        "La gráfica muestra dos curvas acumuladas, programado y ejecutado, en cantidad de servicios",
+        "«Por día» acumula por cada día del mes elegido en el panel y cierra en los totales del mes",
+        "«Por mes» acumula de enero a diciembre del año del mes elegido",
+        "Los días y meses que aún no llegan no tienen ejecutado",
+        "Al pasar por la gráfica se ve el programado, el ejecutado y lo que falta por ejecutar de ese día o mes",
+        "Los mismos datos están en una tabla para el lector de pantalla",
+        "Respeta los filtros del panel (base y lote) y las bases del usuario"
+      ]
     }
   ]
 }

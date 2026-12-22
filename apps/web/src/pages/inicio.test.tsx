@@ -192,43 +192,18 @@ const CUMPLIMIENTO = {
     { base: LIMA, ...resumenCumplimiento({ programados: 13, ejecutados: 9, cumplimiento: 69.2 }) },
     { base: SUR, ...resumenCumplimiento({ programados: 12, ejecutados: 9, cumplimiento: 75 }) },
   ],
-  semanas: [
-    {
-      numero: 1,
-      desde: '2026-12-01',
-      hasta: '2026-12-06',
-      programadoAcumulado: 10,
-      ejecutadoAcumulado: 9,
-    },
-    {
-      numero: 2,
-      desde: '2026-12-07',
-      hasta: '2026-12-13',
-      programadoAcumulado: 22,
-      ejecutadoAcumulado: 20,
-    },
-    {
-      numero: 3,
-      desde: '2026-12-14',
-      hasta: '2026-12-20',
-      programadoAcumulado: 31,
-      ejecutadoAcumulado: 30,
-    },
-    {
-      numero: 4,
-      desde: '2026-12-21',
-      hasta: '2026-12-27',
-      programadoAcumulado: 37,
-      ejecutadoAcumulado: null,
-    },
-    {
-      numero: 5,
-      desde: '2026-12-28',
-      hasta: '2026-12-31',
-      programadoAcumulado: 40,
-      ejecutadoAcumulado: null,
-    },
-  ],
+  curva: {
+    dias: Array.from({ length: 31 }, (_, i) => ({
+      periodo: `2026-12-${String(i + 1).padStart(2, '0')}`,
+      programadoAcumulado: Math.min(40, (i + 1) * 2),
+      ejecutadoAcumulado: i < 17 ? i + 1 : null,
+    })),
+    meses: Array.from({ length: 12 }, (_, i) => ({
+      periodo: `2026-${String(i + 1).padStart(2, '0')}`,
+      programadoAcumulado: (i + 1) * 30,
+      ejecutadoAcumulado: (i + 1) * 25,
+    })),
+  },
   porCausa: [
     { motivoId: 3, nombre: 'Clima adverso', categoria: 'EXTERNO', cantidad: 4 },
     { motivoId: 1, nombre: 'Cliente no disponible', categoria: 'CLIENTE_FINAL', cantidad: 2 },
@@ -578,15 +553,25 @@ describe('Panel de inicio', () => {
     expect(boton(/^Pendientes/)).toHaveTextContent('10');
     expect(boton(/^Reprogramaciones/)).toHaveTextContent('6');
     expect(boton(/^Vencido acumulado/)).toHaveTextContent('7');
-    expect(seccion.getAllByRole('button')).toHaveLength(7);
+    // Siete indicadores y los dos botones del periodo de la curva S.
+    expect(seccion.getAllByRole('button')).toHaveLength(9);
     // Sin mes elegido, el actual.
     expect(seccion.getByText(/mes actual; elige otro arriba/)).toBeInTheDocument();
 
-    // Avance semanal: tabla accesible; las semanas que no empiezan no tienen ejecutado.
-    const avance = within(seccion.getByRole('figure', { name: /Avance semanal/ }));
-    const filas = avance.getAllByRole('row');
-    expect(filas[1]).toHaveTextContent('Semana 1, 01/12 al 06/12109');
-    expect(filas[4]).toHaveTextContent('Aún no empieza');
+    // Curva S (REQ-088): por día del mes; los días que no llegan no tienen ejecutado.
+    const curva = within(seccion.getByRole('figure', { name: /curva S/ }));
+    expect(curva.getByRole('button', { name: 'Por día' })).toHaveAttribute('aria-pressed', 'true');
+    let filas = curva.getAllByRole('row');
+    expect(filas).toHaveLength(32);
+    expect(filas[1]).toHaveTextContent('01/12/2026' + '2' + '1');
+    expect(filas[18]).toHaveTextContent('18/12/2026' + '36' + 'Aún no llega');
+    // Por mes: los doce meses del año, acumulados.
+    await userEvent.click(curva.getByRole('button', { name: 'Por mes' }));
+    filas = curva.getAllByRole('row');
+    expect(filas).toHaveLength(13);
+    expect(filas[1]).toHaveTextContent('Enero de 2026' + '30' + '25');
+    expect(filas[12]).toHaveTextContent('Diciembre de 2026' + '360' + '300');
+    expect(curva.getByText(/por mes de 2026/)).toBeInTheDocument();
 
     // Reprogramaciones por causa, de mayor a menor.
     const causas = within(seccion.getByRole('figure', { name: /Reprogramaciones por causa/ }));

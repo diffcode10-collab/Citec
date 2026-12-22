@@ -489,12 +489,12 @@ export interface ResumenCumplimiento {
   vencidos: number;
 }
 
-export interface SemanaAvance {
-  numero: number;
-  desde: string;
-  hasta: string;
+/** Un punto de la curva S (REQ-088): lo acumulado hasta ese día o hasta el fin de ese mes. */
+export interface PuntoCurva {
+  /** Día `AAAA-MM-DD` o mes `AAAA-MM`. */
+  periodo: string;
   programadoAcumulado: number;
-  /** `null` en las semanas que aún no empiezan. */
+  /** `null` en los periodos que aún no llegan. */
   ejecutadoAcumulado: number | null;
 }
 
@@ -507,7 +507,8 @@ export interface Cumplimiento {
   corte: string;
   total: ResumenCumplimiento;
   porBase: (ResumenCumplimiento & { base: { id: number; codigo: string; nombre: string } })[];
-  semanas: SemanaAvance[];
+  /** Curva S: por día del mes y por mes del año. */
+  curva: { dias: PuntoCurva[]; meses: PuntoCurva[] };
   porCausa: CausaReprogramacion[];
 }
 

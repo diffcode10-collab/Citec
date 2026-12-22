@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 22/12/2026. `test` tiene hasta REQ-086 (desplegado el 22/12/2026); `dev` lleva además REQ-087 (cuadrilla armada), pendiente de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 22/12/2026. `test` tiene hasta REQ-087 (desplegado el 22/12/2026); `dev` lleva además REQ-088 (curva S del panel), pendiente de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -13,14 +13,15 @@ Corte del 22/12/2026. `test` tiene hasta REQ-086 (desplegado el 22/12/2026); `de
 | Menú, rediseño visual, formularios y homologación por requisito | REQ-069 a 072 | 4 implementados |
 | Base B2B de Solgas (adenda) | REQ-073 | 1 implementado |
 | Pedido del 22/12/2026 (REQ-083 va a la adenda) | REQ-074 a 086 | 13 implementados |
-| Cuadrilla armada al programar (por clasificar) | REQ-087 | 1 implementado en `dev` |
-| **Total** | **87** | **86 implementados y 1 parcial** |
+| Cuadrilla armada al programar (por clasificar) | REQ-087 | 1 implementado |
+| Curva S del panel (por clasificar) | REQ-088 | 1 implementado en `dev` |
+| **Total** | **88** | **87 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Lleva REQ-087, que todavía no está en `test` |
+| Desarrollo | `dev` | Lleva REQ-088, que todavía no está en `test` |
 | Pruebas | `test` | Desplegado en el VPS el 17/12/2026 con REQ-001 a 068 y todas las migraciones (respaldo previo `2026-12-17_1101`). El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex; después del despliegue, el plan de acción de los 14 motivos de reprogramación (3 con una propuesta de DIFFCODE, porque no están en el planificador), 127 filas de kits y 361 conteos de stock de Lima y Sur (ver `docs/09`, P16) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
@@ -33,8 +34,8 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 
 | Comando | Resultado |
 |---|---|
-| `pnpm test` | **708 pruebas** · `@citec/api` 250 · `@citec/web` 251 · `@citec/shared` 207 |
-| `pnpm test` | **697 pruebas** · `@citec/api` 246 · `@citec/web` 246 · `@citec/shared` 205 |
+| `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
+| `pnpm test` | **710 pruebas** · `@citec/api` 250 · `@citec/web` 251 · `@citec/shared` 209 |
 
 > Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
 
@@ -169,9 +170,20 @@ Trece pedidos de Gerencia tras usar `test`. Todos están en `dev`; ninguno se re
 - **Alertas** en la pantalla de Vehículos: mantenimiento cercano o pasado, SOAT y revisión técnica por vencer o vencidos. Umbrales en Parámetros → Vehículos: 500 km y 30 días por defecto.
 - Límite: las alertas todavía no salen en Inicio ni por correo.
 
+## Curva S del panel de inicio (REQ-088)
+
+Pedido de Gerencia del 22/12/2026. Está en `dev`; no se revisó todavía con usuarios.
+
+- La gráfica «Avance semanal» del cumplimiento pasa a ser «Avance acumulado (curva S)»: dos curvas, programado acumulado y ejecutado acumulado, en cantidad de servicios.
+- **Por día**: cada día del mes elegido en el panel. Cierra en los programados y ejecutados del mes.
+- **Por mes**: de enero a diciembre del año del mes elegido; suma los programados y ejecutados de cada mes. Un servicio con días en dos meses cuenta en ambos, igual que en los indicadores.
+- Los días y meses que aún no llegan no tienen ejecutado. Una línea marca hoy (o el mes actual).
+- Al pasar por la gráfica se ve el programado, el ejecutado y lo que falta por ejecutar. La tabla oculta da los mismos datos al lector de pantalla.
+- Las fórmulas están en `packages/shared` (`curvaDelMes` y `curvaDelAnio`, en `cumplimiento.ts`). `GET /tablero/cumplimiento` devuelve `curva.dias` y `curva.meses`, y ya no devuelve `semanas`.
+
 ## Cuadrilla armada al programar (REQ-087)
 
-Pedido de Gerencia del 22/12/2026, después de usar «Programar servicio» en `test`. Está en `dev`; no se revisó todavía con usuarios.
+Pedido de Gerencia del 22/12/2026, después de usar «Programar servicio» en `test`. Desplegado en `test` el 22/12/2026; no se revisó todavía con usuarios.
 
 - **Formulario**: ya no se elige primero la cuadrilla. Orden: inicio y fin tentativos, cantidad de días, días a trabajar, personal y vehículo.
 - **Personal**: lista a todo el personal activo de todas las bases, con su cargo o perfil, su base y su cuadrilla del maestro. La base y la cuadrilla son referencia: se puede elegir a cualquiera. Lo elegido es la cuadrilla (armada) de ese servicio; las cuadrillas del maestro no cambian.

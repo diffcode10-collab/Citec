@@ -49,7 +49,7 @@ export interface ServicioCumplimiento {
   culminadoEn: Date | string | null;
   /**
    * Fechas de los días del plan que no se anularon (programados, en curso, ejecutados y
-   * reprogramados). Basta con las del mes. `null` si el servicio no tiene días (datos anteriores
+   * reprogramados). Bastan las del mes; la curva del año necesita las de todo el año. `null` si el servicio no tiene días (datos anteriores
    * a REQ-057): entonces se lee su fecha programada.
    */
   diasDelPlan: readonly (Date | string)[] | null;
@@ -254,6 +254,78 @@ export function avanceSemanal(
         ? null
         : clasificados.filter((c) => c.ejecutado !== null && c.ejecutado <= semana.hasta).length,
   }));
+}
+
+/** Un punto de la curva S: lo acumulado hasta ese día (o hasta el fin de ese mes). */
+export interface PuntoCurva {
+  /** Día `AAAA-MM-DD` (curva del mes) o mes `AAAA-MM` (curva del año). */
+  periodo: string;
+  programadoAcumulado: number;
+  /** `null` en los periodos que aún no empiezan. */
+  ejecutadoAcumulado: number | null;
+}
+
+/**
+ * Curva S del mes (REQ-088): por cada día, los servicios programados con su primer día del plan
+ * hasta ese día y los ejecutados hasta ese día. Cierra en los totales del mes.
+ */
+export function curvaDelMes(
+  servicios: readonly ServicioCumplimiento[],
+  contexto: ContextoCumplimiento,
+): PuntoCurva[] {
+  const { desde, hasta } = rangoDeMes(contexto.mes);
+  const programados = new Map<string, number>();
+  const ejecutados = new Map<string, number>();
+  for (const servicio of servicios) {
+    const c = clasificarCumplimiento(servicio, contexto);
+    if (c.programado !== null)
+      programados.set(c.programado, (programados.get(c.programado) ?? 0) + 1);
+    if (c.ejecutado !== null) ejecutados.set(c.ejecutado, (ejecutados.get(c.ejecutado) ?? 0) + 1);
+  }
+  const puntos: PuntoCurva[] = [];
+  let programado = 0;
+  let ejecutado = 0;
+  for (let fecha = desde; fecha < hasta; fecha = sumar(fecha, 1)) {
+    programado += programados.get(fecha) ?? 0;
+    ejecutado += ejecutados.get(fecha) ?? 0;
+    puntos.push({
+      periodo: fecha,
+      programadoAcumulado: programado,
+      ejecutadoAcumulado: fecha > contexto.hoy ? null : ejecutado,
+    });
+  }
+  return puntos;
+}
+
+/**
+ * Curva S del año del mes elegido (REQ-088): por cada mes, de enero a diciembre, la suma de los
+ * programados y de los ejecutados de cada mes hasta ese. Un servicio con días en dos meses cuenta
+ * en ambos, igual que en los indicadores de cada mes. Necesita los días del plan de todo el año.
+ */
+export function curvaDelAnio(
+  servicios: readonly ServicioCumplimiento[],
+  contexto: ContextoCumplimiento,
+): PuntoCurva[] {
+  if (!esMes(contexto.mes)) throw new RangeError(`Mes no válido: ${contexto.mes}`);
+  const anio = contexto.mes.slice(0, 4);
+  const mesActual = mesDe(contexto.hoy);
+  const puntos: PuntoCurva[] = [];
+  let programado = 0;
+  let ejecutado = 0;
+  for (let numero = 1; numero <= 12; numero += 1) {
+    const mes = `${anio}-${String(numero).padStart(2, '0')}`;
+    for (const servicio of servicios) {
+      const c = clasificarCumplimiento(servicio, { mes, hoy: contexto.hoy });
+      if (c.programado !== null) programado += 1;
+      if (c.ejecutado !== null) ejecutado += 1;
+    }
+    puntos.push({
+      periodo: mes,
+      programadoAcumulado: programado,
+      ejecutadoAcumulado: mes > mesActual ? null : ejecutado,
+    });
+  }
+  return puntos;
 }
 
 /** Reprogramaciones del mes por causa, de mayor a menor. */

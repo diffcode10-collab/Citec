@@ -1,14 +1,14 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
-  avanceSemanal,
   causasDelMes,
   clasificarCumplimiento,
   corteDelMes,
+  curvaDelAnio,
+  curvaDelMes,
   enIndicadorCumplimiento,
   type IndicadorCumplimiento,
   mesDe,
   mesDeReprogramacion,
-  rangoDeMes,
   type ReprogramacionCumplimiento,
   resumirCumplimiento,
   type ServicioCumplimiento,
@@ -59,8 +59,9 @@ export class CumplimientoService {
     }
     const hoy = hoyEnLima();
     const mes = filtro.mes ?? mesDe(hoy);
-    const { desde, hasta } = rangoDeMes(mes);
-    const rango = { gte: fecha(desde), lt: fecha(hasta) };
+    // Los días de todo el año del mes: los indicadores leen los del mes y la curva anual, todos.
+    const anio = Number(mes.slice(0, 4));
+    const rango = { gte: fecha(`${anio}-01-01`), lt: fecha(`${anio + 1}-01-01`) };
 
     const filas = await this.prisma.servicio.findMany({
       where: {
@@ -119,7 +120,7 @@ export class CumplimientoService {
   }
 
   /**
-   * Indicadores del mes (sin él, el actual): totales y por base, avance semanal y
+   * Indicadores del mes (sin él, el actual): totales y por base, curva S y
    * reprogramaciones por causa. Respetan las bases del usuario, la base y el lote.
    */
   async resumen(filtro: FiltroCumplimiento, usuario: UsuarioSesion) {
@@ -149,10 +150,17 @@ export class CumplimientoService {
         base,
         ...resumir(servicios.filter((s) => s.baseId === base.id)),
       })),
-      semanas: avanceSemanal(
-        servicios.map((s) => s.servicio),
-        contexto,
-      ),
+      // Curva S (REQ-088): acumulado por día del mes y por mes del año.
+      curva: {
+        dias: curvaDelMes(
+          servicios.map((s) => s.servicio),
+          contexto,
+        ),
+        meses: curvaDelAnio(
+          servicios.map((s) => s.servicio),
+          contexto,
+        ),
+      },
       porCausa: causasDelMes(reprogramaciones, mes),
     };
   }

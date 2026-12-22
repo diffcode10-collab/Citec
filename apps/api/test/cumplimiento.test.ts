@@ -237,43 +237,29 @@ describe('Indicadores de cumplimiento del panel (REQ-066)', { timeout: 60_000 },
     // Con una base elegida, el detalle por base es solo esa.
     expect(cuerpo.porBase).toHaveLength(1);
     expect(cuerpo.porBase[0]).toMatchObject({ base: { id: baseId }, programados: 5 });
-    expect(cuerpo.semanas).toEqual([
-      {
-        numero: 1,
-        desde: '2026-10-01',
-        hasta: '2026-10-04',
-        programadoAcumulado: 1,
-        ejecutadoAcumulado: 1,
-      },
-      {
-        numero: 2,
-        desde: '2026-10-05',
-        hasta: '2026-10-11',
-        programadoAcumulado: 2,
-        ejecutadoAcumulado: 1,
-      },
-      {
-        numero: 3,
-        desde: '2026-10-12',
-        hasta: '2026-10-18',
-        programadoAcumulado: 3,
-        ejecutadoAcumulado: 2,
-      },
-      {
-        numero: 4,
-        desde: '2026-10-19',
-        hasta: '2026-10-25',
-        programadoAcumulado: 4,
-        ejecutadoAcumulado: 2,
-      },
-      {
-        numero: 5,
-        desde: '2026-10-26',
-        hasta: '2026-10-31',
-        programadoAcumulado: 5,
-        ejecutadoAcumulado: 2,
-      },
-    ]);
+    // Curva S (REQ-088): por día del mes, y cierra en los totales.
+    const dias = cuerpo.curva.dias as {
+      periodo: string;
+      programadoAcumulado: number;
+      ejecutadoAcumulado: number | null;
+    }[];
+    expect(dias).toHaveLength(31);
+    expect(dias[0]!.periodo).toBe('2026-10-01');
+    expect(dias[30]).toEqual({
+      periodo: '2026-10-31',
+      programadoAcumulado: 5,
+      ejecutadoAcumulado: 2,
+    });
+    expect(
+      dias.every((d, i) => i === 0 || d.programadoAcumulado >= dias[i - 1]!.programadoAcumulado),
+    ).toBe(true);
+    // Por mes del año: doce meses; octubre acumula lo de octubre.
+    const meses = cuerpo.curva.meses as typeof dias;
+    expect(meses.map((m) => m.periodo)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`),
+    );
+    expect(meses[9]!.programadoAcumulado - meses[8]!.programadoAcumulado).toBe(5);
+    expect(meses[9]!.ejecutadoAcumulado! - meses[8]!.ejecutadoAcumulado!).toBe(2);
     expect(cuerpo.porCausa).toEqual([
       { motivoId: clima, nombre: 'Clima adverso (ficticio)', categoria: null, cantidad: 1 },
       { motivoId: null, nombre: 'Sin motivo', categoria: null, cantidad: 1 },
