@@ -12,6 +12,7 @@ describe('datos de Solgas por instalación (REQ-073)', () => {
       latitud: '-12.29375',
       longitud: '-76.84441',
     });
+    expect(leerCoordenadas('-12.0454572336145,-76.9407283651737')).not.toBeNull();
     expect(leerCoordenadas('-12.29375')).toBeNull();
     expect(leerCoordenadas('-12.29375;-76.84441')).toBeNull();
     expect(leerCoordenadas('norte,sur')).toBeNull();

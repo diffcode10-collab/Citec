@@ -15,7 +15,8 @@ export interface Coordenadas {
   longitud: string;
 }
 
-const DECIMAL = /^-?\d{1,3}(\.\d{1,10})?$/;
+// Sin tope de decimales: la base de Solgas trae coordenadas con más de diez; se guardan con siete.
+const DECIMAL = /^-?\d{1,3}(\.\d+)?$/;
 /** Texto que la plantilla usa para un tanque sin serie. */
 export const SIN_SERIE = 'S/S';
 
