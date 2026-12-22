@@ -1115,6 +1115,193 @@
         "Gerencia y Administración importan los datos desde Excel con plantilla, simulación y errores por fila; volver a importar actualiza los datos y el cambio queda en la bitácora",
         "Los datos se buscan por número de instalación, aunque la instalación se haya creado después de la carga"
       ]
+    },
+    {
+      "codigo": "REQ-074",
+      "nombre": "Tanque del servicio identificado por el código de acta",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. El código de acta empieza con la serie del tanque. Con los tanques de la instalación ya cargados, el sistema puede elegir el tanque sin que nadie lo seleccione. Hoy hay servicios cuyo bloque «Instalación» muestra el tanque vacío.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Servicios",
+      "criterios_aceptacion": [
+        "Al crear o importar un servicio, si el código de acta empieza con la serie de un tanque activo de la instalación, ese tanque queda seleccionado",
+        "Si ninguna serie coincide, o coincide más de una, el tanque queda vacío y se elige a mano",
+        "Los servicios abiertos que hoy no tienen tanque se completan con la misma regla y el cambio queda en la bitácora",
+        "El usuario puede cambiar el tanque elegido por el sistema"
+      ]
+    },
+    {
+      "codigo": "REQ-075",
+      "nombre": "Prevalorización: crear un ítem nuevo desde la lista al agregar línea",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. En los formularios de «Agregar línea», cuando el ítem no está en la lista hay que salir a los maestros para crearlo. Se pide crearlo desde la misma lista y que se guarde en el maestro que corresponda.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Prevalorización",
+      "criterios_aceptacion": [
+        "Cada lista de «Agregar línea» ofrece «Agregar nuevo» cuando la búsqueda no encuentra el ítem",
+        "El ítem nuevo se guarda en su maestro (materiales, perfiles de mano de obra o tipos de adicional) y queda seleccionado en la línea",
+        "Solo crean ítems los roles que ya pueden hacerlo en el maestro; la creación queda en la bitácora",
+        "El servidor valida el ítem igual que el maestro: sin duplicados y con sus datos obligatorios"
+      ]
+    },
+    {
+      "codigo": "REQ-076",
+      "nombre": "Prevalorización: recomendar lo que aplica al tanque del servicio",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. Con el tanque del servicio identificado (REQ-074), las listas de «Agregar línea» deben mostrar primero lo que aplica a ese tanque, sin impedir elegir lo demás.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Prevalorización",
+      "criterios_aceptacion": [
+        "Las listas de partidas y de materiales muestran primero, marcadas como recomendadas, las que aplican a la capacidad del tanque del servicio",
+        "El resto de opciones sigue disponible y se puede agregar",
+        "Si el servicio no tiene tanque, la lista se muestra completa y sin recomendaciones"
+      ]
+    },
+    {
+      "codigo": "REQ-077",
+      "nombre": "Historial de otros adicionales por actividad",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. Lo que se registra en «B.5 Otros adicionales» debe servir de referencia para las prevalorizaciones siguientes: el analista ve qué adicionales suelen llevar los servicios de la misma actividad.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Prevalorización",
+      "criterios_aceptacion": [
+        "Al agregar una línea en «B.5 Otros adicionales», el formulario muestra los adicionales más usados en servicios de la misma actividad principal, con las veces que se usaron",
+        "Elegir uno del historial precarga la descripción y la unidad; el costo se registra de nuevo",
+        "El historial se arma con las líneas de valorizaciones no anuladas; no se mantiene una lista aparte",
+        "Los montos del historial solo los ven los roles con acceso a montos"
+      ]
+    },
+    {
+      "codigo": "REQ-078",
+      "nombre": "PDF de la prevalorización: nombre, título y firmas",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. Ajustes al PDF que se descarga desde la prevalorización.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Prevalorización",
+      "criterios_aceptacion": [
+        "El archivo descargado desde la prevalorización se llama «prevalorizacion» seguido del código de acta",
+        "Cuando la versión está cerrada como preliminar, el título del documento es «Cotización»; el subtítulo «Prevalorización del servicio» se mantiene",
+        "El encabezado «A.1 Compra de suministros» no muestra el texto del factor; el cálculo no cambia",
+        "La firma es electrónica y debajo del nombre muestra el cargo de quien firma",
+        "La firma de conformidad no aparece en la prevalorización; solo en la valorización"
+      ]
+    },
+    {
+      "codigo": "REQ-079",
+      "nombre": "Homologación: selector de estado por requisito e historial tipo conversación",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. En la pantalla de homologación del servicio, el menú de tres puntos de cada requisito pasa desapercibido y el historial cuesta leerlo.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Interfaz",
+      "criterios_aceptacion": [
+        "Cada requisito muestra un selector visible con su estado y la lista de estados a los que puede pasar",
+        "El historial se muestra como una conversación: cada entrada indica quién la hizo, su rol, la fecha y la acción o el comentario",
+        "Las entradas del usuario actual se distinguen de las de los demás, y las acciones del sistema de los comentarios",
+        "Las reglas de cambio de estado no cambian y las sigue validando el servidor"
+      ]
+    },
+    {
+      "codigo": "REQ-080",
+      "nombre": "Programación: turnos por día y cuadrilla distinta por día",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. Al programar un servicio de varios días, una cuadrilla puede trabajar en dos turnos el mismo día y cada día puede ir una cuadrilla distinta. Hoy cada día tiene un solo horario y el servicio una sola cuadrilla. También se pide resaltar con color las acciones importantes del formulario.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Cada día del plan admite uno o más turnos, cada uno con su hora de inicio y de fin; los turnos de un día no se cruzan",
+        "Cada día del plan puede tener su propia cuadrilla; por defecto se propone la misma del primer día",
+        "La disponibilidad del personal y la capacidad de la cuadrilla se validan por turno y por día",
+        "El campo «Cantidad de días» tiene controles para subir y bajar el número",
+        "El formulario «Programar servicio» resalta con color la acción principal, los avisos y los cruces de horario",
+        "El Gantt, la nota diaria y el registro diario muestran los turnos y la cuadrilla de cada día"
+      ]
+    },
+    {
+      "codigo": "REQ-081",
+      "nombre": "Formulario de persona: fechas alineadas y validación de campos",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. En Maestros → Cuadrillas, el formulario «Editar persona» muestra desalineadas las fechas de SCTR, examen médico e inducción, y acepta datos mal formados.",
+      "prioridad": "baja",
+      "categoria": "frontend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Las fechas de SCTR, examen médico e inducción quedan alineadas en una misma fila en escritorio y apiladas en móvil",
+        "El documento de identidad acepta solo números y la cantidad de dígitos de su tipo",
+        "El teléfono y el correo validan su formato",
+        "El servidor valida lo mismo que el formulario"
+      ]
+    },
+    {
+      "codigo": "REQ-082",
+      "nombre": "Bolsa de servicios: buscar por nombre de instalación y ordenar los filtros",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. La búsqueda de la bolsa de servicios solo encuentra por número de instalación y la zona de búsqueda y filtros se ve desordenada.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Servicios",
+      "criterios_aceptacion": [
+        "La búsqueda encuentra por código de acta, número de instalación, razón social y nombre de la instalación según Solgas",
+        "La búsqueda no distingue mayúsculas ni tildes",
+        "Los filtros se agrupan en una sola fila ordenada, con un control para limpiar todos",
+        "En móvil los filtros se pliegan sin tapar la lista"
+      ]
+    },
+    {
+      "codigo": "REQ-083",
+      "nombre": "Módulo de vehículos: documentos, odómetro y mantenimiento",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. Cada cuadrilla se traslada en un vehículo y hoy el sistema solo guarda la placa. Se pide un módulo para registrar los vehículos y avisar de sus vencimientos y mantenimientos. Fuera del contrato: se desarrolla en la Fase 1 y se presenta en la adenda (docs/16).",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Se registran vehículos con placa, marca, modelo, año, SOAT y su vencimiento, revisión técnica y su vencimiento, y odómetro actual",
+        "La placa es única; un vehículo no se borra, se inactiva con motivo",
+        "Cada cuadrilla puede tener un vehículo asignado",
+        "Al culminar un servicio se puede registrar el odómetro del vehículo; no acepta un valor menor que el anterior y queda el historial de lecturas",
+        "Cada vehículo guarda la fecha y el odómetro de su último mantenimiento y cada cuánto le toca, por kilómetros o por tiempo",
+        "El sistema alerta cuando falta poco para el mantenimiento y para el vencimiento del SOAT o de la revisión técnica; los umbrales son configurables",
+        "Los cambios quedan en la bitácora"
+      ]
+    },
+    {
+      "codigo": "REQ-084",
+      "nombre": "Requerimiento de materiales: sin servicios ejecutados y descarga en PDF",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. Los materiales de la prevalorización de un servicio siguen en el requerimiento después de ejecutado el servicio. El requerimiento debe mostrar solo lo que aún hace falta pedir, y poder descargarse en PDF.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Materiales",
+      "criterios_aceptacion": [
+        "El requerimiento no incluye materiales de servicios ejecutados, valorizados o anulados",
+        "Los materiales de servicios pendientes y programados siguen apareciendo con su stock y su faltante",
+        "Lo que ya entró a un requerimiento de compra emitido no cambia al ejecutarse el servicio",
+        "El requerimiento se descarga en PDF con los mismos filtros de la pantalla"
+      ]
+    },
+    {
+      "codigo": "REQ-085",
+      "nombre": "Revisión del diseño adaptable en todas las pantallas",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. Revisar y corregir cómo se ven las pantallas en móvil y tableta.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Calidad",
+      "criterios_aceptacion": [
+        "Todas las pantallas se revisan a 375, 768 y 1280 px de ancho",
+        "Ninguna pantalla tiene desplazamiento horizontal de página; las tablas anchas se desplazan dentro de su contenedor",
+        "Los formularios y diálogos se usan completos en móvil, con sus botones a la vista",
+        "Los hallazgos y las correcciones quedan listados en la documentación de avance"
+      ]
+    },
+    {
+      "codigo": "REQ-086",
+      "nombre": "Nota diaria con los datos de la instalación y del servicio",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. La nota diaria para WhatsApp debe traer los datos que la cuadrilla necesita para llegar y trabajar. Usa los datos de Solgas por instalación (REQ-073).",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Por cada servicio, la nota incluye: número y nombre de la instalación, dirección, enlace a Google Maps, ubigeo (distrito, provincia y departamento), contacto, y serie y capacidad del tanque",
+        "Debajo, separados por una línea, van el servicio (actividad) y el comentario con las indicaciones",
+        "Un dato que no existe se omite; no se muestra la etiqueta vacía",
+        "El texto se copia listo para pegar en WhatsApp"
+      ]
     }
   ]
 }
