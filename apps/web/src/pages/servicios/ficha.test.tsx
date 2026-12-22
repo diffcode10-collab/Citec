@@ -502,14 +502,16 @@ describe('Ficha del servicio', () => {
     expect(screen.getByRole('link', { name: 'Ver requisitos' })).toBeInTheDocument();
   });
 
-  it('REQ-056: sin homologación concluida no ofrece programar, reprogramar ni reasignar', async () => {
+  it('REQ-056: sin homologación concluida deshabilita programar, reprogramar y reasignar', async () => {
     abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
       ...SERVICIO_PENDIENTE,
       estadoHomologacion: 'ELABORADO',
     });
 
     await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' });
-    expect(screen.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
+    const programar = screen.getByRole('button', { name: 'Programar' });
+    expect(programar).toBeDisabled();
+    expect(programar).toHaveAttribute('title', expect.stringContaining('requiere homologación'));
     expect(screen.getByRole('button', { name: 'Reprogramar' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reasignar' })).toBeDisabled();
     expect(screen.getByText('Elaborado')).toBeInTheDocument();
