@@ -1,4 +1,4 @@
-import { esFecha, MAX_DIAS_SERVICIO, PRIORIDADES } from '@citec/shared';
+import { esFecha, MAX_DIAS_SERVICIO, MAX_TURNOS_DIA, PRIORIDADES } from '@citec/shared';
 import { z } from 'zod';
 
 const id = z.number().int().positive();
@@ -44,7 +44,23 @@ const textoOpcional = (max: number) =>
     .transform((v) => (v === '' ? null : v))
     .nullish();
 
-export const diaPlan = z.object({ fecha: fechaTexto, horaInicio: hora, horaFin: hora });
+/** Turnos de un día (REQ-080). Que no se crucen lo valida `erroresDeTurnos` de `@citec/shared`. */
+const turnos = z
+  .array(z.object({ horaInicio: hora, horaFin: hora }), 'Indica los turnos')
+  .min(1, 'Indica al menos un turno')
+  .max(MAX_TURNOS_DIA, `Un día admite hasta ${MAX_TURNOS_DIA} turnos`);
+
+/**
+ * Día del plan. `horaInicio` y `horaFin` son el inicio y el fin del día; con `turnos` (REQ-080)
+ * mandan los turnos. `cuadrillaId` es la cuadrilla de ese día: sin ella, la del servicio.
+ */
+export const diaPlan = z.object({
+  fecha: fechaTexto,
+  horaInicio: hora,
+  horaFin: hora,
+  turnos: turnos.optional(),
+  cuadrillaId: id.optional(),
+});
 
 /** Persona elegida para un día (REQ-059). */
 const integrante = z.object({
@@ -123,6 +139,9 @@ export const reprogramarDia = z.object({
   fecha: fechaTexto,
   horaInicio: hora.optional(),
   horaFin: hora.optional(),
+  /** REQ-080: turnos y cuadrilla del día nuevo. Sin indicarlos, los del día que se reprograma. */
+  turnos: turnos.optional(),
+  cuadrillaId: id.optional(),
   motivoId: id,
   accionTomada,
   comentario: textoOpcional(500),
@@ -141,8 +160,12 @@ export const editarPersonalDia = z.object({
 });
 export type EditarPersonalDia = z.infer<typeof editarPersonalDia>;
 
-/** `AAAA-MM-DD` o `AAAA-MM-DDTHH:mm-HH:mm` (día con su horario). */
-const DIA_CONSULTA = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2})-(\d{2}:\d{2}))?$/;
+/**
+ * `AAAA-MM-DD` o `AAAA-MM-DDTHH:mm-HH:mm` (día con su horario). Con varios turnos (REQ-080), uno
+ * tras otro separados por `+`: `AAAA-MM-DDT08:00-12:00+14:00-18:00`.
+ */
+const DIA_CONSULTA =
+  /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}-\d{2}:\d{2}(?:\+\d{2}:\d{2}-\d{2}:\d{2})*))?$/;
 
 /**
  * Disponibilidad del personal (REQ-059): `dias` separados por coma, cada uno `AAAA-MM-DD` (día
@@ -156,18 +179,33 @@ export const filtroDisponibilidad = z.object({
     .trim()
     .min(1, 'Indica los días')
     .transform((texto, ctx) => {
-      const dias: { fecha: string; horaInicio: string | null; horaFin: string | null }[] = [];
+      const dias: {
+        fecha: string;
+        horaInicio: string | null;
+        horaFin: string | null;
+        turnos: { horaInicio: string; horaFin: string }[] | null;
+      }[] = [];
       for (const parte of texto.split(',').map((p) => p.trim())) {
         const partes = DIA_CONSULTA.exec(parte);
-        const horas =
-          partes?.[2] && partes[3]
-            ? diaPlan.safeParse({ fecha: partes[1], horaInicio: partes[2], horaFin: partes[3] })
-            : null;
-        if (!partes || !esFecha(partes[1]!) || (horas && !horas.success)) {
+        const rangos = partes?.[2]
+          ? turnos.safeParse(
+              partes[2].split('+').map((rango) => {
+                const [horaInicio, horaFin] = rango.split('-');
+                return { horaInicio, horaFin };
+              }),
+            )
+          : null;
+        if (!partes || !esFecha(partes[1]!) || (rangos && !rangos.success)) {
           ctx.addIssue({ code: 'custom', message: `Día no válido: «${parte}»` });
           return z.NEVER;
         }
-        dias.push({ fecha: partes[1]!, horaInicio: partes[2] ?? null, horaFin: partes[3] ?? null });
+        const lista = rangos?.data ?? null;
+        dias.push({
+          fecha: partes[1]!,
+          horaInicio: lista?.[0]?.horaInicio ?? null,
+          horaFin: lista?.at(-1)?.horaFin ?? null,
+          turnos: lista && lista.length > 1 ? lista : null,
+        });
       }
       if (dias.length > MAX_DIAS_SERVICIO) {
         ctx.addIssue({ code: 'custom', message: `Máximo ${MAX_DIAS_SERVICIO} días` });

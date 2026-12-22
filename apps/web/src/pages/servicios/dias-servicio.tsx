@@ -53,6 +53,7 @@ import {
   type DiaServicio,
   esVigente,
   reprogramarDia,
+  textoHorarioDia,
   useDiasServicio,
 } from '@/lib/dias';
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
@@ -103,10 +104,7 @@ const fmtDia = new Intl.DateTimeFormat('es-PE', {
 });
 const diaTexto = (fecha: string) => fecha.slice(0, 10);
 
-function horario(dia: DiaServicio): string {
-  if (!dia.horaInicio) return 'Sin hora';
-  return dia.horaFin ? `${dia.horaInicio}–${dia.horaFin}` : dia.horaInicio;
-}
+const horario = (dia: DiaServicio) => textoHorarioDia(dia);
 
 /** Lo que pasó con el día: ejecución real, reprogramación o anulación. */
 function detalleDia(dia: DiaServicio): string | null {
@@ -341,6 +339,12 @@ function ListaDias({
                   {horario(dia)}
                   {dia.horasEstimadas ? (
                     <span className="text-muted-foreground"> · {Number(dia.horasEstimadas)} h</span>
+                  ) : null}
+                  {/* REQ-080: la cuadrilla de ese día (puede cambiar de un día a otro). */}
+                  {dia.cuadrilla ? (
+                    <span className="block font-sans text-xs text-muted-foreground">
+                      Cuadrilla {dia.cuadrilla.nombre ?? dia.cuadrilla.codigo}
+                    </span>
                   ) : null}
                 </td>
                 <td className="px-2 py-1.5">
@@ -860,7 +864,9 @@ function DialogoPersonalDia({
               ) : null}
               <SelectorPersonal
                 servicioId={servicio.id}
-                dias={[{ fecha, horaInicio: dia.horaInicio, horaFin: dia.horaFin }]}
+                dias={[
+                  { fecha, horaInicio: dia.horaInicio, horaFin: dia.horaFin, turnos: dia.turnos },
+                ]}
                 valor={personal}
                 onCambiar={cambiar}
                 disabled={enviando}

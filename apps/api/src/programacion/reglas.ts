@@ -102,7 +102,12 @@ export async function avisosDeCapacidad(
       fecha: { in: datos.fechas },
       estado: { in: DIAS_VIGENTES },
       servicioId: { not: datos.servicioId },
-      servicio: { cuadrillaId: datos.cuadrillaId, anuladoEn: null, estado: { not: 'CANCELADO' } },
+      // REQ-080: cuenta la cuadrilla del día; un día sin ella toma la del servicio.
+      OR: [
+        { cuadrillaId: datos.cuadrillaId },
+        { cuadrillaId: null, servicio: { cuadrillaId: datos.cuadrillaId } },
+      ],
+      servicio: { anuladoEn: null, estado: { not: 'CANCELADO' } },
     },
     _count: { _all: true },
   });

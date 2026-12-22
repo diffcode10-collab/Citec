@@ -13,7 +13,8 @@ export const DIAS_PENDIENTES = ESTADOS_DIA_PENDIENTES as EstadoDia[];
  * - renumera los días vigentes por fecha (1, 2, 3…);
  * - `fechaProgramada` y `horaProgramada`: el primer día por trabajar (o el primero del plan si
  *   ya se trabajaron todos); `fechaFinProgramada`: el último día;
- * - `duracionHoras`: total de horas estimadas; `diasRequeridos`: cantidad de días del plan.
+ * - `duracionHoras`: total de horas estimadas; `diasRequeridos`: cantidad de días del plan;
+ * - `cuadrillaId`: la cuadrilla del primer día por trabajar (REQ-080: cada día tiene la suya).
  *
  * Así la bolsa, las alertas, los reportes, el tablero y la ficha siguen leyendo el servicio.
  */
@@ -28,6 +29,7 @@ export async function sincronizarResumen(tx: Tx, servicioId: number) {
       horaInicio: true,
       horasEstimadas: true,
       estado: true,
+      cuadrillaId: true,
     },
   });
   for (const [indice, dia] of dias.entries()) {
@@ -49,6 +51,8 @@ export async function sincronizarResumen(tx: Tx, servicioId: number) {
       duracionHoras: total && total.lte(999.99) ? total : null,
       diasRequeridos: dias.length || null,
       fechaFinProgramada: dias.at(-1)?.fecha ?? null,
+      // REQ-080: la cuadrilla del servicio es la del primer día por trabajar.
+      ...(primero?.cuadrillaId != null && { cuadrillaId: primero.cuadrillaId }),
     },
   });
 }

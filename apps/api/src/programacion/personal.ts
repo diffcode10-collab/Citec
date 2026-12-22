@@ -6,6 +6,7 @@ import {
   type DiaConHorario,
   ETIQUETA_OCUPADO,
   type IntegranteDia,
+  leerTurnos,
   textoHorario,
 } from '@citec/shared';
 import { Prisma } from '../generated/prisma/client.js';
@@ -119,6 +120,7 @@ export async function ocupacionesDe(
           id: true,
           horaInicio: true,
           horaFin: true,
+          turnos: true,
           servicio: { select: { id: true, codigoActa: true } },
         },
       },
@@ -130,6 +132,7 @@ export async function ocupacionesDe(
     fecha: aDia(f.fecha),
     horaInicio: f.dia.horaInicio,
     horaFin: f.dia.horaFin,
+    turnos: leerTurnos(f.dia.turnos),
     diaId: f.dia.id,
     servicioId: f.dia.servicio.id,
     codigoActa: f.dia.servicio.codigoActa,

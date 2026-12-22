@@ -190,6 +190,8 @@ export interface ServicioAgenda {
   horaProgramada: string | null;
   /** `HH:mm` de fin del día, o null. */
   horaFin?: string | null;
+  /** REQ-080: turnos del día (uno o varios). La cuadrilla de la fila es la de ese día. */
+  turnos?: { horaInicio: string; horaFin: string }[] | null;
   /** Horas estimadas del día (decimal como texto) o null. */
   duracionHoras: string | null;
   /** El día dentro del plan del servicio (ausente en datos anteriores a REQ-057). */

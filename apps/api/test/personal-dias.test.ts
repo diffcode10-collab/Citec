@@ -222,6 +222,120 @@ describe('Armado de cuadrilla con el personal disponible (REQ-059)', () => {
     expect(datos.personas.find((p) => p.id === ocupada)!.ocupado).toBe(true);
   });
 
+  // ───────────── Turnos y cuadrilla por día (REQ-080) ─────────────
+
+  it('REQ-080: un día con dos turnos deja libre el descanso y rechaza turnos que se cruzan', async () => {
+    const persona = await crearPersona('Partida');
+    const cuadrilla = await crearCuadrilla();
+    const servicio = await crearServicio();
+    const partido = (turnos: [string, string][]) => ({
+      ...plan(
+        cuadrilla,
+        ['2026-12-03'],
+        [{ personaId: persona, esLider: true }],
+        ['08:00', '18:00'],
+      ),
+      dias: [
+        {
+          fecha: '2026-12-03',
+          horaInicio: '08:00',
+          horaFin: '18:00',
+          turnos: turnos.map(([horaInicio, horaFin]) => ({ horaInicio, horaFin })),
+        },
+      ],
+    });
+    // Turnos que se cruzan: 400.
+    const cruzados = await post(
+      `/servicios/${servicio.id}/programar`,
+      partido([
+        ['08:00', '12:00'],
+        ['11:00', '15:00'],
+      ]),
+    ).expect(400);
+    expect(JSON.stringify(cruzados.body)).toContain('los turnos se cruzan');
+
+    await post(
+      `/servicios/${servicio.id}/programar`,
+      partido([
+        ['14:00', '18:00'],
+        ['08:00', '12:00'],
+      ]),
+    ).expect(201);
+    const [dia] = (await diasDe(servicio.id)) as (DiaRespuesta & {
+      turnos: { horaInicio: string; horaFin: string }[];
+      horasEstimadas: string;
+    })[];
+    // Quedan ordenados; el día va del primer inicio al último fin y suma 8 h (sin el descanso).
+    expect(dia).toMatchObject({
+      horaInicio: '08:00',
+      horaFin: '18:00',
+      turnos: [
+        { horaInicio: '08:00', horaFin: '12:00' },
+        { horaInicio: '14:00', horaFin: '18:00' },
+      ],
+    });
+    expect(Number(dia!.horasEstimadas)).toBe(8);
+
+    // Para otro servicio, la persona está libre en el descanso y ocupada en los turnos.
+    const otro = await crearServicio();
+    let datos = await disponibilidad(otro.id, '2026-12-03T12:00-14:00');
+    expect(datos.personas.find((p) => p.id === persona)!.ocupado).toBe(false);
+    datos = await disponibilidad(otro.id, '2026-12-03T13:00-15:00');
+    expect(datos.personas.find((p) => p.id === persona)!.ocupado).toBe(true);
+    // La consulta también admite varios turnos: 06:00–08:00 y 12:00–14:00 no chocan.
+    datos = await disponibilidad(otro.id, '2026-12-03T06:00-08:00+12:00-14:00');
+    expect(datos.personas.find((p) => p.id === persona)!.ocupado).toBe(false);
+    datos = await disponibilidad(otro.id, '2026-12-03T06:00-08:00+12:00-14:30');
+    expect(datos.personas.find((p) => p.id === persona)!.ocupado).toBe(true);
+  });
+
+  it('REQ-080: cada día puede ir con otra cuadrilla; la agenda y la capacidad usan la del día', async () => {
+    const liderA = await crearPersona('Líder A');
+    const liderB = await crearPersona('Líder B');
+    const cuadrillaA = await crearCuadrilla(liderA);
+    const cuadrillaB = await crearCuadrilla(liderB);
+    const servicio = await crearServicio();
+    const cuerpo = plan(cuadrillaA, ['2026-12-10', '2026-12-11'], undefined);
+    cuerpo.dias[1] = { ...cuerpo.dias[1]!, cuadrillaId: cuadrillaB } as (typeof cuerpo.dias)[0];
+    await post(`/servicios/${servicio.id}/programar`, cuerpo).expect(201);
+
+    const dias = (await diasDe(servicio.id)) as (DiaRespuesta & {
+      cuadrillaId: number;
+      personal: { personaId: number }[];
+    })[];
+    expect(dias.map((d) => d.cuadrillaId)).toEqual([cuadrillaA, cuadrillaB]);
+    // Sin personal elegido, cada día toma la plantilla de su cuadrilla.
+    expect(dias[0]!.personal.map((p) => p.personaId)).toEqual([liderA]);
+    expect(dias[1]!.personal.map((p) => p.personaId)).toEqual([liderB]);
+    // El servicio queda con la cuadrilla del primer día.
+    expect(
+      (await prisma.servicio.findUniqueOrThrow({ where: { id: servicio.id } })).cuadrillaId,
+    ).toBe(cuadrillaA);
+
+    // La agenda de la cuadrilla B solo trae el segundo día, con su cuadrilla.
+    const agenda = await get('/programacion', {
+      baseId: bases.CTL,
+      cuadrillaId: cuadrillaB,
+      desde: '2026-12-10',
+      hasta: '2026-12-11',
+    }).expect(200);
+    const filas = (
+      agenda.body as { id: number; fechaProgramada: string; cuadrilla: { id: number } }[]
+    ).filter((f) => f.id === servicio.id);
+    expect(filas).toHaveLength(1);
+    expect(filas[0]).toMatchObject({ cuadrilla: { id: cuadrillaB } });
+    expect(filas[0]!.fechaProgramada.slice(0, 10)).toBe('2026-12-11');
+
+    // Una cuadrilla de otra base no se acepta en un día.
+    const ajena = await prisma.cuadrilla.create({
+      data: { codigo: unico('CU').toUpperCase(), baseId: bases.CTN },
+    });
+    const otro = await crearServicio();
+    const conAjena = plan(cuadrillaA, ['2026-12-10'], undefined);
+    conAjena.dias[0] = { ...conAjena.dias[0]!, cuadrillaId: ajena.id } as (typeof conAjena.dias)[0];
+    await post(`/servicios/${otro.id}/programar`, conAjena).expect(400);
+  });
+
   it('lista el personal de todas las bases, con habilitación, otra base y supervisores', async () => {
     const supervisor = await prisma.usuario.create({
       data: {
