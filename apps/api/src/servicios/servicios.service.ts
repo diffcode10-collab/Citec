@@ -53,6 +53,7 @@ const seleccionLista = {
   estadoHomologacion: true,
   reprogramaciones: true,
   cuadrillaId: true,
+  cuadrillaArmada: true,
   fechaProgramada: true,
   // La bolsa no ofrece «Quitar programación» a un servicio ya iniciado.
   inicioReal: true,
@@ -495,13 +496,14 @@ export class ServiciosService {
       });
       const despues = await tx.servicio.update({
         where: { id },
-        data: { cuadrillaId: datos.cuadrillaId },
+        // REQ-087: al reasignar a una cuadrilla del maestro deja de ser una cuadrilla armada.
+        data: { cuadrillaId: datos.cuadrillaId, cuadrillaArmada: false },
         select: seleccionDetalle,
       });
       // REQ-080: los días que faltan trabajar pasan a la nueva cuadrilla.
       await tx.servicioDia.updateMany({
         where: { servicioId: id, estado: 'PROGRAMADO' },
-        data: { cuadrillaId: datos.cuadrillaId },
+        data: { cuadrillaId: datos.cuadrillaId, armada: false },
       });
       await this.registrarHistorial(tx, {
         servicioId: id,
@@ -609,6 +611,7 @@ export class ServiciosService {
           baseId: true,
           baseConfirmada: true,
           cuadrillaId: true,
+          cuadrillaArmada: true,
           anuladoEn: true,
           base: { select: { codigo: true } },
         },
@@ -626,7 +629,7 @@ export class ServiciosService {
         exigirBase(autor, baseId);
         const base = await tx.base.findFirst({ where: { id: baseId, activo: true } });
         if (!base) throw new BadRequestException('La base indicada no existe o está inactiva');
-        if (servicio.cuadrillaId !== null) {
+        if (servicio.cuadrillaId !== null || servicio.cuadrillaArmada) {
           throw new ConflictException(
             'El servicio ya tiene cuadrilla: quita la programación antes de cambiar la base',
           );

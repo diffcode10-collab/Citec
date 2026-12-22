@@ -43,6 +43,7 @@ import {
   type ServicioAgendaReal,
 } from '@/lib/control';
 import {
+  CODIGO_CUADRILLA_ARMADA,
   useBases,
   useCapacidadSemanal,
   useCuadrillasDetalle,
@@ -53,6 +54,7 @@ import {
   type CuadrillaDetalle,
   type PersonaCuadrilla,
 } from '@/lib/datos';
+import type { PersonalDia } from '@/lib/personal-dia';
 import { textoHorarioDia } from '@/lib/dias';
 import { textoPersonal } from '@/lib/personal-dia';
 import { formatearFecha, formatearFechaHora, formatearPorcentaje, hoyISO } from '@/lib/formato';
@@ -140,6 +142,8 @@ interface FilaCuadrilla {
   codigo: string;
   nombre: string | null;
   detalle: CuadrillaDetalle | null;
+  /** REQ-087: personal de una cuadrilla armada (no está en el maestro). */
+  armada?: PersonalDia[];
 }
 
 function nombreCompleto(persona: PersonaCuadrilla): string {
@@ -449,6 +453,7 @@ function RealFuera({ item, lado }: { item: ItemGantt; lado: 'antes' | 'despues' 
 
 function CeldaCuadrilla({ fila }: { fila: FilaCuadrilla }) {
   const detalle = fila.detalle;
+  if (fila.armada) return <CeldaCuadrillaArmada personal={fila.armada} />;
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -507,6 +512,55 @@ function CeldaCuadrilla({ fila }: { fila: FilaCuadrilla }) {
             </div>
           </div>
         )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * REQ-087: cuadrilla armada al programar. Muestra a sus integrantes (el líder primero) y su
+ * capacidad, que es la cantidad de personas asignadas.
+ */
+function CeldaCuadrillaArmada({ personal }: { personal: PersonalDia[] }) {
+  const ordenado = [...personal].sort((a, b) => Number(b.esLider) - Number(a.esLider));
+  const capacidad = `${personal.length} ${personal.length === 1 ? 'persona' : 'personas'}`;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-2 rounded-sm px-1 py-1 text-left hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <span className="min-w-0">
+            <span className="text-sm font-medium">{CODIGO_CUADRILLA_ARMADA}</span>
+            <span className="block truncate text-xs font-normal text-muted-foreground">
+              {ordenado.map((p) => p.nombre).join(', ') || 'Sin personal'}
+            </span>
+            <span className="cifras block text-xs font-normal text-muted-foreground">
+              Capacidad: {capacidad}
+            </span>
+          </span>
+          <UsersIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64">
+        <h3 className="text-sm font-semibold">Personal · {CODIGO_CUADRILLA_ARMADA}</h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Se armó al programar el servicio; no está en el maestro de cuadrillas. Su capacidad es la
+          cantidad de personas asignadas: <span className="cifras">{capacidad}</span>.
+        </p>
+        <ul className="mt-2 flex flex-col gap-1 text-sm">
+          {ordenado.map((persona) => (
+            <li key={persona.personaId} className="flex items-center justify-between gap-2">
+              <span>{persona.nombre}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {[persona.esLider ? 'Líder' : null, persona.base.codigo]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </li>
+          ))}
+        </ul>
       </PopoverContent>
     </Popover>
   );
@@ -966,10 +1020,17 @@ export function PaginaProgramacion() {
           codigo: servicio.cuadrilla.codigo,
           nombre: servicio.cuadrilla.nombre,
           detalle: null,
+          ...(servicio.armada && { armada: servicio.personal ?? [] }),
         });
       }
     }
-    return [...porId.values()].sort((a, b) => a.codigo.localeCompare(b.codigo));
+    // Las cuadrillas del maestro por código; las armadas (REQ-087) al final.
+    return [...porId.values()].sort(
+      (a, b) =>
+        Number(Boolean(a.armada)) - Number(Boolean(b.armada)) ||
+        a.codigo.localeCompare(b.codigo) ||
+        b.id - a.id,
+    );
   }, [listaCuadrillas, servicios]);
 
   const paso = vista === 'semana' ? 7 : 1;

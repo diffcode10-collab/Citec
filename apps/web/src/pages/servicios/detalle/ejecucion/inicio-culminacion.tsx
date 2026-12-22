@@ -74,7 +74,7 @@ function motivoNoEjecutable(servicio: ServicioConEjecucion): string | null {
   if (!ESTADOS_EJECUTABLES.includes(servicio.estado)) {
     return 'El inicio y la culminación se registran cuando el servicio está programado o reprogramado.';
   }
-  if (servicio.cuadrillaId === null) {
+  if (servicio.cuadrillaId === null && !servicio.cuadrillaArmada) {
     return 'Asigna una cuadrilla antes de registrar el inicio o la culminación.';
   }
   return null;
@@ -561,7 +561,9 @@ export function InicioCulminacion({
         <Dato etiqueta="Cuadrilla">
           {servicio.cuadrilla
             ? `${servicio.cuadrilla.codigo}${servicio.cuadrilla.nombre ? ` · ${servicio.cuadrilla.nombre}` : ''}`
-            : null}
+            : servicio.cuadrillaArmada
+              ? 'Cuadrilla armada'
+              : null}
         </Dato>
         <Dato etiqueta="Fecha programada">
           {servicio.fechaProgramada ? (

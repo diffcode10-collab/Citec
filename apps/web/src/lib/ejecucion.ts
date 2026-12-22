@@ -29,6 +29,8 @@ export interface ServicioEjecucion {
   baseId: number;
   estado: string;
   cuadrillaId: number | null;
+  /** REQ-087: programado con una cuadrilla armada (sin cuadrilla del maestro). */
+  cuadrillaArmada?: boolean;
   fechaProgramada: string | null;
   inicioReal: string | null;
   culminadoEn: string | null;

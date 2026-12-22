@@ -166,3 +166,12 @@ export function textoHorario(h: Horario): string {
   if (h.turnos && h.turnos.length > 1 && intervalos(h)) return textoTurnos(h.turnos);
   return intervalo(h) ? `${h.horaInicio}–${h.horaFin}` : 'día completo';
 }
+
+/**
+ * REQ-087: identidad de una cuadrilla armada al programar. No está en el maestro: la forman las
+ * personas elegidas, así que dos días con el mismo personal son la misma cuadrilla (una fila del
+ * Gantt y de los formatos). El orden en que se eligieron no importa.
+ */
+export function claveCuadrillaArmada(personaIds: readonly number[]): string {
+  return `armada:${[...new Set(personaIds)].sort((a, b) => a - b).join('-')}`;
+}

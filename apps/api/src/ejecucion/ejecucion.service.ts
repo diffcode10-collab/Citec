@@ -34,6 +34,7 @@ const seleccionEjecucion = {
   baseId: true,
   estado: true,
   cuadrillaId: true,
+  cuadrillaArmada: true,
   fechaProgramada: true,
   diasRequeridos: true,
   inicioReal: true,
@@ -353,6 +354,7 @@ export class EjecucionService {
         baseId: true,
         estado: true,
         cuadrillaId: true,
+        cuadrillaArmada: true,
         inicioReal: true,
         anuladoEn: true,
       },
@@ -366,15 +368,17 @@ export class EjecucionService {
         `Solo se puede ${accion} un servicio programado o reprogramado (está ${servicio.estado.toLowerCase()})`,
       );
     }
-    if (servicio.cuadrillaId === null) {
+    // REQ-087: con una cuadrilla armada el servicio no tiene cuadrilla del maestro, pero sí días.
+    if (servicio.cuadrillaId === null && !servicio.cuadrillaArmada) {
       throw new ConflictException(`Asigna una cuadrilla antes de ${accion} el servicio`);
     }
     return servicio;
   }
 
   /**
-   * REQ-083: vehículo cuyo odómetro se registra al cerrar: el de la cuadrilla del día (REQ-080) o,
-   * si el día no tiene, el de la cuadrilla del servicio. `null` si no hay vehículo activo.
+   * REQ-083: vehículo cuyo odómetro se registra al cerrar. REQ-087: primero el que se eligió al
+   * programar el día; si no, el de la cuadrilla del día (REQ-080) o el de la cuadrilla del
+   * servicio. `null` si no hay vehículo activo.
    */
   private async vehiculoDelCierre(
     tx: Tx | PrismaService,
@@ -388,10 +392,17 @@ export class EjecucionService {
       where: { id: servicioId },
       select: {
         cuadrilla: { select: { vehiculo } },
-        dias: { where: { id: diaId ?? -1 }, select: { cuadrilla: { select: { vehiculo } } } },
+        dias: {
+          where: { id: diaId ?? -1 },
+          select: { armada: true, vehiculo, cuadrilla: { select: { vehiculo } } },
+        },
       },
     });
-    const encontrado = (origen?.dias[0]?.cuadrilla ?? origen?.cuadrilla)?.vehiculo ?? null;
+    const dia = origen?.dias[0];
+    const encontrado =
+      dia?.vehiculo ??
+      (dia?.cuadrilla ?? (dia?.armada ? null : origen?.cuadrilla))?.vehiculo ??
+      null;
     return encontrado?.activo ? encontrado : null;
   }
 

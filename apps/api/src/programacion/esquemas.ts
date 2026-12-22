@@ -50,18 +50,6 @@ const turnos = z
   .min(1, 'Indica al menos un turno')
   .max(MAX_TURNOS_DIA, `Un día admite hasta ${MAX_TURNOS_DIA} turnos`);
 
-/**
- * Día del plan. `horaInicio` y `horaFin` son el inicio y el fin del día; con `turnos` (REQ-080)
- * mandan los turnos. `cuadrillaId` es la cuadrilla de ese día: sin ella, la del servicio.
- */
-export const diaPlan = z.object({
-  fecha: fechaTexto,
-  horaInicio: hora,
-  horaFin: hora,
-  turnos: turnos.optional(),
-  cuadrillaId: id.optional(),
-});
-
 /** Persona elegida para un día (REQ-059). */
 const integrante = z.object({
   personaId: id,
@@ -73,6 +61,24 @@ const personalDia = z
   .array(integrante, 'Elige el personal')
   .min(1, 'Elige el personal')
   .max(100, 'Máximo 100 personas');
+
+/**
+ * Día del plan. `horaInicio` y `horaFin` son el inicio y el fin del día; con `turnos` (REQ-080)
+ * mandan los turnos. `cuadrillaId` es la cuadrilla de ese día: sin ella, la del servicio.
+ */
+export const diaPlan = z.object({
+  fecha: fechaTexto,
+  horaInicio: hora,
+  horaFin: hora,
+  turnos: turnos.optional(),
+  /**
+   * REQ-087: `null` es una cuadrilla armada (el personal elegido es la cuadrilla del día); sin
+   * indicarla, la del servicio.
+   */
+  cuadrillaId: id.nullish(),
+  /** REQ-087: personal propio de ese día. Sin él, el `personal` general de la programación. */
+  personal: personalDia.optional(),
+});
 
 /**
  * Personal al programar (REQ-059). Sin `fechas`, la persona va todos los días del plan. Si no se
@@ -89,7 +95,10 @@ const personalProgramar = z
  * distintas, cantidad) están en `validarPlan` de `@citec/shared`.
  */
 export const programar = z.object({
-  cuadrillaId: id,
+  /** REQ-087: opcional. Sin cuadrilla del maestro, el personal elegido arma la cuadrilla. */
+  cuadrillaId: id.nullish(),
+  /** REQ-087: vehículo en que se traslada la cuadrilla (se aplica a todos los días). */
+  vehiculoId: id.nullish(),
   inicioTentativo: fechaHoraLima,
   finTentativo: fechaHoraLima,
   diasRequeridos: z
@@ -141,7 +150,8 @@ export const reprogramarDia = z.object({
   horaFin: hora.optional(),
   /** REQ-080: turnos y cuadrilla del día nuevo. Sin indicarlos, los del día que se reprograma. */
   turnos: turnos.optional(),
-  cuadrillaId: id.optional(),
+  /** `null` (REQ-087): el día nuevo va con una cuadrilla armada. */
+  cuadrillaId: id.nullish(),
   motivoId: id,
   accionTomada,
   comentario: textoOpcional(500),

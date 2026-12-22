@@ -30,6 +30,7 @@ export async function sincronizarResumen(tx: Tx, servicioId: number) {
       horasEstimadas: true,
       estado: true,
       cuadrillaId: true,
+      armada: true,
     },
   });
   for (const [indice, dia] of dias.entries()) {
@@ -51,8 +52,11 @@ export async function sincronizarResumen(tx: Tx, servicioId: number) {
       duracionHoras: total && total.lte(999.99) ? total : null,
       diasRequeridos: dias.length || null,
       fechaFinProgramada: dias.at(-1)?.fecha ?? null,
-      // REQ-080: la cuadrilla del servicio es la del primer día por trabajar.
-      ...(primero?.cuadrillaId != null && { cuadrillaId: primero.cuadrillaId }),
+      // REQ-080: la cuadrilla del servicio es la del primer día por trabajar. REQ-087: si ese día
+      // va con una cuadrilla armada, el servicio queda sin cuadrilla del maestro.
+      ...(primero &&
+        (primero.cuadrillaId !== null || primero.armada) && { cuadrillaId: primero.cuadrillaId }),
+      cuadrillaArmada: Boolean(primero && primero.cuadrillaId === null && primero.armada),
     },
   });
 }

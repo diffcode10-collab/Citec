@@ -24,6 +24,8 @@ interface PersonaDisponible {
   ocupado: boolean;
   ocupaciones: { fecha: string; codigoActa: string; horaInicio: string | null }[];
   disponible: boolean;
+  /** REQ-087: su cuadrilla del maestro, como referencia. */
+  cuadrilla?: { id: number; codigo: string } | null;
 }
 
 interface PersonalDia {
@@ -722,5 +724,201 @@ describe('Armado de cuadrilla con el personal disponible (REQ-059)', () => {
     expect(
       await prisma.asignacionPersonal.count({ where: { personaId: persona, anuladoEn: null } }),
     ).toBe(1);
+  });
+
+  // ───────────── REQ-087 · Cuadrilla armada ─────────────
+
+  /** Programa sin cuadrilla del maestro: el personal elegido forma la cuadrilla. */
+  function planArmado(
+    fechas: string[],
+    personal: { personaId: number; esLider?: boolean }[],
+    extra: object = {},
+  ) {
+    return { ...plan(0, fechas, personal), cuadrillaId: null, ...extra };
+  }
+
+  it('REQ-087: programa sin cuadrilla, con personal de cualquier base y un vehículo', async () => {
+    const lider = await crearPersona('Líder Sur', { baseId: bases.CTS });
+    const tecnico = await crearPersona('Técnico Lima');
+    const maestro = await crearCuadrilla(tecnico);
+    const vehiculo = await prisma.vehiculo.create({
+      data: {
+        placa: unico('V').toUpperCase().slice(0, 10),
+        marca: 'Ficticia',
+        modelo: 'Demo',
+        baseId: bases.CTS,
+        odometroKm: 1000,
+      },
+    });
+    const servicio = await crearServicio();
+
+    // La lista trae a todos, con la base y la cuadrilla del maestro como referencia.
+    const datos = (await disponibilidad(servicio.id, '2026-12-10T08:00-12:00')) as Awaited<
+      ReturnType<typeof disponibilidad>
+    > & {
+      personas: { id: number; cuadrilla: { id: number } | null }[];
+      vehiculos: { id: number; otraBase: boolean }[];
+    };
+    expect(datos.personas.find((p) => p.id === tecnico)!.cuadrilla).toMatchObject({ id: maestro });
+    expect(datos.personas.find((p) => p.id === lider)!.cuadrilla).toBeNull();
+    expect(datos.vehiculos.find((v) => v.id === vehiculo.id)).toMatchObject({ otraBase: true });
+
+    const respuesta = await post(
+      `/servicios/${servicio.id}/programar`,
+      planArmado(['2026-12-10'], [{ personaId: lider, esLider: true }, { personaId: tecnico }], {
+        vehiculoId: vehiculo.id,
+      }),
+    ).expect(201);
+    // El traslado desde otra base se avisa, pero no bloquea.
+    expect((respuesta.body.advertencias as string[]).join(' ')).toMatch(
+      /Líder Sur .* es de la base/,
+    );
+    expect(respuesta.body.servicio).toMatchObject({ estado: 'PROGRAMADO', cuadrillaId: null });
+    const dias = (await diasDe(servicio.id)) as (DiaRespuesta & {
+      cuadrillaId: number | null;
+      armada: boolean;
+      vehiculo: { id: number } | null;
+    })[];
+    expect(dias[0]).toMatchObject({
+      cuadrillaId: null,
+      armada: true,
+      vehiculo: { id: vehiculo.id },
+    });
+    expect(dias[0]!.personal.map((p) => p.personaId).sort()).toEqual([lider, tecnico].sort());
+    // Las cuadrillas del maestro no cambian.
+    expect(await prisma.cuadrillaIntegrante.count({ where: { personaId: lider } })).toBe(0);
+
+    // El Gantt la muestra como cuadrilla armada, con su personal y su vehículo.
+    const agenda = await get('/programacion', {
+      baseId: bases.CTL,
+      desde: '2026-12-10',
+      hasta: '2026-12-10',
+    }).expect(200);
+    const fila = (
+      agenda.body as { id: number; armada: boolean; cuadrilla: unknown; personal: unknown[] }[]
+    ).find((f) => f.id === servicio.id)!;
+    expect(fila).toMatchObject({ armada: true, cuadrilla: null, vehiculo: { id: vehiculo.id } });
+    expect(fila.personal).toHaveLength(2);
+    // No cuenta como «por asignar» ni en la capacidad de una cuadrilla del maestro.
+    const capacidad = await get('/programacion/capacidad', {
+      baseId: bases.CTL,
+      semana: '2026-12-10',
+    }).expect(200);
+    expect((capacidad.body.porAsignar as { id: number }[]).some((s) => s.id === servicio.id)).toBe(
+      false,
+    );
+
+    // El odómetro al cerrar es el del vehículo elegido al programar.
+    const delServicio = await get(`/servicios/${servicio.id}/vehiculo`).expect(200);
+    expect(delServicio.body.vehiculo).toMatchObject({ id: vehiculo.id, odometroKm: 1000 });
+    // Se puede ejecutar aunque el servicio no tenga cuadrilla del maestro (antes: 409).
+    await post(`/servicios/${servicio.id}/iniciar`, {}).expect(201);
+    expect(
+      (await prisma.servicio.findUniqueOrThrow({ where: { id: servicio.id } })).inicioReal,
+    ).not.toBeNull();
+  });
+
+  it('REQ-087: la cuadrilla armada exige personal y líder, y respeta a quien está ocupado', async () => {
+    const lider = await crearPersona('Líder');
+    const tecnico = await crearPersona('Técnico');
+    const servicio = await crearServicio();
+    // Sin cuadrilla ni personal no hay a quién programar.
+    await post(`/servicios/${servicio.id}/programar`, {
+      ...planArmado(['2026-12-10'], []),
+      personal: undefined,
+    }).expect(400);
+    // Toda cuadrilla tiene un líder.
+    const sinLider = await post(
+      `/servicios/${servicio.id}/programar`,
+      planArmado(['2026-12-10'], [{ personaId: lider }, { personaId: tecnico }]),
+    ).expect(400);
+    expect(sinLider.body.message).toMatch(/líder/);
+    // Un vehículo inactivo no se acepta.
+    const inactivo = await prisma.vehiculo.create({
+      data: {
+        placa: unico('V').toUpperCase().slice(0, 10),
+        marca: 'Ficticia',
+        modelo: 'Demo',
+        baseId: bases.CTL,
+        activo: false,
+      },
+    });
+    await post(
+      `/servicios/${servicio.id}/programar`,
+      planArmado(['2026-12-10'], [{ personaId: lider, esLider: true }], {
+        vehiculoId: inactivo.id,
+      }),
+    ).expect(400);
+
+    await post(
+      `/servicios/${servicio.id}/programar`,
+      planArmado(['2026-12-10'], [{ personaId: lider, esLider: true }]),
+    ).expect(201);
+    // La misma persona, a la misma hora, en otro servicio: 409 aunque sea otra cuadrilla armada.
+    const otro = await crearServicio(bases.CTN);
+    const ocupado = await post(
+      `/servicios/${otro.id}/programar`,
+      planArmado(['2026-12-10'], [{ personaId: lider, esLider: true }]),
+    ).expect(409);
+    expect(ocupado.body.message).toMatch(/asignado a otra actividad/i);
+  });
+
+  it('REQ-087: cada día puede llevar su propio personal; agregar y reprogramar conservan la cuadrilla armada', async () => {
+    const liderA = await crearPersona('Líder A');
+    const liderB = await crearPersona('Líder B');
+    const apoyo = await crearPersona('Apoyo');
+    const maestro = await crearCuadrilla(liderA);
+    const servicio = await crearServicio();
+    // Día 1 con la cuadrilla del maestro (su plantilla); día 2 con una cuadrilla armada.
+    const cuerpo = plan(maestro, ['2026-12-10', '2026-12-11'], undefined);
+    cuerpo.dias[1] = {
+      ...cuerpo.dias[1]!,
+      cuadrillaId: null,
+      personal: [{ personaId: liderB, esLider: true }, { personaId: apoyo }],
+    } as unknown as (typeof cuerpo.dias)[0];
+    await post(`/servicios/${servicio.id}/programar`, cuerpo).expect(201);
+    type Dia = DiaRespuesta & { cuadrillaId: number | null; armada: boolean };
+    let dias = (await diasDe(servicio.id)) as Dia[];
+    expect(dias.map((d) => [d.cuadrillaId, d.armada])).toEqual([
+      [maestro, false],
+      [null, true],
+    ]);
+    expect(dias[0]!.personal.map((p) => p.personaId)).toEqual([liderA]);
+    expect(dias[1]!.personal.map((p) => p.personaId).sort()).toEqual([liderB, apoyo].sort());
+    // El servicio lleva la cuadrilla del primer día por trabajar.
+    expect(
+      (await prisma.servicio.findUniqueOrThrow({ where: { id: servicio.id } })).cuadrillaId,
+    ).toBe(maestro);
+    // La agenda de la cuadrilla del maestro no trae el día de la cuadrilla armada.
+    const agenda = await get('/programacion', {
+      baseId: bases.CTL,
+      cuadrillaId: maestro,
+      desde: '2026-12-10',
+      hasta: '2026-12-11',
+    }).expect(200);
+    expect((agenda.body as { id: number }[]).filter((f) => f.id === servicio.id)).toHaveLength(1);
+
+    // Un día agregado sigue con la cuadrilla del último día (la armada) y su personal.
+    await post(`/servicios/${servicio.id}/dias`, {
+      fecha: '2026-12-12',
+      horaInicio: '08:00',
+      horaFin: '12:00',
+      motivo: 'Trabajo adicional ficticio',
+    }).expect(201);
+    // Reprogramar el día armado lo deja armado, con el mismo personal.
+    await post(`/servicios/${servicio.id}/dias/${dias[1]!.id}/reprogramar`, {
+      fecha: '2026-12-14',
+      motivoId: motivoReprogramacion,
+      accionTomada: 'Se coordina nueva fecha (ficticio)',
+    }).expect(201);
+    dias = ((await diasDe(servicio.id)) as Dia[]).filter((d) => d.estado === 'PROGRAMADO');
+    expect(dias.map((d) => [d.fecha.slice(0, 10), d.cuadrillaId, d.armada])).toEqual([
+      ['2026-12-10', maestro, false],
+      ['2026-12-12', null, true],
+      ['2026-12-14', null, true],
+    ]);
+    for (const dia of dias.slice(1)) {
+      expect(dia.personal.map((p) => p.personaId).sort()).toEqual([liderB, apoyo].sort());
+    }
   });
 });

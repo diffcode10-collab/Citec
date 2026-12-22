@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   avisoOtraBase,
   choquesDeHorario,
+  claveCuadrillaArmada,
   horariosSeCruzan,
   personalPorDia,
   textoHorario,
@@ -117,5 +118,15 @@ describe('Aviso de personal de otra base (REQ-059)', () => {
     expect(avisoOtraBase({ persona: 'Juan Pérez', base: 'Sur', supervisores: ['A', 'B'] })).toMatch(
       /con los supervisores A, B$/,
     );
+  });
+});
+
+describe('Cuadrilla armada (REQ-087)', () => {
+  it('el mismo personal es la misma cuadrilla, sin importar el orden', () => {
+    expect(claveCuadrillaArmada([7, 3])).toBe(claveCuadrillaArmada([3, 7]));
+    expect(claveCuadrillaArmada([3, 7, 7])).toBe('armada:3-7');
+  });
+  it('otro personal es otra cuadrilla', () => {
+    expect(claveCuadrillaArmada([3])).not.toBe(claveCuadrillaArmada([3, 7]));
   });
 });

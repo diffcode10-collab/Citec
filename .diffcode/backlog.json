@@ -1303,6 +1303,24 @@
         "Un dato que no existe se omite; no se muestra la etiqueta vacía",
         "El texto se copia listo para pegar en WhatsApp"
       ]
+    },
+    {
+      "codigo": "REQ-087",
+      "nombre": "Programar con una cuadrilla armada con el personal",
+      "descripcion": "Pedido de Gerencia del 22/12/2026. Al programar ya no se elige primero la cuadrilla: el analista elige al personal, de cualquier base, y lo elegido es la cuadrilla de ese servicio. Las cuadrillas del maestro no cambian y quedan como atajo opcional para precargar a su personal.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "«Programar servicio» empieza por el inicio y fin tentativos, la cantidad de días y los días a trabajar; la cuadrilla ya no es obligatoria",
+        "La sección Personal lista a todo el personal activo de todas las bases, con su cargo o perfil, su base y su cuadrilla del maestro como referencia",
+        "Se puede elegir a cualquier persona, también de otra base; se guarda como la cuadrilla armada del servicio sin cambiar las cuadrillas del maestro",
+        "Elegir una cuadrilla del maestro es un atajo opcional que precarga a sus integrantes; si se agrega a alguien de fuera pasa a ser una cuadrilla armada",
+        "Toda cuadrilla tiene un líder y no se puede elegir a quien ya tiene otro servicio a la misma hora",
+        "Cada día del plan puede llevar su propio personal",
+        "Al programar se elige el vehículo de la cuadrilla; el odómetro se pide recién al culminar",
+        "El Gantt muestra la cuadrilla armada en la columna Cuadrilla, con sus integrantes y su capacidad, que es la cantidad de personas asignadas"
+      ]
     }
   ]
 }

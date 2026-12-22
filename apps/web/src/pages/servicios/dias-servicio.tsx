@@ -345,6 +345,15 @@ function ListaDias({
                     <span className="block font-sans text-xs text-muted-foreground">
                       Cuadrilla {dia.cuadrilla.nombre ?? dia.cuadrilla.codigo}
                     </span>
+                  ) : dia.armada ? (
+                    <span className="block font-sans text-xs text-muted-foreground">
+                      Cuadrilla armada
+                    </span>
+                  ) : null}
+                  {dia.vehiculo ? (
+                    <span className="block font-sans text-xs text-muted-foreground">
+                      Vehículo {dia.vehiculo.placa}
+                    </span>
                   ) : null}
                 </td>
                 <td className="px-2 py-1.5">
