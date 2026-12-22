@@ -98,6 +98,13 @@ export class InstalacionesController {
     return this.datosSolgas.importar(archivo, consulta.simular, autor);
   }
 
+  // REQ-074: completa el tanque de los servicios abiertos que se crearon antes de cargar tanques.
+  @Post('completar-tanques-servicios')
+  @Roles(...ROLES_ADMIN)
+  completarTanquesDeServicios(@UsuarioActual() autor: UsuarioSesion) {
+    return this.instalaciones.completarTanquesDeServicios(autor);
+  }
+
   @Get('por-numero/:numero')
   obtenerPorNumero(@Param('numero') numero: string, @UsuarioActual() usuario: UsuarioSesion) {
     return this.instalaciones.obtenerPorNumero(numero, usuario);
