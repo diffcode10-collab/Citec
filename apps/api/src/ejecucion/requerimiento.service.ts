@@ -10,6 +10,8 @@ import { DIAS_VIGENTES } from '../programacion/resumen.js';
 import { leerExistencias } from '../stock/stock.service.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import { TipoCambioService } from '../tipo-cambio/tipo-cambio.module.js';
+import { PdfService } from '../documentos/pdf.service.js';
+import { htmlRequerimiento } from '../documentos/plantillas/requerimiento.html.js';
 import { ConsultaRequerimiento } from './esquemas.js';
 
 /**
@@ -92,11 +94,12 @@ export class RequerimientoMaterialesService {
     private readonly kit: KitMaterialesService,
     private readonly materiales: MaterialesService,
     private readonly tipoCambio: TipoCambioService,
+    private readonly pdf: PdfService,
   ) {}
 
   /**
-   * Materiales que piden los servicios con algún día programado en el rango (REQ-057; un servicio
-   * de varios días cuenta una vez), agrupados por material o, si la línea no tiene material, por
+   * Materiales que piden los servicios aún no ejecutados (REQ-084) con algún día programado en el
+   * rango (REQ-057; un servicio de varios días cuenta una vez), agrupados por material o, si la línea no tiene material, por
    * descripción y unidad. Por cada servicio suma:
    * - las líneas de SUMINISTRO de su versión cerrada más reciente (la PRELIMINAR o la última
    *   cerrada), como en REQ-030;
@@ -118,7 +121,9 @@ export class RequerimientoMaterialesService {
         ...(filtro.baseId !== undefined && { baseId: filtro.baseId }),
         dias: { some: { ...enRango, estado: { in: DIAS_VIGENTES } } },
         anuladoEn: null,
-        estado: { not: 'CANCELADO' },
+        // REQ-084: un servicio ya ejecutado no pide materiales; lo que no se llegó a pedir sobra.
+        estado: { notIn: ['CANCELADO', 'EJECUTADO'] },
+        culminadoEn: null,
       },
       select: {
         id: true,
@@ -371,6 +376,25 @@ export class RequerimientoMaterialesService {
   }
 
   /** Mismo cálculo en un .xlsx: hoja «Resumen» por material y hoja «Detalle» por servicio. */
+  /** REQ-084: el mismo requerimiento de la pantalla, en PDF (A4 horizontal). */
+  async pdfDocumento(filtro: ConsultaRequerimiento, usuario: UsuarioSesion): Promise<Buffer> {
+    const resultado = await this.calcular(filtro, usuario);
+    const base =
+      filtro.baseId === undefined
+        ? null
+        : await this.prisma.base.findUnique({
+            where: { id: filtro.baseId },
+            select: { codigo: true, nombre: true },
+          });
+    return this.pdf.generar(
+      htmlRequerimiento(resultado, base ? `${base.codigo} · ${base.nombre}` : 'Todas las bases'),
+      {
+        horizontal: true,
+        pie: `Requerimiento de materiales · ${resultado.desde} a ${resultado.hasta}`,
+      },
+    );
+  }
+
   async excel(filtro: ConsultaRequerimiento, usuario: UsuarioSesion): Promise<Buffer> {
     const resultado = await this.calcular(filtro, usuario);
     const libro = new ExcelJS.Workbook();

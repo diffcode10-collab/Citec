@@ -608,6 +608,11 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
       3,
       'BORRADOR',
     );
+    // REQ-084: un servicio ya ejecutado no pide materiales, aunque su día esté en el rango.
+    const ejecutado = await crearServicio({ fechaProgramada: '2031-03-12', estado: 'EJECUTADO' });
+    await crearVersion(ejecutado.servicioId, [
+      { descripcion: 'V', cantidad: 40, materialId: material.id },
+    ]);
     // Cancelado y fuera de rango: no cuentan.
     const cancelado = await crearServicio({ fechaProgramada: '2031-03-15', estado: 'CANCELADO' });
     await crearVersion(cancelado.servicioId, [
@@ -654,6 +659,18 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
     expect(
       respuesta.body.items.some((i: { descripcion: string }) => i.descripcion === 'Partida'),
     ).toBe(false);
+
+    // REQ-084: el mismo requerimiento se descarga en PDF.
+    const pdf = await request(app.getHttpServer())
+      .get(`/api/requerimiento-materiales/pdf?${consulta}`)
+      .set(coordinacion.auth)
+      .responseType('blob')
+      .expect(200);
+    expect(pdf.headers['content-type']).toContain('application/pdf');
+    expect(pdf.headers['content-disposition']).toContain(
+      'requerimiento-materiales-2031-03-01-a-2031-03-31.pdf',
+    );
+    expect((pdf.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
 
     // Filtro de base: un analista de otra base no consulta Lima.
     await request(app.getHttpServer())
