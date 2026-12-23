@@ -9,7 +9,14 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { Eliminar, eliminar } from '../comun/eliminar.js';
+import {
+  Roles,
+  ROLES_ELIMINAR,
+  ROLES_OPERACION,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { InstalacionesModule } from '../instalaciones/instalaciones.module.js';
 import { ProgramacionModule } from '../programacion/programacion.module.js';
@@ -125,6 +132,17 @@ export class ServiciosController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.servicios.anular(id, datos, autor);
+  }
+
+  /** REQ-094: elimina un servicio que nunca se trabajó (con motivo; queda en la bitácora). */
+  @Post(':id/eliminar')
+  @Roles(...ROLES_ELIMINAR)
+  eliminar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(eliminar)) datos: Eliminar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.servicios.eliminar(id, datos.motivo, autor);
   }
 }
 

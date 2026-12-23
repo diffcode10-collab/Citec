@@ -14,10 +14,12 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
+import { Eliminar, eliminar } from '../comun/eliminar.js';
 import {
   Roles,
   ROLES_ADMIN,
   ROLES_CON_MONTOS,
+  ROLES_ELIMINAR,
   UsuarioActual,
   UsuarioSesion,
 } from '../comun/sesion.js';
@@ -108,6 +110,17 @@ export class TarifarioController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.tarifario.cambiarEstado(id, true, datos.motivo, autor);
+  }
+
+  /** REQ-094: elimina una partida que nunca se usó (con motivo; queda en la bitácora). */
+  @Post(':id/eliminar')
+  @Roles(...ROLES_ELIMINAR)
+  eliminar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(eliminar)) datos: Eliminar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.tarifario.eliminar(id, datos.motivo, autor);
   }
 
   // Un cambio de tarifa no sobrescribe la anterior: se registra una nueva vigencia.

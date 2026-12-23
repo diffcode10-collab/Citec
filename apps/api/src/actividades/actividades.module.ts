@@ -13,6 +13,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Eliminar, eliminar } from '../comun/eliminar.js';
 import {
   ArchivoSubido,
   ConsultaImportar,
@@ -24,6 +25,7 @@ import {
   Roles,
   ROLES_ADMIN,
   ROLES_CON_MONTOS,
+  ROLES_ELIMINAR,
   UsuarioActual,
   UsuarioSesion,
 } from '../comun/sesion.js';
@@ -61,6 +63,29 @@ export class ActividadesController {
   @Get()
   listar(@Query(new ZodPipe(filtroActividades)) filtro: FiltroActividades) {
     return this.actividades.listar(filtro);
+  }
+
+  // ── Carga masiva de actividades (REQ-094; antes de `:id` para no confundirla con un id) ──
+
+  @Get('plantilla')
+  @Roles(...ROLES_ADMIN)
+  async plantilla() {
+    const archivo = await this.actividades.plantillaActividades();
+    return new StreamableFile(archivo, {
+      type: TIPO_XLSX,
+      disposition: 'attachment; filename="plantilla-actividades.xlsx"',
+    });
+  }
+
+  @Post('importar')
+  @Roles(...ROLES_ADMIN)
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_IMPORTACION } }))
+  importar(
+    @UploadedFile() archivo: ArchivoSubido | undefined,
+    @Query(new ZodPipe(consultaImportar)) consulta: ConsultaImportar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.importarActividades(archivo, consulta.simular, autor);
   }
 
   // ── Ayuda memoria desde Excel (antes de `:id` para no confundirla con un identificador) ──
@@ -116,6 +141,17 @@ export class ActividadesController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.actividades.editar(id, datos, autor);
+  }
+
+  /** REQ-094: elimina una actividad que nunca se usó (con motivo; queda en la bitácora). */
+  @Post(':id/eliminar')
+  @Roles(...ROLES_ELIMINAR)
+  eliminar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(eliminar)) datos: Eliminar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.actividades.eliminar(id, datos.motivo, autor);
   }
 
   @Post(':id/inactivar')

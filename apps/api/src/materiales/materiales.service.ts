@@ -13,6 +13,7 @@ import {
   marcarRepetidos,
   ResultadoImportacion,
 } from '../comun/excel.js';
+import { noSePuedeEliminar, textoUsos, traducirErrorDeReferencia } from '../comun/eliminar.js';
 import { UsuarioSesion } from '../comun/sesion.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { PrecioMaterialModel } from '../generated/prisma/models.js';
@@ -413,6 +414,62 @@ export class MaterialesService {
       );
       return this.obtener(materialId, tx);
     });
+  }
+
+  // ───────────── Eliminación (REQ-094) ─────────────
+
+  /**
+   * Elimina un material que nunca se usó: sin líneas de valorización, gastos, conteos de stock,
+   * sugerencias ni kits. Sus precios y su stock mínimo se van con él. Queda en la bitácora.
+   */
+  async eliminar(id: number, motivo: string, autor: UsuarioSesion) {
+    const alternativa = 'Inactívalo para que no se pueda elegir.';
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const material = await tx.material.findUnique({
+          where: { id },
+          include: {
+            precios: true,
+            _count: {
+              select: {
+                lineas: true,
+                gastosDia: true,
+                conteos: true,
+                sugerencias: true,
+                kits: true,
+              },
+            },
+          },
+        });
+        if (!material) throw new NotFoundException('No se encontró el material');
+        const { _count: usos, precios, ...datos } = material;
+        const texto = textoUsos([
+          [usos.lineas, 'línea de valorización', 'líneas de valorización'],
+          [usos.gastosDia, 'gasto registrado', 'gastos registrados'],
+          [usos.conteos, 'conteo de stock', 'conteos de stock'],
+          [usos.sugerencias, 'sugerencia en valorizaciones', 'sugerencias en valorizaciones'],
+          [usos.kits, 'kit de actividad', 'kits de actividad'],
+        ]);
+        if (texto) noSePuedeEliminar(`el material ${material.codigo}`, texto, alternativa);
+        await tx.precioMaterial.deleteMany({ where: { materialId: id } });
+        await tx.stockMinimo.deleteMany({ where: { materialId: id } });
+        await tx.material.delete({ where: { id } });
+        await this.bitacora.registrar(
+          {
+            entidad: 'Material',
+            entidadId: id,
+            accion: 'ELIMINAR',
+            antes: { ...datos, precios: precios.map(presentarVigencia) },
+            motivo,
+            usuarioId: autor.id,
+          },
+          tx,
+        );
+        return { id, eliminado: true };
+      });
+    } catch (error) {
+      return traducirErrorDeReferencia(error, 'el material', alternativa);
+    }
   }
 
   // ───────────── Importación desde Excel ─────────────
