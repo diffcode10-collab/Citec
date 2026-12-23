@@ -187,7 +187,7 @@ Para que comercial no lo cuente como avanzado:
 ## 9. Cómo usar este documento con los contratos de las Fases 2, 3 y 4
 
 1. Tomar cada requisito del contrato nuevo y buscarlo en las tablas de la sección 6.
-2. Si aparece como «Hecho», ya está entregado en el ambiente de pruebas: se cobra, no se desarrolla.
+2. Si aparece como «Hecho», ya está entregado, en pruebas y en producción: se cobra, no se desarrolla.
 3. Si aparece como «Parcial», la columna «Qué se entregó» dice hasta dónde llega.
 4. Lo que no aparezca, y todo lo de la sección 7, es trabajo por hacer.
 5. Revisar las funciones del grupo F: si el contrato nuevo no las incluye, van a la adenda de la Fase 1.
