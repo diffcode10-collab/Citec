@@ -455,7 +455,8 @@ function PasoActividades({
   return (
     <fieldset className="flex flex-col gap-3">
       <legend className="mb-1 text-sm text-muted-foreground">
-        Marca una, varias o todas. Entre paréntesis, las actas importadas que aún no tienen ficha.
+        Marca una, varias o todas. Entre paréntesis, cuántas actas importadas de esta instalación
+        aún no tienen ficha: son las que faltan registrar.
       </legend>
       <Casilla
         id="actividad-todas"
@@ -482,7 +483,7 @@ function PasoActividades({
             >
               {actividad.nombre}{' '}
               <span className={cn('cifras', n === 0 && 'text-muted-foreground')}>
-                ({n} {n === 1 ? 'acta' : 'actas'})
+                ({n} por registrar)
               </span>
             </Casilla>
           );

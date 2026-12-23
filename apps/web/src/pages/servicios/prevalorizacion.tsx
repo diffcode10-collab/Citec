@@ -2,7 +2,14 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { TEXTO_SIN_FECHA_LIMITE } from '@citec/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { InfoIcon, LoaderCircleIcon, PlusIcon, SendIcon, SparklesIcon } from 'lucide-react';
+import {
+  EyeIcon,
+  InfoIcon,
+  LoaderCircleIcon,
+  PlusIcon,
+  SendIcon,
+  SparklesIcon,
+} from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -84,7 +91,13 @@ import {
 } from '@/lib/valorizacion';
 import { SelectorMultiple, type OpcionSelector } from '@/components/selector-multiple';
 import { DialogoEnviarValidacion } from './detalle/valorizacion/dialogos';
-import { DialogoNuevoItem, type MaterialCreado, type PerfilCreado } from './dialogo-nuevo-item';
+import {
+  DialogoNuevoItem,
+  type MaterialCreado,
+  type PartidaCreada,
+  type PerfilCreado,
+} from './dialogo-nuevo-item';
+import { DialogoVistaPrevia } from './dialogo-vista-previa';
 import {
   BotonesDescarga,
   ErrorRaiz,
@@ -416,31 +429,39 @@ function DialogoLinea({
   const tanqueRecomendado = recomendaciones?.tanque
     ? `${recomendaciones.tanque.serie} (${Number(recomendaciones.tanque.capacidadGal)} gal)`
     : null;
-  // Las partidas son del tarifario del contrato: no se crean desde aquí.
+  // Una actividad secundaria nueva entra al tarifario como partida no contractual (REQ-090).
   const tipoNuevo =
     puedeCrear && !editando
       ? seccion === 'SUMINISTRO'
         ? ('material' as const)
         : seccion === 'MANO_OBRA'
           ? ('perfil' as const)
-          : null
+          : seccion === 'ACTIVIDAD_SECUNDARIA'
+            ? ('partida' as const)
+            : null
       : null;
 
   /**
    * El ítem recién creado queda marcado y propone sus datos, sin esperar a que la lista se
    * vuelva a cargar del maestro.
    */
-  async function alCrearItem(item: MaterialCreado | PerfilCreado) {
+  async function alCrearItem(item: MaterialCreado | PerfilCreado | PartidaCreada) {
     const id = String(item.id);
     form.setValue('seleccion', [...form.getValues('seleccion'), id]);
+    const esPartida = seccion === 'ACTIVIDAD_SECUNDARIA';
     if (form.getValues('seleccion').length === 1) {
-      if ('nombre' in item) {
+      if (esPartida && 'tarifaVigente' in item) {
+        form.setValue('partidaId', id, { shouldValidate: true });
+        form.setValue('descripcion', `${item.codigo} · ${item.descripcion}`);
+        form.setValue('unidad', item.unidad);
+        if (item.tarifaVigente) form.setValue('moneda', item.tarifaVigente.moneda);
+      } else if ('nombre' in item) {
         form.setValue('perfilId', id);
         form.setValue('descripcion', item.nombre);
         form.setValue('unidad', item.unidad);
         form.setValue('moneda', item.moneda);
         form.setValue('costoUnitario', item.costo);
-      } else {
+      } else if ('precioVigente' in item) {
         form.setValue('materialId', id);
         form.setValue('descripcion', `${item.codigo} · ${item.descripcion}`);
         form.setValue('unidad', item.unidad);
@@ -448,10 +469,14 @@ function DialogoLinea({
       }
     }
     toast.success(
-      'nombre' in item ? 'Perfil creado en el maestro' : 'Material creado en el maestro',
+      esPartida
+        ? 'Actividad secundaria creada en el tarifario'
+        : 'nombre' in item
+          ? 'Perfil creado en el maestro'
+          : 'Material creado en el maestro',
     );
     await queryClient.invalidateQueries({
-      queryKey: ['nombre' in item ? 'perfiles-mano-obra' : 'materiales'],
+      queryKey: [esPartida ? 'partidas' : 'nombre' in item ? 'perfiles-mano-obra' : 'materiales'],
     });
   }
 
@@ -627,7 +652,11 @@ function DialogoLinea({
                       disabled={enviando}
                       onCrear={tipoNuevo ? setNuevoItem : undefined}
                       textoCrear={
-                        tipoNuevo === 'perfil' ? 'Agregar nuevo perfil' : 'Agregar nuevo material'
+                        tipoNuevo === 'perfil'
+                          ? 'Agregar nuevo perfil'
+                          : tipoNuevo === 'partida'
+                            ? 'Agregar nueva actividad secundaria'
+                            : 'Agregar nuevo material'
                       }
                     />
                     {hayRecomendadas && tanqueRecomendado ? (
@@ -1760,6 +1789,7 @@ function EditorVersion({
   const [quitar, setQuitar] = useState<Linea | null>(null);
   const [quitando, setQuitando] = useState(false);
   const [cerrar, setCerrar] = useState(false);
+  const [vistaPrevia, setVistaPrevia] = useState(false);
   const [enviar, setEnviar] = useState(false);
   const [marcando, setMarcando] = useState<number | null>(null);
 
@@ -1879,6 +1909,14 @@ function EditorVersion({
 
       <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:self-start">
         <PanelTotales version={version} />
+        <Button
+          variant="outline"
+          onClick={() => setVistaPrevia(true)}
+          disabled={version.lineas.length === 0}
+        >
+          <EyeIcon aria-hidden="true" />
+          Vista previa
+        </Button>
         {editable && version.estado === 'BORRADOR' ? (
           <Button onClick={() => setCerrar(true)} disabled={version.lineas.length === 0}>
             Cerrar como preliminar
@@ -1949,6 +1987,23 @@ function EditorVersion({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {vistaPrevia ? (
+        <DialogoVistaPrevia
+          version={version}
+          codigoActa={servicio.codigoActa}
+          editable={editable && (version.estado === 'BORRADOR' || actualizacion)}
+          onCerrar={() => setVistaPrevia(false)}
+          onCerrarPreliminar={
+            editable && version.estado === 'BORRADOR'
+              ? () => {
+                  setVistaPrevia(false);
+                  setCerrar(true);
+                }
+              : undefined
+          }
+        />
+      ) : null}
 
       {cerrar ? (
         <DialogoCerrar

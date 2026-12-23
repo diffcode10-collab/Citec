@@ -59,7 +59,15 @@ export interface EjecucionServicio {
  */
 export function finProgramado(servicio: ServicioAgenda): number {
   const dia = servicio.fechaProgramada.slice(0, 10);
-  if (servicio.horaFin) return Date.parse(`${dia}T${servicio.horaFin}:00${DESFASE_LIMA}`);
+  if (servicio.horaFin) {
+    const fin = Date.parse(`${dia}T${servicio.horaFin}:00${DESFASE_LIMA}`);
+    // REQ-091: un turno que cruza la medianoche termina al día siguiente.
+    const nocturno =
+      servicio.horaProgramada !== null &&
+      servicio.horaProgramada !== undefined &&
+      servicio.horaFin < servicio.horaProgramada;
+    return nocturno ? fin + 24 * HORA_MS : fin;
+  }
   const duracion = servicio.duracionHoras === null ? NaN : Number(servicio.duracionHoras);
   if (servicio.horaProgramada && Number.isFinite(duracion) && duracion > 0) {
     return Date.parse(`${dia}T${servicio.horaProgramada}:00${DESFASE_LIMA}`) + duracion * HORA_MS;

@@ -445,7 +445,7 @@ const camposDia = {
 const finPosterior = (v: { horaInicio: string; horaFin: string }) =>
   !HORA.test(v.horaInicio) || !HORA.test(v.horaFin) || horasEntre(v.horaInicio, v.horaFin) !== null;
 const MENSAJE_FIN = {
-  message: 'La hora de fin debe ser posterior a la de inicio',
+  message: 'La hora de fin no puede ser igual a la de inicio',
   path: ['horaFin'],
 };
 

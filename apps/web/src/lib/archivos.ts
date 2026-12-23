@@ -33,6 +33,15 @@ async function enviarArchivo(ruta: string, init: RequestInit): Promise<Response>
   return respuesta;
 }
 
+/** Trae un archivo protegido sin descargarlo, para mostrarlo en la página (vista previa). */
+export async function obtenerArchivo(ruta: string): Promise<Blob> {
+  const respuesta = await enviarArchivo(ruta, { method: 'GET' });
+  if (!respuesta.ok) {
+    throw new ApiError(respuesta.status, 'No se pudo generar el documento. Inténtalo de nuevo.');
+  }
+  return respuesta.blob();
+}
+
 /** Descarga un archivo (por ejemplo, una plantilla .xlsx) y dispara la descarga en el navegador. */
 export async function descargarArchivo(ruta: string, nombre: string): Promise<void> {
   const respuesta = await enviarArchivo(ruta, { method: 'GET' });

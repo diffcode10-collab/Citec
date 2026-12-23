@@ -5,6 +5,7 @@ import {
   PRIORIDADES,
   erroresDelDia,
   type Prioridad,
+  cruzaMedianoche,
   erroresDeTurnos,
   MAX_TURNOS_DIA,
   resumenTurnos,
@@ -72,7 +73,7 @@ import type { ServicioRef } from './servicio-comun';
  */
 
 export type AccionTipo =
-  'programar' | 'desprogramar' | 'reprogramar' | 'cancelar' | 'reasignar' | 'anular';
+  'programar' | 'desprogramar' | 'reprogramar' | 'cancelar' | 'reasignar' | 'anular' | 'eliminar';
 
 /** Error de la API para mostrar en el diálogo; `r1` si falta la prevalorización (regla R1). */
 interface ErrorAccion {
@@ -1217,6 +1218,12 @@ export function DialogoProgramar({
                                     Turno
                                   </Button>
                                 ) : null}
+                                {turnos.some((t) => cruzaMedianoche(t.horaInicio, t.horaFin)) &&
+                                errores.length === 0 ? (
+                                  <span className="text-xs text-muted-foreground">
+                                    Termina al día siguiente
+                                  </span>
+                                ) : null}
                               </div>
                             </li>
                           );
@@ -1584,15 +1591,63 @@ export function DialogoAnular({
   );
 }
 
+// ───────────── Eliminar (REQ-094) ─────────────
+
+/** Elimina un servicio que nunca se trabajó; el servidor rechaza el que ya tiene historia. */
+export function DialogoEliminar({
+  servicio,
+  onCerrar,
+  onEliminado,
+}: {
+  servicio: ServicioRef;
+  onCerrar: () => void;
+  onEliminado?: () => void;
+}) {
+  const queryClient = useQueryClient();
+
+  async function eliminar(motivo: string) {
+    try {
+      await api.post(`/servicios/${servicio.id}/eliminar`, { motivo });
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+      throw error;
+    }
+    toast.success('Servicio eliminado');
+    // La ficha ya no existe: se descarta en vez de volver a pedirla.
+    queryClient.removeQueries({ queryKey: ['servicio', servicio.id] });
+    onEliminado?.();
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['servicios'] }),
+      queryClient.invalidateQueries({ queryKey: ['programacion'] }),
+      queryClient.invalidateQueries({ queryKey: ['alertas'] }),
+    ]);
+  }
+
+  return (
+    <MotivoDialog
+      abierto
+      onAbiertoChange={(abierto) => (abierto ? undefined : onCerrar())}
+      titulo="Eliminar servicio"
+      descripcion={`Acta ${servicio.codigoActa}. Se eliminará de forma definitiva. Solo se puede si nunca se programó, ejecutó ni valorizó; si ya tiene historia, anúlalo. El motivo queda en la bitácora.`}
+      etiqueta="Motivo de la eliminación"
+      textoConfirmar="Eliminar"
+      onConfirmar={eliminar}
+    />
+  );
+}
+
 // ───────────── Despachador ─────────────
 
 /** Muestra el diálogo de la acción pendiente, si hay una. */
 export function DialogosAccion({
   accion,
   onCerrar,
+  onEliminado,
 }: {
   accion: AccionPendiente | null;
   onCerrar: () => void;
+  /** Tras eliminar el servicio (por ejemplo, para salir de su ficha). */
+  onEliminado?: () => void;
 }) {
   if (!accion) return null;
   const { tipo, servicio } = accion;
@@ -1611,6 +1666,15 @@ export function DialogosAccion({
       return <DialogoReasignar key={clave} servicio={servicio} onCerrar={onCerrar} />;
     case 'anular':
       return <DialogoAnular key={clave} servicio={servicio} onCerrar={onCerrar} />;
+    case 'eliminar':
+      return (
+        <DialogoEliminar
+          key={clave}
+          servicio={servicio}
+          onCerrar={onCerrar}
+          onEliminado={onEliminado}
+        />
+      );
   }
 }
 

@@ -126,6 +126,83 @@ export class ArchivosService {
     }
   }
 
+  /**
+   * Guarda un archivo que no pertenece a un servicio (por ejemplo, un documento de un vehículo,
+   * REQ-092) y, en la misma transacción, lo enlaza con `enlazar`. Los permisos los revisa quien
+   * llama.
+   */
+  async subirSuelto<T>(
+    archivo: ArchivoRecibido | undefined,
+    autor: UsuarioSesion,
+    enlazar: (tx: Tx, archivoId: number) => Promise<T>,
+  ): Promise<T> {
+    const { extension, mime } = validarArchivo(archivo);
+    const ahora = new Date();
+    const anio = String(ahora.getUTCFullYear());
+    const mes = String(ahora.getUTCMonth() + 1).padStart(2, '0');
+    const relativa = `${anio}/${mes}/${randomUUID()}${extension}`;
+    const raiz = this.raiz();
+    const destino = rutaSegura(raiz, relativa);
+    await mkdir(resolve(raiz, anio, mes), { recursive: true });
+    await writeFile(destino, archivo!.buffer, { flag: 'wx' });
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const creado = await tx.archivo.create({
+          data: {
+            nombreOriginal: sanearNombre(archivo!.originalname, extension),
+            ruta: relativa,
+            mime,
+            tamanoBytes: archivo!.buffer.length,
+            subidoPorId: autor.id,
+          },
+          select: { id: true, nombreOriginal: true, tamanoBytes: true },
+        });
+        await this.bitacora.registrar(
+          {
+            entidad: 'Archivo',
+            entidadId: creado.id,
+            accion: 'CREAR',
+            despues: {
+              nombreOriginal: creado.nombreOriginal,
+              mime,
+              tamanoBytes: creado.tamanoBytes,
+            },
+            usuarioId: autor.id,
+          },
+          tx,
+        );
+        return enlazar(tx, creado.id);
+      });
+    } catch (error) {
+      await unlink(destino).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** Abre un archivo suelto para descargarlo. Los permisos los revisa quien llama. */
+  async abrirSuelto(
+    id: number,
+  ): Promise<{ flujo: Readable; nombre: string; mime: string; tamano: number }> {
+    const archivo = await this.prisma.archivo.findUnique({
+      where: { id },
+      select: { ruta: true, mime: true, nombreOriginal: true, anuladoEn: true, servicioId: true },
+    });
+    if (!archivo || archivo.anuladoEn || archivo.servicioId !== null) {
+      throw new NotFoundException('No se encontró el archivo');
+    }
+    const completa = rutaSegura(this.raiz(), archivo.ruta);
+    const info = await stat(completa).catch(() => null);
+    if (!info?.isFile()) {
+      throw new NotFoundException('El archivo no se encuentra en el almacenamiento');
+    }
+    return {
+      flujo: createReadStream(completa),
+      nombre: archivo.nombreOriginal,
+      mime: archivo.mime,
+      tamano: info.size,
+    };
+  }
+
   async listar(servicioId: number, incluirAnulados: boolean, usuario: UsuarioSesion) {
     const servicio = await this.prisma.servicio.findUnique({
       where: { id: servicioId },

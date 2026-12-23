@@ -12,6 +12,7 @@ import {
   type CorreccionVigencia,
 } from '@/components/corregir-vigencia-dialog';
 import { ImportarDialog } from '@/components/importar-dialog';
+import { EliminarDialog, type ObjetivoEliminar } from '@/components/eliminar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -835,7 +836,7 @@ function DialogoImportarPartidas({ onCerrar }: { onCerrar: () => void }) {
 
 // ───────────── Sección «Partidas y tarifas» ─────────────
 
-export function SeccionPartidas({ admin }: { admin: boolean }) {
+export function SeccionPartidas({ admin, eliminable }: { admin: boolean; eliminable: boolean }) {
   const queryClient = useQueryClient();
   const [estado, setEstado] = useState<Estado>('activos');
   const [contractual, setContractual] = useState<Contractual>('todas');
@@ -845,6 +846,7 @@ export function SeccionPartidas({ admin }: { admin: boolean }) {
   });
   const [tarifas, setTarifas] = useState<number | null>(null);
   const [importar, setImportar] = useState(false);
+  const [eliminar, setEliminar] = useState<ObjetivoEliminar | null>(null);
   const [cambioEstado, setCambioEstado] = useState<{ partida: Partida; activar: boolean } | null>(
     null,
   );
@@ -924,7 +926,7 @@ export function SeccionPartidas({ admin }: { admin: boolean }) {
       col.display({
         id: 'acciones',
         header: '',
-        meta: { alineacion: 'derecha', className: admin ? 'w-64' : 'w-28' },
+        meta: { alineacion: 'derecha', className: admin ? 'w-80' : eliminable ? 'w-48' : 'w-28' },
         cell: (ctx) => {
           const partida = ctx.row.original;
           return (
@@ -952,12 +954,28 @@ export function SeccionPartidas({ admin }: { admin: boolean }) {
                   {partida.activo ? 'Inactivar' : 'Activar'}
                 </Button>
               ) : null}
+              {eliminable ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  aria-label={`Eliminar la partida ${partida.codigo}`}
+                  onClick={() =>
+                    setEliminar({
+                      ruta: `/partidas/${partida.id}/eliminar`,
+                      nombre: `la partida ${partida.codigo}`,
+                    })
+                  }
+                >
+                  Eliminar
+                </Button>
+              ) : null}
             </div>
           );
         },
       }),
     ];
-  }, [admin]);
+  }, [admin, eliminable]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -1037,6 +1055,15 @@ export function SeccionPartidas({ admin }: { admin: boolean }) {
       <SheetTarifas partidaId={tarifas} admin={admin} onCerrar={() => setTarifas(null)} />
 
       {importar ? <DialogoImportarPartidas onCerrar={() => setImportar(false)} /> : null}
+
+      <EliminarDialog
+        objetivo={eliminar}
+        titulo="Eliminar partida"
+        alternativa="inactívala"
+        mensajeExito="Partida eliminada"
+        consultas={[['partidas'], ['actividades']]}
+        onCerrar={() => setEliminar(null)}
+      />
 
       <MotivoDialog
         abierto={cambioEstado !== null}

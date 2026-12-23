@@ -5,6 +5,7 @@ import {
   homologacionLista,
   NOMBRE_ESTADO_HOMOLOGACION,
   textoNumeroDia,
+  textoTurno,
 } from '@citec/shared';
 import { Prisma } from '../../generated/prisma/client.js';
 import { EstadoHomologacion, Prioridad } from '../../generated/prisma/enums.js';
@@ -77,7 +78,7 @@ const textoDia = (s: ServicioFormato) =>
 
 /** «08:00–17:00», «08:00» o vacío. */
 const horario = (s: ServicioFormato) =>
-  s.hora ? `${s.hora}${s.horaFin ? `–${s.horaFin}` : ''}` : null;
+  s.hora ? (s.horaFin ? textoTurno({ horaInicio: s.hora, horaFin: s.horaFin }) : s.hora) : null;
 
 /** «Pérez J.» para las tarjetas angostas del formato semanal. */
 const nombreCorto = (nombre: string) => {

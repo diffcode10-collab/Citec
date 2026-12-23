@@ -18,6 +18,8 @@ import {
   agregarLinea,
   CerrarVersion,
   cerrarVersion,
+  firmasVersion,
+  FirmasVersion,
   CompararVersiones,
   compararVersiones,
   CrearVersion,
@@ -178,6 +180,25 @@ export class ValorizacionController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.valorizacion.marcarRealizada(versionId, lineaId, datos.realizada, autor);
+  }
+
+  /** REQ-090: firmas que imprime el documento (lo escrito o, si no, los valores por defecto). */
+  @Get('valorizaciones/:versionId/firmas')
+  firmas(
+    @Param('versionId', ParseIntPipe) versionId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.valorizacion.firmas(versionId, usuario);
+  }
+
+  @Post('valorizaciones/:versionId/firmas')
+  @Roles(...ROLES_OPERACION)
+  guardarFirmas(
+    @Param('versionId', ParseIntPipe) versionId: number,
+    @Body(new ZodPipe(firmasVersion)) datos: FirmasVersion,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.valorizacion.guardarFirmas(versionId, datos, autor);
   }
 
   @Post('valorizaciones/:versionId/cerrar')

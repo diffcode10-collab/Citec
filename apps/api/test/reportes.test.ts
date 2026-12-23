@@ -101,6 +101,7 @@ describe('Reportes en Excel (REQ-034)', { timeout: 60_000 }, () => {
       .expect(200);
     expect(lista.body.map((r: { codigo: string }) => r.codigo)).toEqual([
       'servicios',
+      'servicios-pendientes',
       'valorizaciones',
       'diferencias',
       'cumplimiento-12h',
@@ -177,6 +178,46 @@ describe('Reportes en Excel (REQ-034)', { timeout: 60_000 }, () => {
     const { filas } = await leerTabla(respuesta.body as Buffer);
     const fila = filas.find((f) => f['N.° instalación'] === sinFecha.numero);
     expect(fila?.['Fecha límite']).toBe('Sin fecha límite');
+  });
+
+  it('servicios-pendientes.xlsx: solo lo que falta ejecutar, con su situación y los días al límite (REQ-095)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const hoyDia = new Date(`${hoyEnLima()}T00:00:00.000Z`);
+    const dia = (desplazamiento: number) =>
+      new Date(hoyDia.getTime() + desplazamiento * 86_400_000);
+    const vencido = await crearServicio(bases.CTL, '95000001', { fechaLimite: dia(-3) });
+    const enPlazo = await crearServicio(bases.CTL, '95000002', {
+      fechaLimite: dia(5),
+      estado: 'PROGRAMADO',
+    });
+    const sinFecha = await crearServicio(bases.CTL, '95000003', { fechaLimite: null });
+    const ejecutado = await crearServicio(bases.CTL, '95000004', { estado: 'EJECUTADO' });
+    const anulado = await crearServicio(bases.CTL, '95000005', { anuladoEn: new Date() });
+
+    const respuesta = await descargar('/reportes/servicios-pendientes.xlsx', coordinacion.auth, {
+      baseId: bases.CTL,
+    }).expect(200);
+    expect(respuesta.headers['content-disposition']).toContain('reporte-servicios-pendientes');
+    const { filas } = await leerTabla(respuesta.body as Buffer);
+    const de = (numero: string) => filas.find((f) => f['N.° instalación'] === numero);
+
+    expect(de(vencido.numero)).toMatchObject({ Situación: 'Vencido', 'Días para el límite': -3 });
+    expect(de(enPlazo.numero)).toMatchObject({
+      Estado: 'PROGRAMADO',
+      Situación: 'En plazo',
+      'Días para el límite': 5,
+      Homologación: 'No requiere',
+    });
+    expect(de(sinFecha.numero)).toMatchObject({
+      'Fecha límite': 'Sin fecha límite',
+      Situación: 'Sin fecha límite',
+    });
+    expect(de(ejecutado.numero)).toBeUndefined();
+    expect(de(anulado.numero)).toBeUndefined();
+    // Del más urgente al menos urgente; sin fecha límite, al final.
+    const posicion = (numero: string) => filas.findIndex((f) => f['N.° instalación'] === numero);
+    expect(posicion(vencido.numero)).toBeLessThan(posicion(enPlazo.numero));
+    expect(posicion(enPlazo.numero)).toBeLessThan(posicion(sinFecha.numero));
   });
 
   it('valorizaciones.xlsx y diferencias.xlsx: filas esperadas y base del usuario', async () => {

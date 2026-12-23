@@ -130,7 +130,7 @@ describe('menú y permisos por rol', () => {
       expect(within(menu).queryByRole('link', { name: 'Usuarios', ...enMenu })).toBeNull();
       expect(within(menu).queryByRole('link', { name: 'Bitácora', ...enMenu })).toBeNull();
       expect(within(menu).queryByRole('link', { name: 'Notificaciones', ...enMenu })).toBeNull();
-      expect(within(menu).queryByRole('button', { name: 'Administración' })).toBeNull();
+      expect(within(menu).queryByRole('button', { name: 'Configuración' })).toBeNull();
       // Los maestros y parámetros los lee cualquier rol: siguen en el menú.
       expect(
         within(menu).getByRole('link', { name: 'Parámetros', hidden: true }),
@@ -143,7 +143,7 @@ describe('menú y permisos por rol', () => {
     abrirComo('COORDINACION', '/servicios');
 
     const menu = await screen.findByRole('navigation', { name: 'Principal' });
-    await userEvent.click(await within(menu).findByRole('button', { name: 'Administración' }));
+    await userEvent.click(await within(menu).findByRole('button', { name: 'Configuración' }));
     expect(await within(menu).findByRole('link', { name: 'Usuarios' })).toBeInTheDocument();
     expect(within(menu).getByRole('link', { name: 'Bitácora' })).toBeInTheDocument();
     expect(within(menu).getByRole('link', { name: 'Notificaciones' })).toBeInTheDocument();

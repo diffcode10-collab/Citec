@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon, PencilIcon, PlusIcon, TagIcon } from 'lucide-react';
+import { LoaderCircleIcon, PencilIcon, PlusIcon, TagIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -11,6 +11,8 @@ import {
   type CorreccionVigencia,
 } from '@/components/corregir-vigencia-dialog';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
+import { EliminarDialog, type ObjetivoEliminar } from '@/components/eliminar-dialog';
+import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -62,7 +64,7 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useCatalogoItems, type RefCatalogo } from '@/lib/datos';
 import { formatearFecha, formatearTarifa, hoyISO } from '@/lib/formato';
-import { puedeAdministrar } from '@/lib/permisos';
+import { puedeAdministrar, puedeEliminar } from '@/lib/permisos';
 
 /**
  * Materiales y sus precios con vigencia. Un cambio de precio se registra como una vigencia nueva
@@ -633,7 +635,10 @@ function SheetPrecios({
 export function PaginaMateriales() {
   const { usuario } = useAuth();
   const admin = puedeAdministrar(usuario?.rol);
+  const eliminable = puedeEliminar(usuario?.rol);
   const queryClient = useQueryClient();
+  const [importar, setImportar] = useState(false);
+  const [eliminar, setEliminar] = useState<ObjetivoEliminar | null>(null);
 
   const [familia, setFamilia] = useState<string>(TODAS_FAMILIAS);
   const [estado, setEstado] = useState<Estado>('activos');
@@ -724,7 +729,7 @@ export function PaginaMateriales() {
       col.display({
         id: 'acciones',
         header: '',
-        meta: { alineacion: 'derecha', className: admin ? 'w-64' : 'w-28' },
+        meta: { alineacion: 'derecha', className: admin ? 'w-80' : eliminable ? 'w-48' : 'w-28' },
         cell: (ctx) => {
           const material = ctx.row.original;
           return (
@@ -754,12 +759,28 @@ export function PaginaMateriales() {
                   {material.activo ? 'Inactivar' : 'Activar'}
                 </Button>
               ) : null}
+              {eliminable ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  aria-label={`Eliminar el material ${material.codigo}`}
+                  onClick={() =>
+                    setEliminar({
+                      ruta: `/materiales/${material.id}/eliminar`,
+                      nombre: `el material ${material.codigo}`,
+                    })
+                  }
+                >
+                  Eliminar
+                </Button>
+              ) : null}
             </div>
           );
         },
       }),
     ];
-  }, [admin]);
+  }, [admin, eliminable]);
 
   return (
     <>
@@ -768,10 +789,16 @@ export function PaginaMateriales() {
         descripcion="Catálogo de materiales con su precio vigente para la valorización."
         acciones={
           admin ? (
-            <Button onClick={() => setDialogo({ abierto: true, material: null })}>
-              <PlusIcon aria-hidden="true" />
-              Nuevo material
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setImportar(true)}>
+                <UploadIcon aria-hidden="true" />
+                Carga masiva
+              </Button>
+              <Button onClick={() => setDialogo({ abierto: true, material: null })}>
+                <PlusIcon aria-hidden="true" />
+                Nuevo material
+              </Button>
+            </div>
           ) : null
         }
       />
@@ -837,6 +864,34 @@ export function PaginaMateriales() {
       />
 
       <SheetPrecios materialId={precios} admin={admin} onCerrar={() => setPrecios(null)} />
+
+      {importar ? (
+        <ImportarDialog
+          titulo="Carga masiva de materiales"
+          descripcion="Una fila por material, con su precio inicial. Se crean los que no existen (por código); los que ya existen no se modifican. Primero se valida (simulación) y luego se carga."
+          rutaImportar="/materiales/importar"
+          rutaPlantilla="/materiales/plantilla"
+          nombrePlantilla="plantilla-materiales.xlsx"
+          resumen={(res) => [
+            [res.cargado ? 'Materiales creados' : 'Materiales por crear', res.nuevas],
+            ['Ya existían (no se tocan)', res.existentes],
+          ]}
+          onCargado={async (res) => {
+            toast.success(`Carga masiva lista: ${res.nuevas} materiales creados.`);
+            await queryClient.invalidateQueries({ queryKey: ['materiales'] });
+          }}
+          onCerrar={() => setImportar(false)}
+        />
+      ) : null}
+
+      <EliminarDialog
+        objetivo={eliminar}
+        titulo="Eliminar material"
+        alternativa="inactívalo"
+        mensajeExito="Material eliminado"
+        consultas={[['materiales']]}
+        onCerrar={() => setEliminar(null)}
+      />
 
       <MotivoDialog
         abierto={cambioEstado !== null}

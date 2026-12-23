@@ -53,7 +53,7 @@ import {
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useActividades, useBases, useLotesImportacion } from '@/lib/datos';
-import { esRolGlobal, puedeOperar, puedeVerMontos } from '@/lib/permisos';
+import { esRolGlobal, puedeEliminar, puedeOperar, puedeVerMontos } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { DialogoServicio } from './formulario-servicio';
@@ -102,11 +102,13 @@ const COLUMNAS_SECUNDARIAS = new Set([3, 6]);
 function AccionesFila({
   servicio,
   operar,
+  eliminable,
   programarVisible,
   onAccion,
 }: {
   servicio: ServicioLista;
   operar: boolean;
+  eliminable: boolean;
   /** En «Listos para programar», «Programar» es la acción principal de la fila. */
   programarVisible: boolean;
   onAccion: (tipo: AccionTipo, servicio: ServicioRef) => void;
@@ -204,6 +206,11 @@ function AccionesFila({
               </DropdownMenuItem>
             </>
           ) : null}
+          {eliminable ? (
+            <DropdownMenuItem variant="destructive" onSelect={() => onAccion('eliminar', ref)}>
+              Eliminar
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -220,6 +227,7 @@ export function PaginaBolsa({
 } = {}) {
   const { usuario } = useAuth();
   const operar = puedeOperar(usuario?.rol);
+  const eliminable = puedeEliminar(usuario?.rol);
   // REQ-068: el estado de liquidación depende de la valorización FINAL; el SOMA no ve montos.
   const verLiquidacion = puedeVerMontos(usuario?.rol);
   const navigate = useNavigate();
@@ -765,6 +773,7 @@ export function PaginaBolsa({
                         <AccionesFila
                           servicio={servicio}
                           operar={operar}
+                          eliminable={eliminable}
                           programarVisible={listos}
                           onAccion={abrirAccion}
                         />

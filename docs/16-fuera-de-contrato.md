@@ -58,6 +58,8 @@ CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escri
 
 ## 3. Por clasificar
 
+Del pedido del 23/12/2026 (REQ-090 a REQ-095, implementados en `dev` el 23/12/2026): candidatos a función nueva son la vista previa con firmas editables (REQ-090), los documentos adjuntos del vehículo (REQ-092, amplía REQ-083, que ya va a la adenda), la carga masiva y la eliminación de registros sin uso (REQ-094) y el reporte de servicios pendientes (REQ-095). El resto son ajustes de texto y de pantalla. Los módulos «Administrativo», «Gastos» y «Acta de liquidación» del mismo pedido son funciones nuevas: se registran en el backlog y se clasifican cuando CITEC envíe su material.
+
 El contrato incluye 2 rondas de ajustes en las pruebas con usuarios. Hay que separar qué cambios de la reunión del 28/11 (REQ-042 a REQ-060) son ajustes y cuáles son funciones nuevas. Candidatos a función nueva: REQ-050 (importación del Excel de asignados), REQ-052 (módulo Operaciones), REQ-056 (Homologación con rol SOMA), REQ-057 (programación por días) y REQ-058 (registro diario de ejecución).
 
 También se puede considerar la carga y depuración de datos que hizo DIFFCODE: el levantamiento de actividades 2026 (REQ-061) y los datos del planificador.

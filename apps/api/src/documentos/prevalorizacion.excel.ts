@@ -36,6 +36,12 @@ const borde: Partial<ExcelJS.Borders> = {
 };
 
 /** Excel de la «Ficha de control operativo», con la misma estructura y totales que el PDF. */
+/** « · Nombre · Cargo» de una firma, sin lo que falte. */
+function detalleFirma(nombre: string | null, cargo: string | null): string {
+  const partes = [nombre, cargo].filter((parte): parte is string => Boolean(parte));
+  return partes.length > 0 ? ` · ${partes.join(' · ')}` : '';
+}
+
 export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise<Buffer> {
   const libro = new ExcelJS.Workbook();
   libro.creator = 'CITEC';
@@ -162,7 +168,7 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
       fila.values = [
         linea.item,
         linea.codigo ?? '',
-        linea.cobrable ? linea.descripcion : `${linea.descripcion} (no cobrable)`,
+        linea.descripcion,
         linea.unidad ?? '',
         n(linea.cantidad),
         n(linea.costoUnitarioUsd),
@@ -216,8 +222,8 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
 
   filaActual += 4;
   const firmas: [string, string][] = [
-    ['A', `Elaborado por (CITEC)${ficha.elaboradoCargo ? ` · ${ficha.elaboradoCargo}` : ''}`],
-    ['C', 'Revisado por (Ingeniero del cliente)'],
+    ['A', `Elaborado por (CITEC)${detalleFirma(ficha.elaboradoPor, ficha.elaboradoCargo)}`],
+    ['C', `Revisado por${detalleFirma(ficha.revisadoPor, ficha.revisadoCargo)}`],
   ];
   // La conformidad se firma en la valorización, no en la prevalorización.
   if (ficha.fase === 'VALORIZACION') firmas.push(['F', 'Conformidad']);

@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { alertasVehiculo, errorLecturaOdometro, estadoMantenimiento } from '@citec/shared';
+import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
+import { ArchivosService } from '../archivos/archivos.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -39,6 +41,8 @@ const seleccionVehiculo = {
   creadoEn: true,
   actualizadoEn: true,
   base: { select: { id: true, codigo: true, nombre: true } },
+  soatArchivo: { select: { id: true, nombreOriginal: true, creadoEn: true } },
+  revisionTecnicaArchivo: { select: { id: true, nombreOriginal: true, creadoEn: true } },
   cuadrillas: {
     where: { activo: true },
     select: { id: true, codigo: true, nombre: true },
@@ -65,9 +69,22 @@ interface Umbrales {
 }
 
 /** Solo lo propio del vehículo, para la bitácora. */
-function paraBitacora({ base: _base, cuadrillas: _cuadrillas, ...resto }: VehiculoFila) {
+function paraBitacora({
+  base: _base,
+  cuadrillas: _cuadrillas,
+  soatArchivo: _soat,
+  revisionTecnicaArchivo: _revision,
+  ...resto
+}: VehiculoFila) {
   return resto;
 }
+
+/** Documentos del vehículo que se adjuntan como archivo (REQ-092). */
+export const DOCUMENTOS_VEHICULO = {
+  soat: { campo: 'soatArchivoId', nombre: 'SOAT' },
+  'revision-tecnica': { campo: 'revisionTecnicaArchivoId', nombre: 'revisión técnica' },
+} as const;
+export type DocumentoVehiculo = keyof typeof DOCUMENTOS_VEHICULO;
 
 /**
  * Registra una lectura del odómetro dentro de una transacción (REQ-083): no acepta un valor menor
@@ -139,7 +156,71 @@ export class VehiculosService {
     private readonly prisma: PrismaService,
     private readonly bitacora: BitacoraService,
     private readonly parametros: ParametrosService,
+    private readonly archivos: ArchivosService,
   ) {}
+
+  /**
+   * Adjunta el SOAT o la revisión técnica (REQ-092). Si ya había un archivo, el anterior queda
+   * anulado (no se borra) y el nuevo lo reemplaza.
+   */
+  async subirDocumento(
+    id: number,
+    tipo: DocumentoVehiculo,
+    archivo: ArchivoRecibido | undefined,
+    autor: UsuarioSesion,
+  ) {
+    const { campo, nombre } = DOCUMENTOS_VEHICULO[tipo];
+    const vehiculo = await this.prisma.vehiculo.findUnique({
+      where: { id },
+      select: { baseId: true },
+    });
+    if (!vehiculo) throw new NotFoundException('No se encontró el vehículo');
+    exigirBase(autor, vehiculo.baseId);
+    await this.archivos.subirSuelto(archivo, autor, async (tx, archivoId) => {
+      const antes = await tx.vehiculo.findUniqueOrThrow({
+        where: { id },
+        select: { soatArchivoId: true, revisionTecnicaArchivoId: true },
+      });
+      const anterior = antes[campo];
+      await tx.vehiculo.update({ where: { id }, data: { [campo]: archivoId } });
+      if (anterior !== null) {
+        await tx.archivo.update({
+          where: { id: anterior },
+          data: {
+            anuladoEn: new Date(),
+            motivoAnulacion: `Reemplazado por otro archivo de ${nombre}`,
+          },
+        });
+      }
+      await this.bitacora.registrar(
+        {
+          entidad: 'Vehiculo',
+          entidadId: id,
+          accion: 'ADJUNTAR_DOCUMENTO',
+          antes: { [campo]: anterior },
+          despues: { [campo]: archivoId },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+    });
+    return this.obtener(id, autor);
+  }
+
+  /** Abre el archivo del SOAT o de la revisión técnica para descargarlo. */
+  async abrirDocumento(id: number, tipo: DocumentoVehiculo, usuario: UsuarioSesion) {
+    const { campo, nombre } = DOCUMENTOS_VEHICULO[tipo];
+    const vehiculo = await this.prisma.vehiculo.findFirst({
+      where: { id, ...filtroBase(usuario) },
+      select: { soatArchivoId: true, revisionTecnicaArchivoId: true },
+    });
+    if (!vehiculo) throw new NotFoundException('No se encontró el vehículo');
+    const archivoId = vehiculo[campo];
+    if (archivoId === null) {
+      throw new NotFoundException(`El vehículo no tiene adjunto el archivo de ${nombre}`);
+    }
+    return this.archivos.abrirSuelto(archivoId);
+  }
 
   /** Umbrales de aviso (parámetros): kilómetros antes del mantenimiento y días antes de vencer. */
   private async umbrales(): Promise<Umbrales> {

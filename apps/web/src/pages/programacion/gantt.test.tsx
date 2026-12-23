@@ -703,8 +703,11 @@ describe('Gantt de programación', () => {
     const barra = await barraDe(/Inst\. 000777/);
     const item = barra.parentElement!.parentElement!;
     const rango = item.querySelector('[data-rango]') as HTMLElement;
-    expect(rango).toHaveTextContent(/^Rango del servicio: del .* al .*\.$/);
+    expect(rango).toHaveTextContent(/^Rango del servicio: del .* al .*\./);
     expect(rango.style.gridColumn).toBe('1 / 6');
+    // REQ-091: el primer día del rango dice «Inicio» y el último, «Fin».
+    expect(rango.querySelector('[data-rotulo="inicio"]')).toHaveTextContent('Inicio');
+    expect(rango.querySelector('[data-rotulo="fin"]')).toHaveTextContent('Fin');
     expect(item.querySelector('[data-vencido]')).toBeNull();
 
     // El vencido no tiene días en la semana: sale su resumen y el rayado hasta hoy.

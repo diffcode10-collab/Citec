@@ -620,7 +620,11 @@ export function PaginaInicio() {
       ) : (
         <div className="flex flex-col gap-5">
           <TarjetasDelDia tablero={tablero.data} onAbrir={setTarjetaAbierta} />
-          <IndicadoresProduccion total={tablero.data.produccion.total} periodo={textoFiltro} />
+          <IndicadoresProduccion
+            total={tablero.data.produccion.total}
+            periodo={textoFiltro}
+            tolerancia={tablero.data.toleranciaPorcentaje}
+          />
           {tablero.data.liquidacion ? (
             <LiquidacionPendiente liquidacion={tablero.data.liquidacion} />
           ) : null}

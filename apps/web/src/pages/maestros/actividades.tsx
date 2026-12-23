@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
+import { EliminarDialog, type ObjetivoEliminar } from '@/components/eliminar-dialog';
 import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -52,7 +53,7 @@ import { api, mensajeDeError } from '@/lib/api';
 import type { ResultadoImportacion } from '@/lib/archivos';
 import { useAuth } from '@/lib/auth';
 import { useCatalogoItems, type RefCatalogo } from '@/lib/datos';
-import { puedeAdministrar } from '@/lib/permisos';
+import { puedeAdministrar, puedeEliminar } from '@/lib/permisos';
 import { DialogoImportarKit, SheetKitMateriales } from './kit-materiales';
 import { SeccionPartidas } from './partidas/partidas';
 import { SeccionPerfiles } from './partidas/perfiles';
@@ -955,6 +956,7 @@ function DialogoImportarAyudaMemoria({ onCerrar }: { onCerrar: () => void }) {
 export function PaginaActividades() {
   const { usuario } = useAuth();
   const admin = puedeAdministrar(usuario?.rol);
+  const eliminable = puedeEliminar(usuario?.rol);
   const queryClient = useQueryClient();
 
   const codigosServicio = useCatalogoItems('CODIGO_SERVICIO');
@@ -967,6 +969,8 @@ export function PaginaActividades() {
   });
   const [ayudaMemoria, setAyudaMemoria] = useState<number | null>(null);
   const [importar, setImportar] = useState(false);
+  const [cargaMasiva, setCargaMasiva] = useState(false);
+  const [eliminar, setEliminar] = useState<ObjetivoEliminar | null>(null);
   const [kit, setKit] = useState<Actividad | null>(null);
   const [importarKit, setImportarKit] = useState(false);
   const [cambioEstado, setCambioEstado] = useState<{
@@ -1048,38 +1052,60 @@ export function PaginaActividades() {
         ),
       }),
     ];
-    if (!admin) return base;
+    if (!admin && !eliminable) return base;
     return [
       ...base,
       col.display({
         id: 'acciones',
         header: '',
-        meta: { alineacion: 'derecha', className: 'w-44' },
+        meta: { alineacion: 'derecha', className: admin ? 'w-64' : 'w-24' },
         cell: (ctx) => {
           const actividad = ctx.row.original;
           return (
             <div className="flex justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setDialogo({ abierto: true, actividad })}
-              >
-                Editar
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={actividad.activo ? 'text-destructive hover:text-destructive' : undefined}
-                onClick={() => setCambioEstado({ actividad, activar: !actividad.activo })}
-              >
-                {actividad.activo ? 'Inactivar' : 'Activar'}
-              </Button>
+              {admin ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setDialogo({ abierto: true, actividad })}
+                  >
+                    Editar
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={
+                      actividad.activo ? 'text-destructive hover:text-destructive' : undefined
+                    }
+                    onClick={() => setCambioEstado({ actividad, activar: !actividad.activo })}
+                  >
+                    {actividad.activo ? 'Inactivar' : 'Activar'}
+                  </Button>
+                </>
+              ) : null}
+              {eliminable ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  aria-label={`Eliminar la actividad ${actividad.codigo}`}
+                  onClick={() =>
+                    setEliminar({
+                      ruta: `/actividades/${actividad.id}/eliminar`,
+                      nombre: `la actividad ${actividad.codigo}`,
+                    })
+                  }
+                >
+                  Eliminar
+                </Button>
+              ) : null}
             </div>
           );
         },
       }),
     ];
-  }, [admin]);
+  }, [admin, eliminable]);
 
   return (
     <>
@@ -1106,6 +1132,10 @@ export function PaginaActividades() {
             </p>
             {admin ? (
               <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setCargaMasiva(true)}>
+                  <UploadIcon aria-hidden="true" />
+                  Carga masiva
+                </Button>
                 <Button variant="outline" onClick={() => setImportar(true)}>
                   <UploadIcon aria-hidden="true" />
                   Importar ayuda memoria
@@ -1152,7 +1182,7 @@ export function PaginaActividades() {
         </TabsContent>
 
         <TabsContent value="partidas" className="mt-4">
-          <SeccionPartidas admin={admin} />
+          <SeccionPartidas admin={admin} eliminable={eliminable} />
         </TabsContent>
 
         <TabsContent value="perfiles" className="mt-4">
@@ -1175,6 +1205,34 @@ export function PaginaActividades() {
       />
 
       {importar ? <DialogoImportarAyudaMemoria onCerrar={() => setImportar(false)} /> : null}
+
+      {cargaMasiva ? (
+        <ImportarDialog
+          titulo="Carga masiva de actividades"
+          descripcion="Una fila por actividad principal: código, nombre y si usa la serie del tanque. Se crean las que no existen (por código); las que ya existen no se modifican. Primero se valida (simulación) y luego se carga."
+          rutaImportar="/actividades/importar"
+          rutaPlantilla="/actividades/plantilla"
+          nombrePlantilla="plantilla-actividades.xlsx"
+          resumen={(res) => [
+            [res.cargado ? 'Actividades creadas' : 'Actividades por crear', res.nuevas],
+            ['Ya existían (no se tocan)', res.existentes],
+          ]}
+          onCargado={async (res) => {
+            toast.success(`Carga masiva lista: ${res.nuevas} actividades creadas.`);
+            await queryClient.invalidateQueries({ queryKey: ['actividades'] });
+          }}
+          onCerrar={() => setCargaMasiva(false)}
+        />
+      ) : null}
+
+      <EliminarDialog
+        objetivo={eliminar}
+        titulo="Eliminar actividad"
+        alternativa="inactívala"
+        mensajeExito="Actividad eliminada"
+        consultas={[['actividades']]}
+        onCerrar={() => setEliminar(null)}
+      />
 
       <SheetKitMateriales actividad={kit} admin={admin} onCerrar={() => setKit(null)} />
 

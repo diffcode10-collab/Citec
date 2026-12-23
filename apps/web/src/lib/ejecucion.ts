@@ -664,6 +664,34 @@ async function descargar(ruta: string, nombrePorDefecto: string): Promise<void> 
   setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
+/** Documentos del vehículo que se adjuntan como archivo (REQ-092). */
+export type DocumentoVehiculo = 'soat' | 'revision-tecnica';
+
+/** Adjunta (o reemplaza) el SOAT o la revisión técnica de un vehículo. */
+export async function subirDocumentoVehiculo(
+  vehiculoId: number,
+  tipo: DocumentoVehiculo,
+  archivo: File,
+): Promise<void> {
+  const error = validarArchivoCliente(archivo);
+  if (error) throw new ApiError(400, error);
+  const cuerpo = new FormData();
+  cuerpo.append('archivo', archivo);
+  const respuesta = await enviarCrudo(`/vehiculos/${vehiculoId}/documentos/${tipo}`, {
+    method: 'POST',
+    body: cuerpo,
+  });
+  if (!respuesta.ok) throw await errorDe(respuesta);
+}
+
+export function descargarDocumentoVehiculo(
+  vehiculoId: number,
+  tipo: DocumentoVehiculo,
+  nombre: string,
+) {
+  return descargar(`/vehiculos/${vehiculoId}/documentos/${tipo}`, nombre);
+}
+
 export function descargarArchivoServicio(archivo: { id: number; nombreOriginal: string }) {
   return descargar(`/archivos/${archivo.id}/descargar`, archivo.nombreOriginal);
 }

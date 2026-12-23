@@ -640,6 +640,125 @@ describe('Ficha de prevalorización', () => {
     expect(linea.getByLabelText('Unidad')).toHaveValue('UND');
   });
 
+  it('REQ-090: crea una actividad secundaria desde B.3 y queda en el tarifario como no contractual', async () => {
+    const partidas: Record<string, unknown>[] = [];
+    let creada: Record<string, unknown> | undefined;
+    abrir(
+      {
+        'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+        'GET /partidas': () => ({ status: 200, cuerpo: partidas }),
+        'POST /partidas': ({ cuerpo }) => {
+          creada = cuerpo as Record<string, unknown>;
+          const nueva = {
+            id: 41,
+            codigo: 'SEC-NUEVA',
+            descripcion: 'Pintado ficticio',
+            unidad: 'UND',
+            tarifaVigente: { monto: '25.0000', moneda: 'USD' },
+          };
+          partidas.push(nueva);
+          return { status: 201, cuerpo: nueva };
+        },
+      },
+      { ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' },
+    );
+    const usuario = userEvent.setup();
+
+    const seccion = (
+      await screen.findByRole('heading', { name: 'B.3 Actividades secundarias' })
+    ).closest('section')!;
+    await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    await usuario.type(dialogo.getByRole('searchbox'), 'Pintado ficticio');
+    await usuario.click(
+      dialogo.getByRole('button', { name: /Agregar nueva actividad secundaria/ }),
+    );
+
+    const nueva = within(await screen.findByRole('dialog', { name: 'Nueva actividad secundaria' }));
+    expect(nueva.getByLabelText('Descripción')).toHaveValue('Pintado ficticio');
+    await usuario.type(nueva.getByLabelText('Código'), 'sec-nueva');
+    // Sin tarifa no se crea: el precio de B.3 sale del tarifario.
+    await usuario.click(nueva.getByRole('button', { name: 'Crear actividad' }));
+    expect(await nueva.findByText('Indica la tarifa')).toBeInTheDocument();
+    await usuario.type(nueva.getByLabelText('Tarifa (precio al cliente)'), '25');
+    await usuario.click(nueva.getByRole('button', { name: 'Crear actividad' }));
+
+    expect(
+      await screen.findByText('Actividad secundaria creada en el tarifario'),
+    ).toBeInTheDocument();
+    expect(creada).toMatchObject({
+      codigo: 'SEC-NUEVA',
+      descripcion: 'Pintado ficticio',
+      unidad: 'UND',
+      contractual: false,
+      tarifa: { monto: '25', moneda: 'USD' },
+    });
+    const linea = within(await screen.findByRole('dialog', { name: /Agregar línea/ }));
+    expect(await linea.findByRole('checkbox', { name: /SEC-NUEVA/ })).toBeChecked();
+  });
+
+  it('REQ-090: la vista previa deja editar solo las firmas y continúa al cierre', async () => {
+    const crearUrl = vi.fn(() => 'blob:documento-ficticio');
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: crearUrl, revokeObjectURL: vi.fn() }),
+    );
+    let firmas: Record<string, unknown> | undefined;
+    abrir({
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+      'GET /valorizaciones/50/pdf': { status: 200, cuerpo: 'PDF' },
+      'GET /valorizaciones/50/firmas': {
+        status: 200,
+        cuerpo: {
+          elaborado: { nombre: 'Elabora Ficticio', cargo: 'Analista' },
+          revisado: { nombre: null, cargo: 'Ingeniero del cliente' },
+        },
+      },
+      'POST /valorizaciones/50/firmas': ({ cuerpo }) => {
+        firmas = cuerpo as Record<string, unknown>;
+        return {
+          status: 201,
+          cuerpo: {
+            elaborado: { nombre: 'Elabora Ficticio', cargo: 'Analista' },
+            revisado: { nombre: 'Revisa Ficticio', cargo: 'Ingeniero del cliente' },
+          },
+        };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('button', { name: 'Vista previa' }));
+    const dialogo = within(
+      await screen.findByRole('dialog', { name: 'Vista previa del documento' }),
+    );
+    expect(await dialogo.findByTitle('Documento de la prevalorización')).toHaveAttribute(
+      'src',
+      'blob:documento-ficticio',
+    );
+    const revisado = within(dialogo.getByRole('group', { name: 'Revisado por' }));
+    await vi.waitFor(() =>
+      expect(revisado.getByLabelText('Cargo')).toHaveValue('Ingeniero del cliente'),
+    );
+    const guardar = dialogo.getByRole('button', { name: 'Guardar firmas y actualizar' });
+    expect(guardar).toBeDisabled();
+    await usuario.type(revisado.getByLabelText('Nombre'), 'Revisa Ficticio');
+    await usuario.click(guardar);
+    await vi.waitFor(() =>
+      expect(firmas).toMatchObject({
+        elaboradoNombre: 'Elabora Ficticio',
+        revisadoNombre: 'Revisa Ficticio',
+      }),
+    );
+    // El documento se vuelve a generar con las firmas nuevas.
+    await vi.waitFor(() => expect(crearUrl).toHaveBeenCalledTimes(2));
+
+    await usuario.click(dialogo.getByRole('button', { name: 'Cerrar como preliminar' }));
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Cerrar como preliminar' }),
+    ).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
   it('REQ-077: B.5 muestra los adicionales usados en la actividad y elegir uno llena descripción y unidad', async () => {
     let cuerpo: Record<string, unknown> | undefined;
     abrir({

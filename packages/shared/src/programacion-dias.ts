@@ -67,15 +67,33 @@ export function diaCorto(fecha: string): string {
 
 const minutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
 
+const MINUTOS_DIA = 24 * 60;
+
 /**
- * Horas entre el inicio y el fin del día, con dos decimales («8.50»). `null` si alguna hora no
- * es válida o el fin no es posterior al inicio (un día no cruza la medianoche).
+ * `true` si el turno termina al día siguiente (REQ-091): su hora de fin es anterior a la de
+ * inicio, como en «22:00–02:00». El turno pertenece al día en que empieza.
+ */
+export function cruzaMedianoche(horaInicio: string, horaFin: string): boolean {
+  return esHora(horaInicio) && esHora(horaFin) && minutos(horaFin) < minutos(horaInicio);
+}
+
+/**
+ * Horas entre el inicio y el fin de un turno, con dos decimales («8.50»). Si el fin es anterior
+ * al inicio, el turno cruza la medianoche («22:00–02:00» son 4 horas). `null` si alguna hora no
+ * es válida o son iguales.
  */
 export function horasEntre(horaInicio: string, horaFin: string): string | null {
   if (!esHora(horaInicio) || !esHora(horaFin)) return null;
-  const diferencia = minutos(horaFin) - minutos(horaInicio);
-  if (diferencia <= 0) return null;
+  let diferencia = minutos(horaFin) - minutos(horaInicio);
+  if (diferencia === 0) return null;
+  if (diferencia < 0) diferencia += MINUTOS_DIA;
   return (diferencia / 60).toFixed(2);
+}
+
+/** Minuto en que termina el turno contado desde las 00:00 de su día (pasa de 1440 si cruza). */
+function finAbsoluto(turno: { horaInicio: string; horaFin: string }): number {
+  const fin = minutos(turno.horaFin);
+  return fin < minutos(turno.horaInicio) ? fin + MINUTOS_DIA : fin;
 }
 
 /** `true` si el día está entre `desde` y `hasta` (ambos incluidos). `hasta = null`: sin tope. */
@@ -126,17 +144,25 @@ export function leerTurnos(valor: unknown): Turno[] | null {
 }
 
 /**
- * Errores de los turnos de un día: cada uno termina después de empezar y no se cruzan (uno puede
- * empezar a la hora en que termina el anterior). Recibe los turnos ya ordenados (`turnosDe`).
+ * Errores de los turnos de un día: ninguno dura cero horas y no se cruzan (uno puede empezar a la
+ * hora en que termina el anterior). Solo el último puede terminar al día siguiente (REQ-091).
+ * Recibe los turnos ya ordenados (`turnosDe`).
  */
 export function erroresDeTurnos(turnos: readonly Turno[]): string[] {
   if (turnos.length === 0) return ['indica el horario'];
   if (turnos.length > MAX_TURNOS_DIA) return [`admite hasta ${MAX_TURNOS_DIA} turnos`];
   if (turnos.some((t) => horasEntre(t.horaInicio, t.horaFin) === null)) {
-    return ['la hora de fin debe ser posterior a la de inicio'];
+    return ['la hora de fin no puede ser igual a la de inicio'];
   }
   for (let i = 1; i < turnos.length; i += 1) {
-    if (turnos[i]!.horaInicio < turnos[i - 1]!.horaFin) return ['los turnos se cruzan'];
+    if (minutos(turnos[i]!.horaInicio) < finAbsoluto(turnos[i - 1]!)) {
+      return ['los turnos se cruzan'];
+    }
+  }
+  // El turno de madrugada no puede alcanzar al primero del mismo día (más de 24 horas en total).
+  const ultimo = turnos.at(-1)!;
+  if (finAbsoluto(ultimo) - MINUTOS_DIA > minutos(turnos[0]!.horaInicio)) {
+    return ['los turnos se cruzan'];
   }
   return [];
 }
@@ -161,14 +187,26 @@ export function resumenTurnos(turnos: readonly Turno[]): {
   }
   return {
     horaInicio: turnos[0]!.horaInicio,
-    horaFin: turnos.reduce((fin, t) => (t.horaFin > fin ? t.horaFin : fin), turnos[0]!.horaFin),
+    horaFin: turnos.reduce((ultimo, t) => (finAbsoluto(t) > finAbsoluto(ultimo) ? t : ultimo))
+      .horaFin,
     horas: valido ? total.toFixed(2) : null,
   };
 }
 
+/** Marca del turno que termina al día siguiente. */
+export const MARCA_DIA_SIGUIENTE = '(día sig.)';
+
+/** «22:00–02:00 (día sig.)» si el turno cruza la medianoche; si no, «08:00–12:00». */
+export function textoTurno(turno: { horaInicio: string; horaFin: string }): string {
+  const texto = `${turno.horaInicio}–${turno.horaFin}`;
+  return cruzaMedianoche(turno.horaInicio, turno.horaFin)
+    ? `${texto} ${MARCA_DIA_SIGUIENTE}`
+    : texto;
+}
+
 /** «08:00–12:00» o «08:00–12:00 y 14:00–18:00». Vacío si no hay turnos. */
 export function textoTurnos(turnos: readonly Turno[]): string {
-  const partes = turnos.map((t) => `${t.horaInicio}–${t.horaFin}`);
+  const partes = turnos.map(textoTurno);
   if (partes.length <= 1) return partes[0] ?? '';
   return `${partes.slice(0, -1).join(', ')} y ${partes.at(-1)}`;
 }
@@ -263,8 +301,17 @@ export function validarPlan(plan: PlanProgramacion): ResultadoPlan {
     } else if (!dentroDelRango(dia.fecha, inicioDia, finDia)) {
       advertencias.push(`El día ${diaCorto(dia.fecha)} está fuera del inicio y fin tentativos`);
     }
-    for (const error of erroresDeTurnos(turnosDe(dia))) {
+    const turnos = turnosDe(dia);
+    const erroresTurnos = erroresDeTurnos(turnos);
+    for (const error of erroresTurnos) {
       errores.push(`El día ${diaCorto(dia.fecha)}: ${error}`);
+    }
+    // REQ-091: se acepta, pero se avisa por si fue un error al escribir la hora.
+    const nocturno = turnos.find((t) => cruzaMedianoche(t.horaInicio, t.horaFin));
+    if (erroresTurnos.length === 0 && nocturno) {
+      advertencias.push(
+        `El día ${diaCorto(dia.fecha)}: el turno ${nocturno.horaInicio}–${nocturno.horaFin} termina al día siguiente`,
+      );
     }
   }
   return { errores, advertencias };

@@ -27,6 +27,10 @@ export const seleccionFicha = {
   creadoEn: true,
   cerradoEn: true,
   creadoPor: { select: { nombre: true, rol: true } },
+  firmaElaboradoNombre: true,
+  firmaElaboradoCargo: true,
+  firmaRevisadoNombre: true,
+  firmaRevisadoCargo: true,
   lineas: {
     orderBy: [{ orden: 'asc' }, { id: 'asc' }],
     select: {
@@ -72,6 +76,8 @@ export const seleccionFicha = {
           razonSocial: true,
           ubigeo: true,
           distrito: true,
+          provincia: true,
+          departamento: true,
           tipo: { select: { nombre: true } },
         },
       },
@@ -137,6 +143,55 @@ const CARGO_POR_ROL: Record<Rol, string> = {
   SOMA: 'SOMA',
 };
 
+export const CARGO_REVISOR = 'Ingeniero del cliente';
+
+export interface FirmasDocumento {
+  elaborado: { nombre: string | null; cargo: string | null };
+  revisado: { nombre: string | null; cargo: string | null };
+}
+
+/**
+ * Firmas que imprime el documento (REQ-090): lo escrito en la versión o, si está vacío, quien
+ * elaboró la versión (con su rol como cargo) y el ingeniero del cliente del servicio.
+ */
+export function firmasDelDocumento(version: {
+  firmaElaboradoNombre: string | null;
+  firmaElaboradoCargo: string | null;
+  firmaRevisadoNombre: string | null;
+  firmaRevisadoCargo: string | null;
+  creadoPor: { nombre: string; rol: Rol } | null;
+  servicio: { ingenieroSolgas: string | null };
+}): FirmasDocumento {
+  return {
+    elaborado: {
+      nombre: version.firmaElaboradoNombre ?? version.creadoPor?.nombre ?? null,
+      cargo:
+        version.firmaElaboradoCargo ??
+        (version.creadoPor ? CARGO_POR_ROL[version.creadoPor.rol] : null),
+    },
+    revisado: {
+      nombre: version.firmaRevisadoNombre ?? version.servicio.ingenieroSolgas ?? null,
+      cargo: version.firmaRevisadoCargo ?? CARGO_REVISOR,
+    },
+  };
+}
+
+/**
+ * Ubigeo como lo pide el documento (REQ-090): distrito, provincia y departamento de la
+ * instalación. Sin ninguno de los tres, queda el código de ubigeo si lo hay.
+ */
+export function textoUbigeo(instalacion: {
+  distrito: string | null;
+  provincia: string | null;
+  departamento: string | null;
+  ubigeo: string | null;
+}): string | null {
+  const partes = [instalacion.distrito, instalacion.provincia, instalacion.departamento]
+    .map((parte) => parte?.trim())
+    .filter((parte): parte is string => Boolean(parte));
+  return partes.length > 0 ? partes.join(', ') : (instalacion.ubigeo ?? null);
+}
+
 export interface FichaPrevalorizacion {
   versionId: number;
   numeroVersion: number;
@@ -150,8 +205,10 @@ export interface FichaPrevalorizacion {
   factorRentabilidad: Prisma.Decimal;
   igvPorcentaje: Prisma.Decimal;
   elaboradoPor: string | null;
-  /** Cargo de quien elaboró (su rol en el sistema), para la firma electrónica. */
+  /** Cargo de quien elaboró (su rol en el sistema, salvo que se haya escrito otro). */
   elaboradoCargo: string | null;
+  revisadoPor: string | null;
+  revisadoCargo: string | null;
   /** Momento de la firma electrónica: el cierre de la versión, o su creación si sigue abierta. */
   firmadoEn: Date;
   /** BORRADOR y PRELIMINAR son la prevalorización; las versiones siguientes, la valorización. */
@@ -240,6 +297,7 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
 
   const fase = faseDeEstado(registro.estado);
   const s = registro.servicio;
+  const firmas = firmasDelDocumento(registro);
   const lider = s.cuadrilla?.lider;
   const alcance = s.codigoServicio
     ? `${s.codigoServicio.codigo} · ${s.codigoServicio.nombre}`
@@ -256,8 +314,10 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
     fechaTipoCambio: registro.fechaTipoCambio,
     factorRentabilidad: D(registro.factorRentabilidad),
     igvPorcentaje: D(registro.igvPorcentaje),
-    elaboradoPor: registro.creadoPor?.nombre ?? null,
-    elaboradoCargo: registro.creadoPor ? CARGO_POR_ROL[registro.creadoPor.rol] : null,
+    elaboradoPor: firmas.elaborado.nombre,
+    elaboradoCargo: firmas.elaborado.cargo,
+    revisadoPor: firmas.revisado.nombre,
+    revisadoCargo: firmas.revisado.cargo,
     firmadoEn: registro.cerradoEn ?? registro.creadoEn,
     fase,
     titulo:
@@ -276,7 +336,7 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
       serieTanque: s.tanque?.serie ?? null,
       capacidadTanqueGal: s.tanque ? D(s.tanque.capacidadGal) : null,
       tipoInstalacion: s.instalacion.tipo?.nombre ?? null,
-      ubigeo: s.instalacion.ubigeo ?? null,
+      ubigeo: textoUbigeo(s.instalacion),
       codigoActa: s.codigoActa,
       alcance,
       fechaAsignacion: s.fechaAsignacion,

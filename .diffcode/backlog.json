@@ -1357,6 +1357,92 @@
         "Se puede filtrar por el número o el nombre de la instalación",
         "Al volver de la ficha, el Gantt conserva la base, la semana y los filtros"
       ]
+    },
+    {
+      "codigo": "REQ-090",
+      "nombre": "Prevalorización: ubigeo, vista previa con firmas y alta de actividades secundarias",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. Ajustes al documento de prevalorización y a su edición: ubigeo completo, sin la nota «no cobrable», vista previa con firmas editables y alta de actividades secundarias desde la línea B.3.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Valorización",
+      "criterios_aceptacion": [
+        "El campo Ubigeo del PDF y del Excel lleva distrito, provincia y departamento de la instalación",
+        "El documento ya no muestra la nota «(no cobrable)» en las líneas",
+        "Antes de cerrar hay una vista previa del PDF en la que solo se editan nombre y cargo de «Elaborado por» y «Revisado por»",
+        "Una versión cerrada conserva sus firmas y no permite cambiarlas",
+        "En «Agregar línea · B.3» se puede crear una actividad secundaria nueva, que queda en el tarifario como partida no contractual con su tarifa"
+      ]
+    },
+    {
+      "codigo": "REQ-091",
+      "nombre": "Programación: «Inicio» y «Fin» en el Gantt y turnos que cruzan la medianoche",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. El rango del Gantt rotula su primer y su último día, y al programar se acepta un turno que empieza un día y termina después de la medianoche.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "La franja del rango muestra «Inicio» en la esquina superior izquierda del primer día y «Fin» en la esquina superior derecha del último",
+        "Un turno de 22:00 a 00:00 o de 22:00 a 02:00 se acepta y cuenta sus horas",
+        "El turno pertenece al día en que empieza; el Gantt, la nota diaria y los formatos muestran el horario con la marca del día siguiente"
+      ]
+    },
+    {
+      "codigo": "REQ-092",
+      "nombre": "Vehículos: validación numérica y documentos adjuntos; teléfono en cuadrillas",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. El formulario de vehículo valida los campos numéricos y adjunta el SOAT y la revisión técnica como archivos; la tabla de cuadrillas muestra el teléfono.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Año, odómetro y kilometrajes de mantenimiento solo aceptan números",
+        "SOAT y revisión técnica se suben como archivo, son opcionales y conservan su fecha de vencimiento",
+        "El archivo de cada documento se puede descargar y reemplazar",
+        "La tabla de cuadrillas muestra el teléfono"
+      ]
+    },
+    {
+      "codigo": "REQ-093",
+      "nombre": "Nota diaria por servicio para copiar",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. Además del resumen del día, la nota diaria ofrece una nota por cada servicio para enviarla por separado a su equipo.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Programación",
+      "criterios_aceptacion": [
+        "Se mantiene el resumen total del día",
+        "Cada servicio tiene su propia nota en texto, con botón para copiarla",
+        "La nota del servicio lleva instalación, dirección, actividad, horario, personal y vehículo"
+      ]
+    },
+    {
+      "codigo": "REQ-094",
+      "nombre": "Carga masiva por Excel y eliminación de registros sin uso",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. Materiales y actividades se cargan en bloque con una plantilla de Excel, y se pueden eliminar materiales, actividades y servicios que nunca se usaron.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Maestros",
+      "criterios_aceptacion": [
+        "Materiales y Actividades ofrecen una plantilla de Excel descargable y la carga masiva con validación previa",
+        "Gerencia, Administración y Coordinación pueden eliminar un material o una actividad sin servicios ni valorizaciones",
+        "Los mismos roles pueden eliminar un servicio sin programación, ejecución ni valorización",
+        "Lo que ya tiene historia no se elimina: se inactiva o se anula",
+        "Toda eliminación queda en la bitácora con su motivo"
+      ]
+    },
+    {
+      "codigo": "REQ-095",
+      "nombre": "Panel, menú y reportes: ajustes del 23/12",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. Ajustes menores de interfaz: nombres del panel y del menú, mejor lectura de los indicadores de producción, buscador de material al registrar un gasto y reporte de servicios pendientes.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Tablero",
+      "criterios_aceptacion": [
+        "El indicador «Prevalorizado» se llama «Cotizado»",
+        "Los indicadores de producción tienen mejor distribución, énfasis y color",
+        "El módulo «Administración» se llama «Configuración»",
+        "Al registrar un gasto, el material se busca escribiendo y la lista se reduce",
+        "Reportes permite descargar los servicios pendientes",
+        "En Operaciones, la cantidad entre paréntesis de cada actividad dice «por registrar»"
+      ]
     }
   ]
 }

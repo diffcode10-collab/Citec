@@ -14,11 +14,13 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
+import { Eliminar, eliminar } from '../comun/eliminar.js';
 import { ArchivoSubido, MAX_BYTES_IMPORTACION, TIPO_XLSX } from '../comun/excel.js';
 import {
   Roles,
   ROLES_ADMIN,
   ROLES_CON_MONTOS,
+  ROLES_ELIMINAR,
   UsuarioActual,
   UsuarioSesion,
 } from '../comun/sesion.js';
@@ -134,6 +136,17 @@ export class MaterialesController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.materiales.corregirPrecio(id, precioId, datos, autor);
+  }
+
+  /** REQ-094: elimina un material que nunca se usó (con motivo; queda en la bitácora). */
+  @Post(':id/eliminar')
+  @Roles(...ROLES_ELIMINAR)
+  eliminar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(eliminar)) datos: Eliminar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.materiales.eliminar(id, datos.motivo, autor);
   }
 
   @Post('importar')
