@@ -18,6 +18,7 @@ import { ActividadesService } from '../actividades/actividades.service.js';
 import { KitMaterialesService } from '../actividades/kit-materiales.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, UsuarioSesion } from '../comun/sesion.js';
+import { firmasDelDocumento } from '../documentos/prevalorizacion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import {
   EstadoValorizacion,
@@ -35,6 +36,7 @@ import { TipoCambioService } from '../tipo-cambio/tipo-cambio.module.js';
 import {
   AgregarLinea,
   CerrarVersion,
+  FirmasVersion,
   CompararVersiones,
   CrearVersion,
   EditarLinea,
@@ -475,6 +477,72 @@ export class ValorizacionService {
         tx,
       );
       return this.leerVersion(tx, versionId);
+    });
+  }
+
+  // ───────────── Firmas del documento (REQ-090) ─────────────
+
+  private static readonly seleccionFirmas = {
+    firmaElaboradoNombre: true,
+    firmaElaboradoCargo: true,
+    firmaRevisadoNombre: true,
+    firmaRevisadoCargo: true,
+    creadoPor: { select: { nombre: true, rol: true } },
+    servicio: { select: { baseId: true, ingenieroSolgas: true } },
+  } as const satisfies Prisma.VersionValorizacionSelect;
+
+  /** Firmas que imprimirá el documento: lo escrito o, si está vacío, los valores por defecto. */
+  async firmas(versionId: number, usuario: UsuarioSesion) {
+    const version = await this.prisma.versionValorizacion.findUnique({
+      where: { id: versionId },
+      select: ValorizacionService.seleccionFirmas,
+    });
+    if (!version) throw new NotFoundException('No se encontró la valorización');
+    exigirBase(usuario, version.servicio.baseId);
+    return firmasDelDocumento(version);
+  }
+
+  /** Solo mientras la versión se puede editar: una cerrada conserva las firmas con que se cerró. */
+  async guardarFirmas(versionId: number, datos: FirmasVersion, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.versionEnEstado(tx, versionId, autor, ['BORRADOR', 'EN_ACTUALIZACION']);
+      const campos = {
+        firmaElaboradoNombre: true,
+        firmaElaboradoCargo: true,
+        firmaRevisadoNombre: true,
+        firmaRevisadoCargo: true,
+      } as const;
+      const antes = await tx.versionValorizacion.findUniqueOrThrow({
+        where: { id: versionId },
+        select: campos,
+      });
+      const despues = await tx.versionValorizacion.update({
+        where: { id: versionId },
+        data: {
+          firmaElaboradoNombre: datos.elaboradoNombre,
+          firmaElaboradoCargo: datos.elaboradoCargo,
+          firmaRevisadoNombre: datos.revisadoNombre,
+          firmaRevisadoCargo: datos.revisadoCargo,
+        },
+        select: ValorizacionService.seleccionFirmas,
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'EDITAR_FIRMAS',
+          antes,
+          despues: {
+            firmaElaboradoNombre: despues.firmaElaboradoNombre,
+            firmaElaboradoCargo: despues.firmaElaboradoCargo,
+            firmaRevisadoNombre: despues.firmaRevisadoNombre,
+            firmaRevisadoCargo: despues.firmaRevisadoCargo,
+          },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return firmasDelDocumento(despues);
     });
   }
 

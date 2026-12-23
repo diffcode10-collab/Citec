@@ -61,6 +61,24 @@ export const cerrarVersion = z.object({
 });
 export type CerrarVersion = z.infer<typeof cerrarVersion>;
 
+/** Texto de una firma: vacío vuelve al valor por defecto del documento. */
+const textoFirma = (maximo: number) =>
+  z
+    .string()
+    .trim()
+    .max(maximo)
+    .nullish()
+    .transform((valor) => (valor ? valor : null));
+
+/** Firmas del documento de prevalorización (REQ-090). */
+export const firmasVersion = z.object({
+  elaboradoNombre: textoFirma(120),
+  elaboradoCargo: textoFirma(80),
+  revisadoNombre: textoFirma(120),
+  revisadoCargo: textoFirma(80),
+});
+export type FirmasVersion = z.infer<typeof firmasVersion>;
+
 // ───────────── Valorización final y validación (REQ-031) ─────────────
 
 export const marcarRealizada = z.object({

@@ -33,7 +33,8 @@ const fila = (etiqueta: string, valor: string) =>
   `<tr><td class="etq">${esc(etiqueta)}</td><td>${valor}</td></tr>`;
 
 function filaLinea(linea: LineaFicha, grua: boolean): string {
-  const descripcion = `${esc(linea.descripcion)}${linea.cobrable ? '' : ' <span class="no-cobrable">(no cobrable)</span>'}`;
+  // REQ-090: el documento ya no marca «(no cobrable)»; la línea sale con su total en cero.
+  const descripcion = esc(linea.descripcion);
   if (grua) {
     return `<tr>
       <td class="centro">${esc(linea.item)}</td>
@@ -154,7 +155,10 @@ export function htmlPrevalorizacion(ficha: FichaPrevalorizacion): string {
       ${ficha.elaboradoCargo ? `<span class="cargo">${esc(ficha.elaboradoCargo)}</span>` : ''}
       ${ficha.cerrada ? `<span class="sello">Firma electrónica · ${esc(fechaHoraLima(ficha.firmadoEn))}</span>` : ''}
     </div>
-    <div class="firma"><strong>Revisado por</strong>Ingeniero del cliente${c.ingenieroCliente ? ` · ${esc(c.ingenieroCliente)}` : ''}</div>
+    <div class="firma">
+      <strong>Revisado por</strong>${ficha.revisadoPor ? esc(ficha.revisadoPor) : '&nbsp;'}
+      ${ficha.revisadoCargo ? `<span class="cargo">${esc(ficha.revisadoCargo)}</span>` : ''}
+    </div>
     ${ficha.fase === 'VALORIZACION' ? '<div class="firma"><strong>Conformidad</strong>&nbsp;</div>' : ''}
   </section>`;
 
