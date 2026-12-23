@@ -2,6 +2,8 @@
 
 Registro de lo que se desarrolla en la Fase 1 y **no está en el contrato DC-CONT-2026-CITEC-01**. Al cerrar la Fase 1 se presenta a CITEC como adenda. En las fases siguientes estas funciones se cobran, pero no se vuelven a desarrollar porque ya están hechas.
 
+El comparativo completo del contrato frente a los 99 requerimientos, con la fase a la que corresponde cada uno, está en [17-comparativo-contrato-fase-1.md](17-comparativo-contrato-fase-1.md).
+
 Reglas:
 
 - Cada requerimiento fuera del contrato lo dice en su descripción del backlog (`.diffcode/backlog.json`) y aparece en este registro con su origen y la razón.

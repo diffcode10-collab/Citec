@@ -217,7 +217,7 @@ Lista de 21 pedidos de Gerencia. Se desarrollaron los 16 que no necesitaban más
   - En «Registrar gasto» el material se elige con un buscador que acota la lista mientras se escribe.
   - Reportes ofrece **«Servicios pendientes»** en Excel: lo que falta ejecutar, del más urgente al menos urgente, con los días al límite o el atraso.
   - En Operaciones, el número junto a cada actividad dice «(N por registrar)»: son las actas importadas de esa instalación que aún no tienen ficha.
-- **Módulo Acta de liquidación (REQ-099)**, en su rama, pendiente de `dev`:
+- **Módulo Acta de liquidación (REQ-099)**, en `dev` desde el 23/12/2026:
   - Lista de servicios ejecutados con el estado del expediente; editor en pantalla dividida (datos a la izquierda, vista previa del PDF a la derecha; en el celular se alternan).
   - Expediente en un solo PDF: carátula, cotización, informe con fotos y conclusiones, anexos escaneados y legajo. Lo que falta se sombrea. PDF definitivo solo con valorización FINAL, guardado por versiones. Word de las partes generadas.
   - Biblioteca de firmantes (firma escaneada y legajo), accesorios en el maestro de tanques y «frase para la conclusión» en el maestro de partidas.
