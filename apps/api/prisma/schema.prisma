@@ -530,9 +530,10 @@ model Tanque {
   activo          Boolean  @default(true)
   creadoEn        DateTime @default(now())
 
-  instalacion Instalacion   @relation(fields: [instalacionId], references: [id])
-  tipo        CatalogoItem? @relation("TanqueTipo", fields: [tipoId], references: [id])
+  instalacion Instalacion           @relation(fields: [instalacionId], references: [id])
+  tipo        CatalogoItem?         @relation("TanqueTipo", fields: [tipoId], references: [id])
   servicios   Servicio[]
+  gruposFoto  ExpedienteGrupoFoto[]
 
   @@unique([instalacionId, serie])
   @@map("tanque")
@@ -541,23 +542,26 @@ model Tanque {
 // ───────────────────────────── Actividades, partidas y tarifas ─────────────────────────────
 
 model ActividadPrincipal {
-  id               Int     @id @default(autoincrement())
-  codigo           String  @unique @db.VarChar(30)
-  nombre           String  @db.VarChar(120)
+  id                 Int     @id @default(autoincrement())
+  codigo             String  @unique @db.VarChar(30)
+  nombre             String  @db.VarChar(120)
   /// Código de servicio y activo sugeridos para el código de acta.
-  codigoServicioId Int?
-  activoActaId     Int?
+  codigoServicioId   Int?
+  activoActaId       Int?
   /// En rotación, cambio de válvulas y recertificación el acta usa la serie del tanque.
-  usaSerieTanque   Boolean @default(false)
-  orden            Int     @default(0)
-  activo           Boolean @default(true)
+  usaSerieTanque     Boolean @default(false)
+  /// Plantilla del informe técnico de la actividad (REQ-100).
+  plantillaInformeId Int?
+  orden              Int     @default(0)
+  activo             Boolean @default(true)
 
-  codigoServicio  CatalogoItem?      @relation("ActividadCodigoServicio", fields: [codigoServicioId], references: [id])
-  activoActa      CatalogoItem?      @relation("ActividadActivoActa", fields: [activoActaId], references: [id])
-  partidas        ActividadPartida[]
-  kitMateriales   KitMaterial[]
-  servicios       Servicio[]
-  serviciosSolgas CatalogoItem[]     @relation("ServicioSolgasActividad")
+  codigoServicio   CatalogoItem?      @relation("ActividadCodigoServicio", fields: [codigoServicioId], references: [id])
+  activoActa       CatalogoItem?      @relation("ActividadActivoActa", fields: [activoActaId], references: [id])
+  plantillaInforme PlantillaInforme?  @relation(fields: [plantillaInformeId], references: [id])
+  partidas         ActividadPartida[]
+  kitMateriales    KitMaterial[]
+  servicios        Servicio[]
+  serviciosSolgas  CatalogoItem[]     @relation("ServicioSolgasActividad")
 
   @@map("actividad_principal")
 }
@@ -1488,15 +1492,26 @@ model ExpedienteActa {
 
 /// Grupo de fotos del informe («Actividad 1: foto antes y después…»), con su descripción.
 model ExpedienteGrupoFoto {
-  id           Int       @id @default(autoincrement())
-  expedienteId Int
-  orden        Int       @default(0)
-  descripcion  String    @db.VarChar(300)
-  retiradoEn   DateTime?
-  creadoEn     DateTime  @default(now())
+  id              Int       @id @default(autoincrement())
+  expedienteId    Int
+  orden           Int       @default(0)
+  descripcion     String    @db.VarChar(300)
+  retiradoEn      DateTime?
+  /// Casillero creado por una plantilla de informe (REQ-100); vacío si se agregó a mano.
+  plantillaItemId Int?
+  tanqueId        Int?
+  /// LIBRE | FOTO | ANTES_DESPUES | VIDEO
+  modo            String    @default("LIBRE") @db.VarChar(15)
+  fotosMinimas    Int       @default(0)
+  obligatorio     Boolean   @default(false)
+  /// En un casillero de video: ya se comprobó que el video existe (no se sube).
+  verificado      Boolean   @default(false)
+  creadoEn        DateTime  @default(now())
 
-  expediente ExpedienteActa      @relation(fields: [expedienteId], references: [id])
-  fotos      ExpedienteAdjunto[]
+  expediente    ExpedienteActa        @relation(fields: [expedienteId], references: [id])
+  plantillaItem PlantillaInformeItem? @relation(fields: [plantillaItemId], references: [id])
+  tanque        Tanque?               @relation(fields: [tanqueId], references: [id])
+  fotos         ExpedienteAdjunto[]
 
   @@index([expedienteId])
   @@map("expediente_grupo_foto")
@@ -1623,4 +1638,43 @@ model RendicionGasto {
   @@index([baseId, fecha])
   @@index([responsableId])
   @@map("rendicion_gasto")
+}
+
+/// Plantilla del informe técnico (REQ-100): título, lista de fotos y conclusiones. Una plantilla
+/// sirve a una o más actividades principales.
+model PlantillaInforme {
+  id            Int      @id @default(autoincrement())
+  nombre        String   @unique @db.VarChar(80)
+  titulo        String   @db.VarChar(120)
+  /// Lista de frases: `string[]`.
+  conclusiones  Json     @default("[]")
+  activo        Boolean  @default(true)
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @default(now()) @updatedAt
+
+  items       PlantillaInformeItem[]
+  actividades ActividadPrincipal[]
+
+  @@map("plantilla_informe")
+}
+
+/// Ítem del checklist de fotos de una plantilla. Nada se borra: se retira.
+model PlantillaInformeItem {
+  id           Int       @id @default(autoincrement())
+  plantillaId  Int
+  orden        Int       @default(0)
+  descripcion  String    @db.VarChar(200)
+  /// FOTO | ANTES_DESPUES | VIDEO
+  modo         String    @default("FOTO") @db.VarChar(15)
+  fotosMinimas Int       @default(1)
+  porTanque    Boolean   @default(false)
+  obligatorio  Boolean   @default(true)
+  retiradoEn   DateTime?
+  creadoEn     DateTime  @default(now())
+
+  plantilla PlantillaInforme      @relation(fields: [plantillaId], references: [id])
+  grupos    ExpedienteGrupoFoto[]
+
+  @@index([plantillaId])
+  @@map("plantilla_informe_item")
 }

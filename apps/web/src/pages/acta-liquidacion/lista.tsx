@@ -1,6 +1,6 @@
 import { ESTADOS_EXPEDIENTE, NOMBRE_ESTADO_EXPEDIENTE } from '@citec/shared';
 import { Link } from '@tanstack/react-router';
-import { UsersIcon } from 'lucide-react';
+import { ListChecksIcon, UsersIcon } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -62,12 +62,20 @@ export function PaginaActasLiquidacion() {
         titulo="Acta de liquidación"
         descripcion="Servicios ejecutados. Abre uno para armar el expediente que se envía a Solgas: acta, cotización, informe con fotos, anexos y legajo."
         acciones={
-          <Button asChild variant="outline">
-            <Link to="/acta-liquidacion/firmantes">
-              <UsersIcon aria-hidden="true" />
-              Firmantes
-            </Link>
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link to="/acta-liquidacion/plantillas">
+                <ListChecksIcon aria-hidden="true" />
+                Plantillas de informe
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/acta-liquidacion/firmantes">
+                <UsersIcon aria-hidden="true" />
+                Firmantes
+              </Link>
+            </Button>
+          </>
         }
       />
 

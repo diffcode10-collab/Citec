@@ -4,6 +4,11 @@ import {
   DATOS_ACCESORIO,
   DOCUMENTOS_SUSTENTO_ACTA,
   GRUPOS_COTIZACION,
+  LARGO_PLANTILLA_INFORME,
+  MAXIMO_CONCLUSIONES_PLANTILLA,
+  MAXIMO_FOTOS_MINIMAS,
+  MAXIMO_ITEMS_PLANTILLA,
+  MODOS_ITEM_INFORME,
   TIPOS_ANEXO,
 } from '@citec/shared';
 import { z } from 'zod';
@@ -106,7 +111,11 @@ export const guardarExpediente = z
 export type GuardarExpediente = z.infer<typeof guardarExpediente>;
 
 export const grupoFoto = z
-  .object({ descripcion: texto(300).min(3, 'Describe el grupo de fotos') })
+  .object({
+    descripcion: texto(300).min(3, 'Describe el grupo de fotos'),
+    /** Solo en un casillero de video: el video ya se comprobó. */
+    verificado: z.boolean().optional(),
+  })
   .strict();
 export type GrupoFoto = z.infer<typeof grupoFoto>;
 
@@ -144,6 +153,36 @@ export const guardarFirmante = z
   })
   .strict();
 export type GuardarFirmante = z.infer<typeof guardarFirmante>;
+
+/** Plantilla de informe por actividad (REQ-100). Los ítems llegan completos y en su orden. */
+export const guardarPlantilla = z
+  .object({
+    nombre: texto(LARGO_PLANTILLA_INFORME.nombre).min(3, 'Indica el nombre de la plantilla'),
+    titulo: texto(LARGO_PLANTILLA_INFORME.titulo).min(3, 'Indica el título del informe'),
+    conclusiones: z
+      .array(texto(LARGO_PLANTILLA_INFORME.conclusion).min(3, 'Escribe la conclusión'))
+      .max(MAXIMO_CONCLUSIONES_PLANTILLA)
+      .default([]),
+    activo: z.boolean().default(true),
+    actividadIds: z.array(z.number().int().positive()).max(60).default([]),
+    items: z
+      .array(
+        z
+          .object({
+            id: z.number().int().positive().optional(),
+            descripcion: texto(LARGO_PLANTILLA_INFORME.item).min(3, 'Describe la foto'),
+            modo: z.enum(MODOS_ITEM_INFORME),
+            fotosMinimas: z.number().int().min(0).max(MAXIMO_FOTOS_MINIMAS).optional(),
+            porTanque: z.boolean().default(false),
+            obligatorio: z.boolean().default(true),
+          })
+          .strict(),
+      )
+      .min(1, 'La plantilla necesita al menos una foto')
+      .max(MAXIMO_ITEMS_PLANTILLA),
+  })
+  .strict();
+export type GuardarPlantilla = z.infer<typeof guardarPlantilla>;
 
 export const subirLegajo = z.object({
   titulo: texto(160).min(3, 'Indica qué documento es'),

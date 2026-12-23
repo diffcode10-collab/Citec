@@ -71,6 +71,7 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   CatalogoItem: 'Valor de catálogo',
   PermisoModulo: 'Permiso de módulo',
   RendicionGasto: 'Rendición de gasto',
+  PlantillaInforme: 'Plantilla de informe',
   CondicionHoraria: 'Condición horaria',
   Parametro: 'Parámetro',
   TipoCambio: 'Tipo de cambio',

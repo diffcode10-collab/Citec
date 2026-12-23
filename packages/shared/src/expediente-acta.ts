@@ -331,7 +331,7 @@ export function accesoriosDelActa(
 /** Fotos por hoja del informe: normalmente el antes y el después. */
 export const FOTOS_POR_HOJA = 2;
 /** Tope de fotos por expediente, para que el PDF se pueda generar y enviar. */
-export const MAXIMO_FOTOS_EXPEDIENTE = 60;
+export const MAXIMO_FOTOS_EXPEDIENTE = 150;
 
 export interface GrupoDeFotos<T> {
   descripcion: string;
