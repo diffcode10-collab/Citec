@@ -1493,6 +1493,28 @@
         "La valorización conserva el monto registrado al inicio",
         "Solo entran los roles con permiso del módulo (REQ-096)"
       ]
+    },
+    {
+      "codigo": "REQ-099",
+      "nombre": "Módulo Acta de liquidación: expediente para Solgas",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. Arma el expediente que se envía a Solgas por cada servicio ejecutado: carátula del acta, cotización con el modelo del cliente, informe técnico con fotos y conclusiones, anexos escaneados y legajo del profesional que firma. Lo que el sistema ya sabe se llena solo y se puede corregir; lo que falta se llena a mano y queda sombreado. Vista previa del PDF en pantalla dividida.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acta de liquidación",
+      "criterios_aceptacion": [
+        "La lista muestra los servicios ejecutados con el estado de su expediente",
+        "Los datos conocidos se llenan solos y se pueden corregir en el acta",
+        "Los datos que faltan se sombrean hasta que se llenan",
+        "La cotización se agrupa en materiales, mano de obra, facilidades y actividades recurrentes",
+        "Los accesorios del tanque se guardan en el maestro del tanque y se actualizan desde el acta",
+        "Se agregan fotos por grupos con descripción editable, dos por hoja",
+        "El sistema propone las conclusiones con la frase de cada actividad valorizada",
+        "Los firmantes se eligen por acta y su firma escaneada se estampa",
+        "Se suben los anexos escaneados y se adjunta el legajo del profesional",
+        "La vista previa del PDF se ve junto al formulario",
+        "El PDF definitivo solo se genera con valorización FINAL y queda guardado como versión",
+        "Solo entran los roles con permiso del módulo (REQ-096)"
+      ]
     }
   ]
 }

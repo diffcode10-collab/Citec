@@ -9,6 +9,8 @@ export interface OpcionesPdf {
   horizontal?: boolean;
   /** Texto del pie de página, a la izquierda del número de página (se escapa aquí). */
   pie?: string;
+  /** Sin pie de página ni numeración (expediente del acta: se une con otros PDF). */
+  sinPie?: boolean;
 }
 
 const escaparPie = (texto: string) =>
@@ -58,7 +60,7 @@ export class PdfService implements OnModuleDestroy {
           landscape: opciones.horizontal ?? false,
           printBackground: true,
           margin: { top: '10mm', bottom: '14mm', left: '10mm', right: '10mm' },
-          displayHeaderFooter: true,
+          displayHeaderFooter: !opciones.sinPie,
           headerTemplate: '<span></span>',
           footerTemplate: `<div style="width:100%;font-size:7px;color:#666;padding:0 10mm;display:flex;justify-content:space-between;font-family:Arial,Helvetica,sans-serif"><span>${pie}</span><span>Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div>`,
         });

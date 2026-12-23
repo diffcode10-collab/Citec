@@ -82,6 +82,13 @@ const camposPartida = {
   capacidadMinGal: capacidad().nullish(),
   capacidadMaxGal: capacidad().nullish(),
   contractual: z.boolean().default(true),
+  /** Frase con que la partida entra en las conclusiones del informe del acta (REQ-099). */
+  fraseConclusion: z
+    .string()
+    .trim()
+    .max(300, 'Máximo 300 caracteres')
+    .nullish()
+    .transform((v) => (v === undefined ? undefined : v || null)),
 };
 
 const rangoValido = (d: {
@@ -111,10 +118,12 @@ export const editarPartida = z
       capacidadMinGal: camposPartida.capacidadMinGal,
       capacidadMaxGal: camposPartida.capacidadMaxGal,
       contractual: z.boolean().optional(),
+      fraseConclusion: camposPartida.fraseConclusion,
     },
     {
       error:
-        'Solo se pueden editar código, descripción, unidad, capacidades y contractual. ' +
+        'Solo se pueden editar código, descripción, unidad, capacidades, contractual y la frase ' +
+        'para la conclusión. ' +
         'La tarifa se cambia registrando una nueva vigencia',
     },
   )
