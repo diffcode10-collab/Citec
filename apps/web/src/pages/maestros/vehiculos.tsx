@@ -7,7 +7,13 @@ import {
 } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon, MoreHorizontalIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react';
+import {
+  DownloadIcon,
+  LoaderCircleIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+} from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useForm, type Control, type FieldPath, type FieldValues } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -53,9 +59,21 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBases, type Base, type RefCatalogo } from '@/lib/datos';
+import {
+  ACCEPT_ARCHIVOS,
+  descargarDocumentoVehiculo,
+  subirDocumentoVehiculo,
+  validarArchivoCliente,
+  type DocumentoVehiculo,
+} from '@/lib/ejecucion';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { puedeOperar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
+
+interface ArchivoVehiculo {
+  id: number;
+  nombreOriginal: string;
+}
 
 /** Vehículo tal como lo devuelve `GET /api/vehiculos` (REQ-083). */
 export interface Vehiculo {
@@ -69,6 +87,9 @@ export interface Vehiculo {
   soatVence: string | null;
   revisionTecnica: string | null;
   revisionTecnicaVence: string | null;
+  /** Archivo adjunto de cada documento (REQ-092). */
+  soatArchivo?: ArchivoVehiculo | null;
+  revisionTecnicaArchivo?: ArchivoVehiculo | null;
   odometroKm: number;
   ultimoMantenimientoFecha: string | null;
   ultimoMantenimientoKm: number | null;
@@ -178,9 +199,7 @@ const esquemaVehiculo = z
         { message: `Entre ${ANIO_VEHICULO_MIN} y el próximo año` },
       ),
     baseId: z.string().min(1, 'Elige la base'),
-    soat: z.string().trim().max(60, 'Máximo 60 caracteres'),
     soatVence: fechaTexto,
-    revisionTecnica: z.string().trim().max(60, 'Máximo 60 caracteres'),
     revisionTecnicaVence: fechaTexto,
     frecuenciaMantenimientoKm: frecuenciaTexto,
     odometroKm: kmTexto(false),
@@ -209,6 +228,7 @@ function Campo<T extends FieldValues>({
   ayuda,
   tipo = 'text',
   numerico = false,
+  maximo,
   disabled,
   className,
 }: {
@@ -217,7 +237,10 @@ function Campo<T extends FieldValues>({
   etiqueta: string;
   ayuda?: ReactNode;
   tipo?: 'text' | 'date';
+  /** Solo dígitos: lo que no sea un número no llega a escribirse (REQ-092). */
   numerico?: boolean;
+  /** Cantidad máxima de caracteres. */
+  maximo?: number;
   disabled?: boolean;
   className?: string;
 }) {
@@ -232,10 +255,17 @@ function Campo<T extends FieldValues>({
             <Input
               type={tipo}
               inputMode={numerico ? 'numeric' : undefined}
+              pattern={numerico ? '[0-9]*' : undefined}
+              maxLength={maximo}
               autoComplete="off"
               className={cn((numerico || tipo === 'date') && 'cifras')}
               disabled={disabled}
               {...field}
+              onChange={(evento) =>
+                field.onChange(
+                  numerico ? evento.target.value.replace(/\D/g, '') : evento.target.value,
+                )
+              }
             />
           </FormControl>
           {ayuda ? <FormDescription>{ayuda}</FormDescription> : null}
@@ -243,6 +273,121 @@ function Campo<T extends FieldValues>({
         </FormItem>
       )}
     />
+  );
+}
+
+const DOCUMENTOS: { tipo: DocumentoVehiculo; nombre: string }[] = [
+  { tipo: 'soat', nombre: 'el SOAT' },
+  { tipo: 'revision-tecnica', nombre: 'la revisión técnica' },
+];
+const SIN_ARCHIVOS: Record<DocumentoVehiculo, File | null> = {
+  soat: null,
+  'revision-tecnica': null,
+};
+const SIN_ERRORES: Record<DocumentoVehiculo, string | null> = {
+  soat: null,
+  'revision-tecnica': null,
+};
+
+/** Archivo de un documento del vehículo (REQ-092): se sube al guardar; el anterior se reemplaza. */
+function CampoArchivo({
+  etiqueta,
+  actual,
+  elegido,
+  error,
+  disabled,
+  onElegir,
+}: {
+  etiqueta: string;
+  actual: ArchivoVehiculo | null;
+  elegido: File | null;
+  error: string | null;
+  disabled: boolean;
+  onElegir: (archivo: File | null) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="grid min-w-0 gap-2">
+      <label htmlFor={id} className="text-sm leading-none font-medium">
+        {etiqueta}
+      </label>
+      <Input
+        id={id}
+        type="file"
+        accept={ACCEPT_ARCHIVOS}
+        disabled={disabled}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={`${id}-ayuda`}
+        onChange={(evento) => onElegir(evento.target.files?.[0] ?? null)}
+      />
+      <p
+        id={`${id}-ayuda`}
+        className={cn('text-sm break-words', error ? 'text-error' : 'text-muted-foreground')}
+      >
+        {error ??
+          (elegido
+            ? actual
+              ? `Reemplazará a «${actual.nombreOriginal}» al guardar.`
+              : 'Se adjunta al guardar.'
+            : actual
+              ? `Adjunto: ${actual.nombreOriginal}. Elige otro para reemplazarlo.`
+              : 'PDF o imagen, hasta 20 MB.')}
+      </p>
+    </div>
+  );
+}
+
+/** Documento en la ficha del vehículo: vencimiento y, si lo hay, el archivo para descargar. */
+function DocumentoAdjunto({
+  vehiculoId,
+  tipo,
+  numero,
+  vence,
+  archivo,
+}: {
+  vehiculoId: number;
+  tipo: DocumentoVehiculo;
+  numero: string | null;
+  vence: string | null;
+  archivo: ArchivoVehiculo | null;
+}) {
+  const [descargando, setDescargando] = useState(false);
+  const texto = [numero, vence ? `vence ${formatearFecha(vence)}` : null]
+    .filter(Boolean)
+    .join(' · ');
+  if (!texto && !archivo) return <>—</>;
+
+  async function descargar() {
+    if (!archivo) return;
+    setDescargando(true);
+    try {
+      await descargarDocumentoVehiculo(vehiculoId, tipo, archivo.nombreOriginal);
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+    } finally {
+      setDescargando(false);
+    }
+  }
+
+  return (
+    <span className="flex flex-col items-start gap-1">
+      {texto ? <span>{texto}</span> : null}
+      {archivo ? (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="h-auto max-w-full p-0 text-left whitespace-normal"
+          disabled={descargando}
+          onClick={() => void descargar()}
+        >
+          <DownloadIcon aria-hidden="true" />
+          <span className="break-all">{archivo.nombreOriginal}</span>
+        </Button>
+      ) : (
+        <span className="text-xs text-muted-foreground">Sin archivo adjunto</span>
+      )}
+    </span>
   );
 }
 
@@ -288,9 +433,37 @@ function DialogoVehiculo({
     defaultValues: valoresDe(null, null),
   });
 
+  const [archivos, setArchivos] = useState<Record<DocumentoVehiculo, File | null>>(SIN_ARCHIVOS);
+  const [errorArchivo, setErrorArchivo] =
+    useState<Record<DocumentoVehiculo, string | null>>(SIN_ERRORES);
+
   useEffect(() => {
-    if (abierto) form.reset(valoresDe(vehiculo, baseSugerida ?? bases[0]?.id ?? null));
+    if (!abierto) return;
+    form.reset(valoresDe(vehiculo, baseSugerida ?? bases[0]?.id ?? null));
+    setArchivos(SIN_ARCHIVOS);
+    setErrorArchivo(SIN_ERRORES);
   }, [abierto, vehiculo, baseSugerida, bases, form]);
+
+  function elegirArchivo(tipo: DocumentoVehiculo, archivo: File | null) {
+    const error = archivo ? validarArchivoCliente(archivo) : null;
+    setErrorArchivo((previo) => ({ ...previo, [tipo]: error }));
+    setArchivos((previo) => ({ ...previo, [tipo]: error ? null : archivo }));
+  }
+
+  /** Sube los archivos elegidos. Devuelve los que no se pudieron subir. */
+  async function subirArchivos(vehiculoId: number): Promise<string[]> {
+    const fallidos: string[] = [];
+    for (const { tipo, nombre } of DOCUMENTOS) {
+      const archivo = archivos[tipo];
+      if (!archivo) continue;
+      try {
+        await subirDocumentoVehiculo(vehiculoId, tipo, archivo);
+      } catch (error) {
+        fallidos.push(`${nombre}: ${mensajeDeError(error)}`);
+      }
+    }
+    return fallidos;
+  }
 
   async function enviar(valores: ValoresVehiculo) {
     const datos = {
@@ -298,25 +471,31 @@ function DialogoVehiculo({
       marca: valores.marca,
       modelo: valores.modelo,
       anio: numeroONulo(valores.anio),
-      soat: valores.soat || null,
       soatVence: valores.soatVence || null,
-      revisionTecnica: valores.revisionTecnica || null,
       revisionTecnicaVence: valores.revisionTecnicaVence || null,
       frecuenciaMantenimientoKm: numeroONulo(valores.frecuenciaMantenimientoKm),
     };
     try {
+      let vehiculoId: number;
       if (editando) {
         await api.patch(`/vehiculos/${vehiculo.id}`, datos);
-        toast.success('Vehículo actualizado');
+        vehiculoId = vehiculo.id;
       } else {
-        await api.post('/vehiculos', {
+        const creado = await api.post<{ id: number }>('/vehiculos', {
           ...datos,
           baseId: Number(valores.baseId),
           odometroKm: Number(valores.odometroKm || 0),
           ultimoMantenimientoFecha: valores.ultimoMantenimientoFecha || null,
           ultimoMantenimientoKm: numeroONulo(valores.ultimoMantenimientoKm),
         });
-        toast.success('Vehículo registrado');
+        vehiculoId = creado.id;
+      }
+      // El vehículo ya quedó guardado: un archivo que falle se avisa y se puede subir al editar.
+      const fallidos = await subirArchivos(vehiculoId);
+      if (fallidos.length > 0) {
+        toast.warning(`El vehículo se guardó, pero no se adjuntó ${fallidos.join(' · ')}`);
+      } else {
+        toast.success(editando ? 'Vehículo actualizado' : 'Vehículo registrado');
       }
       await queryClient.invalidateQueries({ queryKey: ['vehiculos'] });
       onAbiertoChange(false);
@@ -395,6 +574,7 @@ function DialogoVehiculo({
                 name="anio"
                 etiqueta="Año"
                 numerico
+                maximo={4}
                 disabled={enviando}
               />
               <Campo
@@ -403,17 +583,20 @@ function DialogoVehiculo({
                 etiqueta="Mantenimiento cada (km)"
                 ayuda="Por ejemplo, 5000."
                 numerico
+                maximo={6}
                 disabled={enviando}
               />
             </div>
 
             <fieldset className="grid gap-4 sm:grid-cols-2">
               <legend className="mb-3 text-sm font-semibold">Documentos</legend>
-              <Campo
-                control={form.control}
-                name="soat"
-                etiqueta="SOAT (póliza o aseguradora)"
+              <CampoArchivo
+                etiqueta="SOAT: archivo (opcional)"
+                actual={vehiculo?.soatArchivo ?? null}
+                elegido={archivos.soat}
+                error={errorArchivo.soat}
                 disabled={enviando}
+                onElegir={(archivo) => elegirArchivo('soat', archivo)}
               />
               <Campo
                 control={form.control}
@@ -422,11 +605,13 @@ function DialogoVehiculo({
                 tipo="date"
                 disabled={enviando}
               />
-              <Campo
-                control={form.control}
-                name="revisionTecnica"
-                etiqueta="Revisión técnica (certificado)"
+              <CampoArchivo
+                etiqueta="Revisión técnica: archivo (opcional)"
+                actual={vehiculo?.revisionTecnicaArchivo ?? null}
+                elegido={archivos['revision-tecnica']}
+                error={errorArchivo['revision-tecnica']}
                 disabled={enviando}
+                onElegir={(archivo) => elegirArchivo('revision-tecnica', archivo)}
               />
               <Campo
                 control={form.control}
@@ -445,6 +630,7 @@ function DialogoVehiculo({
                   name="odometroKm"
                   etiqueta="Odómetro actual (km)"
                   numerico
+                  maximo={7}
                   disabled={enviando}
                 />
                 <Campo
@@ -459,6 +645,7 @@ function DialogoVehiculo({
                   name="ultimoMantenimientoKm"
                   etiqueta="Odómetro de ese mantenimiento (km)"
                   numerico
+                  maximo={7}
                   disabled={enviando}
                 />
               </fieldset>
@@ -483,9 +670,7 @@ function valoresDe(vehiculo: Vehiculo | null, baseId: number | null): ValoresVeh
     modelo: vehiculo?.modelo ?? '',
     anio: texto(vehiculo?.anio),
     baseId: texto(vehiculo?.baseId ?? baseId),
-    soat: vehiculo?.soat ?? '',
     soatVence: vehiculo?.soatVence ?? '',
-    revisionTecnica: vehiculo?.revisionTecnica ?? '',
     revisionTecnicaVence: vehiculo?.revisionTecnicaVence ?? '',
     frecuenciaMantenimientoKm: texto(vehiculo?.frecuenciaMantenimientoKm),
     odometroKm: texto(vehiculo?.odometroKm),
@@ -720,23 +905,23 @@ function DialogoHistorial({ vehiculo, onCerrar }: { vehiculo: Vehiculo; onCerrar
           )}
           {dato(
             'SOAT',
-            actual.soatVence || actual.soat
-              ? `${actual.soat ?? ''}${actual.soat && actual.soatVence ? ' · ' : ''}${
-                  actual.soatVence ? `vence ${formatearFecha(actual.soatVence)}` : ''
-                }`
-              : null,
+            <DocumentoAdjunto
+              vehiculoId={actual.id}
+              tipo="soat"
+              numero={actual.soat}
+              vence={actual.soatVence}
+              archivo={actual.soatArchivo ?? null}
+            />,
           )}
           {dato(
             'Revisión técnica',
-            actual.revisionTecnicaVence || actual.revisionTecnica
-              ? `${actual.revisionTecnica ?? ''}${
-                  actual.revisionTecnica && actual.revisionTecnicaVence ? ' · ' : ''
-                }${
-                  actual.revisionTecnicaVence
-                    ? `vence ${formatearFecha(actual.revisionTecnicaVence)}`
-                    : ''
-                }`
-              : null,
+            <DocumentoAdjunto
+              vehiculoId={actual.id}
+              tipo="revision-tecnica"
+              numero={actual.revisionTecnica}
+              vence={actual.revisionTecnicaVence}
+              archivo={actual.revisionTecnicaArchivo ?? null}
+            />,
           )}
           {dato(
             'Cuadrilla',
