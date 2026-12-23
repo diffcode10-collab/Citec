@@ -194,7 +194,7 @@ describe('Operaciones: alta guiada', () => {
 
     // Paso 2: actividades principales con el conteo de actas sin ficha.
     await usuario.click(
-      await screen.findByRole('checkbox', { name: /Mantenimiento preventivo \(1 acta\)/ }),
+      await screen.findByRole('checkbox', { name: /Mantenimiento preventivo \(1 por registrar\)/ }),
     );
     await usuario.click(screen.getByRole('checkbox', { name: /Cambio de válvulas/ }));
     await siguiente(usuario);

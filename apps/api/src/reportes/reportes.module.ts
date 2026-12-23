@@ -33,6 +33,17 @@ export class ReportesController {
     return xlsx(await this.reportes.servicios(filtro, usuario), 'reporte-servicios');
   }
 
+  @Get('servicios-pendientes.xlsx')
+  async serviciosPendientes(
+    @Query(new ZodPipe(filtroReporte)) filtro: FiltroReporte,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return xlsx(
+      await this.reportes.serviciosPendientes(filtro, usuario),
+      'reporte-servicios-pendientes',
+    );
+  }
+
   @Get('valorizaciones.xlsx')
   async valorizaciones(
     @Query(new ZodPipe(filtroReporte)) filtro: FiltroReporte,

@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * Producción del panel de inicio (REQ-044 a REQ-046): indicadores, comparativa por base y
- * tendencia de prevalorizado frente a valorizado. Los montos llegan calculados del servidor
+ * tendencia de cotizado frente a valorizado («cotizado» es el monto de la prevalorización). Los montos llegan calculados del servidor
  * (USD sin IGV).
  */
 
@@ -45,71 +45,152 @@ interface DefinicionIndicador {
   titulo: string;
   /** Qué cuenta y qué monto suma, en palabras del negocio. */
   ayuda: string;
+  /** Color de la etapa: el mismo en la barra superior y en el avance (REQ-095). */
+  color: string;
 }
 
+/**
+ * Las cuatro etapas por las que pasa un acta, en orden. El color identifica la etapa (el azul y
+ * el ámbar son los de la tendencia de cotizado frente a valorizado); los textos van siempre en
+ * los colores de texto.
+ */
 const INDICADORES: DefinicionIndicador[] = [
   {
     clave: 'actasCargadas',
     titulo: 'Actas cargadas',
     ayuda: 'Importadas desde Solgas',
+    color: 'var(--estado-cancelado)',
   },
   {
     clave: 'prevalorizado',
-    titulo: 'Prevalorizado',
-    ayuda: 'Con prevalorización PRELIMINAR: lo estimado',
+    titulo: 'Cotizado',
+    ayuda: 'Con cotización preliminar: lo estimado',
+    color: '#306BB9',
   },
   {
     clave: 'ejecutado',
     titulo: 'Ejecutado',
     ayuda: 'Servicios culminados: el ingreso',
+    color: 'var(--estado-ejecutado)',
   },
   {
     clave: 'valorizado',
     titulo: 'Valorizado',
     ayuda: 'Con valorización FINAL: lo real',
+    color: '#C99D40',
   },
 ];
 
 /**
- * Los cuatro indicadores del filtro elegido, en cantidad y en USD sin IGV. Los montos llegan
- * calculados del servidor.
+ * Porcentaje entero de las actas cargadas que llegó a una etapa. Solo para dibujar el avance:
+ * `null` si no hay actas o si la etapa tiene más servicios que actas (servicios registrados a
+ * mano), porque ahí la comparación no dice nada.
+ */
+function avanceSobreActas(cantidad: number, actas: number): number | null {
+  if (actas <= 0 || cantidad > actas) return null;
+  return Math.round((cantidad * 100) / actas);
+}
+
+/**
+ * Los cuatro indicadores del filtro elegido, en cantidad y en USD sin IGV, como etapas del acta:
+ * cada tarjeta muestra cuánto de lo cargado llegó a esa etapa. Los montos llegan calculados del
+ * servidor.
  */
 export function IndicadoresProduccion({
   total,
   periodo,
+  tolerancia,
 }: {
   total: ResumenProduccion;
   /** Texto del filtro, p. ej. «L-20261128-01 · Todos los meses». */
   periodo: string;
+  /** Tolerancia (%) de la diferencia entre valorizado y cotizado (Parámetros). */
+  tolerancia?: string;
 }) {
   const tituloId = useId();
+  const actas = total.actasCargadas.cantidad;
+  const fuera =
+    tolerancia !== undefined && diferenciaFueraDeTolerancia(total.diferenciaPorcentaje, tolerancia);
   return (
     <section
       aria-labelledby={tituloId}
       className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={tituloId} className="text-sm font-semibold">
-          Indicadores de producción
-        </h2>
-        <p className="text-xs text-muted-foreground">{periodo} · montos en USD sin IGV</p>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div>
+          <h2 id={tituloId} className="text-sm font-semibold">
+            Indicadores de producción
+          </h2>
+          <p className="text-xs text-muted-foreground">{periodo} · montos en USD sin IGV</p>
+        </div>
+        {total.diferenciaPorcentaje !== null ? (
+          <p
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs',
+              fuera ? 'bg-advertencia-fondo text-advertencia' : 'bg-muted text-muted-foreground',
+            )}
+          >
+            {fuera ? <TriangleAlertIcon aria-hidden="true" className="size-3.5" /> : null}
+            Valorizado frente a cotizado
+            <span className="cifras text-sm font-semibold text-foreground tabular-nums">
+              {textoDiferencia(total.diferenciaPorcentaje)}
+            </span>
+            {fuera ? (
+              <span className="sr-only">, fuera de la tolerancia de {tolerancia} %</span>
+            ) : null}
+          </p>
+        ) : null}
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:divide-x lg:divide-border">
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {INDICADORES.map((indicador) => {
           const valor = total[indicador.clave];
+          const avance =
+            indicador.clave === 'actasCargadas' ? null : avanceSobreActas(valor.cantidad, actas);
           return (
-            <div key={indicador.clave} className="flex flex-col gap-1 lg:px-4 lg:first:pl-0">
+            <div
+              key={indicador.clave}
+              data-indicador={indicador.clave}
+              className="relative flex flex-col gap-2 overflow-hidden rounded-md border bg-background px-3 pt-4 pb-3"
+            >
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-1"
+                style={{ backgroundColor: indicador.color }}
+              />
               <dt>
-                <span className="block text-sm font-medium">{indicador.titulo}</span>
+                <span className="block text-sm font-semibold">{indicador.titulo}</span>
                 <span className="block text-xs text-muted-foreground">{indicador.ayuda}</span>
               </dt>
-              <dd className="cifras text-2xl font-semibold tabular-nums">
-                {valor.cantidad}
-                <span className="sr-only"> servicios,</span>
+              <dd className="flex items-baseline gap-1.5">
+                <span className="cifras text-3xl leading-none font-semibold tabular-nums">
+                  {valor.cantidad}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {valor.cantidad === 1 ? 'servicio' : 'servicios'}
+                </span>
               </dd>
-              <dd className="cifras text-sm text-muted-foreground tabular-nums">
+              <dd className="cifras text-base font-medium tabular-nums">
                 {formatearDinero(valor.montoUsd, 'USD')}
               </dd>
+              {avance !== null ? (
+                <dd className="mt-auto flex flex-col gap-1">
+                  <span
+                    aria-hidden="true"
+                    className="block h-1.5 overflow-hidden rounded-full bg-muted"
+                  >
+                    <span
+                      className="block h-full rounded-full"
+                      style={{ width: `${avance}%`, backgroundColor: indicador.color }}
+                    />
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    <span className="cifras font-medium text-foreground tabular-nums">
+                      {avance} %
+                    </span>{' '}
+                    de las actas cargadas
+                  </span>
+                </dd>
+              ) : null}
             </div>
           );
         })}
@@ -138,7 +219,7 @@ const FILAS: FilaIndicador[] = [
     monto: (r) => formatearMonto(r.actasCargadas.montoUsd),
   },
   {
-    titulo: 'Prevalorizado',
+    titulo: 'Cotizado',
     ayuda: 'Monto preliminar',
     cantidad: (r) => r.prevalorizado.cantidad,
     monto: (r) => formatearMonto(r.prevalorizado.montoUsd),
@@ -157,7 +238,7 @@ const FILAS: FilaIndicador[] = [
   },
   {
     titulo: 'Diferencia',
-    ayuda: 'Valorizado frente a prevalorizado',
+    ayuda: 'Valorizado frente a cotizado',
     monto: (r) => textoDiferencia(r.diferenciaPorcentaje),
     diferencia: true,
   },
@@ -302,7 +383,7 @@ export function ProduccionPorBase({
   );
 }
 
-// ───────────── Tendencia: prevalorizado frente a valorizado ─────────────
+// ───────────── Tendencia: cotizado frente a valorizado ─────────────
 
 /**
  * Colores de las dos series (azul CITEC 600 y ámbar 400 de docs/12), validados con el
@@ -310,7 +391,7 @@ export function ProduccionPorBase({
  * contraste con el fondo, por eso hay leyenda, detalle al pasar el cursor y tabla accesible.
  */
 const SERIES = [
-  { clave: 'prevalorizadoUsd', nombre: 'Prevalorizado', color: '#306BB9' },
+  { clave: 'prevalorizadoUsd', nombre: 'Cotizado', color: '#306BB9' },
   { clave: 'valorizadoUsd', nombre: 'Valorizado', color: '#C99D40' },
 ] as const;
 
@@ -362,7 +443,7 @@ export function TendenciaValorizacion({ tendencia }: { tendencia: PuntoTendencia
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <figcaption id={tituloId}>
-          <span className="block text-sm font-semibold">Prevalorizado frente a valorizado</span>
+          <span className="block text-sm font-semibold">Cotizado frente a valorizado</span>
           <span className="block text-xs text-muted-foreground">
             Últimos {tendencia.length} meses · USD sin IGV
           </span>
@@ -489,7 +570,7 @@ export function TendenciaValorizacion({ tendencia }: { tendencia: PuntoTendencia
       {/* Representación accesible del gráfico. */}
       <div className="sr-only">
         <table>
-          <caption>Prevalorizado y valorizado por mes, en USD sin IGV.</caption>
+          <caption>Cotizado y valorizado por mes, en USD sin IGV.</caption>
           <thead>
             <tr>
               <th scope="col">Mes</th>

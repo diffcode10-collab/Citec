@@ -8,7 +8,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { TipoDiferencia } from '../generated/prisma/enums.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { fechaDia } from '../tarifario/utiles.js';
+import { fechaDia, hoy } from '../tarifario/utiles.js';
 import { agregarHojaTabla, Columna, libroABuffer } from './excel-tabla.js';
 
 export const filtroReporte = z.object({
@@ -33,6 +33,14 @@ export const REPORTES: ReporteDisponible[] = [
     nombre: 'Servicios',
     descripcion: 'Bolsa de servicios con estado, programación, culminación y montos de control.',
     ruta: '/reportes/servicios.xlsx',
+    fechaFiltro: 'Fecha de asignación',
+  },
+  {
+    codigo: 'servicios-pendientes',
+    nombre: 'Servicios pendientes',
+    descripcion:
+      'Servicios que aún no se ejecutan (pendientes, programados y reprogramados), ordenados por fecha límite, con los días que faltan o el atraso.',
+    ruta: '/reportes/servicios-pendientes.xlsx',
     fechaFiltro: 'Fecha de asignación',
   },
   {
@@ -145,6 +153,90 @@ export class ReportesService {
       { titulo: 'Monto aprobado USD', tipo: 'dinero', valor: (f) => f.montoAprobado },
     ];
     return this.libro('Servicios', columnas, filas);
+  }
+
+  // ───────────── Servicios pendientes (REQ-095) ─────────────
+
+  /**
+   * Lo que falta ejecutar: servicios pendientes, programados y reprogramados (no anulados), del
+   * más urgente al menos urgente. «Días para el límite» es negativo cuando ya venció.
+   */
+  async serviciosPendientes(filtro: FiltroReporte, usuario: UsuarioSesion): Promise<Buffer> {
+    this.validar(filtro, usuario);
+    const filas = await this.prisma.servicio.findMany({
+      where: {
+        AND: [
+          filtroBase(usuario),
+          {
+            baseId: filtro.baseId,
+            anuladoEn: null,
+            estado: { in: ['PENDIENTE', 'PROGRAMADO', 'REPROGRAMADO'] },
+          },
+          { fechaAsignacion: this.rangoDia(filtro) },
+        ],
+      },
+      select: {
+        codigoActa: true,
+        estado: true,
+        prioridad: true,
+        fechaAsignacion: true,
+        fechaLimite: true,
+        fechaProgramada: true,
+        horaProgramada: true,
+        reprogramaciones: true,
+        requiereHomologacion: true,
+        estadoHomologacion: true,
+        montoPreliminar: true,
+        instalacion: {
+          select: { numero: true, razonSocial: true, direccion: true, distrito: true },
+        },
+        base: { select: { codigo: true } },
+        actividad: { select: { nombre: true } },
+        cuadrilla: { select: { codigo: true } },
+      },
+      orderBy: [{ fechaLimite: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+    });
+    type Fila = (typeof filas)[number];
+    const hoyDia = hoy().getTime();
+    const diasParaLimite = (f: Fila) =>
+      f.fechaLimite ? Math.round((f.fechaLimite.getTime() - hoyDia) / UN_DIA_MS) : null;
+    const situacion = (f: Fila) => {
+      const dias = diasParaLimite(f);
+      if (dias === null) return TEXTO_SIN_FECHA_LIMITE;
+      if (dias < 0) return 'Vencido';
+      return dias === 0 ? 'Vence hoy' : 'En plazo';
+    };
+    const columnas: Columna<Fila>[] = [
+      { titulo: 'Código de acta', tipo: 'texto', valor: (f) => f.codigoActa },
+      { titulo: 'N.° instalación', tipo: 'texto', valor: (f) => f.instalacion.numero },
+      { titulo: 'Razón social', tipo: 'texto', valor: (f) => f.instalacion.razonSocial },
+      { titulo: 'Dirección', tipo: 'texto', valor: (f) => f.instalacion.direccion },
+      { titulo: 'Distrito', tipo: 'texto', valor: (f) => f.instalacion.distrito },
+      { titulo: 'Base', tipo: 'texto', valor: (f) => f.base.codigo },
+      { titulo: 'Actividad principal', tipo: 'texto', valor: (f) => f.actividad.nombre },
+      { titulo: 'Estado', tipo: 'texto', valor: (f) => f.estado },
+      { titulo: 'Prioridad', tipo: 'texto', valor: (f) => f.prioridad },
+      { titulo: 'Fecha de asignación', tipo: 'fecha', valor: (f) => f.fechaAsignacion },
+      {
+        titulo: 'Fecha límite',
+        tipo: 'fecha',
+        valor: (f) => f.fechaLimite ?? TEXTO_SIN_FECHA_LIMITE,
+      },
+      { titulo: 'Situación', tipo: 'texto', valor: situacion },
+      { titulo: 'Días para el límite', tipo: 'entero', valor: diasParaLimite },
+      { titulo: 'Fecha programada', tipo: 'fecha', valor: (f) => f.fechaProgramada },
+      { titulo: 'Hora programada', tipo: 'texto', valor: (f) => f.horaProgramada },
+      { titulo: 'Cuadrilla', tipo: 'texto', valor: (f) => f.cuadrilla?.codigo },
+      { titulo: 'Reprogramaciones', tipo: 'entero', valor: (f) => f.reprogramaciones },
+      {
+        titulo: 'Homologación',
+        tipo: 'texto',
+        valor: (f) =>
+          f.requiereHomologacion ? (f.estadoHomologacion ?? 'PENDIENTE') : 'No requiere',
+      },
+      { titulo: 'Monto preliminar USD', tipo: 'dinero', valor: (f) => f.montoPreliminar },
+    ];
+    return this.libro('Servicios pendientes', columnas, filas);
   }
 
   // ───────────── Valorizaciones ─────────────

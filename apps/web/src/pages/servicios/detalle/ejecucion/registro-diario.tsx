@@ -19,11 +19,12 @@ import {
   PlayIcon,
   PlusIcon,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import { BuscadorOpciones } from '@/components/buscador-opciones';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -685,6 +686,14 @@ function DialogoGasto({
   const tiposOtro = useCatalogoItems('TIPO_OTRO');
   const archivos = useArchivosServicio(servicioId);
   const material = materiales.data?.find((m) => String(m.id) === materialId);
+  const opcionesMaterial = useMemo(
+    () =>
+      (materiales.data ?? []).map((m) => ({
+        valor: String(m.id),
+        etiqueta: `${m.codigo} · ${m.descripcion}`,
+      })),
+    [materiales.data],
+  );
   const manual = tipo === 'MOVILIZACION' || tipo === 'GRUA' || tipo === 'OTRO';
 
   // Al cambiar el tipo o el material se propone si se cobra (se puede cambiar).
@@ -857,23 +866,22 @@ function DialogoGasto({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Material</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Elige el material" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value={NINGUNO} disabled>
-                          Elige el material
-                        </SelectItem>
-                        {(materiales.data ?? []).map((m) => (
-                          <SelectItem key={m.id} value={String(m.id)}>
-                            {m.codigo} · {m.descripcion}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {/* REQ-095: se escribe y la lista se acota al código o la descripción. */}
+                    <FormControl>
+                      <BuscadorOpciones
+                        opciones={opcionesMaterial}
+                        valor={field.value === NINGUNO ? null : field.value}
+                        onCambiar={(valor) => field.onChange(valor ?? NINGUNO)}
+                        onBlur={field.onBlur}
+                        disabled={enviando}
+                        placeholder={
+                          materiales.isLoading
+                            ? 'Cargando materiales…'
+                            : 'Busca por código o descripción'
+                        }
+                        textoVacio="Ningún material coincide con lo escrito."
+                      />
+                    </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}

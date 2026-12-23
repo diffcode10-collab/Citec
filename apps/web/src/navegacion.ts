@@ -176,7 +176,7 @@ export const MENU: GrupoMenu[] = [
     ],
   },
   {
-    titulo: 'Administración',
+    titulo: 'Configuración',
     icono: SettingsIcon,
     entradas: [
       { titulo: 'Usuarios', ruta: '/admin/usuarios', icono: UserCogIcon, roles: SOLO_ADMIN },
