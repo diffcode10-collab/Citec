@@ -40,11 +40,11 @@ El contrato de la Fase 1 costó S/ 12,780 + IGV a suma alzada por 7 semanas. Cas
 
 ## 3. Estado de la Fase 1 contratada
 
-Lo funcional del contrato (M1 a M7) está desarrollado, con pruebas automáticas, y desplegado en el ambiente de pruebas. Para dar la Fase 1 por cerrada **al 100 % según el contrato** todavía faltan estos puntos, que no son de desarrollo de módulos:
+Lo funcional del contrato (M1 a M7) está desarrollado, con pruebas automáticas, y desplegado en pruebas y en producción (23/12/2026). Para dar la Fase 1 por cerrada **al 100 % según el contrato** todavía faltan estos puntos, que no son de desarrollo de módulos:
 
 | Pendiente | Cláusula o sección | Estado |
 |---|---|---|
-| Puesta en producción (Hito 3) | Propuesta, secciones 5 y 6 | Producción sin desplegar. El servidor y el dominio están listos; falta la validación de CITEC en pruebas y el pase `test` → `main` |
+| Puesta en producción (Hito 3) | Propuesta, secciones 5 y 6 | **Hecha el 23/12/2026** en `soft.citecservices.com`, con los maestros cargados. Falta que CITEC cree sus usuarios, cuadrillas y personal y empiece a usarlo |
 | Conformidad de los hitos 2 y 3 | Cláusula 10.3, Anexo 3 | Pendiente de acta o correo de CITEC |
 | Capacitación: dos sesiones por grupo de usuarios | Propuesta, sección 8 | Pendiente |
 | Manual de usuario en PDF | Propuesta, sección 8 | Existe, pero está desactualizado (no cubre lo desarrollado desde el 28/11) |
@@ -195,5 +195,5 @@ Para que comercial no lo cuente como avanzado:
 ## 10. Advertencias
 
 - La clasificación por fase es una **propuesta de DIFFCODE** hecha con la hoja de ruta resumida. Puede cambiar al leer los requisitos detallados de los nuevos contratos.
-- «Hecho» significa desarrollado, con pruebas automáticas y desplegado en el ambiente de pruebas. Los pedidos del 22/12 y del 23/12 (REQ-074 a REQ-099) **todavía no fueron revisados por los usuarios de CITEC**.
+- «Hecho» significa desarrollado, con pruebas automáticas y desplegado en pruebas y en producción. Los pedidos del 22/12 y del 23/12 (REQ-074 a REQ-099) **todavía no fueron revisados por los usuarios de CITEC**.
 - Este documento no asigna precio ni horas a lo desarrollado fuera del contrato: eso lo define el área comercial.
