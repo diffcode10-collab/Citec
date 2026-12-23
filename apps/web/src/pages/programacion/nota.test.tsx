@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
@@ -136,6 +136,34 @@ describe('Nota diaria para WhatsApp', () => {
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(String(writeText.mock.calls[0]?.[0])).toContain('CTL-01');
     expect(await screen.findByText('Copiado')).toBeInTheDocument();
+  });
+
+  it('REQ-093: además del resumen, ofrece una nota por servicio para copiarla por separado', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    abrir();
+
+    const seccion = within(await screen.findByRole('region', { name: 'Una nota por servicio' }));
+    const notas = seccion.getAllByRole('listitem');
+    // Una por servicio del día; el resumen total sigue arriba.
+    expect(notas).toHaveLength(2);
+    expect(screen.getByLabelText('Nota para WhatsApp')).toBeInTheDocument();
+
+    const nota = within(
+      notas.find((item) => within(item).queryByRole('heading', { name: /000777/ }))!,
+    );
+    fireEvent.click(nota.getByRole('button', { name: /^Copiar la nota de Inst\. 000777/ }));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const texto = String(writeText.mock.calls[0]?.[0]);
+    // Solo lo de ese servicio, con su cuadrilla y su personal.
+    expect(texto).toContain('📋 Programación — ');
+    expect(texto).toContain('👥 CTL-01');
+    expect(texto).toContain('Inst. 000777');
+    expect(texto).toContain('Personal: Juan Pérez (líder), Elsa Díaz');
+    expect(texto).not.toContain('Resumen:');
+    expect(await nota.findByRole('button', { name: /^Copiar la nota de/ })).toHaveTextContent(
+      'Copiado',
+    );
   });
 
   it('respeta permisos: un analista solo ve su base, no las demás', async () => {
