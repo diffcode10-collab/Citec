@@ -27,6 +27,9 @@ import { PaginaMateriales } from '@/pages/maestros/materiales';
 import { PaginaStock } from '@/pages/maestros/stock';
 import { PaginaParametros } from '@/pages/maestros/parametros';
 import { PaginaTipoCambio } from '@/pages/maestros/tipo-de-cambio';
+import { PaginaEditorActa } from '@/pages/acta-liquidacion/editor';
+import { PaginaFirmantes } from '@/pages/acta-liquidacion/firmantes';
+import { PaginaActasLiquidacion } from '@/pages/acta-liquidacion/lista';
 import { PaginaDetalleHomologacion } from '@/pages/homologacion/detalle';
 import { PaginaHomologacion } from '@/pages/homologacion/lista';
 import { PaginaInicio } from '@/pages/inicio';
@@ -205,6 +208,43 @@ const rutaDetalleHomologacion = createRoute({
   },
 });
 
+/** Pantallas del módulo «Acta de liquidación» sin entrada propia en el menú (REQ-099). */
+function ConPermisoDeActa({ children }: { children: ReactNode }) {
+  const { usuario } = useAuth();
+  const { modulos, cargando } = useMisModulos();
+  if (usuario && cargando) return null;
+  if (usuario && !rolPuedeVer(usuario.rol, '/acta-liquidacion', modulos)) {
+    return <AccesoRestringido />;
+  }
+  return <>{children}</>;
+}
+
+/** Armado del expediente de un servicio (`/acta-liquidacion/123`). */
+const rutaEditorActa = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/acta-liquidacion/$servicioId',
+  component: function RutaEditorActa() {
+    const { servicioId } = rutaEditorActa.useParams();
+    return (
+      <ConPermisoDeActa>
+        <PaginaEditorActa servicioId={Number(servicioId)} />
+      </ConPermisoDeActa>
+    );
+  },
+});
+
+const rutaFirmantes = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/acta-liquidacion/firmantes',
+  component: function RutaFirmantes() {
+    return (
+      <ConPermisoDeActa>
+        <PaginaFirmantes />
+      </ConPermisoDeActa>
+    );
+  },
+});
+
 const arbolDeRutas = rutaRaiz.addChildren([
   rutaLogin,
   rutaApp.addChildren([
@@ -213,6 +253,9 @@ const arbolDeRutas = rutaRaiz.addChildren([
     rutaBolsa,
     pantalla('/homologacion', PaginaHomologacion),
     rutaDetalleHomologacion,
+    pantalla('/acta-liquidacion', PaginaActasLiquidacion),
+    rutaFirmantes,
+    rutaEditorActa,
     pantalla('/operaciones', PaginaAltaGuiada),
     // Parte del flujo de servicios: no tienen entrada propia en el menú.
     rutaFichaServicio,

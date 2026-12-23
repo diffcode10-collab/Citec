@@ -215,6 +215,7 @@ model Usuario {
   sugerenciasMaterial  SugerenciaMaterial[]
   conteosStock         ConteoStock[]
   lecturasOdometro     LecturaOdometro[]
+  expedientesGenerados ExpedienteVersion[]
   rendicionesCreadas   RendicionGasto[]        @relation("RendicionCreadaPor")
 
   @@map("usuario")
@@ -474,6 +475,8 @@ model Instalacion {
   contactoTelefono String?  @db.VarChar(60)
   /// Correo del contacto (REQ-086): lo registra CITEC a mano.
   contactoCorreo   String?  @db.VarChar(120)
+  /// RUC o DNI del cliente atendido, para el informe del acta de liquidación (REQ-099).
+  ruc              String?  @db.VarChar(15)
   observaciones    String?
   /// Rubro que informa Solgas (catálogo RUBRO, REQ-050).
   rubroId          Int?
@@ -520,6 +523,10 @@ model Tanque {
   capacidadGal    Decimal  @db.Decimal(10, 2)
   tipoId          Int?
   anioFabricacion Int?
+  /// Fabricante y accesorios (válvulas) para el informe del acta de liquidación (REQ-099).
+  /// `accesorios`: `{ [accesorio]: { marca, codigo, serie, fabricacion } }`.
+  fabricante      String?  @db.VarChar(80)
+  accesorios      Json?
   activo          Boolean  @default(true)
   creadoEn        DateTime @default(now())
 
@@ -564,6 +571,8 @@ model Partida {
   capacidadMinGal Decimal? @db.Decimal(10, 2)
   capacidadMaxGal Decimal? @db.Decimal(10, 2)
   contractual     Boolean  @default(true)
+  /// Frase con que la partida entra en las conclusiones del informe del acta (REQ-099).
+  fraseConclusion String?  @db.VarChar(300)
   activo          Boolean  @default(true)
   creadoEn        DateTime @default(now())
 
@@ -851,6 +860,7 @@ model Servicio {
   controlSolgas          ControlSolgas?
   controlAdministrativo  ControlAdministrativo?
   lecturasOdometro       LecturaOdometro[]
+  expedienteActa         ExpedienteActa?
 
   @@index([instalacionId])
   @@index([instalacionId, actividadId])
@@ -1246,6 +1256,10 @@ model Archivo {
   gastosDia             GastoDia[]             @relation("GastoDiaSustento")
   vehiculoSoat          Vehiculo?              @relation("VehiculoSoat")
   vehiculoRevision      Vehiculo?              @relation("VehiculoRevisionTecnica")
+  firmanteFirma         Firmante?              @relation("FirmanteFirma")
+  firmanteDocumento     FirmanteDocumento?
+  expedienteAdjunto     ExpedienteAdjunto?
+  expedienteVersion     ExpedienteVersion?
   rendicionAbono        RendicionGasto?        @relation("RendicionAbono")
   rendicionSustento     RendicionGasto?        @relation("RendicionSustento")
   rendicionSaldo        RendicionGasto?        @relation("RendicionSaldo")
@@ -1401,6 +1415,131 @@ model PermisoModulo {
 
   @@id([rol, modulo])
   @@map("permiso_modulo")
+}
+
+/// ───────────── Acta de liquidación: expediente para Solgas (REQ-099) ─────────────
+
+/// Persona que firma las actas (responsable de la EECC, de la cotización o ingeniero del informe).
+/// Su firma escaneada y su legajo se suben una vez y se eligen en cada acta.
+model Firmante {
+  id             Int      @id @default(autoincrement())
+  nombre         String   @db.VarChar(120)
+  cargo          String?  @db.VarChar(120)
+  documento      String?  @db.VarChar(20)
+  colegiatura    String?  @db.VarChar(40)
+  telefono       String?  @db.VarChar(40)
+  correo         String?  @db.VarChar(120)
+  firmaArchivoId Int?     @unique
+  activo         Boolean  @default(true)
+  creadoEn       DateTime @default(now())
+  actualizadoEn  DateTime @updatedAt
+
+  firmaArchivo Archivo?            @relation("FirmanteFirma", fields: [firmaArchivoId], references: [id])
+  documentos   FirmanteDocumento[]
+  responsable  ExpedienteActa[]    @relation("ExpedienteResponsable")
+  cotizador    ExpedienteActa[]    @relation("ExpedienteCotizador")
+  ingeniero    ExpedienteActa[]    @relation("ExpedienteIngeniero")
+
+  @@map("firmante")
+}
+
+/// Documento del legajo del firmante (CV, habilidad, título, certificados). `vence` es opcional.
+model FirmanteDocumento {
+  id         Int       @id @default(autoincrement())
+  firmanteId Int
+  titulo     String    @db.VarChar(160)
+  archivoId  Int       @unique
+  orden      Int       @default(0)
+  vence      DateTime? @db.Date
+  retiradoEn DateTime?
+  creadoEn   DateTime  @default(now())
+
+  firmante Firmante @relation(fields: [firmanteId], references: [id])
+  archivo  Archivo  @relation(fields: [archivoId], references: [id])
+
+  @@index([firmanteId])
+  @@map("firmante_documento")
+}
+
+/// Expediente del acta de un servicio. `datos` guarda lo que se corrigió o llenó a mano; lo demás
+/// se lee del servicio cada vez (ver `apps/api/src/acta-liquidacion`).
+model ExpedienteActa {
+  id               Int      @id @default(autoincrement())
+  servicioId       Int      @unique
+  datos            Json     @default("{}")
+  responsableId    Int?
+  cotizadorId      Int?
+  ingenieroId      Int?
+  incluirLegajo    Boolean  @default(true)
+  actualizadoPorId Int?
+  creadoEn         DateTime @default(now())
+  actualizadoEn    DateTime @default(now())
+
+  servicio    Servicio              @relation(fields: [servicioId], references: [id])
+  responsable Firmante?             @relation("ExpedienteResponsable", fields: [responsableId], references: [id])
+  cotizador   Firmante?             @relation("ExpedienteCotizador", fields: [cotizadorId], references: [id])
+  ingeniero   Firmante?             @relation("ExpedienteIngeniero", fields: [ingenieroId], references: [id])
+  grupos      ExpedienteGrupoFoto[]
+  adjuntos    ExpedienteAdjunto[]
+  versiones   ExpedienteVersion[]
+
+  @@map("expediente_acta")
+}
+
+/// Grupo de fotos del informe («Actividad 1: foto antes y después…»), con su descripción.
+model ExpedienteGrupoFoto {
+  id           Int       @id @default(autoincrement())
+  expedienteId Int
+  orden        Int       @default(0)
+  descripcion  String    @db.VarChar(300)
+  retiradoEn   DateTime?
+  creadoEn     DateTime  @default(now())
+
+  expediente ExpedienteActa      @relation(fields: [expedienteId], references: [id])
+  fotos      ExpedienteAdjunto[]
+
+  @@index([expedienteId])
+  @@map("expediente_grupo_foto")
+}
+
+/// Foto del informe (con grupo) o anexo escaneado (acta de entrega operativa, PSSR u otro).
+model ExpedienteAdjunto {
+  id           Int       @id @default(autoincrement())
+  expedienteId Int
+  archivoId    Int       @unique
+  clase        String    @db.VarChar(10) // FOTO | ANEXO
+  grupoId      Int?
+  tipo         String?   @db.VarChar(30) // anexos: ENTREGA_OPERATIVA | PSSR | OTRO
+  titulo       String?   @db.VarChar(160)
+  orden        Int       @default(0)
+  retiradoEn   DateTime?
+  creadoEn     DateTime  @default(now())
+
+  expediente ExpedienteActa       @relation(fields: [expedienteId], references: [id])
+  archivo    Archivo              @relation(fields: [archivoId], references: [id])
+  grupo      ExpedienteGrupoFoto? @relation(fields: [grupoId], references: [id])
+
+  @@index([expedienteId])
+  @@index([grupoId])
+  @@map("expediente_adjunto")
+}
+
+/// PDF definitivo generado del expediente. Cada generación queda como versión.
+model ExpedienteVersion {
+  id            Int      @id @default(autoincrement())
+  expedienteId  Int
+  numero        Int
+  archivoId     Int      @unique
+  paginas       Int
+  generadoPorId Int?
+  creadoEn      DateTime @default(now())
+
+  expediente  ExpedienteActa @relation(fields: [expedienteId], references: [id])
+  archivo     Archivo        @relation(fields: [archivoId], references: [id])
+  generadoPor Usuario?       @relation(fields: [generadoPorId], references: [id])
+
+  @@unique([expedienteId, numero])
+  @@map("expediente_version")
 }
 
 /// Control administrativo del servicio (REQ-097): lo que Administración registra a mano para

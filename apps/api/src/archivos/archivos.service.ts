@@ -8,7 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Readable } from 'node:stream';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
@@ -201,6 +201,22 @@ export class ArchivosService {
       mime: archivo.mime,
       tamano: info.size,
     };
+  }
+
+  /**
+   * Lee completo un archivo suelto (para incrustarlo en un PDF). Los permisos los revisa quien
+   * llama. `null` si ya no está en el almacenamiento.
+   */
+  async leerSuelto(
+    id: number,
+  ): Promise<{ contenido: Buffer; nombre: string; mime: string } | null> {
+    const archivo = await this.prisma.archivo.findUnique({
+      where: { id },
+      select: { ruta: true, mime: true, nombreOriginal: true, anuladoEn: true, servicioId: true },
+    });
+    if (!archivo || archivo.anuladoEn || archivo.servicioId !== null) return null;
+    const contenido = await readFile(rutaSegura(this.raiz(), archivo.ruta)).catch(() => null);
+    return contenido ? { contenido, nombre: archivo.nombreOriginal, mime: archivo.mime } : null;
   }
 
   async listar(servicioId: number, incluirAnulados: boolean, usuario: UsuarioSesion) {

@@ -1,0 +1,286 @@
+import type {
+  AccesoriosTanque,
+  EstadoExpediente,
+  GrupoCotizacion,
+  ParteExpediente,
+  TipoAnexo,
+} from '@citec/shared';
+import { useQuery } from '@tanstack/react-query';
+import { api, ApiError, refrescarSesion } from './api';
+import { obtenerSesion } from './sesion';
+
+/** `GET /expedientes-acta` (REQ-099). */
+export interface FilaExpediente {
+  servicioId: number;
+  codigoActa: string;
+  base: string;
+  actividad: string;
+  numeroInstalacion: string;
+  cliente: string;
+  culminadoEn: string | null;
+  montoFinal: string | null;
+  tieneFinal: boolean;
+  ultimaVersion: number | null;
+  estado: EstadoExpediente;
+}
+
+export interface CampoExpedienteApi {
+  clave: string;
+  etiqueta: string;
+  parte: ParteExpediente;
+  maximo: number;
+  opcional: boolean;
+  ayuda: string | null;
+  automatico: string;
+  manual: string | null;
+  valor: string;
+  falta: boolean;
+}
+
+export const DATOS_TANQUE = [
+  { clave: 'capacidad', nombre: 'Capacidad (gal)' },
+  { clave: 'serie', nombre: 'N.° de serie' },
+  { clave: 'anio', nombre: 'Año de fabricación' },
+  { clave: 'tipo', nombre: 'Tipo de tanque' },
+  { clave: 'fabricante', nombre: 'Fabricante' },
+  { clave: 'porcentaje', nombre: '% actual' },
+] as const;
+export type DatoTanque = (typeof DATOS_TANQUE)[number]['clave'];
+
+export interface TanqueExpediente {
+  id: number;
+  automatico: Record<DatoTanque, string>;
+  valores: Record<DatoTanque, string>;
+  faltan: DatoTanque[];
+  accesoriosTanque: AccesoriosTanque;
+  accesorios: AccesoriosTanque;
+  difiereDelTanque: boolean;
+}
+
+export interface LineaCotizacion {
+  id: number | null;
+  codigo: string | null;
+  descripcion: string;
+  unidad: string | null;
+  cantidad: string;
+  precioUnitario: string;
+  total: string;
+  grupo: GrupoCotizacion;
+  grupoAutomatico: GrupoCotizacion;
+}
+
+export interface FirmanteElegido {
+  id: number;
+  nombre: string;
+  cargo: string | null;
+  tieneFirma: boolean;
+}
+
+export interface ArchivoExpediente {
+  id: number;
+  nombre: string;
+  mime: string;
+}
+
+export interface Expediente {
+  servicioId: number;
+  codigoActa: string;
+  base: string;
+  actividad: string;
+  anulado: boolean;
+  tieneFinal: boolean;
+  estado: EstadoExpediente;
+  campos: CampoExpedienteApi[];
+  cotizacion: {
+    versionId: number | null;
+    numeroVersion: number | null;
+    grupos: { grupo: GrupoCotizacion; titulo: string; lineas: LineaCotizacion[] }[];
+    total: string;
+  };
+  tanques: TanqueExpediente[];
+  documentos: { numero: number; nombre: string; automatico: boolean; marcado: boolean }[];
+  conclusiones: string[] | null;
+  grupos: {
+    id: number;
+    descripcion: string;
+    fotos: { id: number; archivo: ArchivoExpediente }[];
+  }[];
+  anexos: { id: number; tipo: TipoAnexo; titulo: string; archivo: ArchivoExpediente }[];
+  responsable: FirmanteElegido | null;
+  cotizador: FirmanteElegido | null;
+  ingeniero: FirmanteElegido | null;
+  incluirLegajo: boolean;
+  legajo: { id: number; titulo: string; vence: string | null; vencido: boolean }[];
+  versiones: {
+    id: number;
+    numero: number;
+    paginas: number;
+    creadoEn: string;
+    generadoPor: string | null;
+  }[];
+  faltantes: string[];
+}
+
+export interface DocumentoLegajo {
+  id: number;
+  titulo: string;
+  vence: string | null;
+  venceTexto: string | null;
+  vencido: boolean;
+  nombre: string;
+  mime: string;
+  tamanoBytes: number;
+}
+
+/** `GET /firmantes`. */
+export interface Firmante {
+  id: number;
+  nombre: string;
+  cargo: string | null;
+  documento: string | null;
+  colegiatura: string | null;
+  telefono: string | null;
+  correo: string | null;
+  activo: boolean;
+  tieneFirma: boolean;
+  documentos: DocumentoLegajo[];
+}
+
+export interface ConclusionPropuesta {
+  texto: string;
+  pendiente: boolean;
+}
+
+/** Cuerpo de `PUT /expedientes-acta/:servicioId`: solo lo corregido o llenado a mano. */
+export interface GuardarExpediente {
+  datos: {
+    campos: Record<string, string>;
+    documentos: Record<string, boolean>;
+    conclusiones: string[] | null;
+    tanques: Record<
+      string,
+      Partial<Record<DatoTanque, string>> & { accesorios?: AccesoriosTanque }
+    >;
+    gruposLinea: Record<string, GrupoCotizacion>;
+  };
+  responsableId: number | null;
+  cotizadorId: number | null;
+  ingenieroId: number | null;
+  incluirLegajo: boolean;
+}
+
+export const CLAVE_EXPEDIENTES = ['expedientes-acta'] as const;
+export const claveExpediente = (servicioId: number) =>
+  [...CLAVE_EXPEDIENTES, 'detalle', servicioId] as const;
+export const CLAVE_FIRMANTES = ['firmantes'] as const;
+
+export interface FiltroExpedientes {
+  baseId: number | null;
+  desde: string;
+  hasta: string;
+  q: string;
+}
+
+export function useExpedientes(filtro: FiltroExpedientes) {
+  return useQuery({
+    queryKey: [...CLAVE_EXPEDIENTES, 'lista', filtro],
+    queryFn: () =>
+      api.get<FilaExpediente[]>('/expedientes-acta', {
+        query: { baseId: filtro.baseId, desde: filtro.desde, hasta: filtro.hasta, q: filtro.q },
+      }),
+  });
+}
+
+export function useExpediente(servicioId: number) {
+  return useQuery({
+    queryKey: claveExpediente(servicioId),
+    queryFn: () => api.get<Expediente>(`/expedientes-acta/${servicioId}`),
+    enabled: Number.isInteger(servicioId) && servicioId > 0,
+  });
+}
+
+export function useFirmantes() {
+  return useQuery({
+    queryKey: CLAVE_FIRMANTES,
+    queryFn: () => api.get<Firmante[]>('/firmantes'),
+  });
+}
+
+/** Sube un archivo (campo «archivo») con campos de texto adicionales; devuelve el JSON. */
+export async function subirConCampos<T>(
+  ruta: string,
+  archivo: File | Blob,
+  nombre: string,
+  campos: Record<string, string> = {},
+): Promise<T> {
+  const enviar = () => {
+    const cuerpo = new FormData();
+    for (const [clave, valor] of Object.entries(campos)) cuerpo.append(clave, valor);
+    cuerpo.append('archivo', archivo, nombre);
+    const cabeceras = new Headers({ Accept: 'application/json' });
+    const { token } = obtenerSesion();
+    if (token) cabeceras.set('Authorization', `Bearer ${token}`);
+    return fetch(`/api${ruta}`, {
+      method: 'POST',
+      body: cuerpo,
+      headers: cabeceras,
+      credentials: 'include',
+    });
+  };
+  let respuesta: Response;
+  try {
+    respuesta = await enviar();
+    if (respuesta.status === 401 && (await refrescarSesion())) respuesta = await enviar();
+  } catch {
+    throw new ApiError(0, 'No se pudo conectar con el servidor. Revisa tu conexión.');
+  }
+  const texto = await respuesta.text();
+  let datos: unknown;
+  try {
+    datos = texto ? JSON.parse(texto) : undefined;
+  } catch {
+    datos = undefined;
+  }
+  if (!respuesta.ok) {
+    let mensaje = `No se pudo subir el archivo (${respuesta.status}).`;
+    if (datos && typeof datos === 'object' && 'message' in datos) {
+      const { message } = datos as { message: unknown };
+      if (Array.isArray(message)) mensaje = message.join('. ');
+      else if (typeof message === 'string' && message) mensaje = message;
+    }
+    throw new ApiError(respuesta.status, mensaje);
+  }
+  return datos as T;
+}
+
+/** Lado mayor de una foto del informe: suficiente para media hoja A4 impresa. */
+const LADO_MAXIMO_FOTO = 1600;
+
+/**
+ * Reduce una foto antes de subirla (JPEG, lado mayor de 1600 px): las del celular pesan varios MB
+ * y el expediente lleva decenas. Si el navegador no puede leerla, se sube tal cual.
+ */
+export async function reducirFoto(archivo: File): Promise<{ blob: Blob; nombre: string }> {
+  try {
+    const mapa = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
+    const escala = Math.min(1, LADO_MAXIMO_FOTO / Math.max(mapa.width, mapa.height));
+    if (escala === 1 && archivo.size <= 1_500_000) {
+      mapa.close();
+      return { blob: archivo, nombre: archivo.name };
+    }
+    const lienzo = document.createElement('canvas');
+    lienzo.width = Math.round(mapa.width * escala);
+    lienzo.height = Math.round(mapa.height * escala);
+    const contexto = lienzo.getContext('2d');
+    if (!contexto) throw new Error('sin lienzo');
+    contexto.drawImage(mapa, 0, 0, lienzo.width, lienzo.height);
+    mapa.close();
+    const blob = await new Promise<Blob | null>((listo) =>
+      lienzo.toBlob(listo, 'image/jpeg', 0.85),
+    );
+    if (!blob) throw new Error('sin imagen');
+    return { blob, nombre: archivo.name.replace(/\.[^.]+$/, '') + '.jpg' };
+  } catch {
+    return { blob: archivo, nombre: archivo.name };
+  }
+}
