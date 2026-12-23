@@ -222,6 +222,12 @@ Lista de 21 pedidos de Gerencia. Se desarrollaron los 16 que no necesitaban más
   - Expediente en un solo PDF: carátula, cotización, informe con fotos y conclusiones, anexos escaneados y legajo. Lo que falta se sombrea. PDF definitivo solo con valorización FINAL, guardado por versiones. Word de las partes generadas.
   - Biblioteca de firmantes (firma escaneada y legajo), accesorios en el maestro de tanques y «frase para la conclusión» en el maestro de partidas.
   - Trae 1 migración. Reglas en [03-reglas-de-negocio.md](03-reglas-de-negocio.md), sección 4.3. Falta validar con CITEC el formato impreso contra un acta real.
+- **Plantillas de informe por actividad (REQ-100, Fase 3)**, en `dev` desde el 23/12/2026; **falta desplegarlo en `test`**:
+  - Maestro en Acta de liquidación → «Plantillas de informe»: título del informe, lista de fotos (foto, antes y después o video; por tanque; obligatoria o «si aplica») y conclusiones. Una plantilla sirve a una o más actividades.
+  - Vienen cargadas tres, según los formatos que entregó CITEC: mantenimiento y visita técnica (50 ítems), cambio de válvulas (13) y presurización de nitrógeno (8). Rotación y Otros quedan sin plantilla y siguen con grupos de fotos libres.
+  - En el acta, «Aplicar plantilla» crea los casilleros de foto ya descritos y en orden (los ítems por tanque se repiten por tanque), sin duplicar los que existen. Los obligatorios incompletos salen entre lo que falta. El video se marca como verificado: no se sube.
+  - «Proponer conclusiones» trae las de la plantilla; si no tiene, junta las frases de las partidas como antes. El tope de fotos por expediente sube de 60 a 150.
+  - Trae 1 migración. La misma lista será el checklist de fotos mínimas de la app de campo.
 - Límites conocidos: la disponibilidad del personal se compara dentro del mismo día, así que un turno de madrugada no bloquea a la persona la mañana siguiente. La carga masiva no actualiza registros existentes. Eliminar un servicio importado de Solgas no impide que una importación posterior lo vuelva a crear.
 
 ## Pedido del 23/12/2026, bloque 3: módulos nuevos (REQ-096 a 098)

@@ -271,3 +271,174 @@ describe('Borrador del acta', () => {
     expect(lineasDeConclusiones(' • Uno\n\n* Dos \n  ')).toEqual(['Uno', 'Dos']);
   });
 });
+
+describe('Plantillas de informe por actividad (REQ-100)', () => {
+  const grupo = (id: number, descripcion: string, extra: object = {}) => ({
+    id,
+    descripcion,
+    modo: 'FOTO',
+    fotosMinimas: 1,
+    obligatorio: true,
+    verificado: false,
+    completo: false,
+    falta: 'falta 1 foto',
+    fotos: [],
+    ...extra,
+  });
+  const PLANTILLA = {
+    id: 2,
+    nombre: 'Cambio de válvulas demo',
+    titulo: 'INFORME DEMO',
+    conclusiones: ['Se cambiaron las válvulas demo.'],
+    activo: true,
+    actividades: [{ id: 4, nombre: 'Cambio de válvulas' }],
+    items: [
+      {
+        id: 11,
+        descripcion: 'Fachada demo',
+        modo: 'FOTO',
+        fotosMinimas: 1,
+        porTanque: false,
+        obligatorio: true,
+      },
+      {
+        id: 12,
+        descripcion: 'Video demo',
+        modo: 'VIDEO',
+        fotosMinimas: 0,
+        porTanque: false,
+        obligatorio: true,
+      },
+    ],
+  };
+  const MAESTRO = {
+    plantillas: [PLANTILLA],
+    actividades: [
+      { id: 4, nombre: 'Cambio de válvulas', plantillaInformeId: 2 },
+      { id: 6, nombre: 'Rotación', plantillaInformeId: null },
+    ],
+  };
+
+  it('aplica la plantilla en el acta y deja verificar el video', async () => {
+    const CON_CASILLEROS = {
+      ...EXPEDIENTE,
+      plantilla: { id: 2, nombre: 'Cambio de válvulas demo', porAplicar: 0 },
+      grupos: [
+        grupo(21, 'Fachada demo'),
+        grupo(22, 'Tablero demo', { obligatorio: false, falta: null }),
+        grupo(23, 'Video demo', {
+          modo: 'VIDEO',
+          fotosMinimas: 0,
+          falta: 'falta verificar el video',
+        }),
+      ],
+    };
+    const verificados: unknown[] = [];
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'GET /expedientes-acta/5': {
+        status: 200,
+        cuerpo: {
+          ...EXPEDIENTE,
+          plantilla: { id: 2, nombre: 'Cambio de válvulas demo', porAplicar: 3 },
+        },
+      },
+      'POST /expedientes-acta/5/aplicar-plantilla': { status: 201, cuerpo: CON_CASILLEROS },
+      'PUT /expedientes-acta/grupos/23': ({ cuerpo }) => {
+        verificados.push(cuerpo);
+        return { status: 200, cuerpo: CON_CASILLEROS };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    await usuario.click(await screen.findByRole('tab', { name: 'Fotos' }));
+    expect(await screen.findByText(/Crea los 3 casilleros de foto/)).toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Aplicar plantilla' }));
+
+    expect(await screen.findByDisplayValue('Fachada demo')).toBeInTheDocument();
+    expect(screen.getByText(/0 de 3/)).toBeInTheDocument();
+    expect(screen.getByText(/faltan 2 obligatorios/)).toBeInTheDocument();
+    expect(screen.getByText('Si aplica')).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('checkbox', { name: 'Ver solo lo que falta' }));
+    expect(screen.queryByDisplayValue('Tablero demo')).not.toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('checkbox', { name: /Video verificado/ }));
+    await expect.poll(() => verificados.length).toBe(1);
+    expect(verificados[0]).toEqual({ descripcion: 'Video demo', verificado: true });
+  });
+
+  it('edita una plantilla: agrega una foto, la ordena y asigna otra actividad', async () => {
+    const guardados: unknown[] = [];
+    abrir(COORDINACION, '/acta-liquidacion/plantillas', {
+      'GET /plantillas-informe': { status: 200, cuerpo: MAESTRO },
+      'PUT /plantillas-informe/2': ({ cuerpo }) => {
+        guardados.push(cuerpo);
+        return { status: 200, cuerpo: PLANTILLA };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    expect(
+      await screen.findByRole('heading', { name: 'Plantillas de informe' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('1 foto · 1 video · 1 conclusión')).toBeInTheDocument();
+    expect(screen.getByText(/Sin plantilla: Rotación/)).toBeInTheDocument();
+
+    await usuario.click(
+      screen.getByRole('button', { name: 'Editar la plantilla Cambio de válvulas demo' }),
+    );
+    await usuario.click(screen.getByRole('button', { name: 'Agregar foto' }));
+    const nueva = screen.getByRole('textbox', { name: 'Qué se fotografía en la foto 3' });
+    expect(nueva).toHaveFocus();
+    await usuario.type(nueva, 'Placa demo');
+    await usuario.selectOptions(
+      screen.getByRole('combobox', { name: 'Tipo de la foto 3' }),
+      'Antes y después',
+    );
+    await usuario.click(screen.getByRole('checkbox', { name: 'La foto 3 se repite por tanque' }));
+    await usuario.click(screen.getByRole('button', { name: 'Subir la foto 3' }));
+    await usuario.click(screen.getByRole('checkbox', { name: 'Rotación' }));
+    await usuario.click(screen.getByRole('button', { name: 'Guardar plantilla' }));
+
+    await expect.poll(() => guardados.length).toBe(1);
+    expect(guardados[0]).toEqual({
+      nombre: 'Cambio de válvulas demo',
+      titulo: 'INFORME DEMO',
+      conclusiones: ['Se cambiaron las válvulas demo.'],
+      activo: true,
+      actividadIds: [4, 6],
+      items: [
+        {
+          id: 11,
+          descripcion: 'Fachada demo',
+          modo: 'FOTO',
+          fotosMinimas: 1,
+          porTanque: false,
+          obligatorio: true,
+        },
+        {
+          descripcion: 'Placa demo',
+          modo: 'ANTES_DESPUES',
+          fotosMinimas: 2,
+          porTanque: true,
+          obligatorio: true,
+        },
+        {
+          id: 12,
+          descripcion: 'Video demo',
+          modo: 'VIDEO',
+          fotosMinimas: 0,
+          porTanque: false,
+          obligatorio: true,
+        },
+      ],
+    });
+  });
+
+  it('las plantillas piden el permiso del módulo', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/acta-liquidacion/plantillas');
+    expect(
+      await screen.findByRole('heading', { name: 'No tienes acceso a esta pantalla' }),
+    ).toBeInTheDocument();
+  });
+});

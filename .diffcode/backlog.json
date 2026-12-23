@@ -1517,6 +1517,26 @@
       ]
     },
     {
+      "codigo": "REQ-100",
+      "nombre": "Plantillas de informe técnico por actividad",
+      "descripcion": "Fase 3 (cierre documentario). Cada actividad principal tiene su plantilla de informe: título, lista de fotos y conclusiones. Al aplicarla en el acta de liquidación se crean los casilleros de foto ya descritos y en orden, y se avisa cuáles faltan. La misma lista servirá de checklist de fotos mínimas en la app de campo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acta de liquidación",
+      "criterios_aceptacion": [
+        "Hay un maestro de plantillas de informe con título, ítems de foto y conclusiones",
+        "Cada ítem indica si es foto, antes y después o video, si se repite por tanque y si es obligatorio",
+        "Una plantilla se asigna a una o más actividades principales",
+        "Vienen cargadas las plantillas de mantenimiento, cambio de válvulas y presurización de nitrógeno",
+        "Al aplicar la plantilla en el acta se crean los casilleros de foto sin duplicar los que ya existen",
+        "Los ítems por tanque se repiten por cada tanque del servicio",
+        "Los casilleros obligatorios incompletos aparecen entre lo que falta del expediente",
+        "Un ítem de video se marca como verificado sin subir archivo",
+        "Las conclusiones propuestas salen de la plantilla cuando las tiene",
+        "El informe usa el título de la plantilla"
+      ]
+    },
+    {
       "codigo": "REQ-101",
       "nombre": "API de campo: sesión del líder, servicios asignados y operaciones",
       "descripcion": "Fase 3. Base del servidor para la app de campo: rol de campo con usuario enlazado a su ficha de personal, sesión larga para trabajar sin señal, descarga de los servicios donde la persona es líder y recepción de operaciones (iniciar el día, cerrar el día y registrar gastos) que se aplican una sola vez aunque el teléfono las reenvíe. Reutiliza las reglas del registro diario y de la ejecución.",

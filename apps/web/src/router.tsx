@@ -30,6 +30,7 @@ import { PaginaTipoCambio } from '@/pages/maestros/tipo-de-cambio';
 import { PaginaEditorActa } from '@/pages/acta-liquidacion/editor';
 import { PaginaFirmantes } from '@/pages/acta-liquidacion/firmantes';
 import { PaginaActasLiquidacion } from '@/pages/acta-liquidacion/lista';
+import { PaginaPlantillasInforme } from '@/pages/acta-liquidacion/plantillas';
 import { PaginaDetalleHomologacion } from '@/pages/homologacion/detalle';
 import { PaginaHomologacion } from '@/pages/homologacion/lista';
 import { PaginaInicio } from '@/pages/inicio';
@@ -245,6 +246,18 @@ const rutaFirmantes = createRoute({
   },
 });
 
+const rutaPlantillasInforme = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/acta-liquidacion/plantillas',
+  component: function RutaPlantillasInforme() {
+    return (
+      <ConPermisoDeActa>
+        <PaginaPlantillasInforme />
+      </ConPermisoDeActa>
+    );
+  },
+});
+
 const arbolDeRutas = rutaRaiz.addChildren([
   rutaLogin,
   rutaApp.addChildren([
@@ -255,6 +268,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
     rutaDetalleHomologacion,
     pantalla('/acta-liquidacion', PaginaActasLiquidacion),
     rutaFirmantes,
+    rutaPlantillasInforme,
     rutaEditorActa,
     pantalla('/operaciones', PaginaAltaGuiada),
     // Parte del flujo de servicios: no tienen entrada propia en el menú.

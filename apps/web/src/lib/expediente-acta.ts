@@ -2,6 +2,8 @@ import type {
   AccesoriosTanque,
   EstadoExpediente,
   GrupoCotizacion,
+  ModoCasillero,
+  ModoItemInforme,
   ParteExpediente,
   TipoAnexo,
 } from '@citec/shared';
@@ -82,6 +84,20 @@ export interface ArchivoExpediente {
   mime: string;
 }
 
+/** Grupo de fotos del informe; si viene de una plantilla es un casillero con su exigencia. */
+export interface GrupoDeFotosApi {
+  id: number;
+  descripcion: string;
+  modo: ModoCasillero;
+  fotosMinimas: number;
+  obligatorio: boolean;
+  verificado: boolean;
+  completo: boolean;
+  /** Lo que falta si es obligatorio («faltan 2 fotos»); `null` si nada. */
+  falta: string | null;
+  fotos: { id: number; archivo: ArchivoExpediente }[];
+}
+
 export interface Expediente {
   servicioId: number;
   codigoActa: string;
@@ -100,11 +116,9 @@ export interface Expediente {
   tanques: TanqueExpediente[];
   documentos: { numero: number; nombre: string; automatico: boolean; marcado: boolean }[];
   conclusiones: string[] | null;
-  grupos: {
-    id: number;
-    descripcion: string;
-    fotos: { id: number; archivo: ArchivoExpediente }[];
-  }[];
+  grupos: GrupoDeFotosApi[];
+  /** Plantilla de informe de la actividad (REQ-100); `null` si no tiene una activa. */
+  plantilla: { id: number; nombre: string; porAplicar: number } | null;
   anexos: { id: number; tipo: TipoAnexo; titulo: string; archivo: ArchivoExpediente }[];
   responsable: FirmanteElegido | null;
   cotizador: FirmanteElegido | null;
@@ -173,6 +187,38 @@ export const CLAVE_EXPEDIENTES = ['expedientes-acta'] as const;
 export const claveExpediente = (servicioId: number) =>
   [...CLAVE_EXPEDIENTES, 'detalle', servicioId] as const;
 export const CLAVE_FIRMANTES = ['firmantes'] as const;
+export const CLAVE_PLANTILLAS_INFORME = ['plantillas-informe'] as const;
+
+export interface ItemPlantillaInforme {
+  id: number;
+  descripcion: string;
+  modo: ModoItemInforme;
+  fotosMinimas: number;
+  porTanque: boolean;
+  obligatorio: boolean;
+}
+
+export interface PlantillaInforme {
+  id: number;
+  nombre: string;
+  titulo: string;
+  conclusiones: string[];
+  activo: boolean;
+  actividades: { id: number; nombre: string }[];
+  items: ItemPlantillaInforme[];
+}
+
+export interface PlantillasInforme {
+  plantillas: PlantillaInforme[];
+  actividades: { id: number; nombre: string; plantillaInformeId: number | null }[];
+}
+
+export function usePlantillasInforme() {
+  return useQuery({
+    queryKey: CLAVE_PLANTILLAS_INFORME,
+    queryFn: () => api.get<PlantillasInforme>('/plantillas-informe'),
+  });
+}
 
 export interface FiltroExpedientes {
   baseId: number | null;
