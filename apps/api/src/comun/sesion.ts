@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   SetMetadata,
 } from '@nestjs/common';
+import type { ModuloRestringido } from '@citec/shared';
 import { Rol } from '../generated/prisma/enums.js';
 
 /** Usuario autenticado, tal como viaja en el token de acceso. */
@@ -24,6 +25,13 @@ export const Publico = () => SetMetadata(CLAVE_PUBLICO, true);
 export const CLAVE_ROLES = 'roles';
 /** Restringe la ruta a los roles indicados. Sin este decorador basta con tener sesión. */
 export const Roles = (...roles: Rol[]) => SetMetadata(CLAVE_ROLES, roles);
+
+export const CLAVE_MODULO = 'modulo';
+/**
+ * Restringe la ruta a los roles con permiso sobre un módulo de acceso restringido (REQ-096).
+ * El permiso se lee de la base de datos: lo asigna Gerencia en la pantalla de Usuarios.
+ */
+export const Modulo = (modulo: ModuloRestringido) => SetMetadata(CLAVE_MODULO, modulo);
 
 /** Inyecta el usuario autenticado en el controlador. */
 export const UsuarioActual = createParamDecorator(

@@ -273,6 +273,14 @@ No se carga el historial de servicios del planificador (533 servicios): Gerencia
 | P16.12 | **Inspecciones.** El planificador distingue «Inspección», «Inspección y jabonosa» e «Inspección post servicio». ¿Deben ser actividades principales distintas? | Una sola actividad: inspección del tanque según su capacidad (obligatoria) y prueba con agua jabonosa (opcional) | |
 | P16.13 | **Cumplimiento de servicios que cruzan de mes.** Un servicio programado del 28/11 al 02/12 cuenta como programado y pendiente en noviembre (baja el % de noviembre) y como programado y ejecutado en diciembre. ¿Gerencia lo quiere así, o cada servicio debe contar solo en el mes de su último día programado? (REQ-066) | Cuenta en cada mes donde tiene un día | |
 
+### P17. Módulo Gastos: monto real y valorización ⬜
+
+El módulo Gastos (REQ-098) registra, por cada gasto, lo depositado al trabajador y lo que realmente gastó según su sustento.
+
+| N.° | Consulta | Qué se hizo mientras tanto | Respuesta |
+|---|---|---|---|
+| P17.1 | **Monto real.** Cuando el técnico sustenta un monto distinto al registrado al inicio, ¿la valorización del servicio debe pasar al monto real o conserva el monto registrado? | Conserva el monto registrado; el monto real solo se usa en la rendición | |
+
 ---
 
 ## 4. Decisiones

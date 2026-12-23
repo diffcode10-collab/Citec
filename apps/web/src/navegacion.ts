@@ -1,3 +1,4 @@
+import type { ModuloRestringido } from '@citec/shared';
 import type { LinkProps } from '@tanstack/react-router';
 import {
   ArrowLeftRightIcon,
@@ -46,6 +47,11 @@ export interface EntradaMenu {
    * a los demás). Debe coincidir con los `@Roles` de lectura de la API, que valida igual.
    */
   roles?: readonly Rol[];
+  /**
+   * Módulo de acceso restringido (REQ-096): la entrada solo la ven los roles a los que Gerencia
+   * les dio el permiso. Coincide con el `@Modulo` de la API.
+   */
+  modulo?: ModuloRestringido;
 }
 
 export interface GrupoMenu {
@@ -191,25 +197,50 @@ export const MENU: GrupoMenu[] = [
   },
 ];
 
-/** Menú visible para un rol: quita las entradas restringidas y los grupos que quedan vacíos. */
-export function menuPara(rol: Rol): GrupoMenu[] {
+function entradaPermitida(
+  entrada: EntradaMenu,
+  rol: Rol,
+  modulos: readonly ModuloRestringido[],
+): boolean {
+  if (entrada.roles && !entrada.roles.includes(rol)) return false;
+  return !entrada.modulo || modulos.includes(entrada.modulo);
+}
+
+/**
+ * Menú visible para un rol: quita las entradas restringidas y los grupos que quedan vacíos.
+ * `modulos` son los módulos de acceso restringido que el rol tiene permitidos (REQ-096).
+ */
+export function menuPara(rol: Rol, modulos: readonly ModuloRestringido[] = []): GrupoMenu[] {
   return MENU.map((grupo) => ({
     ...grupo,
-    entradas: grupo.entradas.filter((entrada) => !entrada.roles || entrada.roles.includes(rol)),
+    entradas: grupo.entradas.filter((entrada) => entradaPermitida(entrada, rol, modulos)),
   })).filter((grupo) => grupo.entradas.length > 0);
 }
 
-/** Roles que pueden abrir una ruta del menú; `undefined` si cualquier rol con sesión puede. */
-export function rolesDeRuta(ruta: string): readonly Rol[] | undefined {
+function entradaDeRuta(ruta: string): EntradaMenu | undefined {
   for (const grupo of MENU) {
     const entrada = grupo.entradas.find((e) => e.ruta === ruta);
-    if (entrada) return entrada.roles;
+    if (entrada) return entrada;
   }
   return undefined;
 }
 
+/** Módulo de acceso restringido de una ruta del menú, si lo tiene. */
+export function moduloDeRuta(ruta: string): ModuloRestringido | undefined {
+  return entradaDeRuta(ruta)?.modulo;
+}
+
+/** Roles que pueden abrir una ruta del menú; `undefined` si cualquier rol con sesión puede. */
+export function rolesDeRuta(ruta: string): readonly Rol[] | undefined {
+  return entradaDeRuta(ruta)?.roles;
+}
+
 /** `true` si el rol puede abrir la ruta (según las restricciones del menú). */
-export function rolPuedeVer(rol: Rol, ruta: string): boolean {
-  const roles = rolesDeRuta(ruta);
-  return !roles || roles.includes(rol);
+export function rolPuedeVer(
+  rol: Rol,
+  ruta: string,
+  modulos: readonly ModuloRestringido[] = [],
+): boolean {
+  const entrada = entradaDeRuta(ruta);
+  return !entrada || entradaPermitida(entrada, rol, modulos);
 }

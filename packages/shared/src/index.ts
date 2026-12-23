@@ -9,6 +9,7 @@ export * from './homologacion';
 export * from './horas-trabajadas';
 export * from './importacion-asignados';
 export * from './kit-materiales';
+export * from './modulos';
 export * from './personal-dias';
 export * from './seguimiento-gantt';
 export * from './nota-diaria';

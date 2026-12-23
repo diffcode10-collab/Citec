@@ -1443,6 +1443,56 @@
         "Reportes permite descargar los servicios pendientes",
         "En Operaciones, la cantidad entre paréntesis de cada actividad dice «por registrar»"
       ]
+    },
+    {
+      "codigo": "REQ-096",
+      "nombre": "Permisos de módulos restringidos por rol",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. Los módulos de acceso restringido (Administrativo y Gastos) se asignan por rol con un check desde la pantalla de Usuarios, en lugar de quedar fijos en el código.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acceso",
+      "criterios_aceptacion": [
+        "En Usuarios hay una sección «Permisos de módulos» con un check por rol y módulo",
+        "Solo Gerencia cambia los permisos; el cambio queda en la bitácora",
+        "Gerencia siempre conserva el acceso a todos los módulos",
+        "Un rol sin permiso no ve el módulo en el menú y la API le responde 403",
+        "Por defecto: Administrativo para Gerencia, Coordinación y Administración; Gastos suma al Analista"
+      ]
+    },
+    {
+      "codigo": "REQ-097",
+      "nombre": "Módulo Administrativo: control de cobro por servicio",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. Reemplaza el Excel de control de servicios de Administración: una fila por servicio con sus datos de acta, Manttone, detracción, orden de compra, HES, facturación y pago. Lo que el sistema ya conoce se llena solo; lo demás se registra a mano. No se carga el historial.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Administrativo",
+      "criterios_aceptacion": [
+        "Tabla con los campos principales y filtros por base, mes y estados",
+        "Al elegir un servicio se ve el registro completo; los datos del sistema no se editan ahí",
+        "Los datos manuales se editan y cada cambio queda en la bitácora",
+        "El status del acta es una lista que se puede editar en Catálogos",
+        "La detracción se sugiere con el porcentaje de Parámetros y se puede corregir",
+        "Se descarga un Excel con todos los registros y las columnas del control actual",
+        "Solo entran los roles con permiso del módulo (REQ-096)"
+      ]
+    },
+    {
+      "codigo": "REQ-098",
+      "nombre": "Módulo Gastos: rendición de viáticos y gastos",
+      "descripcion": "Pedido de Gerencia del 23/12/2026. Reemplaza el formulario de viáticos: cada gasto registrado en un servicio aparece en el módulo, donde se anota lo depositado, lo realmente gastado y el sustento. El sistema calcula la diferencia y a favor de quién queda. También se registran gastos sin servicio, a cargo de un responsable. No se carga el historial.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Gastos",
+      "criterios_aceptacion": [
+        "Los gastos de «Registrar gasto» de un servicio aparecen solos en el módulo",
+        "Se puede registrar un gasto sin servicio, con responsable",
+        "Por gasto se registra modalidad, depósito, abonado, monto real, comprobantes y saldo",
+        "El sistema calcula la diferencia y si queda a favor del trabajador o de CITEC",
+        "Filtros por rango de fechas, base, responsable y estado, con totales",
+        "Se descarga un Excel con todos los registros del filtro",
+        "La valorización conserva el monto registrado al inicio",
+        "Solo entran los roles con permiso del módulo (REQ-096)"
+      ]
     }
   ]
 }
