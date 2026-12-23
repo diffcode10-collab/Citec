@@ -712,3 +712,28 @@ export function descargarRequerimiento(
     `requerimiento-materiales-${desde}-a-${hasta}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`,
   );
 }
+
+/** Comprobantes de la rendición de un gasto (REQ-098): depósito, sustento y saldo. */
+export type ComprobanteGasto = 'abono' | 'sustento' | 'saldo';
+
+/** Adjunta (o reemplaza) un comprobante del gasto. Devuelve el gasto actualizado. */
+export async function subirComprobanteGasto<T>(
+  gastoId: number,
+  tipo: ComprobanteGasto,
+  archivo: File,
+): Promise<T> {
+  const error = validarArchivoCliente(archivo);
+  if (error) throw new ApiError(400, error);
+  const cuerpo = new FormData();
+  cuerpo.append('archivo', archivo);
+  const respuesta = await enviarCrudo(`/gastos/${gastoId}/comprobantes/${tipo}`, {
+    method: 'POST',
+    body: cuerpo,
+  });
+  if (!respuesta.ok) throw await errorDe(respuesta);
+  return (await respuesta.json()) as T;
+}
+
+export function descargarComprobanteGasto(gastoId: number, tipo: ComprobanteGasto, nombre: string) {
+  return descargar(`/gastos/${gastoId}/comprobantes/${tipo}`, nombre);
+}

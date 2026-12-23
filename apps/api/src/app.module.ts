@@ -10,6 +10,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { BitacoraModule } from './bitacora/bitacora.module.js';
 import { CatalogosModule } from './catalogos/catalogos.module.js';
 import { ControlSolgasModule } from './control-solgas/control-solgas.module.js';
+import { GastosModule } from './gastos/gastos.module.js';
 import { PrismaErrorFilter } from './comun/prisma-error.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { DocumentosModule } from './documentos/documentos.module.js';
@@ -70,6 +71,7 @@ import { VehiculosModule } from './vehiculos/vehiculos.module.js';
     HomologacionModule,
     ControlSolgasModule,
     AdministrativoModule,
+    GastosModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaErrorFilter }],

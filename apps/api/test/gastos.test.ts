@@ -1,0 +1,417 @@
+import { INestApplication } from '@nestjs/common';
+import ExcelJS from 'exceljs';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { asegurarBases, crearApp, crearUsuarioConToken, unico } from './util.js';
+
+type Usuario = Awaited<ReturnType<typeof crearUsuarioConToken>>;
+
+/**
+ * REQ-098: rendición de gastos. Datos ficticios. La base de pruebas se comparte: cada prueba
+ * busca sus propios gastos (por responsable o por acta) y nunca cuenta el total global.
+ */
+describe('Módulo Gastos (REQ-098)', { timeout: 60_000 }, () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let bases: Record<'CTN' | 'CTL' | 'CTS', number>;
+  let administracion: Usuario;
+
+  beforeAll(async () => {
+    ({ app, prisma } = await crearApp());
+    bases = await asegurarBases(prisma);
+    administracion = await crearUsuarioConToken(app, prisma, 'ADMINISTRACION');
+  }, 60_000);
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const http = () => request(app.getHttpServer());
+  const listar = (usuario: Usuario, query: object) =>
+    http().get('/api/gastos').query(query).set(usuario.auth);
+  const guardar = (usuario: Usuario, id: number, cuerpo: object) =>
+    http().patch(`/api/gastos/${id}`).set(usuario.auth).send(cuerpo);
+  const crear = (usuario: Usuario, cuerpo: object) =>
+    http().post('/api/gastos').set(usuario.auth).send(cuerpo);
+
+  async function crearPersona(baseId = bases.CTL) {
+    return prisma.persona.create({
+      data: { nombres: 'Tecnico', apellidos: unico('Demo'), baseId },
+    });
+  }
+
+  /** Servicio con un día (05/12/2026) y un gasto de alimentación de 2 × S/ 25.50 = S/ 51.00. */
+  async function crearGastoDeServicio(baseId = bases.CTL) {
+    const persona = await crearPersona(baseId);
+    const instalacion = await prisma.instalacion.create({
+      data: { numero: unico('INS'), razonSocial: 'Cliente ficticio', baseId },
+    });
+    const actividad = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Mantenimiento demo' },
+    });
+    const servicio = await prisma.servicio.create({
+      data: {
+        instalacionId: instalacion.id,
+        baseId,
+        actividadId: actividad.id,
+        codigoActa: unico('ACTAGAS').toUpperCase(),
+        fechaAsignacion: new Date('2026-12-01T00:00:00.000Z'),
+      },
+    });
+    const dia = await prisma.servicioDia.create({
+      data: { servicioId: servicio.id, numero: 1, fecha: new Date('2026-12-05T00:00:00.000Z') },
+    });
+    const gasto = await prisma.gastoDia.create({
+      data: {
+        servicioDiaId: dia.id,
+        tipo: 'OTRO',
+        seccion: 'OTRO',
+        personaId: persona.id,
+        descripcion: 'Alimentación',
+        unidad: 'UND',
+        cantidad: '2',
+        costoUnitario: '25.5',
+        moneda: 'PEN',
+      },
+    });
+    return { servicio, instalacion, dia, gasto, persona };
+  }
+
+  it('solo entran los roles con permiso del módulo', async () => {
+    const supervisor = await crearUsuarioConToken(app, prisma, 'SUPERVISOR', [bases.CTL]);
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
+
+    await listar(supervisor, {}).expect(403);
+    await http().get('/api/gastos/exportar.xlsx').set(supervisor.auth).expect(403);
+    await crear(supervisor, {}).expect(403);
+    await listar(analista, { desde: '2026-12-05', hasta: '2026-12-05' }).expect(200);
+  });
+
+  it('el gasto registrado en un servicio aparece solo, con sus datos', async () => {
+    const { servicio, instalacion, persona, gasto } = await crearGastoDeServicio();
+
+    const lista = await listar(administracion, { responsableId: persona.id }).expect(200);
+    expect(lista.body.total).toBe(1);
+    expect(lista.body.datos[0]).toMatchObject({
+      deServicio: true,
+      fecha: '2026-12-05',
+      servicio: {
+        id: servicio.id,
+        codigoActa: servicio.codigoActa,
+        instalacion: instalacion.numero,
+      },
+      tipo: 'Otro',
+      concepto: 'Alimentación',
+      cantidad: '2 UND',
+      moneda: 'PEN',
+      montoEstimado: '51.00',
+      responsable: { id: persona.id },
+      montoDepositado: null,
+      montoReal: null,
+      estado: 'SIN_SUSTENTO',
+      aFavorDe: null,
+    });
+    expect(lista.body.totales).toEqual([
+      {
+        moneda: 'PEN',
+        cantidad: 1,
+        estimado: '51.00',
+        depositado: '0.00',
+        gastado: '0.00',
+        porRendir: '0.00',
+        aFavorDelTrabajador: '0.00',
+        aFavorDeCitec: '0.00',
+      },
+    ]);
+
+    // Consultar otra vez no duplica la rendición.
+    await listar(administracion, { responsableId: persona.id }).expect(200);
+    expect(await prisma.rendicionGasto.count({ where: { gastoDiaId: gasto.id } })).toBe(1);
+
+    // También se encuentra por código de acta.
+    const porActa = await listar(administracion, { q: servicio.codigoActa }).expect(200);
+    expect(porActa.body.total).toBe(1);
+  });
+
+  it('calcula la diferencia y a favor de quién, y la salda', async () => {
+    const { persona, servicio } = await crearGastoDeServicio();
+    const id = (await listar(administracion, { responsableId: persona.id }).expect(200)).body
+      .datos[0].id as number;
+
+    // Adelanto de 60: aún no rinde.
+    const depositado = await guardar(administracion, id, {
+      modalidad: 'ADELANTO',
+      montoDepositado: '60',
+      fechaDeposito: '2026-12-04',
+      nombreAbonado: 'Tecnico Demo',
+    }).expect(200);
+    expect(depositado.body).toMatchObject({ estado: 'SIN_SUSTENTO', montoDepositado: '60.00' });
+    let lista = await listar(administracion, { responsableId: persona.id }).expect(200);
+    expect(lista.body.totales[0]).toMatchObject({ depositado: '60.00', porRendir: '60.00' });
+
+    // Gastó 48.50: sobran 11.50, a favor de CITEC.
+    const rendido = await guardar(administracion, id, { montoReal: '48.5' }).expect(200);
+    expect(rendido.body).toMatchObject({
+      montoReal: '48.50',
+      diferencia: '11.50',
+      saldo: '11.50',
+      aFavorDe: 'CITEC',
+      estado: 'POR_SALDAR',
+    });
+    lista = await listar(administracion, { responsableId: persona.id }).expect(200);
+    expect(lista.body.totales[0]).toMatchObject({
+      gastado: '48.50',
+      porRendir: '0.00',
+      aFavorDeCitec: '11.50',
+      aFavorDelTrabajador: '0.00',
+    });
+
+    // Corrige: gastó 75, faltan 15, a favor del trabajador.
+    const corregido = await guardar(administracion, id, { montoReal: '75' }).expect(200);
+    expect(corregido.body).toMatchObject({
+      diferencia: '-15.00',
+      saldo: '15.00',
+      aFavorDe: 'TRABAJADOR',
+    });
+    expect(
+      (await listar(administracion, { responsableId: persona.id, estado: 'POR_SALDAR' })).body
+        .total,
+    ).toBe(1);
+    expect(
+      (await listar(administracion, { responsableId: persona.id, estado: 'SALDADO' })).body.total,
+    ).toBe(0);
+
+    const saldado = await guardar(administracion, id, { saldadoEn: '2026-12-10' }).expect(200);
+    expect(saldado.body).toMatchObject({ estado: 'SALDADO', saldadoEn: '2026-12-10' });
+    lista = await listar(administracion, { responsableId: persona.id }).expect(200);
+    expect(lista.body.totales[0]).toMatchObject({
+      aFavorDelTrabajador: '0.00',
+      aFavorDeCitec: '0.00',
+    });
+
+    // La valorización no cambia: el gasto del servicio conserva su monto registrado.
+    const gasto = await prisma.gastoDia.findFirstOrThrow({
+      where: { dia: { servicioId: servicio.id } },
+    });
+    expect(gasto.costoUnitario.toFixed(2)).toBe('25.50');
+
+    const bitacora = await prisma.bitacora.findMany({
+      where: { entidad: 'RendicionGasto', entidadId: String(id) },
+      orderBy: { id: 'asc' },
+    });
+    expect(bitacora.map((b) => b.accion)).toEqual(['EDITAR', 'EDITAR', 'EDITAR', 'EDITAR']);
+    expect(bitacora[2]!.antes).toEqual({ montoReal: '48.50' });
+    expect(bitacora[2]!.despues).toEqual({ montoReal: '75.00' });
+  });
+
+  it('valida lo que se guarda', async () => {
+    const { persona } = await crearGastoDeServicio();
+    const id = (await listar(administracion, { responsableId: persona.id }).expect(200)).body
+      .datos[0].id as number;
+
+    // No hay saldo sin monto real.
+    await guardar(administracion, id, { saldadoEn: '2026-12-10' }).expect(400);
+    await guardar(administracion, id, { montoReal: '-1' }).expect(400);
+    await guardar(administracion, id, { montoDepositado: '10.555' }).expect(400);
+    await guardar(administracion, id, { fechaDeposito: '2099-01-01' }).expect(400);
+    await guardar(administracion, id, { modalidad: 'OTRA' }).expect(400);
+    await guardar(administracion, id, { responsableId: 999_999_999 }).expect(400);
+    await guardar(administracion, id, {}).expect(400);
+    // El concepto de un gasto de servicio se corrige en el servicio.
+    await guardar(administracion, id, { concepto: 'Otro concepto' }).expect(409);
+    await guardar(administracion, 999_999_999, { montoReal: '1' }).expect(404);
+  });
+
+  it('el gasto anulado en el servicio deja de aparecer', async () => {
+    const { persona, gasto } = await crearGastoDeServicio();
+    expect((await listar(administracion, { responsableId: persona.id })).body.total).toBe(1);
+
+    await prisma.gastoDia.update({
+      where: { id: gasto.id },
+      data: { anuladoEn: new Date(), motivoAnulacion: 'Prueba' },
+    });
+    expect((await listar(administracion, { responsableId: persona.id })).body.total).toBe(0);
+  });
+
+  it('registra, corrige y anula un gasto sin servicio', async () => {
+    const persona = await crearPersona();
+    const creado = await crear(administracion, {
+      fecha: '2026-12-10',
+      baseId: bases.CTL,
+      responsableId: persona.id,
+      concepto: 'Peaje',
+      detalle: 'Traslado de materiales',
+      montoEstimado: '18.4',
+      modalidad: 'REEMBOLSO',
+    }).expect(201);
+    expect(creado.body).toMatchObject({
+      deServicio: false,
+      servicio: null,
+      tipo: 'Sin servicio',
+      concepto: 'Peaje',
+      detalle: 'Traslado de materiales',
+      montoEstimado: '18.40',
+      moneda: 'PEN',
+      modalidad: 'REEMBOLSO',
+      estado: 'SIN_SUSTENTO',
+    });
+    const id = creado.body.id as number;
+
+    // Reembolso: el trabajador puso 18.40 y nadie le depositó: todo queda a su favor.
+    const rendido = await guardar(administracion, id, {
+      montoReal: '18.4',
+      montoEstimado: '20',
+    }).expect(200);
+    expect(rendido.body).toMatchObject({
+      montoEstimado: '20.00',
+      saldo: '18.40',
+      aFavorDe: 'TRABAJADOR',
+      estado: 'POR_SALDAR',
+    });
+
+    const sinServicio = await listar(administracion, {
+      responsableId: persona.id,
+      origen: 'sin-servicio',
+    }).expect(200);
+    expect(sinServicio.body.total).toBe(1);
+    expect(
+      (await listar(administracion, { responsableId: persona.id, origen: 'servicio' })).body.total,
+    ).toBe(0);
+
+    await crear(administracion, { fecha: '2026-12-10', baseId: bases.CTL }).expect(400);
+    await crear(administracion, {
+      fecha: '2099-01-01',
+      baseId: bases.CTL,
+      responsableId: persona.id,
+      concepto: 'Peaje',
+      montoEstimado: '5',
+    }).expect(400);
+    await guardar(administracion, id, { responsableId: null }).expect(400);
+
+    await http().post(`/api/gastos/${id}/anular`).set(administracion.auth).send({}).expect(400);
+    await http()
+      .post(`/api/gastos/${id}/anular`)
+      .set(administracion.auth)
+      .send({ motivo: 'Registrado por error' })
+      .expect(201);
+    expect((await listar(administracion, { responsableId: persona.id })).body.total).toBe(0);
+    await guardar(administracion, id, { montoReal: '1' }).expect(409);
+    const fila = await prisma.rendicionGasto.findUniqueOrThrow({ where: { id } });
+    expect(fila.anuladoEn).not.toBeNull();
+  });
+
+  it('un gasto de servicio no se anula desde el módulo', async () => {
+    const { persona } = await crearGastoDeServicio();
+    const id = (await listar(administracion, { responsableId: persona.id })).body.datos[0]
+      .id as number;
+    await http()
+      .post(`/api/gastos/${id}/anular`)
+      .set(administracion.auth)
+      .send({ motivo: 'No corresponde' })
+      .expect(409);
+  });
+
+  it('el analista solo ve y edita los gastos de sus bases', async () => {
+    const analistaSur = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTS]);
+    const { persona } = await crearGastoDeServicio(bases.CTL);
+    const id = (await listar(administracion, { responsableId: persona.id })).body.datos[0]
+      .id as number;
+
+    expect((await listar(analistaSur, { responsableId: persona.id }).expect(200)).body.total).toBe(
+      0,
+    );
+    await guardar(analistaSur, id, { montoReal: '10' }).expect(403);
+    await crear(analistaSur, {
+      fecha: '2026-12-10',
+      baseId: bases.CTL,
+      responsableId: persona.id,
+      concepto: 'Peaje',
+      montoEstimado: '5',
+    }).expect(403);
+  });
+
+  it('filtra por rango de fechas', async () => {
+    const { persona } = await crearGastoDeServicio();
+    const total = async (query: object) =>
+      (await listar(administracion, { responsableId: persona.id, ...query }).expect(200)).body
+        .total as number;
+
+    expect(await total({ desde: '2026-12-05', hasta: '2026-12-05' })).toBe(1);
+    expect(await total({ desde: '2026-12-06' })).toBe(0);
+    expect(await total({ hasta: '2026-12-04' })).toBe(0);
+    expect(await total({ baseId: bases.CTS })).toBe(0);
+    await listar(administracion, { desde: '2026-12-10', hasta: '2026-12-01' }).expect(400);
+  });
+
+  it('adjunta y descarga los comprobantes', async () => {
+    const { persona } = await crearGastoDeServicio();
+    const id = (await listar(administracion, { responsableId: persona.id })).body.datos[0]
+      .id as number;
+    const PDF = Buffer.from('%PDF-1.4\n% documento ficticio de prueba\n%%EOF\n');
+    const subir = (tipo: string, nombre: string) =>
+      http()
+        .post(`/api/gastos/${id}/comprobantes/${tipo}`)
+        .set(administracion.auth)
+        .attach('archivo', PDF, { filename: nombre, contentType: 'application/pdf' });
+
+    await http().get(`/api/gastos/${id}/comprobantes/abono`).set(administracion.auth).expect(404);
+    const conAbono = await subir('abono', 'deposito.pdf').expect(201);
+    expect(conAbono.body.abono.nombreOriginal).toBe('deposito.pdf');
+    expect(conAbono.body.sustento).toBeNull();
+
+    const descarga = await http()
+      .get(`/api/gastos/${id}/comprobantes/abono`)
+      .set(administracion.auth)
+      .responseType('blob')
+      .expect(200);
+    expect(Buffer.from(descarga.body).equals(PDF)).toBe(true);
+
+    // Reemplazar anula el archivo anterior; no se borra.
+    const reemplazo = await subir('abono', 'deposito-corregido.pdf').expect(201);
+    expect(reemplazo.body.abono.nombreOriginal).toBe('deposito-corregido.pdf');
+    const anterior = await prisma.archivo.findUniqueOrThrow({
+      where: { id: conAbono.body.abono.id },
+    });
+    expect(anterior.anuladoEn).not.toBeNull();
+
+    await subir('sustento', 'boleta.pdf').expect(201);
+    await subir('otro', 'x.pdf').expect(400);
+    await http()
+      .post(`/api/gastos/${id}/comprobantes/saldo`)
+      .set(administracion.auth)
+      .attach('archivo', Buffer.from('texto'), { filename: 'nota.txt', contentType: 'text/plain' })
+      .expect(400);
+  });
+
+  it('descarga el Excel de los gastos del filtro', async () => {
+    const { persona, servicio } = await crearGastoDeServicio();
+    const id = (await listar(administracion, { responsableId: persona.id })).body.datos[0]
+      .id as number;
+    await guardar(administracion, id, { montoDepositado: '60', montoReal: '48.5' }).expect(200);
+
+    const respuesta = await http()
+      .get('/api/gastos/exportar.xlsx')
+      .query({ responsableId: persona.id })
+      .set(administracion.auth)
+      .responseType('blob')
+      .expect(200);
+    const libro = new ExcelJS.Workbook();
+    await libro.xlsx.load(respuesta.body as unknown as ExcelJS.Buffer);
+    const hoja = libro.worksheets[0]!;
+    const cabecera = (hoja.getRow(1).values as ExcelJS.CellValue[]).slice(1).map(String);
+    expect(hoja.rowCount).toBe(2);
+    const fila = Object.fromEntries(
+      cabecera.map((titulo, i) => [titulo, hoja.getRow(2).getCell(i + 1).value]),
+    );
+    expect(fila['Código de acta']).toBe(servicio.codigoActa);
+    expect(fila['Descripción del requerimiento']).toBe('Alimentación');
+    expect(fila['Monto estimado']).toBe(51);
+    expect(fila['Monto depositado']).toBe(60);
+    expect(fila['Monto gastado']).toBe(48.5);
+    expect(fila['Diferencia']).toBe(11.5);
+    expect(fila['A favor de']).toBe('CITEC');
+    expect(fila['Estado']).toBe('Por saldar');
+    expect(fila['Pagado']).toBe('Sí');
+  });
+});

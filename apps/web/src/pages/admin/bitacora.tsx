@@ -70,6 +70,7 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   StockMinimo: 'Stock mínimo',
   CatalogoItem: 'Valor de catálogo',
   PermisoModulo: 'Permiso de módulo',
+  RendicionGasto: 'Rendición de gasto',
   CondicionHoraria: 'Condición horaria',
   Parametro: 'Parámetro',
   TipoCambio: 'Tipo de cambio',

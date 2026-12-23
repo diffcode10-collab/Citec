@@ -1,5 +1,6 @@
 import {
   cobrablePorDefecto,
+  CONCEPTOS_GASTO_SUGERIDOS,
   type EstadoDia,
   NOMBRE_ESTADO_DIA,
   NOMBRE_TIPO_GASTO,
@@ -896,8 +897,24 @@ function DialogoGasto({
                   <FormItem>
                     <FormLabel>Descripción</FormLabel>
                     <FormControl>
-                      <Input maxLength={300} required disabled={enviando} {...field} />
+                      <Input
+                        maxLength={300}
+                        required
+                        disabled={enviando}
+                        list={tipo === 'OTRO' ? 'gasto-conceptos-sugeridos' : undefined}
+                        {...field}
+                      />
                     </FormControl>
+                    {tipo === 'OTRO' ? (
+                      <>
+                        <datalist id="gasto-conceptos-sugeridos">
+                          {CONCEPTOS_GASTO_SUGERIDOS.map((concepto) => (
+                            <option key={concepto} value={concepto} />
+                          ))}
+                        </datalist>
+                        <FormDescription>Elige uno de la lista o escribe otro.</FormDescription>
+                      </>
+                    ) : null}
                     <FormMessage />
                   </FormItem>
                 )}

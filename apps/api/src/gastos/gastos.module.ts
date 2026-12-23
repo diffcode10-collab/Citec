@@ -1,0 +1,147 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Header,
+  Module,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  StreamableFile,
+  UploadedFile,
+  UseFilters,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ArchivoRecibido,
+  disposicionDescarga,
+  MAX_BYTES_ARCHIVO,
+} from '../archivos/almacenamiento.js';
+import { ArchivoGrandeFilter, ArchivosModule } from '../archivos/archivos.module.js';
+import { Eliminar, eliminar } from '../comun/eliminar.js';
+import { Modulo, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { ZodPipe } from '../comun/zod.pipe.js';
+import { nombreArchivo } from '../documentos/formato.js';
+import {
+  CrearGasto,
+  crearGasto,
+  FiltroGastos,
+  filtroGastos,
+  GuardarRendicion,
+  guardarRendicion,
+  PaginaGastos,
+  paginaGastos,
+  TIPOS_COMPROBANTE,
+  TipoComprobante,
+} from './esquemas.js';
+import { GastosService } from './gastos.service.js';
+
+function tipoComprobante(tipo: string): TipoComprobante {
+  if (!TIPOS_COMPROBANTE.includes(tipo as TipoComprobante)) {
+    throw new BadRequestException('El comprobante debe ser abono, sustento o saldo');
+  }
+  return tipo as TipoComprobante;
+}
+
+/** Módulo Gastos (REQ-098). Solo entran los roles con permiso del módulo (REQ-096). */
+@Controller('gastos')
+@Modulo('GASTOS')
+export class GastosController {
+  constructor(private readonly gastos: GastosService) {}
+
+  @Get()
+  listar(
+    @Query(new ZodPipe(paginaGastos)) filtro: PaginaGastos,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.gastos.listar(filtro, usuario);
+  }
+
+  /** Todos los gastos del filtro en Excel. */
+  @Get('exportar.xlsx')
+  async exportar(
+    @Query(new ZodPipe(filtroGastos)) filtro: FiltroGastos,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const archivo = await this.gastos.excel(filtro, usuario);
+    return new StreamableFile(archivo, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="${nombreArchivo('gastos', 'xlsx')}"`,
+    });
+  }
+
+  /** Gasto sin servicio, a cargo de un responsable. */
+  @Post()
+  crear(@Body(new ZodPipe(crearGasto)) datos: CrearGasto, @UsuarioActual() autor: UsuarioSesion) {
+    return this.gastos.crear(datos, autor);
+  }
+
+  @Get(':id')
+  obtener(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.gastos.obtener(id, usuario);
+  }
+
+  @Patch(':id')
+  guardar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(guardarRendicion)) datos: GuardarRendicion,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.gastos.guardar(id, datos, autor);
+  }
+
+  /** Anula un gasto sin servicio, con motivo. Nada se borra. */
+  @Post(':id/anular')
+  anular(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(eliminar)) datos: Eliminar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.gastos.anular(id, datos.motivo, autor);
+  }
+
+  /** Adjunta (o reemplaza) el comprobante del depósito, el sustento o el comprobante del saldo. */
+  @Post(':id/comprobantes/:tipo')
+  @UseFilters(ArchivoGrandeFilter)
+  @UseInterceptors(
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_ARCHIVO, files: 1, fields: 5 } }),
+  )
+  subirComprobante(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('tipo') tipo: string,
+    @UploadedFile() archivo: ArchivoRecibido | undefined,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.gastos.subirComprobante(id, tipoComprobante(tipo), archivo, autor);
+  }
+
+  @Get(':id/comprobantes/:tipo')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async descargarComprobante(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('tipo') tipo: string,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const { flujo, nombre, mime, tamano } = await this.gastos.abrirComprobante(
+      id,
+      tipoComprobante(tipo),
+      usuario,
+    );
+    return new StreamableFile(flujo, {
+      type: mime,
+      length: tamano,
+      disposition: disposicionDescarga(nombre),
+    });
+  }
+}
+
+@Module({
+  imports: [ArchivosModule],
+  controllers: [GastosController],
+  providers: [GastosService],
+})
+export class GastosModule {}

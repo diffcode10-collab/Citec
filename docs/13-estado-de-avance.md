@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 23/12/2026. `test` tiene hasta REQ-089 (desplegado el 22/12/2026); `dev` lleva además REQ-090 a REQ-095 (pedido del 23/12/2026), pendientes de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 23/12/2026. `test` tiene hasta REQ-095 (desplegado el 23/12/2026); `dev` lleva además REQ-096 a REQ-098 (bloque 3 del pedido del 23/12/2026), pendientes de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -22,7 +22,7 @@ Corte del 23/12/2026. `test` tiene hasta REQ-089 (desplegado el 22/12/2026); `de
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Lleva REQ-090 a REQ-095, que todavía no están en `test`. Traen 2 migraciones: firmas de la prevalorización y documentos del vehículo |
+| Desarrollo | `dev` | Lleva REQ-096 a REQ-098, que todavía no están en `test`. Traen 4 migraciones: permisos de módulos, catálogos del módulo Administrativo, control administrativo y rendición de gastos |
 | Pruebas | `test` | Desplegado en el VPS el 17/12/2026 con REQ-001 a 068 y todas las migraciones (respaldo previo `2026-12-17_1101`). El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex; después del despliegue, el plan de acción de los 14 motivos de reprogramación (3 con una propuesta de DIFFCODE, porque no están en el planificador), 127 filas de kits y 361 conteos de stock de Lima y Sur (ver `docs/09`, P16) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
@@ -36,7 +36,7 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Comando | Resultado |
 |---|---|
 | `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
-| `pnpm test` | **749 pruebas** · `@citec/api` 264 · `@citec/web` 268 · `@citec/shared` 217 |
+| `pnpm test` | **794 pruebas** · `@citec/api` 286 · `@citec/web` 275 · `@citec/shared` 233 |
 
 > Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
 
@@ -218,6 +218,27 @@ Lista de 21 pedidos de Gerencia. Se desarrollaron los 16 que no necesitaban más
   - Reportes ofrece **«Servicios pendientes»** en Excel: lo que falta ejecutar, del más urgente al menos urgente, con los días al límite o el atraso.
   - En Operaciones, el número junto a cada actividad dice «(N por registrar)»: son las actas importadas de esa instalación que aún no tienen ficha.
 - Límites conocidos: la disponibilidad del personal se compara dentro del mismo día, así que un turno de madrugada no bloquea a la persona la mañana siguiente. La carga masiva no actualiza registros existentes. Eliminar un servicio importado de Solgas no impide que una importación posterior lo vuelva a crear.
+
+## Pedido del 23/12/2026, bloque 3: módulos nuevos (REQ-096 a 098)
+
+Pedido de Gerencia del 23/12/2026, con los Excel que hoy lleva CITEC como referencia. Implementado en `dev` el 23/12/2026; **falta desplegarlo en `test` y revisarlo con usuarios**. No se carga el historial de esos Excel. Fuera del contrato: va a la adenda (`docs/16`).
+
+- **Permisos de módulos (REQ-096)**: Administrativo y Gastos son módulos de acceso restringido. En Configuración → Usuarios, Gerencia marca con un check qué roles los ven; Gerencia siempre entra. Sin permiso, el módulo no aparece en el menú y la API responde 403. Cada cambio queda en la bitácora. Por defecto: Administrativo para Gerencia, Coordinación y Administración; Gastos, además, para el Analista.
+- **Módulo Administrativo (REQ-097)**: control de cobro por servicio, con las 47 columnas del Excel de control de CITEC.
+  - La tabla muestra lo principal; el N.° de instalación abre el registro completo. Lo que el sistema ya conoce se llena solo (instalación, acta, cliente, fechas, monto final, OC y HES de Solgas); el resto se registra a mano: OT, estado y pago de Manttone, status del informe y del acta, detracción, fechas de OC y HES, factura, vencimiento, pago real y orden de Telebanking.
+  - **Status acta** es una lista editable (catálogo): Pendiente, Observado, Ejecutado, Entregado y Firmado.
+  - La **detracción** se sugiere (12 % del monto con IGV, parámetro `DETRACCION`) y se puede cambiar.
+  - Facturación y pago se deducen: con número de factura está «Facturado»; con fecha de pago, «Pagado».
+  - Filtros por base, mes de culminación, estado, status acta, facturación y pago. «Descargar Excel» baja todos los registros del filtro con las 47 columnas.
+- **Módulo Gastos (REQ-098)**: rendición de viáticos y gastos, gasto por gasto.
+  - Cada gasto del registro diario de un servicio aparece solo, con su servicio, concepto y monto estimado. También se registran **gastos sin servicio**, a cargo de un responsable.
+  - Por gasto se anota la modalidad (adelanto o reembolso), lo depositado, lo realmente gastado y los comprobantes (depósito, sustento y saldo). El sistema calcula la diferencia y a favor de quién queda: si sobró, el trabajador devuelve; si faltó, CITEC le repone. Con la fecha de saldo, el gasto queda saldado.
+  - Arriba, los totales del filtro por moneda: estimado, depositado, gastado, por rendir y lo pendiente a favor del trabajador y de CITEC. Filtros por rango de fechas, base, responsable, estado y origen; con el responsable se ve todo lo que debe o se le debe.
+  - «Descargar Excel» baja los gastos del filtro con las columnas del formulario de viáticos más las de la rendición.
+  - En «Registrar gasto» del servicio, el tipo «Otro» sugiere los conceptos frecuentes (alimentación, peaje, hospedaje…) y admite cualquier otro.
+  - **La valorización no cambia**: conserva el monto registrado al inicio; el monto real no entra. Es la consulta P17 de `docs/09`, pendiente de CITEC.
+- Límites conocidos: el concepto y el monto estimado de un gasto de servicio solo se corrigen en el registro diario; un gasto de servicio se anula allí, no en el módulo. Los totales no convierten monedas: soles y dólares van por separado.
+- **Pendiente**: el módulo «Acta de liquidación» (expediente en PDF para Solgas) está analizado con Gerencia; falta su pase para desarrollarlo.
 
 ## Cuadrilla armada al programar (REQ-087)
 
