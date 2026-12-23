@@ -52,7 +52,7 @@ describe('Permisos de módulos restringidos (REQ-096)', () => {
       .get('/api/permisos-modulos/mios')
       .set(gerencia.auth)
       .expect(200);
-    expect(deGerencia.body.modulos).toEqual(['ADMINISTRATIVO', 'GASTOS']);
+    expect(deGerencia.body.modulos).toEqual(['ADMINISTRATIVO', 'GASTOS', 'ACTA_LIQUIDACION']);
   });
 
   it('Gerencia da y quita el permiso, y queda en la bitácora', async () => {

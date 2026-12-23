@@ -2,6 +2,8 @@
 
 Registro de lo que se desarrolla en la Fase 1 y **no está en el contrato DC-CONT-2026-CITEC-01**. Al cerrar la Fase 1 se presenta a CITEC como adenda. En las fases siguientes estas funciones se cobran, pero no se vuelven a desarrollar porque ya están hechas.
 
+El comparativo completo del contrato frente a los 99 requerimientos, con la fase a la que corresponde cada uno, está en [17-comparativo-contrato-fase-1.md](17-comparativo-contrato-fase-1.md).
+
 Reglas:
 
 - Cada requerimiento fuera del contrato lo dice en su descripción del backlog (`.diffcode/backlog.json`) y aparece en este registro con su origen y la razón.
@@ -67,6 +69,8 @@ CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escri
 | Requerimiento de materiales | REQ-030, REQ-060 |
 
 ## 3. Por clasificar
+
+**Módulo Acta de liquidación (REQ-099, pedido del 23/12/2026, implementado en `dev` el 23/12/2026):** función nueva, va a la adenda. Arma el expediente completo para Solgas (carátula, cotización, informe técnico con fotos, anexos escaneados y legajo) con vista previa, biblioteca de firmantes con firma escaneada, accesorios del tanque y exportación a Word. El contrato solo cubre el acta simple de REQ-068.
 
 Del pedido del 23/12/2026 (REQ-090 a REQ-095, implementados en `dev` el 23/12/2026): candidatos a función nueva son la vista previa con firmas editables (REQ-090), los documentos adjuntos del vehículo (REQ-092, amplía REQ-083, que ya va a la adenda), la carga masiva y la eliminación de registros sin uso (REQ-094) y el reporte de servicios pendientes (REQ-095). El resto son ajustes de texto y de pantalla. Los módulos «Administrativo», «Gastos» y «Acta de liquidación» del mismo pedido son funciones nuevas: se registran en el backlog y se clasifican cuando CITEC envíe su material.
 

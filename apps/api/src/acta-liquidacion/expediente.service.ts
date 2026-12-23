@@ -1,0 +1,665 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  MAXIMO_FOTOS_EXPEDIENTE,
+  NOMBRE_TIPO_ANEXO,
+  normalizarAccesorios,
+  estadoExpediente,
+  type TipoAnexo,
+} from '@citec/shared';
+import { extname } from 'node:path';
+import { ArchivoRecibido } from '../archivos/almacenamiento.js';
+import { ArchivosService } from '../archivos/archivos.service.js';
+import { BitacoraService } from '../bitacora/bitacora.service.js';
+import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
+import { nombreArchivo } from '../documentos/formato.js';
+import { PdfService } from '../documentos/pdf.service.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService, Tx } from '../prisma/prisma.service.js';
+import { hoy } from '../tarifario/utiles.js';
+import { leerImagen, wordExpediente, type ImagenWord } from './expediente.docx.js';
+import {
+  ActualizarTanque,
+  ConsultaLista,
+  GrupoFoto,
+  GuardarExpediente,
+  leerDatos,
+  Ordenar,
+} from './esquemas.js';
+import {
+  armarExpediente,
+  conclusionesPropuestas,
+  seleccionExpediente,
+  type ExpedienteArmado,
+} from './expediente.js';
+import { htmlExpediente } from './expediente.html.js';
+import { MIMES_UNIBLES, unirPdf, type ParteDelExpediente } from './unir-pdf.js';
+
+const MENSAJE_SIN_FINAL =
+  'El PDF definitivo se genera cuando el servicio tiene valorización FINAL. Mientras tanto puedes armar el expediente y ver la vista previa';
+
+/** Peso máximo de una foto del informe (la web la reduce antes de subirla). */
+export const MAX_BYTES_FOTO = 8 * 1024 * 1024;
+const MAXIMO_ANEXOS = 20;
+const MAXIMO_GRUPOS = 40;
+
+const EXTENSIONES_FOTO = ['.jpg', '.jpeg', '.png', '.webp'];
+export const EXTENSIONES_UNIBLES = ['.pdf', '.jpg', '.jpeg', '.png'];
+
+/** Rechaza con un mensaje claro un archivo cuya extensión no sirve para ese uso. */
+export function exigirExtension(
+  archivo: ArchivoRecibido | undefined,
+  permitidas: string[],
+  mensaje: string,
+): void {
+  if (!archivo?.buffer?.length) return; // `validarArchivo` avisa que falta el archivo
+  if (!permitidas.includes(extname(archivo.originalname).toLowerCase())) {
+    throw new BadRequestException(mensaje);
+  }
+}
+
+/** Servicios que ya se ejecutaron: los que entran al módulo. */
+const EJECUTADOS = {
+  anuladoEn: null,
+  estado: { not: 'CANCELADO' },
+  OR: [{ estado: 'EJECUTADO' }, { culminadoEn: { not: null } }],
+} as const satisfies Prisma.ServicioWhereInput;
+
+@Injectable()
+export class ExpedienteService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly bitacora: BitacoraService,
+    private readonly archivos: ArchivosService,
+    private readonly pdf: PdfService,
+  ) {}
+
+  /** Servicios ejecutados con el estado de su expediente, del más reciente al más antiguo. */
+  async listar(consulta: ConsultaLista, usuario: UsuarioSesion) {
+    const culminado: Prisma.DateTimeNullableFilter = {};
+    // Los días del filtro son días del Perú (UTC−5).
+    if (consulta.desde) culminado.gte = new Date(`${consulta.desde}T05:00:00Z`);
+    if (consulta.hasta) {
+      culminado.lt = new Date(new Date(`${consulta.hasta}T05:00:00Z`).getTime() + 86_400_000);
+    }
+    const q = consulta.q;
+    const servicios = await this.prisma.servicio.findMany({
+      where: {
+        AND: [
+          EJECUTADOS,
+          filtroBase(usuario),
+          consulta.baseId ? { baseId: consulta.baseId } : {},
+          consulta.desde || consulta.hasta ? { culminadoEn: culminado } : {},
+          q
+            ? {
+                OR: [
+                  { codigoActa: { contains: q, mode: 'insensitive' } },
+                  { instalacion: { numero: { contains: q, mode: 'insensitive' } } },
+                  { instalacion: { razonSocial: { contains: q, mode: 'insensitive' } } },
+                ],
+              }
+            : {},
+        ],
+      },
+      orderBy: [{ culminadoEn: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+      take: 500,
+      select: {
+        id: true,
+        codigoActa: true,
+        culminadoEn: true,
+        montoFinal: true,
+        base: { select: { codigo: true } },
+        actividad: { select: { nombre: true } },
+        instalacion: { select: { numero: true, razonSocial: true } },
+        controlSolgas: { select: { fechaEnvio: true } },
+        versiones: { where: { estado: 'FINAL' }, select: { id: true }, take: 1 },
+        expedienteActa: {
+          select: {
+            actualizadoEn: true,
+            versiones: {
+              orderBy: { numero: 'desc' },
+              take: 1,
+              select: { numero: true, creadoEn: true },
+            },
+          },
+        },
+      },
+    });
+    return servicios.map((s) => ({
+      servicioId: s.id,
+      codigoActa: s.codigoActa,
+      base: s.base.codigo,
+      actividad: s.actividad.nombre,
+      numeroInstalacion: s.instalacion.numero,
+      cliente: s.instalacion.razonSocial,
+      culminadoEn: s.culminadoEn,
+      montoFinal: s.montoFinal,
+      tieneFinal: s.versiones.length > 0,
+      ultimaVersion: s.expedienteActa?.versiones[0]?.numero ?? null,
+      estado: estadoExpediente({
+        existe: s.expedienteActa !== null,
+        actualizadoEn: s.expedienteActa?.actualizadoEn,
+        ultimaVersionEn: s.expedienteActa?.versiones[0]?.creadoEn,
+        enviadoEn: s.controlSolgas?.fechaEnvio,
+      }),
+    }));
+  }
+
+  async obtener(servicioId: number, usuario: UsuarioSesion): Promise<ExpedienteArmado> {
+    return armarExpediente(await this.leer(this.prisma, servicioId, usuario), hoy());
+  }
+
+  /** Propuesta de conclusiones; no guarda nada. */
+  async proponerConclusiones(servicioId: number, usuario: UsuarioSesion) {
+    return conclusionesPropuestas(await this.leer(this.prisma, servicioId, usuario));
+  }
+
+  /** Guarda lo corregido en el acta, los firmantes elegidos y si se adjunta el legajo. */
+  async guardar(servicioId: number, cambio: GuardarExpediente, autor: UsuarioSesion) {
+    await this.prisma.$transaction(async (tx) => {
+      const servicio = await this.leerEditable(tx, servicioId, autor);
+      const elegidos = [cambio.responsableId, cambio.cotizadorId, cambio.ingenieroId].filter(
+        (id): id is number => id !== null,
+      );
+      if (elegidos.length) {
+        const existentes = await tx.firmante.findMany({
+          where: { id: { in: elegidos } },
+          select: { id: true },
+        });
+        if (existentes.length !== new Set(elegidos).size) {
+          throw new BadRequestException('Uno de los firmantes elegidos ya no existe');
+        }
+      }
+      const tanques = new Set(
+        (servicio.tanque ? [servicio.tanque] : servicio.instalacion.tanques).map((t) =>
+          String(t.id),
+        ),
+      );
+      if (Object.keys(cambio.datos.tanques).some((id) => !tanques.has(id))) {
+        throw new BadRequestException('Uno de los tanques no pertenece a este servicio');
+      }
+      const lineas = new Set((servicio.versiones[0]?.lineas ?? []).map((l) => String(l.id)));
+      // Un grupo cambiado para una línea que ya no está en la valorización se descarta en silencio.
+      const gruposLinea = Object.fromEntries(
+        Object.entries(cambio.datos.gruposLinea).filter(([id]) => lineas.has(id)),
+      );
+      const datos = { ...cambio.datos, gruposLinea };
+      const antes = leerDatos(servicio.expedienteActa?.datos);
+      const valores = {
+        datos,
+        responsableId: cambio.responsableId,
+        cotizadorId: cambio.cotizadorId,
+        ingenieroId: cambio.ingenieroId,
+        incluirLegajo: cambio.incluirLegajo,
+        actualizadoPorId: autor.id,
+        actualizadoEn: new Date(),
+      };
+      const guardado = await tx.expedienteActa.upsert({
+        where: { servicioId },
+        create: { servicioId, ...valores },
+        update: valores,
+        select: { id: true },
+      });
+      // El RUC del cliente se aprende: si la instalación no lo tiene, queda para las siguientes actas.
+      const ruc = datos.campos.ruc?.trim();
+      if (ruc && !servicio.instalacion.ruc) {
+        await tx.instalacion.update({ where: { id: servicio.instalacion.id }, data: { ruc } });
+      }
+      await this.bitacora.registrar(
+        {
+          entidad: 'ExpedienteActa',
+          entidadId: guardado.id,
+          accion: servicio.expedienteActa ? 'EDITAR' : 'CREAR',
+          antes: servicio.expedienteActa ? { campos: antes.campos } : undefined,
+          despues: {
+            servicioId,
+            campos: datos.campos,
+            responsableId: cambio.responsableId,
+            cotizadorId: cambio.cotizadorId,
+            ingenieroId: cambio.ingenieroId,
+            incluirLegajo: cambio.incluirLegajo,
+          },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+    });
+    return this.obtener(servicioId, autor);
+  }
+
+  // ───────────── Fotos ─────────────
+
+  async crearGrupo(servicioId: number, datos: GrupoFoto, autor: UsuarioSesion) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.leerEditable(tx, servicioId, autor);
+      const expedienteId = await this.asegurar(tx, servicioId, autor);
+      const cuenta = await tx.expedienteGrupoFoto.aggregate({
+        where: { expedienteId, retiradoEn: null },
+        _count: true,
+        _max: { orden: true },
+      });
+      if (cuenta._count >= MAXIMO_GRUPOS) {
+        throw new ConflictException(`Máximo ${MAXIMO_GRUPOS} grupos de fotos por expediente`);
+      }
+      await tx.expedienteGrupoFoto.create({
+        data: { expedienteId, descripcion: datos.descripcion, orden: (cuenta._max.orden ?? 0) + 1 },
+      });
+    });
+    return this.obtener(servicioId, autor);
+  }
+
+  async editarGrupo(grupoId: number, datos: GrupoFoto, autor: UsuarioSesion) {
+    const servicioId = await this.prisma.$transaction(async (tx) => {
+      const grupo = await this.leerGrupo(tx, grupoId, autor);
+      await tx.expedienteGrupoFoto.update({
+        where: { id: grupoId },
+        data: { descripcion: datos.descripcion },
+      });
+      await this.tocar(tx, grupo.expedienteId, autor);
+      return grupo.expediente.servicioId;
+    });
+    return this.obtener(servicioId, autor);
+  }
+
+  /** Retira el grupo y sus fotos del expediente. Los archivos se conservan (nada se borra). */
+  async retirarGrupo(grupoId: number, autor: UsuarioSesion) {
+    const servicioId = await this.prisma.$transaction(async (tx) => {
+      const grupo = await this.leerGrupo(tx, grupoId, autor);
+      const ahora = new Date();
+      await tx.expedienteAdjunto.updateMany({
+        where: { grupoId, retiradoEn: null },
+        data: { retiradoEn: ahora },
+      });
+      await tx.expedienteGrupoFoto.update({ where: { id: grupoId }, data: { retiradoEn: ahora } });
+      await this.tocar(tx, grupo.expedienteId, autor);
+      await this.bitacora.registrar(
+        {
+          entidad: 'ExpedienteActa',
+          entidadId: grupo.expedienteId,
+          accion: 'RETIRAR',
+          antes: { grupoId, descripcion: grupo.descripcion },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return grupo.expediente.servicioId;
+    });
+    return this.obtener(servicioId, autor);
+  }
+
+  /** Reordena los grupos de fotos: `ids` trae todos los grupos vigentes en el orden nuevo. */
+  async ordenarGrupos(servicioId: number, orden: Ordenar, autor: UsuarioSesion) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.leerEditable(tx, servicioId, autor);
+      const expedienteId = await this.asegurar(tx, servicioId, autor);
+      const vigentes = await tx.expedienteGrupoFoto.findMany({
+        where: { expedienteId, retiradoEn: null },
+        select: { id: true },
+      });
+      const ids = new Set(vigentes.map((g) => g.id));
+      if (orden.ids.length !== ids.size || orden.ids.some((id) => !ids.has(id))) {
+        throw new BadRequestException('El orden no coincide con los grupos del expediente');
+      }
+      for (const [posicion, id] of orden.ids.entries()) {
+        await tx.expedienteGrupoFoto.update({ where: { id }, data: { orden: posicion + 1 } });
+      }
+      await this.tocar(tx, expedienteId, autor);
+    });
+    return this.obtener(servicioId, autor);
+  }
+
+  async subirFoto(grupoId: number, archivo: ArchivoRecibido | undefined, autor: UsuarioSesion) {
+    exigirExtension(archivo, EXTENSIONES_FOTO, 'La foto debe ser JPG, PNG o WEBP');
+    if (archivo && archivo.buffer.length > MAX_BYTES_FOTO) {
+      throw new BadRequestException('La foto supera el máximo de 8 MB');
+    }
+    const grupo = await this.leerGrupo(this.prisma, grupoId, autor);
+    const servicioId = grupo.expediente.servicioId;
+    await this.archivos.subirSuelto(archivo, autor, async (tx, archivoId) => {
+      const cuenta = await tx.expedienteAdjunto.aggregate({
+        where: { expedienteId: grupo.expedienteId, clase: 'FOTO', retiradoEn: null },
+        _count: true,
+      });
+      if (cuenta._count >= MAXIMO_FOTOS_EXPEDIENTE) {
+        throw new ConflictException(`Máximo ${MAXIMO_FOTOS_EXPEDIENTE} fotos por expediente`);
+      }
+      const ultimo = await tx.expedienteAdjunto.aggregate({
+        where: { grupoId, retiradoEn: null },
+        _max: { orden: true },
+      });
+      await tx.expedienteAdjunto.create({
+        data: {
+          expedienteId: grupo.expedienteId,
+          archivoId,
+          clase: 'FOTO',
+          grupoId,
+          orden: (ultimo._max.orden ?? 0) + 1,
+        },
+      });
+      await this.tocar(tx, grupo.expedienteId, autor);
+    });
+    return this.obtener(servicioId, autor);
+  }
+
+  // ───────────── Anexos ─────────────
+
+  async subirAnexo(
+    servicioId: number,
+    tipo: TipoAnexo,
+    titulo: string | undefined,
+    archivo: ArchivoRecibido | undefined,
+    autor: UsuarioSesion,
+  ) {
+    exigirExtension(archivo, EXTENSIONES_UNIBLES, 'El anexo debe ser PDF, JPG o PNG');
+    await this.leerEditable(this.prisma, servicioId, autor);
+    await this.archivos.subirSuelto(archivo, autor, async (tx, archivoId) => {
+      const expedienteId = await this.asegurar(tx, servicioId, autor);
+      const cuenta = await tx.expedienteAdjunto.aggregate({
+        where: { expedienteId, clase: 'ANEXO', retiradoEn: null },
+        _count: true,
+        _max: { orden: true },
+      });
+      if (cuenta._count >= MAXIMO_ANEXOS) {
+        throw new ConflictException(`Máximo ${MAXIMO_ANEXOS} anexos por expediente`);
+      }
+      await tx.expedienteAdjunto.create({
+        data: {
+          expedienteId,
+          archivoId,
+          clase: 'ANEXO',
+          tipo,
+          titulo: titulo?.trim() || NOMBRE_TIPO_ANEXO[tipo],
+          orden: (cuenta._max.orden ?? 0) + 1,
+        },
+      });
+      await this.tocar(tx, expedienteId, autor);
+    });
+    return this.obtener(servicioId, autor);
+  }
+
+  /** Retira una foto o un anexo del expediente. El archivo se conserva. */
+  async retirarAdjunto(adjuntoId: number, autor: UsuarioSesion) {
+    const servicioId = await this.prisma.$transaction(async (tx) => {
+      const adjunto = await this.leerAdjunto(tx, adjuntoId, autor);
+      await tx.expedienteAdjunto.update({
+        where: { id: adjuntoId },
+        data: { retiradoEn: new Date() },
+      });
+      await this.tocar(tx, adjunto.expedienteId, autor);
+      await this.bitacora.registrar(
+        {
+          entidad: 'ExpedienteActa',
+          entidadId: adjunto.expedienteId,
+          accion: 'RETIRAR',
+          antes: { adjuntoId, clase: adjunto.clase, archivo: adjunto.archivo.nombreOriginal },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return adjunto.expediente.servicioId;
+    });
+    return this.obtener(servicioId, autor);
+  }
+
+  async abrirAdjunto(adjuntoId: number, usuario: UsuarioSesion) {
+    const adjunto = await this.leerAdjunto(this.prisma, adjuntoId, usuario, true);
+    return this.archivos.abrirSuelto(adjunto.archivoId);
+  }
+
+  // ───────────── Tanque ─────────────
+
+  /** Lleva al maestro del tanque el fabricante y los accesorios (REQ-099). */
+  async actualizarTanque(tanqueId: number, datos: ActualizarTanque, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const tanque = await tx.tanque.findUnique({
+        where: { id: tanqueId },
+        select: {
+          id: true,
+          fabricante: true,
+          accesorios: true,
+          instalacion: { select: { baseId: true } },
+        },
+      });
+      if (!tanque) throw new NotFoundException('No se encontró el tanque');
+      exigirBase(autor, tanque.instalacion.baseId);
+      const accesorios = normalizarAccesorios(datos.accesorios);
+      const despues = { fabricante: datos.fabricante || null, accesorios };
+      await tx.tanque.update({ where: { id: tanqueId }, data: despues });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Tanque',
+          entidadId: tanqueId,
+          accion: 'EDITAR',
+          antes: {
+            fabricante: tanque.fabricante,
+            accesorios: normalizarAccesorios(tanque.accesorios),
+          },
+          despues,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return { id: tanqueId, ...despues };
+    });
+  }
+
+  // ───────────── PDF ─────────────
+
+  /** Vista previa: sombrea lo que falta y no guarda nada. */
+  async vistaPrevia(servicioId: number, conLegajo: boolean, usuario: UsuarioSesion) {
+    const expediente = await this.obtener(servicioId, usuario);
+    const { archivo } = await this.armarPdf(expediente, { borrador: true, conLegajo });
+    return { archivo, nombre: nombreArchivo(`vista-previa-${expediente.codigoActa}`, 'pdf') };
+  }
+
+  /**
+   * Word editable con lo que el sistema genera (carátula, cotización e informe). No guarda nada:
+   * el documento oficial es el PDF.
+   */
+  async word(servicioId: number, usuario: UsuarioSesion) {
+    const expediente = await this.obtener(servicioId, usuario);
+    const ids = [
+      ...expediente.grupos.flatMap((g) => g.fotos.map((f) => f.archivo.id)),
+      expediente.responsable?.firmaArchivoId,
+      expediente.ingeniero?.firmaArchivoId,
+    ].filter((id): id is number => typeof id === 'number');
+    const imagenes = new Map<number, ImagenWord>();
+    for (const id of new Set(ids)) {
+      const leido = await this.archivos.leerSuelto(id);
+      const imagen = leido ? leerImagen(leido.contenido) : null;
+      if (imagen) imagenes.set(id, imagen);
+    }
+    return {
+      archivo: await wordExpediente(expediente, imagenes),
+      nombre: nombreArchivo(expediente.codigoActa, 'docx'),
+    };
+  }
+
+  /** Genera el PDF definitivo y lo guarda como una versión nueva del expediente. */
+  async generar(servicioId: number, autor: UsuarioSesion) {
+    const expediente = await this.obtener(servicioId, autor);
+    if (expediente.anulado) throw new ConflictException('El servicio está anulado');
+    if (!expediente.tieneFinal) throw new ConflictException(MENSAJE_SIN_FINAL);
+    const { archivo, paginas } = await this.armarPdf(expediente, {
+      borrador: false,
+      conLegajo: expediente.incluirLegajo,
+    });
+    const nombre = `${nombreArchivo(expediente.codigoActa, 'pdf')}`;
+    await this.archivos.subirSuelto(
+      { originalname: nombre, mimetype: 'application/pdf', size: archivo.length, buffer: archivo },
+      autor,
+      async (tx, archivoId) => {
+        const expedienteId = await this.asegurar(tx, servicioId, autor);
+        const ultima = await tx.expedienteVersion.aggregate({
+          where: { expedienteId },
+          _max: { numero: true },
+        });
+        const numero = (ultima._max.numero ?? 0) + 1;
+        await tx.expedienteVersion.create({
+          data: { expedienteId, numero, archivoId, paginas, generadoPorId: autor.id },
+        });
+        await this.bitacora.registrar(
+          {
+            entidad: 'ExpedienteActa',
+            entidadId: expedienteId,
+            accion: 'GENERAR',
+            despues: { servicioId, version: numero, paginas },
+            usuarioId: autor.id,
+          },
+          tx,
+        );
+      },
+    );
+    return this.obtener(servicioId, autor);
+  }
+
+  async abrirVersion(versionId: number, usuario: UsuarioSesion) {
+    const version = await this.prisma.expedienteVersion.findUnique({
+      where: { id: versionId },
+      select: {
+        archivoId: true,
+        numero: true,
+        expediente: { select: { servicio: { select: { baseId: true, codigoActa: true } } } },
+      },
+    });
+    if (!version) throw new NotFoundException('No se encontró la versión del expediente');
+    exigirBase(usuario, version.expediente.servicio.baseId);
+    const abierto = await this.archivos.abrirSuelto(version.archivoId);
+    const base = `${version.expediente.servicio.codigoActa}-v${version.numero}`;
+    return { ...abierto, nombre: nombreArchivo(base, 'pdf') };
+  }
+
+  private async armarPdf(
+    expediente: ExpedienteArmado,
+    opciones: { borrador: boolean; conLegajo: boolean },
+  ): Promise<{ archivo: Buffer; paginas: number }> {
+    // Imágenes que van dentro del HTML: fotos del informe y firmas escaneadas.
+    const ids = [
+      ...expediente.grupos.flatMap((g) => g.fotos.map((f) => f.archivo.id)),
+      expediente.responsable?.firmaArchivoId,
+      expediente.ingeniero?.firmaArchivoId,
+    ].filter((id): id is number => typeof id === 'number');
+    const imagenes = new Map<number, string>();
+    for (const id of new Set(ids)) {
+      const leido = await this.archivos.leerSuelto(id);
+      if (leido) {
+        imagenes.set(id, `data:${leido.mime};base64,${leido.contenido.toString('base64')}`);
+      }
+    }
+    const generado = await this.pdf.generar(
+      htmlExpediente(expediente, { imagenes, borrador: opciones.borrador }),
+      { sinPie: true },
+    );
+
+    const partes: ParteDelExpediente[] = [
+      { nombre: 'acta', mime: 'application/pdf', contenido: generado },
+    ];
+    const anexar = async (archivo: { id: number; nombre: string }, titulo: string) => {
+      const leido = await this.archivos.leerSuelto(archivo.id);
+      if (!leido) {
+        throw new ConflictException(
+          `No se encontró el archivo de «${titulo}» en el almacenamiento; súbelo de nuevo`,
+        );
+      }
+      if (!MIMES_UNIBLES.includes(leido.mime)) return;
+      partes.push({ nombre: titulo, mime: leido.mime, contenido: leido.contenido });
+    };
+    for (const anexo of expediente.anexos) await anexar(anexo.archivo, anexo.titulo);
+    if (opciones.conLegajo) {
+      for (const documento of expediente.legajo) await anexar(documento.archivo, documento.titulo);
+    }
+    return unirPdf(partes);
+  }
+
+  // ───────────── Lecturas y permisos ─────────────
+
+  private async leer(db: Tx | PrismaService, servicioId: number, usuario: UsuarioSesion) {
+    const servicio = await db.servicio.findUnique({
+      where: { id: servicioId },
+      select: seleccionExpediente,
+    });
+    if (!servicio) throw new NotFoundException('No se encontró el servicio');
+    exigirBase(usuario, servicio.baseId);
+    return servicio;
+  }
+
+  private async leerEditable(db: Tx | PrismaService, servicioId: number, usuario: UsuarioSesion) {
+    const servicio = await this.leer(db, servicioId, usuario);
+    if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+    if (servicio.estado !== 'EJECUTADO' && !servicio.culminadoEn) {
+      throw new ConflictException('El acta se arma cuando el servicio ya se ejecutó');
+    }
+    return servicio;
+  }
+
+  /** Crea el expediente si aún no existe y devuelve su id. */
+  private async asegurar(tx: Tx, servicioId: number, autor: UsuarioSesion): Promise<number> {
+    const expediente = await tx.expedienteActa.upsert({
+      where: { servicioId },
+      create: { servicioId, actualizadoPorId: autor.id },
+      update: {},
+      select: { id: true },
+    });
+    return expediente.id;
+  }
+
+  /** Marca el expediente como cambiado: el último PDF generado deja de estar al día. */
+  private async tocar(tx: Tx, expedienteId: number, autor: UsuarioSesion): Promise<void> {
+    await tx.expedienteActa.update({
+      where: { id: expedienteId },
+      data: { actualizadoEn: new Date(), actualizadoPorId: autor.id },
+    });
+  }
+
+  private async leerGrupo(db: Tx | PrismaService, grupoId: number, usuario: UsuarioSesion) {
+    const grupo = await db.expedienteGrupoFoto.findUnique({
+      where: { id: grupoId },
+      select: {
+        id: true,
+        descripcion: true,
+        expedienteId: true,
+        retiradoEn: true,
+        expediente: {
+          select: { servicioId: true, servicio: { select: { baseId: true, anuladoEn: true } } },
+        },
+      },
+    });
+    if (!grupo || grupo.retiradoEn) throw new NotFoundException('No se encontró el grupo de fotos');
+    exigirBase(usuario, grupo.expediente.servicio.baseId);
+    if (grupo.expediente.servicio.anuladoEn)
+      throw new ConflictException('El servicio está anulado');
+    return grupo;
+  }
+
+  private async leerAdjunto(
+    db: Tx | PrismaService,
+    adjuntoId: number,
+    usuario: UsuarioSesion,
+    soloLectura = false,
+  ) {
+    const adjunto = await db.expedienteAdjunto.findUnique({
+      where: { id: adjuntoId },
+      select: {
+        id: true,
+        clase: true,
+        archivoId: true,
+        expedienteId: true,
+        retiradoEn: true,
+        archivo: { select: { nombreOriginal: true } },
+        expediente: {
+          select: { servicioId: true, servicio: { select: { baseId: true, anuladoEn: true } } },
+        },
+      },
+    });
+    if (!adjunto || adjunto.retiradoEn) throw new NotFoundException('No se encontró el archivo');
+    exigirBase(usuario, adjunto.expediente.servicio.baseId);
+    if (!soloLectura && adjunto.expediente.servicio.anuladoEn) {
+      throw new ConflictException('El servicio está anulado');
+    }
+    return adjunto;
+  }
+}

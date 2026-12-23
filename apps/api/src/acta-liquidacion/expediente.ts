@@ -1,0 +1,604 @@
+import {
+  accesoriosDelActa,
+  CAMPOS_EXPEDIENTE,
+  entraEnActa,
+  estadoExpediente,
+  grupoCotizacion,
+  GRUPOS_COTIZACION,
+  marcasDeSustento,
+  normalizarAccesorios,
+  opcionTipoInstalacion,
+  proponerConclusiones,
+  TITULO_GRUPO_COTIZACION,
+  valorDelCampo,
+  type AccesoriosTanque,
+  type CampoExpediente,
+  type ClaveCampoExpediente,
+  type ConclusionPropuesta,
+  type EstadoExpediente,
+  type GrupoCotizacion,
+  type ParteExpediente,
+  type TipoAnexo,
+} from '@citec/shared';
+import { cantidad, D, dia, diaLima, numero, redondear, sumar } from '../documentos/formato.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { leerDatos, type DatosExpediente } from './esquemas.js';
+
+/**
+ * Modelo del expediente del acta de liquidación (REQ-099).
+ *
+ * Cada dato tiene un valor automático (lo que el sistema sabe del servicio, la instalación, el
+ * tanque y la valorización FINAL) y, si el usuario lo corrigió en el acta, un valor manual que
+ * manda. Los montos no se corrigen aquí: salen congelados de la valorización FINAL.
+ */
+
+const seleccionTanque = {
+  id: true,
+  serie: true,
+  capacidadGal: true,
+  anioFabricacion: true,
+  fabricante: true,
+  accesorios: true,
+  tipo: { select: { nombre: true } },
+} as const satisfies Prisma.TanqueSelect;
+
+export const seleccionFirmante = {
+  id: true,
+  nombre: true,
+  cargo: true,
+  documento: true,
+  colegiatura: true,
+  telefono: true,
+  correo: true,
+  activo: true,
+  firmaArchivoId: true,
+} as const satisfies Prisma.FirmanteSelect;
+
+const seleccionArchivo = { id: true, nombreOriginal: true, mime: true } as const;
+
+export const seleccionExpediente = {
+  id: true,
+  baseId: true,
+  codigoActa: true,
+  estado: true,
+  anuladoEn: true,
+  inicioReal: true,
+  culminadoEn: true,
+  fechaProgramada: true,
+  ingenieroSolgas: true,
+  base: { select: { codigo: true, nombre: true } },
+  actividad: { select: { nombre: true } },
+  tanque: { select: seleccionTanque },
+  instalacion: {
+    select: {
+      id: true,
+      numero: true,
+      razonSocial: true,
+      direccion: true,
+      distrito: true,
+      departamento: true,
+      latitud: true,
+      longitud: true,
+      contactoNombre: true,
+      contactoTelefono: true,
+      contactoCorreo: true,
+      ruc: true,
+      tipo: { select: { codigo: true } },
+      rubro: { select: { nombre: true } },
+      tanques: { where: { activo: true }, select: seleccionTanque, orderBy: { serie: 'asc' } },
+    },
+  },
+  controlSolgas: {
+    select: {
+      fechaEnvio: true,
+      numeroAfiGasto: true,
+      tipoTrabajo: true,
+      solped: true,
+      ordenCompra: true,
+      hes: true,
+    },
+  },
+  versiones: {
+    where: { estado: 'FINAL' },
+    orderBy: { numero: 'desc' },
+    take: 1,
+    select: {
+      id: true,
+      numero: true,
+      numeroCotizacion: true,
+      tipoCambio: true,
+      recargoPorcentaje: true,
+      ingresoUsd: true,
+      validadoEn: true,
+      lineas: {
+        orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          seccion: true,
+          descripcion: true,
+          unidad: true,
+          cantidad: true,
+          moneda: true,
+          precioUnitario: true,
+          cobrable: true,
+          realizada: true,
+          aplicaRecargo: true,
+          ingresoUsd: true,
+          partida: { select: { codigo: true, fraseConclusion: true } },
+          material: { select: { codigo: true } },
+        },
+      },
+    },
+  },
+  expedienteActa: {
+    select: {
+      id: true,
+      datos: true,
+      incluirLegajo: true,
+      creadoEn: true,
+      actualizadoEn: true,
+      responsable: { select: seleccionFirmante },
+      cotizador: { select: seleccionFirmante },
+      ingeniero: {
+        select: {
+          ...seleccionFirmante,
+          documentos: {
+            where: { retiradoEn: null },
+            orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+            select: { id: true, titulo: true, vence: true, archivo: { select: seleccionArchivo } },
+          },
+        },
+      },
+      grupos: {
+        where: { retiradoEn: null },
+        orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          descripcion: true,
+          fotos: {
+            where: { retiradoEn: null },
+            orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+            select: { id: true, archivo: { select: seleccionArchivo } },
+          },
+        },
+      },
+      adjuntos: {
+        where: { clase: 'ANEXO', retiradoEn: null },
+        orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+        select: { id: true, tipo: true, titulo: true, archivo: { select: seleccionArchivo } },
+      },
+      versiones: {
+        orderBy: { numero: 'desc' },
+        select: {
+          id: true,
+          numero: true,
+          paginas: true,
+          creadoEn: true,
+          generadoPor: { select: { nombre: true } },
+        },
+      },
+    },
+  },
+} as const satisfies Prisma.ServicioSelect;
+
+export type RegistroExpediente = Prisma.ServicioGetPayload<{ select: typeof seleccionExpediente }>;
+type RegistroTanque = Prisma.TanqueGetPayload<{ select: typeof seleccionTanque }>;
+type RegistroFirmante = Prisma.FirmanteGetPayload<{ select: typeof seleccionFirmante }>;
+
+export const CLIENTE_A_FACTURAR = 'SOLGAS S. A.';
+
+export interface CampoArmado {
+  clave: ClaveCampoExpediente;
+  etiqueta: string;
+  parte: ParteExpediente;
+  maximo: number;
+  opcional: boolean;
+  ayuda: string | null;
+  /** Lo que el sistema llena solo. */
+  automatico: string;
+  /** Lo corregido en el acta; `null` si se usa lo automático. */
+  manual: string | null;
+  valor: string;
+  /** Obligatorio y vacío: se sombrea. */
+  falta: boolean;
+}
+
+export const DATOS_TANQUE = [
+  { clave: 'capacidad', nombre: 'Capacidad (gal)' },
+  { clave: 'serie', nombre: 'N.° de serie' },
+  { clave: 'anio', nombre: 'Año de fabricación' },
+  { clave: 'tipo', nombre: 'Tipo de tanque' },
+  { clave: 'fabricante', nombre: 'Fabricante' },
+  { clave: 'porcentaje', nombre: '% actual' },
+] as const;
+export type DatoTanque = (typeof DATOS_TANQUE)[number]['clave'];
+
+export interface TanqueArmado {
+  id: number;
+  automatico: Record<DatoTanque, string>;
+  valores: Record<DatoTanque, string>;
+  faltan: DatoTanque[];
+  /** Accesorios guardados en el maestro del tanque. */
+  accesoriosTanque: AccesoriosTanque;
+  /** Accesorios que imprime el acta (los del tanque más lo corregido en el acta). */
+  accesorios: AccesoriosTanque;
+  /** `true` si el acta tiene accesorios o fabricante distintos de los del maestro. */
+  difiereDelTanque: boolean;
+}
+
+export interface LineaCotizacion {
+  /** Id de la línea de valorización; `null` en la fila del recargo horario. */
+  id: number | null;
+  codigo: string | null;
+  descripcion: string;
+  unidad: string | null;
+  cantidad: string;
+  precioUnitario: string;
+  total: string;
+  grupo: GrupoCotizacion;
+  grupoAutomatico: GrupoCotizacion;
+}
+
+export interface FirmanteArmado {
+  id: number;
+  nombre: string;
+  cargo: string | null;
+  documento: string | null;
+  colegiatura: string | null;
+  telefono: string | null;
+  correo: string | null;
+  activo: boolean;
+  tieneFirma: boolean;
+  firmaArchivoId: number | null;
+}
+
+export interface ArchivoArmado {
+  id: number;
+  nombre: string;
+  mime: string;
+}
+
+export interface ExpedienteArmado {
+  servicioId: number;
+  baseId: number;
+  codigoActa: string;
+  base: string;
+  actividad: string;
+  anulado: boolean;
+  /** Hay valorización FINAL: se puede generar el PDF definitivo. */
+  tieneFinal: boolean;
+  estado: EstadoExpediente;
+  campos: CampoArmado[];
+  cotizacion: {
+    versionId: number | null;
+    numeroVersion: number | null;
+    grupos: { grupo: GrupoCotizacion; titulo: string; lineas: LineaCotizacion[] }[];
+    total: string;
+  };
+  tanques: TanqueArmado[];
+  documentos: ReturnType<typeof marcasDeSustento>;
+  /** `null` si todavía no se escribieron. */
+  conclusiones: string[] | null;
+  grupos: { id: number; descripcion: string; fotos: { id: number; archivo: ArchivoArmado }[] }[];
+  anexos: { id: number; tipo: TipoAnexo; titulo: string; archivo: ArchivoArmado }[];
+  responsable: FirmanteArmado | null;
+  cotizador: FirmanteArmado | null;
+  ingeniero: FirmanteArmado | null;
+  incluirLegajo: boolean;
+  legajo: {
+    id: number;
+    titulo: string;
+    vence: string | null;
+    vencido: boolean;
+    archivo: ArchivoArmado;
+  }[];
+  versiones: {
+    id: number;
+    numero: number;
+    paginas: number;
+    creadoEn: Date;
+    generadoPor: string | null;
+  }[];
+  /** Lo que falta, en palabras, para la lista del formulario. */
+  faltantes: string[];
+}
+
+const aTexto = (valor: string | null | undefined) => (valor ?? '').trim();
+
+function firmante(registro: RegistroFirmante | null | undefined): FirmanteArmado | null {
+  if (!registro) return null;
+  const { firmaArchivoId, ...datos } = registro;
+  return { ...datos, firmaArchivoId, tieneFirma: firmaArchivoId !== null };
+}
+
+const archivo = (a: { id: number; nombreOriginal: string; mime: string }): ArchivoArmado => ({
+  id: a.id,
+  nombre: a.nombreOriginal,
+  mime: a.mime,
+});
+
+/** Días de ejecución: `DD/MM/AAAA` o `DD/MM/AAAA AL DD/MM/AAAA` (hora del Perú). */
+function fechaEjecucion(servicio: RegistroExpediente): string {
+  const desde = servicio.inicioReal ? diaLima(servicio.inicioReal) : dia(servicio.fechaProgramada);
+  const hasta = servicio.culminadoEn ? diaLima(servicio.culminadoEn) : '';
+  return desde && hasta && hasta !== desde ? `${desde} AL ${hasta}` : desde || hasta;
+}
+
+function valoresAutomaticos(
+  servicio: RegistroExpediente,
+  hoy: Date,
+): Record<ClaveCampoExpediente, string> {
+  const inst = servicio.instalacion;
+  const control = servicio.controlSolgas;
+  const version = servicio.versiones[0];
+  const coordenadas =
+    inst.latitud !== null && inst.longitud !== null ? `${inst.latitud}, ${inst.longitud}` : '';
+  return {
+    fechaEmision: dia(control?.fechaEnvio ?? hoy),
+    ingSolicitante: aTexto(servicio.ingenieroSolgas).toUpperCase(),
+    tipoInstalacion: aTexto(inst.tipo?.codigo).toUpperCase(),
+    numeroInstalacion: inst.numero,
+    ot: '',
+    centroCosto: '',
+    clienteFacturar: CLIENTE_A_FACTURAR,
+    clienteAtendido: inst.razonSocial,
+    direccionDistrito: [aTexto(inst.direccion), aTexto(inst.distrito)].filter(Boolean).join(' / '),
+    contactoNombre: aTexto(inst.contactoNombre),
+    contactoCorreo: aTexto(inst.contactoCorreo),
+    contactoTelefono: aTexto(inst.contactoTelefono),
+    descripcionItem: servicio.actividad.nombre.toUpperCase(),
+    otrosDocumentos: '',
+    numeroAfiGasto: aTexto(control?.numeroAfiGasto),
+    tipoTrabajo: aTexto(control?.tipoTrabajo),
+    solped: aTexto(control?.solped),
+    ordenCompra: aTexto(control?.ordenCompra),
+    hojaEntrada: aTexto(control?.hes),
+    cotCliente: 'SOLGAS',
+    cotArea: 'MTTO',
+    cotContacto: aTexto(servicio.ingenieroSolgas).toUpperCase(),
+    cotTelefono: '',
+    cotCorreo: '',
+    numeroCotizacion: aTexto(version?.numeroCotizacion),
+    fechaCotizacion: version?.validadoEn ? diaLima(version.validadoEn) : dia(hoy),
+    tituloInforme: `INFORME DE ${servicio.actividad.nombre.toUpperCase()}`,
+    fechaEjecucion: fechaEjecucion(servicio),
+    direccion: aTexto(inst.direccion),
+    ruc: aTexto(inst.ruc),
+    distrito: aTexto(inst.distrito),
+    departamento: aTexto(inst.departamento),
+    coordenadas,
+    tipoInstalacionInforme: opcionTipoInstalacion(inst.rubro?.nombre) ?? '',
+  };
+}
+
+function armarTanque(
+  tanque: RegistroTanque,
+  delActa: DatosExpediente['tanques'][string] | undefined,
+): TanqueArmado {
+  const automatico: Record<DatoTanque, string> = {
+    capacidad: cantidad(D(tanque.capacidadGal)),
+    serie: tanque.serie,
+    anio: tanque.anioFabricacion ? String(tanque.anioFabricacion) : '',
+    tipo: aTexto(tanque.tipo?.nombre).toUpperCase(),
+    fabricante: aTexto(tanque.fabricante),
+    porcentaje: '',
+  };
+  const valores = { ...automatico };
+  for (const { clave } of DATOS_TANQUE) {
+    valores[clave] = valorDelCampo(automatico[clave], delActa?.[clave]);
+  }
+  const accesoriosTanque = normalizarAccesorios(tanque.accesorios);
+  const accesorios = accesoriosDelActa(
+    accesoriosTanque,
+    delActa?.accesorios ? normalizarAccesorios(delActa.accesorios) : undefined,
+  );
+  return {
+    id: tanque.id,
+    automatico,
+    valores,
+    faltan: DATOS_TANQUE.map((d) => d.clave).filter((clave) => !valores[clave]),
+    accesoriosTanque,
+    accesorios,
+    difiereDelTanque:
+      JSON.stringify(accesorios) !== JSON.stringify(accesoriosTanque) ||
+      valores.fabricante !== automatico.fabricante,
+  };
+}
+
+function armarCotizacion(
+  servicio: RegistroExpediente,
+  gruposLinea: DatosExpediente['gruposLinea'],
+): ExpedienteArmado['cotizacion'] {
+  const version = servicio.versiones[0];
+  const vacia = GRUPOS_COTIZACION.map((grupo) => ({
+    grupo,
+    titulo: TITULO_GRUPO_COTIZACION[grupo],
+    lineas: [] as LineaCotizacion[],
+  }));
+  if (!version) return { versionId: null, numeroVersion: null, grupos: vacia, total: '' };
+
+  const tc = D(version.tipoCambio);
+  const aUsd = (monto: Prisma.Decimal, moneda: string) =>
+    moneda === 'PEN' ? redondear(D(monto).div(tc), 4) : D(monto);
+  const lineas = version.lineas.filter(entraEnActa).map((l): LineaCotizacion => {
+    const grupoAutomatico = grupoCotizacion(l.seccion);
+    return {
+      id: l.id,
+      codigo: l.partida?.codigo ?? l.material?.codigo ?? null,
+      descripcion: l.descripcion,
+      unidad: l.unidad,
+      cantidad: numero(D(l.cantidad)),
+      precioUnitario: numero(aUsd(l.precioUnitario, l.moneda)),
+      total: numero(D(l.ingresoUsd)),
+      grupo: gruposLinea[String(l.id)] ?? grupoAutomatico,
+      grupoAutomatico,
+    };
+  });
+
+  // Recargo horario: la misma regla que el motor de la valorización y que el acta de REQ-068.
+  const porcentaje = D(version.recargoPorcentaje);
+  const baseRecargo = sumar(
+    version.lineas.filter((l) => l.aplicaRecargo).map((l) => D(l.ingresoUsd)),
+  );
+  const recargo = redondear(baseRecargo.times(porcentaje).div(100), 4);
+  if (!recargo.isZero()) {
+    lineas.push({
+      id: null,
+      codigo: null,
+      descripcion: `TRABAJOS FUERA DEL HORARIO – RECARGO ${porcentaje.toFixed(2)} %`,
+      unidad: '%',
+      cantidad: '',
+      precioUnitario: '',
+      total: numero(recargo),
+      grupo: 'ACTIVIDADES',
+      grupoAutomatico: 'ACTIVIDADES',
+    });
+  }
+  return {
+    versionId: version.id,
+    numeroVersion: version.numero,
+    grupos: vacia.map((g) => ({ ...g, lineas: lineas.filter((l) => l.grupo === g.grupo) })),
+    total: numero(D(version.ingresoUsd)),
+  };
+}
+
+/** Conclusiones propuestas con las frases de las partidas de la valorización FINAL (sin IA). */
+export function conclusionesPropuestas(servicio: RegistroExpediente): ConclusionPropuesta[] {
+  const lineas = servicio.versiones[0]?.lineas ?? [];
+  return proponerConclusiones(
+    lineas
+      .filter((l) => entraEnActa(l) && l.seccion === 'ACTIVIDAD_SECUNDARIA')
+      .map((l) => ({ descripcion: l.descripcion, frase: l.partida?.fraseConclusion })),
+  );
+}
+
+/** Arma el expediente con lo que el sistema sabe y lo que el usuario corrigió. */
+export function armarExpediente(servicio: RegistroExpediente, hoy: Date): ExpedienteArmado {
+  const expediente = servicio.expedienteActa;
+  const datos = leerDatos(expediente?.datos);
+  const responsable = firmante(expediente?.responsable);
+  const cotizador = firmante(expediente?.cotizador);
+  const ingeniero = firmante(expediente?.ingeniero);
+
+  const automaticos = valoresAutomaticos(servicio, hoy);
+  const campos = CAMPOS_EXPEDIENTE.map((definicion): CampoArmado => {
+    const campo: CampoExpediente = definicion;
+    const manual = datos.campos[definicion.clave] ?? null;
+    const valor = valorDelCampo(automaticos[definicion.clave], manual ?? undefined);
+    const opcional = campo.opcional ?? false;
+    return {
+      clave: definicion.clave,
+      etiqueta: definicion.etiqueta,
+      parte: definicion.parte,
+      maximo: definicion.maximo,
+      opcional,
+      ayuda: campo.ayuda ?? null,
+      automatico: automaticos[definicion.clave],
+      manual,
+      valor,
+      falta: !opcional && !valor,
+    };
+  });
+
+  const registrosTanque = servicio.tanque ? [servicio.tanque] : servicio.instalacion.tanques;
+  const tanques = registrosTanque.map((t) => armarTanque(t, datos.tanques[String(t.id)]));
+  const cotizacion = armarCotizacion(servicio, datos.gruposLinea);
+
+  const grupos = (expediente?.grupos ?? []).map((g) => ({
+    id: g.id,
+    descripcion: g.descripcion,
+    fotos: g.fotos.map((f) => ({ id: f.id, archivo: archivo(f.archivo) })),
+  }));
+  const anexos = (expediente?.adjuntos ?? []).map((a) => ({
+    id: a.id,
+    tipo: (a.tipo ?? 'OTRO') as TipoAnexo,
+    titulo: a.titulo ?? '',
+    archivo: archivo(a.archivo),
+  }));
+  const fotos = grupos.reduce((total, g) => total + g.fotos.length, 0);
+  const documentos = marcasDeSustento(
+    { fotos, anexos: anexos.map((a) => a.tipo) },
+    datos.documentos,
+  );
+
+  const legajo = (expediente?.ingeniero?.documentos ?? []).map((d) => ({
+    id: d.id,
+    titulo: d.titulo,
+    vence: d.vence ? dia(d.vence) : null,
+    vencido: d.vence !== null && d.vence < hoy,
+    archivo: archivo(d.archivo),
+  }));
+  const versiones = (expediente?.versiones ?? []).map((v) => ({
+    id: v.id,
+    numero: v.numero,
+    paginas: v.paginas,
+    creadoEn: v.creadoEn,
+    generadoPor: v.generadoPor?.nombre ?? null,
+  }));
+  const tieneFinal = servicio.versiones.length > 0;
+
+  const faltantes: string[] = [];
+  if (!tieneFinal) faltantes.push('La valorización FINAL (sin ella no hay cotización ni montos)');
+  for (const campo of campos) if (campo.falta) faltantes.push(campo.etiqueta);
+  for (const tanque of tanques) {
+    const nombres = DATOS_TANQUE.filter((d) => tanque.faltan.includes(d.clave)).map(
+      (d) => d.nombre,
+    );
+    if (nombres.length)
+      faltantes.push(`Tanque ${tanque.valores.serie || tanque.id}: ${nombres.join(', ')}`);
+    if (Object.keys(tanque.accesorios).length === 0) {
+      faltantes.push(`Tanque ${tanque.valores.serie || tanque.id}: accesorios`);
+    }
+  }
+  if (fotos === 0) faltantes.push('Fotos de los trabajos realizados');
+  if (!datos.conclusiones?.length) faltantes.push('Conclusiones del informe');
+  const firmas: [string, FirmanteArmado | null][] = [
+    ['Responsable de la EECC', responsable],
+    ['Responsable de la cotización', cotizador],
+    ['Ingeniero que firma el informe', ingeniero],
+  ];
+  for (const [rol, persona] of firmas) {
+    if (!persona) faltantes.push(rol);
+    else if (!persona.tieneFirma && rol !== 'Responsable de la cotización') {
+      faltantes.push(`${rol}: falta su firma escaneada`);
+    }
+  }
+  for (const documento of legajo) {
+    if (documento.vencido) faltantes.push(`Legajo: «${documento.titulo}» está vencido`);
+  }
+
+  return {
+    servicioId: servicio.id,
+    baseId: servicio.baseId,
+    codigoActa: servicio.codigoActa,
+    base: `${servicio.base.codigo} · ${servicio.base.nombre}`,
+    actividad: servicio.actividad.nombre,
+    anulado: servicio.anuladoEn !== null,
+    tieneFinal,
+    estado: estadoExpediente({
+      existe: expediente !== null,
+      actualizadoEn: expediente?.actualizadoEn,
+      ultimaVersionEn: expediente?.versiones[0]?.creadoEn,
+      enviadoEn: servicio.controlSolgas?.fechaEnvio,
+    }),
+    campos,
+    cotizacion,
+    tanques,
+    documentos,
+    conclusiones: datos.conclusiones,
+    grupos,
+    anexos,
+    responsable,
+    cotizador,
+    ingeniero,
+    incluirLegajo: expediente?.incluirLegajo ?? true,
+    legajo,
+    versiones,
+    faltantes,
+  };
+}
+
+/** Valor de un campo del expediente armado. */
+export function campo(expediente: ExpedienteArmado, clave: ClaveCampoExpediente): CampoArmado {
+  return expediente.campos.find((c) => c.clave === clave)!;
+}
