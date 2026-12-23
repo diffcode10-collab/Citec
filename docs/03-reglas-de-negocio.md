@@ -171,6 +171,30 @@ Con la valorización FINAL el servicio se liquida con Solgas: se le envía el ac
   - Documentos de sustento: todos los tipos activos del catálogo, marcados los que tienen un archivo vigente adjunto.
   - Firmas: CITEC (responsable, DNI y cargo en blanco, para llenar a mano: el sistema no imprime datos personales) y SOLGAS S.A. con la clasificación (AFI o gasto), el N.° de AFI o gasto, el tipo de trabajo, la Solped, la orden de compra y la HES.
 
+### 4.3 Expediente del acta de liquidación (REQ-099)
+
+El módulo **Acta de liquidación** arma el expediente completo que se envía a Solgas, en un solo PDF. Convive con el acta de la sección 4.2 (un PDF corto que sale de la ficha): el expediente es el documento de entrega.
+
+- **Qué servicios entran:** los ya ejecutados (ejecutado, culminado o más avanzados) y no anulados. El expediente se puede **armar desde que el servicio está ejecutado**; el **PDF definitivo solo se genera con valorización FINAL** (antes responde 409). La vista previa funciona siempre.
+- **Acceso:** módulo de acceso restringido (REQ-096). Por defecto entran Gerencia, Coordinación y Administración; Gerencia lo cambia por rol en Usuarios.
+- **Partes del expediente, en este orden:**
+  1. Carátula «Acta de liquidación de trabajo» (generada).
+  2. Cotización (generada), con el modelo de Solgas: materiales, mano de obra, facilidades y actividades recurrentes.
+  3. Informe técnico (generado): información del cliente, tipo de instalación, tanques, accesorios, fotos de los trabajos y conclusiones. La plantilla es una sola; cambian el título y la actividad.
+  4. Anexos escaneados (acta de entrega operativa, PSSR u otros), tal cual se suben.
+  5. Legajo del ingeniero que firma (opcional por acta).
+- **Datos:** lo que el sistema sabe se llena solo y **todo es editable**; la corrección vale solo para esa acta y no cambia los maestros. Lo que falta se **sombrea** en la pantalla y en la vista previa, nunca en el PDF definitivo. Dos excepciones que sí actualizan el maestro: el RUC escrito en un acta se guarda en la instalación si no tenía uno, y el botón «Actualizar en el tanque» guarda el fabricante y los accesorios en el tanque.
+- **Cotización:** las líneas, cantidades y montos salen de la **última versión FINAL** y no se editan aquí (la valorización no cambia). Solo se reagrupan: suministros → materiales; mano de obra → mano de obra; facilidades y otros → facilidades; lo demás → actividades recurrentes. El analista puede mover una línea de grupo en esa acta.
+- **Accesorios del tanque:** ocho accesorios (válvula de llenado, medidor, seguridad, drenaje, multiválvula, exceso de flujo de retorno y de bypass, y «Val 3») con marca, código, serie y mes/año de fabricación. Se registran una vez en el tanque y se actualizan cuando se cambia una válvula.
+- **Fotos:** por grupos, cada uno con su descripción editable. El informe pone **dos fotos por hoja** (antes y después). Máximo 60 fotos por expediente; JPG, PNG o WebP de hasta 8 MB (la web las reduce antes de subirlas).
+- **Conclusiones (sin IA):** «Proponer conclusiones» arma el texto con una frase fija de apertura, la **frase para la conclusión** de cada partida valorizada (campo del maestro de partidas) y una frase fija de cierre. La actividad sin frase entra como «Se realizó: …» y queda señalada para que el analista la redacte. El analista edita el resultado.
+- **Documentos de sustento:** la lista fija de 16 del formato. El sistema marca los que encuentra (cotización, informe, memoria fotográfica, acta de entrega operativa…) y el analista corrige las marcas.
+- **Firmantes:** biblioteca con datos, **firma escaneada** y legajo (currículum, habilidad, certificados, con fecha de vencimiento opcional). En cada acta se elige al responsable de la EECC, al responsable de la cotización y al ingeniero del informe. **Excepción a «no imprimir datos personales»:** por pedido del cliente (23/12/2026) el expediente imprime nombre, DNI, cargo, colegiatura y firma escaneada de los firmantes elegidos.
+- **Versiones:** cada «Generar PDF» guarda una versión nueva (número, páginas, fecha y usuario); las anteriores se conservan y se pueden descargar. Si el expediente cambia después, vuelve a «En armado» hasta generar de nuevo.
+- **Estado del expediente:** sin empezar → en armado → generado → enviado (cuando el servicio tiene fecha de envío a Solgas, sección 4.2).
+- **Word:** se descarga un Word editable con las partes generadas (carátula, cotización e informe). No se guarda ni reemplaza al PDF, y no incluye los anexos ni el legajo.
+- **Nada se borra:** fotos, grupos, anexos y documentos del legajo se **retiran** (quedan guardados y en la bitácora). Un PDF protegido o dañado entre los anexos detiene la generación con un mensaje que nombra el archivo.
+
 ## 5. Otros (no contractual)
 
 - Ningún «otro» se registra sin costo.

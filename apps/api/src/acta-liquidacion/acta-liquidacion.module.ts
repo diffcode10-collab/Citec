@@ -224,6 +224,19 @@ export class ExpedienteController {
     return pdf(archivo, nombre, true);
   }
 
+  /** Word editable de la carátula, la cotización y el informe. */
+  @Get(':servicioId/word')
+  async word(
+    @Param('servicioId', ParseIntPipe) servicioId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const { archivo, nombre } = await this.expedientes.word(servicioId, usuario);
+    return new StreamableFile(archivo, {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      disposition: `attachment; filename="${nombre}"`,
+    });
+  }
+
   /** Genera el PDF definitivo (exige valorización FINAL) y lo guarda como versión. */
   @Post(':servicioId/generar')
   generar(

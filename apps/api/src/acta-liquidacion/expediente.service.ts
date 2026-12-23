@@ -21,6 +21,7 @@ import { PdfService } from '../documentos/pdf.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { hoy } from '../tarifario/utiles.js';
+import { leerImagen, wordExpediente, type ImagenWord } from './expediente.docx.js';
 import {
   ActualizarTanque,
   ConsultaLista,
@@ -453,6 +454,29 @@ export class ExpedienteService {
     const expediente = await this.obtener(servicioId, usuario);
     const { archivo } = await this.armarPdf(expediente, { borrador: true, conLegajo });
     return { archivo, nombre: nombreArchivo(`vista-previa-${expediente.codigoActa}`, 'pdf') };
+  }
+
+  /**
+   * Word editable con lo que el sistema genera (carátula, cotización e informe). No guarda nada:
+   * el documento oficial es el PDF.
+   */
+  async word(servicioId: number, usuario: UsuarioSesion) {
+    const expediente = await this.obtener(servicioId, usuario);
+    const ids = [
+      ...expediente.grupos.flatMap((g) => g.fotos.map((f) => f.archivo.id)),
+      expediente.responsable?.firmaArchivoId,
+      expediente.ingeniero?.firmaArchivoId,
+    ].filter((id): id is number => typeof id === 'number');
+    const imagenes = new Map<number, ImagenWord>();
+    for (const id of new Set(ids)) {
+      const leido = await this.archivos.leerSuelto(id);
+      const imagen = leido ? leerImagen(leido.contenido) : null;
+      if (imagen) imagenes.set(id, imagen);
+    }
+    return {
+      archivo: await wordExpediente(expediente, imagenes),
+      nombre: nombreArchivo(expediente.codigoActa, 'docx'),
+    };
   }
 
   /** Genera el PDF definitivo y lo guarda como una versión nueva del expediente. */

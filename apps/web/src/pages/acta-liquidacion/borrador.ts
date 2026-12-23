@@ -1,0 +1,128 @@
+import {
+  ACCESORIOS_TANQUE,
+  DATOS_ACCESORIO,
+  normalizarAccesorios,
+  type AccesoriosTanque,
+  type GrupoCotizacion,
+} from '@citec/shared';
+import {
+  DATOS_TANQUE,
+  type DatoTanque,
+  type Expediente,
+  type GuardarExpediente,
+} from '@/lib/expediente-acta';
+
+/**
+ * Lo que el usuario tiene en pantalla mientras arma el acta (REQ-099). Los textos guardan el
+ * valor que se ve; al guardar solo viaja lo que difiere de lo que el sistema llena solo.
+ */
+export interface Borrador {
+  campos: Record<string, string>;
+  /** Solo las marcas que el usuario cambió frente a lo que el sistema marca. */
+  documentos: Record<string, boolean>;
+  /** Una conclusión por línea. */
+  conclusiones: string;
+  tanques: Record<string, { valores: Record<DatoTanque, string>; accesorios: AccesoriosTanque }>;
+  gruposLinea: Record<string, GrupoCotizacion>;
+  responsableId: number | null;
+  cotizadorId: number | null;
+  ingenieroId: number | null;
+  incluirLegajo: boolean;
+}
+
+export function aBorrador(expediente: Expediente): Borrador {
+  return {
+    campos: Object.fromEntries(expediente.campos.map((c) => [c.clave, c.valor])),
+    documentos: Object.fromEntries(
+      expediente.documentos
+        .filter((d) => d.marcado !== d.automatico)
+        .map((d) => [String(d.numero), d.marcado]),
+    ),
+    conclusiones: (expediente.conclusiones ?? []).join('\n'),
+    tanques: Object.fromEntries(
+      expediente.tanques.map((t) => [
+        String(t.id),
+        { valores: { ...t.valores }, accesorios: structuredClone(t.accesorios) },
+      ]),
+    ),
+    gruposLinea: Object.fromEntries(
+      expediente.cotizacion.grupos.flatMap((g) =>
+        g.lineas
+          .filter((l) => l.id !== null && l.grupo !== l.grupoAutomatico)
+          .map((l) => [String(l.id), l.grupo]),
+      ),
+    ),
+    responsableId: expediente.responsable?.id ?? null,
+    cotizadorId: expediente.cotizador?.id ?? null,
+    ingenieroId: expediente.ingeniero?.id ?? null,
+    incluirLegajo: expediente.incluirLegajo,
+  };
+}
+
+/** Conclusiones del cuadro de texto: una por línea, sin viñetas ni líneas vacías. */
+export function lineasDeConclusiones(texto: string): string[] {
+  return texto
+    .split('\n')
+    .map((linea) => linea.replace(/^\s*[•\-*·]\s*/, '').trim())
+    .filter(Boolean);
+}
+
+/** Cuerpo de `PUT /expedientes-acta/:id`: solo lo que difiere de lo automático. */
+export function aCuerpo(expediente: Expediente, borrador: Borrador): GuardarExpediente {
+  const campos: Record<string, string> = {};
+  for (const campo of expediente.campos) {
+    const valor = (borrador.campos[campo.clave] ?? '').trim();
+    if (valor !== campo.automatico) campos[campo.clave] = valor;
+  }
+
+  const tanques: GuardarExpediente['datos']['tanques'] = {};
+  for (const tanque of expediente.tanques) {
+    const enPantalla = borrador.tanques[String(tanque.id)];
+    if (!enPantalla) continue;
+    const cambio: GuardarExpediente['datos']['tanques'][string] = {};
+    for (const { clave } of DATOS_TANQUE) {
+      const valor = (enPantalla.valores[clave] ?? '').trim();
+      if (valor !== tanque.automatico[clave]) cambio[clave] = valor;
+    }
+    const accesorios = normalizarAccesorios(enPantalla.accesorios);
+    if (
+      JSON.stringify(accesorios) !== JSON.stringify(normalizarAccesorios(tanque.accesoriosTanque))
+    ) {
+      cambio.accesorios = accesorios;
+    }
+    if (Object.keys(cambio).length > 0) tanques[String(tanque.id)] = cambio;
+  }
+
+  const conclusiones = lineasDeConclusiones(borrador.conclusiones);
+  return {
+    datos: {
+      campos,
+      documentos: { ...borrador.documentos },
+      conclusiones: conclusiones.length ? conclusiones : null,
+      tanques,
+      gruposLinea: { ...borrador.gruposLinea },
+    },
+    responsableId: borrador.responsableId,
+    cotizadorId: borrador.cotizadorId,
+    ingenieroId: borrador.ingenieroId,
+    incluirLegajo: borrador.incluirLegajo,
+  };
+}
+
+/** `true` si hay algo en pantalla que todavía no se guardó. */
+export function hayCambios(expediente: Expediente, borrador: Borrador): boolean {
+  return (
+    JSON.stringify(aCuerpo(expediente, borrador)) !==
+    JSON.stringify(aCuerpo(expediente, aBorrador(expediente)))
+  );
+}
+
+/** Cambia un dato de un accesorio sin mutar el borrador. */
+export function conAccesorio(
+  accesorios: AccesoriosTanque,
+  accesorio: (typeof ACCESORIOS_TANQUE)[number]['clave'],
+  dato: (typeof DATOS_ACCESORIO)[number]['clave'],
+  valor: string,
+): AccesoriosTanque {
+  return { ...accesorios, [accesorio]: { ...accesorios[accesorio], [dato]: valor } };
+}

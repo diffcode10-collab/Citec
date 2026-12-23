@@ -89,6 +89,8 @@ export interface Partida {
   capacidadMinGal: string | null;
   capacidadMaxGal: string | null;
   contractual: boolean;
+  /** Frase con que la partida entra en las conclusiones del informe del acta (REQ-099). */
+  fraseConclusion?: string | null;
   activo: boolean;
   creadoEn: string;
   tarifaVigente: Tarifa | null;
@@ -290,6 +292,7 @@ const esquemaPartida = z
     capacidadMinGal: z.string().trim(),
     capacidadMaxGal: z.string().trim(),
     contractual: z.enum(['true', 'false']),
+    fraseConclusion: z.string().trim().max(300, 'Máximo 300 caracteres'),
     ...camposTarifa,
   })
   .superRefine((v, ctx) => {
@@ -337,6 +340,7 @@ function DialogoPartida({
       capacidadMinGal: '',
       capacidadMaxGal: '',
       contractual: 'true',
+      fraseConclusion: '',
       monto: '',
       moneda: 'USD',
       vigenteDesde: '',
@@ -353,6 +357,7 @@ function DialogoPartida({
         capacidadMinGal: partida?.capacidadMinGal ?? '',
         capacidadMaxGal: partida?.capacidadMaxGal ?? '',
         contractual: partida ? (partida.contractual ? 'true' : 'false') : 'true',
+        fraseConclusion: partida?.fraseConclusion ?? '',
         monto: '',
         moneda: 'USD',
         vigenteDesde: '',
@@ -369,6 +374,7 @@ function DialogoPartida({
       capacidadMinGal: v.capacidadMinGal || null,
       capacidadMaxGal: v.capacidadMaxGal || null,
       contractual: v.contractual === 'true',
+      fraseConclusion: v.fraseConclusion || null,
     };
     try {
       if (editando) {
@@ -465,6 +471,29 @@ function DialogoPartida({
                   <FormControl>
                     <Input autoComplete="off" maxLength={400} disabled={enviando} {...field} />
                   </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="fraseConclusion"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Frase para la conclusión (opcional)</FormLabel>
+                  <FormControl>
+                    <Input
+                      autoComplete="off"
+                      maxLength={300}
+                      placeholder="Se realizó…"
+                      disabled={enviando}
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    Con esta frase la actividad entra en las conclusiones del informe del acta de
+                    liquidación.
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

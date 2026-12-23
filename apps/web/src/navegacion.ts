@@ -10,6 +10,7 @@ import {
   ClipboardListIcon,
   ClipboardPlusIcon,
   DatabaseIcon,
+  FileCheck2Icon,
   FileSpreadsheetIcon,
   FileUpIcon,
   HistoryIcon,
@@ -119,6 +120,12 @@ export const MENU: GrupoMenu[] = [
         roles: ROLES_HOMOLOGACION,
       },
       // «Importar de Solgas» cuelga de /operaciones: el menú solo marca la entrada más específica.
+      {
+        titulo: 'Acta de liquidación',
+        ruta: '/acta-liquidacion',
+        icono: FileCheck2Icon,
+        modulo: 'ACTA_LIQUIDACION',
+      },
       { titulo: 'Operaciones', ruta: '/operaciones', icono: ClipboardPlusIcon, roles: OPERACION },
       {
         titulo: 'Importar de Solgas',

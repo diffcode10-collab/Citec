@@ -28,6 +28,7 @@
     "argon2": "^0.45.2",
     "cookie-parser": "^1.4.7",
     "decimal.js": "^10.6.0",
+    "docx": "^9.19.0",
     "exceljs": "^4.4.0",
     "nodemailer": "^10.6.1",
     "pdf-lib": "^1.17.1",

@@ -217,6 +217,11 @@ Lista de 21 pedidos de Gerencia. Se desarrollaron los 16 que no necesitaban más
   - En «Registrar gasto» el material se elige con un buscador que acota la lista mientras se escribe.
   - Reportes ofrece **«Servicios pendientes»** en Excel: lo que falta ejecutar, del más urgente al menos urgente, con los días al límite o el atraso.
   - En Operaciones, el número junto a cada actividad dice «(N por registrar)»: son las actas importadas de esa instalación que aún no tienen ficha.
+- **Módulo Acta de liquidación (REQ-099)**, en su rama, pendiente de `dev`:
+  - Lista de servicios ejecutados con el estado del expediente; editor en pantalla dividida (datos a la izquierda, vista previa del PDF a la derecha; en el celular se alternan).
+  - Expediente en un solo PDF: carátula, cotización, informe con fotos y conclusiones, anexos escaneados y legajo. Lo que falta se sombrea. PDF definitivo solo con valorización FINAL, guardado por versiones. Word de las partes generadas.
+  - Biblioteca de firmantes (firma escaneada y legajo), accesorios en el maestro de tanques y «frase para la conclusión» en el maestro de partidas.
+  - Trae 1 migración. Reglas en [03-reglas-de-negocio.md](03-reglas-de-negocio.md), sección 4.3. Falta validar con CITEC el formato impreso contra un acta real.
 - Límites conocidos: la disponibilidad del personal se compara dentro del mismo día, así que un turno de madrugada no bloquea a la persona la mañana siguiente. La carga masiva no actualiza registros existentes. Eliminar un servicio importado de Solgas no impide que una importación posterior lo vuelva a crear.
 
 ## Cuadrilla armada al programar (REQ-087)

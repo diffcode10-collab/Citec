@@ -3,6 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { armarExpediente, seleccionExpediente } from '../src/acta-liquidacion/expediente.js';
+import { leerImagen } from '../src/acta-liquidacion/expediente.docx.js';
 import { htmlExpediente } from '../src/acta-liquidacion/expediente.html.js';
 import { unirPdf } from '../src/acta-liquidacion/unir-pdf.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -588,6 +589,20 @@ describe('Acta de liquidación: expediente para Solgas (REQ-099)', { timeout: 12
       coordinacion,
     ).expect(200);
     expect(descarga.headers['content-type']).toBe('application/pdf');
+
+    // El Word lleva lo que el sistema genera (carátula, cotización e informe) y no guarda nada.
+    const word = await get(`/expedientes-acta/${servicioId}/word`, coordinacion)
+      .buffer(true)
+      .parse((respuesta, listo) => {
+        const partes: Buffer[] = [];
+        respuesta.on('data', (parte: Buffer) => partes.push(parte));
+        respuesta.on('end', () => listo(null, Buffer.concat(partes)));
+      })
+      .expect(200);
+    expect(word.headers['content-type']).toContain('wordprocessingml');
+    expect((word.body as Buffer).subarray(0, 2).toString()).toBe('PK');
+    expect(leerImagen(PNG)).toMatchObject({ tipo: 'png' });
+    expect(leerImagen(Buffer.from('RIFF0000WEBPVP8 '))).toBeNull();
 
     // Un cambio posterior deja el PDF desactualizado; al generar de nuevo queda la versión 2.
     const cambiado = await put(`/expedientes-acta/${servicioId}`, coordinacion, {
