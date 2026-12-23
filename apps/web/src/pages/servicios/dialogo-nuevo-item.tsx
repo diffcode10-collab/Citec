@@ -30,8 +30,8 @@ import {
 import { api, mensajeDeError } from '@/lib/api';
 import { hoyISO } from '@/lib/formato';
 
-/** Qué maestro recibe el ítem nuevo (REQ-075). */
-export type TipoItemNuevo = 'material' | 'perfil';
+/** Qué maestro recibe el ítem nuevo (REQ-075; la actividad secundaria, REQ-090). */
+export type TipoItemNuevo = 'material' | 'perfil' | 'partida';
 
 export interface MaterialCreado {
   id: number;
@@ -49,6 +49,15 @@ export interface PerfilCreado {
   unidad: string;
   costo: string;
   moneda: 'USD' | 'PEN';
+}
+
+/** Actividad secundaria creada en el tarifario (`POST /partidas`). */
+export interface PartidaCreada {
+  id: number;
+  codigo: string;
+  descripcion: string;
+  unidad: string;
+  tarifaVigente: { monto: string; moneda: 'USD' | 'PEN' } | null;
 }
 
 const DECIMAL = /^\d{1,10}(\.\d{1,4})?$/;
@@ -71,6 +80,13 @@ const TEXTOS: Record<
     nombre: 'Nombre',
     guardar: 'Crear perfil',
   },
+  partida: {
+    titulo: 'Nueva actividad secundaria',
+    descripcion:
+      'Se guarda en el tarifario como partida no contractual y queda disponible para todas las prevalorizaciones.',
+    nombre: 'Descripción',
+    guardar: 'Crear actividad',
+  },
 };
 
 function esquema(tipo: TipoItemNuevo) {
@@ -84,22 +100,26 @@ function esquema(tipo: TipoItemNuevo) {
       nombre: z
         .string()
         .trim()
-        .min(tipo === 'material' ? 3 : 2, 'Indica el nombre')
-        .max(tipo === 'material' ? 300 : 120),
+        .min(tipo === 'perfil' ? 2 : 3, 'Indica el nombre')
+        .max(tipo === 'material' ? 300 : tipo === 'partida' ? 400 : 120),
       unidad: z.string().trim().min(1, 'Indica la unidad').max(20),
       costo: z.string().trim(),
       moneda: z.enum(['PEN', 'USD']),
     })
     .superRefine((v, ctx) => {
-      // El perfil siempre lleva costo; el material puede crearse sin precio y ponérselo después.
-      if (v.costo === '' && tipo === 'perfil') {
-        ctx.addIssue({ path: ['costo'], code: 'custom', message: 'Indica el costo' });
+      // El perfil y la actividad siempre llevan monto; el material puede crearse sin precio.
+      if (v.costo === '' && tipo !== 'material') {
+        ctx.addIssue({
+          path: ['costo'],
+          code: 'custom',
+          message: tipo === 'partida' ? 'Indica la tarifa' : 'Indica el costo',
+        });
       }
       if (v.costo !== '' && (!DECIMAL.test(v.costo) || Number(v.costo) <= 0)) {
         ctx.addIssue({
           path: ['costo'],
           code: 'custom',
-          message: 'Costo no válido (mayor que cero, hasta 4 decimales)',
+          message: 'Monto no válido (mayor que cero, hasta 4 decimales)',
         });
       }
     });
@@ -108,7 +128,8 @@ function esquema(tipo: TipoItemNuevo) {
 type Valores = z.infer<ReturnType<typeof esquema>>;
 
 /**
- * Crea un material o un perfil de mano de obra sin salir de «Agregar línea» (REQ-075). El ítem se
+ * Crea un material, un perfil de mano de obra o una actividad secundaria sin salir de «Agregar
+ * línea» (REQ-075, REQ-090). El ítem se
  * guarda en su maestro con las mismas reglas de la API; quien no administra maestros no llega
  * aquí.
  */
@@ -121,7 +142,7 @@ export function DialogoNuevoItem({
   tipo: TipoItemNuevo;
   /** Lo que el usuario escribió en el buscador: se propone como nombre. */
   textoInicial: string;
-  onCreado: (item: MaterialCreado | PerfilCreado) => void | Promise<void>;
+  onCreado: (item: MaterialCreado | PerfilCreado | PartidaCreada) => void | Promise<void>;
   onCerrar: () => void;
 }) {
   const textos = TEXTOS[tipo];
@@ -132,7 +153,8 @@ export function DialogoNuevoItem({
       nombre: textoInicial,
       unidad: tipo === 'perfil' ? 'H-H' : 'UND',
       costo: '',
-      moneda: 'PEN',
+      // La tarifa del contrato está en dólares.
+      moneda: tipo === 'partida' ? 'USD' : 'PEN',
     },
   });
   const enviando = form.formState.isSubmitting;
@@ -149,13 +171,21 @@ export function DialogoNuevoItem({
                 precio: { costo: valores.costo, moneda: valores.moneda, vigenteDesde: hoyISO() },
               }),
             })
-          : await api.post<PerfilCreado>('/perfiles-mano-obra', {
-              codigo: valores.codigo,
-              nombre: valores.nombre,
-              unidad: valores.unidad,
-              costo: valores.costo,
-              moneda: valores.moneda,
-            });
+          : tipo === 'partida'
+            ? await api.post<PartidaCreada>('/partidas', {
+                codigo: valores.codigo,
+                descripcion: valores.nombre,
+                unidad: valores.unidad,
+                contractual: false,
+                tarifa: { monto: valores.costo, moneda: valores.moneda, vigenteDesde: hoyISO() },
+              })
+            : await api.post<PerfilCreado>('/perfiles-mano-obra', {
+                codigo: valores.codigo,
+                nombre: valores.nombre,
+                unidad: valores.unidad,
+                costo: valores.costo,
+                moneda: valores.moneda,
+              });
       await onCreado(creado);
       onCerrar();
     } catch (error) {
@@ -231,7 +261,11 @@ export function DialogoNuevoItem({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>
-                      {tipo === 'material' ? 'Costo vigente (opcional)' : 'Costo por unidad'}
+                      {tipo === 'material'
+                        ? 'Costo vigente (opcional)'
+                        : tipo === 'partida'
+                          ? 'Tarifa (precio al cliente)'
+                          : 'Costo por unidad'}
                     </FormLabel>
                     <FormControl>
                       <Input

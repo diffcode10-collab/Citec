@@ -97,6 +97,8 @@ describe(
           baseId,
           direccion: 'Av. Ficticia 123',
           distrito: 'Distrito Demo',
+          provincia: 'Provincia Demo',
+          departamento: 'Departamento Demo',
           ubigeo: '150101',
           contactoNombre: 'Contacto Demo',
           contactoTelefono: '999000111',
@@ -279,6 +281,48 @@ describe(
       expect(html).toContain(`Acta ${codigoActa}`);
       expect(html).not.toMatch(/\bOT\b/);
       expect(html).toContain('class="marca-agua">BORRADOR');
+      // REQ-090: el ubigeo es distrito, provincia y departamento; ya no se marca «(no cobrable)».
+      expect(ficha.cabecera.ubigeo).toBe('Distrito Demo, Provincia Demo, Departamento Demo');
+      expect(html).toContain('Distrito Demo, Provincia Demo, Departamento Demo');
+      expect(html).toContain('Andamio');
+      expect(html).not.toContain('no cobrable');
+      expect(html).toContain('<span class="cargo">Ingeniero del cliente</span>');
+
+      // REQ-090: las firmas se editan antes del cierre; vacías, vuelven al valor por defecto.
+      const porDefecto = await request(app.getHttpServer())
+        .get(`/api/valorizaciones/${versionId}/firmas`)
+        .set(coordinacion.auth)
+        .expect(200);
+      expect(porDefecto.body.revisado).toEqual({
+        nombre: 'Ingeniero Demo',
+        cargo: 'Ingeniero del cliente',
+      });
+      expect(porDefecto.body.elaborado.cargo).toBe('Coordinación');
+      const firmas = await request(app.getHttpServer())
+        .post(`/api/valorizaciones/${versionId}/firmas`)
+        .set(coordinacion.auth)
+        .send({
+          elaboradoNombre: 'Elabora Ficticio',
+          elaboradoCargo: 'Jefe de operaciones',
+          revisadoNombre: 'Revisa Ficticio',
+          revisadoCargo: '',
+        })
+        .expect(201);
+      expect(firmas.body).toEqual({
+        elaborado: { nombre: 'Elabora Ficticio', cargo: 'Jefe de operaciones' },
+        revisado: { nombre: 'Revisa Ficticio', cargo: 'Ingeniero del cliente' },
+      });
+      const firmado = htmlPrevalorizacion(
+        await app.get(DocumentosService).ficha(versionId, usuario),
+      );
+      expect(firmado).toContain('Elabora Ficticio');
+      expect(firmado).toContain('<span class="cargo">Jefe de operaciones</span>');
+      expect(firmado).toContain('Revisa Ficticio');
+      await request(app.getHttpServer())
+        .post(`/api/valorizaciones/${versionId}/firmas`)
+        .set(coordinacion.auth)
+        .send({ elaboradoCargo: null })
+        .expect(201);
 
       // Cerrada (PRELIMINAR): sin marca de agua y con número de cotización.
       await request(app.getHttpServer())
@@ -297,6 +341,12 @@ describe(
       expect(cerrada).toContain('Firma electrónica');
       expect(cerrada).not.toContain('Conformidad');
       expect(cerrada).toMatch(/CTC-CTL-\d{4}-\d{3}/);
+      // Cerrada, las firmas ya no se cambian.
+      await request(app.getHttpServer())
+        .post(`/api/valorizaciones/${versionId}/firmas`)
+        .set(coordinacion.auth)
+        .send({ elaboradoNombre: 'Otro Ficticio' })
+        .expect(409);
     });
 
     it('genera el PDF y el Excel de la prevalorización con los totales de la versión', async () => {

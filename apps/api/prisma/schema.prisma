@@ -1052,6 +1052,12 @@ model VersionValorizacion {
   cerradoEn     DateTime?
   validadoEn    DateTime?
 
+  /// Firmas del documento (REQ-090). Vacías, se usa a quien elaboró y al ingeniero del cliente.
+  firmaElaboradoNombre String? @db.VarChar(120)
+  firmaElaboradoCargo  String? @db.VarChar(80)
+  firmaRevisadoNombre  String? @db.VarChar(120)
+  firmaRevisadoCargo   String? @db.VarChar(80)
+
   servicio            Servicio             @relation(fields: [servicioId], references: [id])
   creadoPor           Usuario?             @relation("VersionCreadaPor", fields: [creadoPorId], references: [id])
   validadoPor         Usuario?             @relation("VersionValidadaPor", fields: [validadoPorId], references: [id])
