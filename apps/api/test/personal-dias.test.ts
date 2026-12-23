@@ -291,6 +291,35 @@ describe('Armado de cuadrilla con el personal disponible (REQ-059)', () => {
     expect(datos.personas.find((p) => p.id === persona)!.ocupado).toBe(true);
   });
 
+  it('REQ-091: acepta un turno que termina al día siguiente, cuenta sus horas y avisa', async () => {
+    const persona = await crearPersona('Nocturna');
+    const cuadrilla = await crearCuadrilla();
+    const servicio = await crearServicio();
+    const respuesta = await post(`/servicios/${servicio.id}/programar`, {
+      ...plan(
+        cuadrilla,
+        ['2026-12-04'],
+        [{ personaId: persona, esLider: true }],
+        ['22:00', '02:00'],
+      ),
+      // El turno empieza el 04 y termina el 05: el fin tentativo es del día siguiente.
+      finTentativo: '2026-12-05T02:00',
+      dias: [
+        {
+          fecha: '2026-12-04',
+          horaInicio: '22:00',
+          horaFin: '02:00',
+          turnos: [{ horaInicio: '22:00', horaFin: '02:00' }],
+        },
+      ],
+    }).expect(201);
+    expect(JSON.stringify(respuesta.body)).toContain('termina al día siguiente');
+    const [dia] = (await diasDe(servicio.id)) as (DiaRespuesta & { horasEstimadas: string })[];
+    expect(dia).toMatchObject({ fecha: expect.stringContaining('2026-12-04') as string });
+    expect(dia).toMatchObject({ horaInicio: '22:00', horaFin: '02:00' });
+    expect(Number(dia!.horasEstimadas)).toBe(4);
+  });
+
   it('REQ-080: cada día puede ir con otra cuadrilla; la agenda y la capacidad usan la del día', async () => {
     const liderA = await crearPersona('Líder A');
     const liderB = await crearPersona('Líder B');

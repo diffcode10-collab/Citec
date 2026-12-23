@@ -5,6 +5,7 @@ import {
   PRIORIDADES,
   erroresDelDia,
   type Prioridad,
+  cruzaMedianoche,
   erroresDeTurnos,
   MAX_TURNOS_DIA,
   resumenTurnos,
@@ -1216,6 +1217,12 @@ export function DialogoProgramar({
                                     <PlusIcon aria-hidden="true" />
                                     Turno
                                   </Button>
+                                ) : null}
+                                {turnos.some((t) => cruzaMedianoche(t.horaInicio, t.horaFin)) &&
+                                errores.length === 0 ? (
+                                  <span className="text-xs text-muted-foreground">
+                                    Termina al día siguiente
+                                  </span>
                                 ) : null}
                               </div>
                             </li>

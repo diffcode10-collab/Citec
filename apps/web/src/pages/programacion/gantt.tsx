@@ -728,14 +728,15 @@ function ubicarEnCarriles(
     }
     const tramo = entrada.seguimiento?.tramo ?? null;
     let banda = tramo?.conPlan ? franja(tramo.desde, tramo.hasta, dias) : null;
-    // Un rango que cabe entero bajo sus días de trabajo no añade nada: no se dibuja.
-    if (banda && !banda.cortaIzq && !banda.cortaDer) {
-      const cubierto = new Set(barras.map((b) => b.columna));
-      let todas = true;
-      for (let columna = banda.desde; columna <= banda.hasta; columna += 1) {
-        if (!cubierto.has(columna)) todas = false;
-      }
-      if (todas) banda = null;
+    // Un rango de un solo día, cubierto por su día de trabajo, no añade nada: no se dibuja.
+    if (
+      banda &&
+      !banda.cortaIzq &&
+      !banda.cortaDer &&
+      banda.desde === banda.hasta &&
+      barras.some((b) => b.columna === banda?.desde)
+    ) {
+      banda = null;
     }
     const vencido = tramo?.vencidoDesde ? franja(tramo.vencidoDesde, hoy, dias) : null;
     let resumen: number | null = null;
@@ -992,6 +993,10 @@ function CeldaCuadrillaArmada({ personal }: { personal: PersonalDia[] }) {
 
 // ───────────── Fila de una cuadrilla: grilla de días con carriles ─────────────
 
+/** Rótulos «Inicio» y «Fin» del rango (REQ-091): arriba, sobre la franja y fuera de las barras. */
+const ROTULO_RANGO =
+  'absolute top-0.5 text-[0.625rem] leading-none font-semibold tracking-wide text-foreground/70 uppercase';
+
 /** Rayado rojo de los días que un servicio lleva vencido. */
 const RAYADO_VENCIDO =
   'bg-[repeating-linear-gradient(135deg,color-mix(in_srgb,var(--alerta-vencido)_50%,transparent)_0_4px,transparent_4px_9px)]';
@@ -1080,7 +1085,7 @@ function FilaGantt({
                     <div
                       data-rango=""
                       className={cn(
-                        'mx-0.5 min-h-8 border border-dashed border-foreground/40 bg-foreground/[0.07]',
+                        'relative mx-0.5 min-h-8 border border-dashed border-foreground/40 bg-foreground/[0.07]',
                         item.banda.cortaIzq ? 'border-l-0' : 'rounded-l-sm',
                         item.banda.cortaDer ? 'border-r-0' : 'rounded-r-sm',
                       )}
@@ -1090,6 +1095,25 @@ function FilaGantt({
                         Rango del servicio: del {formatearFecha(tramo.desde)} al{' '}
                         {formatearFecha(tramo.hasta)}.
                       </span>
+                      {/* REQ-091: el primer y el último día del rango, rotulados. */}
+                      {item.banda.cortaIzq ? null : (
+                        <span
+                          aria-hidden="true"
+                          data-rotulo="inicio"
+                          className={cn(ROTULO_RANGO, 'left-1')}
+                        >
+                          Inicio
+                        </span>
+                      )}
+                      {item.banda.cortaDer ? null : (
+                        <span
+                          aria-hidden="true"
+                          data-rotulo="fin"
+                          className={cn(ROTULO_RANGO, 'right-1')}
+                        >
+                          Fin
+                        </span>
+                      )}
                     </div>
                   ) : null}
                   {/* Días que lleva vencido: del siguiente a su plazo hasta hoy. */}
@@ -1110,7 +1134,7 @@ function FilaGantt({
                   {item.barras.map((barra) => (
                     <div
                       key={claveDeBarra(barra.servicio)}
-                      className={cn('min-w-0 px-1.5', item.banda && 'py-1')}
+                      className={cn('min-w-0 px-1.5', item.banda && 'pt-4 pb-1')}
                       style={{ gridColumn: barra.columna - item.inicio + 1, gridRow: 1 }}
                     >
                       <BarraServicio
@@ -1125,7 +1149,10 @@ function FilaGantt({
                   ))}
                   {item.resumen !== null && item.seguimiento ? (
                     <div
-                      className={cn('min-w-0 px-1.5', (item.banda || item.vencido) && 'py-1')}
+                      className={cn(
+                        'min-w-0 px-1.5',
+                        item.banda ? 'pt-4 pb-1' : item.vencido && 'py-1',
+                      )}
                       style={{ gridColumn: item.resumen - item.inicio + 1, gridRow: 1 }}
                     >
                       <BarraResumen seguimiento={item.seguimiento} />

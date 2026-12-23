@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { horariosSeCruzan, textoHorario } from './personal-dias';
 import {
+  cruzaMedianoche,
   erroresDeTurnos,
+  horasEntre,
   leerTurnos,
   resumenTurnos,
   textoTurnos,
@@ -30,12 +32,39 @@ describe('Turnos por día (REQ-080)', () => {
     expect(erroresDeTurnos([MANANA, { horaInicio: '11:00', horaFin: '15:00' }])).toEqual([
       'los turnos se cruzan',
     ]);
-    expect(erroresDeTurnos([{ horaInicio: '12:00', horaFin: '08:00' }])).toEqual([
-      'la hora de fin debe ser posterior a la de inicio',
+    expect(erroresDeTurnos([{ horaInicio: '12:00', horaFin: '12:00' }])).toEqual([
+      'la hora de fin no puede ser igual a la de inicio',
     ]);
     expect(erroresDeTurnos(Array.from({ length: 5 }, () => MANANA))).toEqual([
       'admite hasta 4 turnos',
     ]);
+  });
+
+  it('REQ-091: un turno puede terminar al día siguiente', () => {
+    const NOCHE = { horaInicio: '22:00', horaFin: '02:00' };
+    expect(cruzaMedianoche('22:00', '00:00')).toBe(true);
+    expect(cruzaMedianoche('08:00', '12:00')).toBe(false);
+    expect(horasEntre('22:00', '00:00')).toBe('2.00');
+    expect(horasEntre('22:00', '02:00')).toBe('4.00');
+    expect(erroresDeTurnos([NOCHE])).toEqual([]);
+    // Con otro turno el mismo día: la madrugada termina después y suma sus horas.
+    expect(erroresDeTurnos([TARDE, NOCHE])).toEqual([]);
+    expect(resumenTurnos([TARDE, NOCHE])).toEqual({
+      horaInicio: '14:00',
+      horaFin: '02:00',
+      horas: '8.00',
+    });
+    expect(textoTurnos([TARDE, NOCHE])).toBe('14:00–18:00 y 22:00–02:00 (día sig.)');
+    // Solo el último turno puede cruzar la medianoche, y sin alcanzar al primero.
+    expect(erroresDeTurnos([{ horaInicio: '20:00', horaFin: '23:00' }, NOCHE])).toEqual([
+      'los turnos se cruzan',
+    ]);
+    expect(
+      erroresDeTurnos([
+        { horaInicio: '06:00', horaFin: '10:00' },
+        { horaInicio: '22:00', horaFin: '07:00' },
+      ]),
+    ).toEqual(['los turnos se cruzan']);
   });
 
   it('el resumen suma las horas de los turnos, sin el descanso', () => {

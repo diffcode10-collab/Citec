@@ -1504,13 +1504,16 @@ export class ProgramacionService {
       : [];
   }
 
-  /** `true` si algún día empieza antes o termina después del horario contractual. */
+  /**
+   * `true` si algún día empieza antes o termina después del horario contractual. Un turno que
+   * termina al día siguiente (REQ-091) siempre queda fuera.
+   */
   private async algunoFueraDeHorario(
     dias: { horaInicio: string; horaFin: string }[],
     tx: Tx,
   ): Promise<boolean> {
     const inicio = await this.parametros.texto('HORA_INICIO_CONTRACTUAL', tx);
     const fin = await this.parametros.texto('HORA_FIN_CONTRACTUAL', tx);
-    return dias.some((d) => d.horaInicio < inicio || d.horaFin > fin);
+    return dias.some((d) => d.horaInicio < inicio || d.horaFin > fin || d.horaFin <= d.horaInicio);
   }
 }
