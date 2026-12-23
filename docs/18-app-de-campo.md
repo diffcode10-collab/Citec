@@ -34,7 +34,7 @@ Solo el rol `CAMPO` usa estas rutas, y es lo único que ese rol puede usar.
 | `POST /campo/renovar` | Con el `refreshToken` devuelve otro `accessToken` y corre el vencimiento 30 días. El token de refresco **no rota**, para no perder la sesión si se corta la señal a mitad. |
 | `POST /campo/salir` | Cierra la sesión. |
 | `POST /campo/cambiar-clave` | Cambia la contraseña (obligatorio en el primer ingreso). |
-| `GET /campo/servicios` | Días donde la persona es líder: desde 3 días atrás hasta 14 adelante, más cualquiera en curso. Trae servicio, instalación, tanques, contacto, personal, los gastos que el líder registró y, si aplica, por qué no puede iniciar (`bloqueo`). No trae montos del servicio. |
+| `GET /campo/servicios` | Días donde la persona es líder: desde 3 días atrás hasta 14 adelante, más cualquiera en curso. Trae servicio, instalación, tanques, contacto, personal, los gastos que el líder registró y, si aplica, por qué no puede iniciar (`bloqueo` y `bloqueoCodigo`). No trae montos del servicio. |
 | `POST /campo/operaciones` | Recibe hasta 50 operaciones. Responde el resultado de cada una: `APLICADA`, `RECHAZADA` (con `error`) o `PENDIENTE` (fallo temporal: se reenvía). |
 
 Operaciones de esta primera entrega:

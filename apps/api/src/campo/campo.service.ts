@@ -105,6 +105,11 @@ type DiaLeido = Prisma.ServicioDiaGetPayload<{ select: typeof seleccionDia }>;
 
 const aDia = (fecha: Date) => fecha.toISOString().slice(0, 10);
 
+interface Bloqueo {
+  codigo: 'SIN_PRELIMINAR' | 'DIA_ANTERIOR';
+  mensaje: string;
+}
+
 export interface ResultadoOperacion {
   id: string;
   /** PENDIENTE: no se pudo procesar ahora (fallo temporal); el teléfono la reenvía después. */
@@ -201,30 +206,40 @@ export class CampoService {
     };
   }
 
-  /** Por qué el líder no puede iniciar este día todavía (`null` si puede). */
+  /**
+   * Por qué el líder no puede iniciar este día todavía (`null` si puede). El código le permite a
+   * la app levantar sola el bloqueo DIA_ANTERIOR cuando el líder cierra ese día sin señal.
+   */
   private bloqueoDe(
     dia: DiaLeido,
     siguiente: { id: number; numero: number } | undefined,
     conPreliminar: Set<number>,
-  ): string | null {
+  ): Bloqueo | null {
     if (dia.estado !== 'PROGRAMADO') return null;
     if (!conPreliminar.has(dia.servicio.id)) {
-      return 'El servicio aún no tiene la prevalorización cerrada. Avisa a tu analista.';
+      return {
+        codigo: 'SIN_PRELIMINAR',
+        mensaje: 'El servicio aún no tiene la prevalorización cerrada. Avisa a tu analista.',
+      };
     }
     if (siguiente && siguiente.id !== dia.id) {
-      return `Primero se debe cerrar el día ${siguiente.numero} de este servicio.`;
+      return {
+        codigo: 'DIA_ANTERIOR',
+        mensaje: `Primero se debe cerrar el día ${siguiente.numero} de este servicio.`,
+      };
     }
     return null;
   }
 
-  private presentarDia(dia: DiaLeido, extra: { total: number; bloqueo: string | null }) {
+  private presentarDia(dia: DiaLeido, extra: { total: number; bloqueo: Bloqueo | null }) {
     const { servicio, personal, gastos, cuadrilla, vehiculo, ...resto } = dia;
     const { instalacion, tanqueId, actividad, condicionHoraria, base, ...datosServicio } = servicio;
     return {
       ...resto,
       fecha: aDia(dia.fecha),
       total: extra.total,
-      bloqueo: extra.bloqueo,
+      bloqueo: extra.bloqueo?.mensaje ?? null,
+      bloqueoCodigo: extra.bloqueo?.codigo ?? null,
       cuadrilla: cuadrilla ? (cuadrilla.nombre ?? cuadrilla.codigo) : null,
       vehiculo: vehiculo
         ? [vehiculo.placa, vehiculo.marca, vehiculo.modelo].filter(Boolean).join(' · ')

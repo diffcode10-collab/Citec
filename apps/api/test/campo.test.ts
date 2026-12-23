@@ -16,6 +16,7 @@ interface DiaCampo {
   fecha: string;
   estado: string;
   bloqueo: string | null;
+  bloqueoCodigo: string | null;
   servicio: { id: number; codigoActa: string; actividad: string };
   instalacion: { numero: string; razonSocial: string; latitud: number | null };
   personal: { nombre: string; esLider: boolean }[];
@@ -263,7 +264,10 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       gastos: [],
     });
     // El segundo día no se inicia antes de cerrar el primero.
-    expect(dias[1]!.bloqueo).toContain('día 1');
+    expect(dias[1]).toMatchObject({
+      bloqueoCodigo: 'DIA_ANTERIOR',
+      bloqueo: expect.stringContaining('día 1'),
+    });
     // No viajan montos del servicio.
     expect(JSON.stringify(dias)).not.toMatch(/monto(Preliminar|Final|Presentado|Aprobado)/);
   });
@@ -273,7 +277,10 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     const { servicioId, dia1 } = await servicioDe(lider, false);
 
     const [dia] = await diasDe(lider);
-    expect(dia!.bloqueo).toContain('prevalorización');
+    expect(dia).toMatchObject({
+      bloqueoCodigo: 'SIN_PRELIMINAR',
+      bloqueo: expect.stringContaining('prevalorización'),
+    });
 
     const op = operacion('INICIAR', servicioId, dia1, haceMinutos(30));
     const envio = await enviar(lider, [op]).expect(200);
