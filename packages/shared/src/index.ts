@@ -1,6 +1,7 @@
 export * from './alertas';
 export * from './bases';
 export * from './capacidad';
+export * from './control-administrativo';
 export * from './control-solgas';
 export * from './cumplimiento';
 export * from './datos-solgas';
@@ -19,6 +20,7 @@ export * from './plan-accion';
 export * from './prioridad';
 export * from './programacion-dias';
 export * from './registro-diario';
+export * from './rendicion-gastos';
 export * from './servicio';
 export * from './stock-materiales';
 export * from './tablero';

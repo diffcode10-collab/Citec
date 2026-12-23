@@ -5,11 +5,13 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { ActividadesModule } from './actividades/actividades.module.js';
 import { AlertasModule } from './alertas/alertas.module.js';
 import { ArchivosModule } from './archivos/archivos.module.js';
+import { AdministrativoModule } from './administrativo/administrativo.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BitacoraModule } from './bitacora/bitacora.module.js';
 import { CatalogosModule } from './catalogos/catalogos.module.js';
 import { ActaLiquidacionModule } from './acta-liquidacion/acta-liquidacion.module.js';
 import { ControlSolgasModule } from './control-solgas/control-solgas.module.js';
+import { GastosModule } from './gastos/gastos.module.js';
 import { PrismaErrorFilter } from './comun/prisma-error.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { DocumentosModule } from './documentos/documentos.module.js';
@@ -70,6 +72,8 @@ import { VehiculosModule } from './vehiculos/vehiculos.module.js';
     HomologacionModule,
     ControlSolgasModule,
     ActaLiquidacionModule,
+    AdministrativoModule,
+    GastosModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaErrorFilter }],

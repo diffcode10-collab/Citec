@@ -1,0 +1,1377 @@
+import {
+  ACCION_A_FAVOR_DE,
+  calcularRendicion,
+  CONCEPTOS_GASTO_SUGERIDOS,
+  DESCRIPCION_MODALIDAD_GASTO,
+  ESTADOS_RENDICION,
+  LARGO_RENDICION_GASTO,
+  MODALIDADES_GASTO,
+  NOMBRE_A_FAVOR_DE,
+  NOMBRE_ESTADO_RENDICION,
+  NOMBRE_MODALIDAD_GASTO,
+  type AFavorDe,
+  type EstadoRendicion,
+  type ModalidadGasto,
+} from '@citec/shared';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { DownloadIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { toast } from 'sonner';
+import { BuscadorOpciones } from '@/components/buscador-opciones';
+import { MotivoDialog } from '@/components/motivo-dialog';
+import { PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
+import { api, mensajeDeError } from '@/lib/api';
+import { descargarArchivo } from '@/lib/archivos';
+import { useBases } from '@/lib/datos';
+import {
+  ACCEPT_ARCHIVOS,
+  AYUDA_ARCHIVOS,
+  descargarArchivoServicio,
+  descargarComprobanteGasto,
+  subirComprobanteGasto,
+  validarArchivoCliente,
+  type ComprobanteGasto,
+} from '@/lib/ejecucion';
+import { formatearDinero, formatearFecha, formatearMonto, hoyISO } from '@/lib/formato';
+import { usePersonalActivo } from '@/lib/registro-diario';
+import { cn } from '@/lib/utils';
+
+interface ArchivoRef {
+  id: number;
+  nombreOriginal: string;
+}
+
+export interface Gasto {
+  id: number;
+  deServicio: boolean;
+  fecha: string;
+  creadoEn: string;
+  registradoPor: string | null;
+  base: { id: number; codigo: string; nombre: string };
+  servicio: {
+    id: number;
+    codigoActa: string;
+    instalacion: string;
+    cliente: string;
+    dia: number;
+  } | null;
+  placa: string | null;
+  tipo: string;
+  concepto: string;
+  detalle: string | null;
+  cantidad: string | null;
+  moneda: string;
+  montoEstimado: string | null;
+  responsable: { id: number; nombre: string } | null;
+  modalidad: ModalidadGasto | null;
+  montoDepositado: string | null;
+  fechaDeposito: string | null;
+  nombreAbonado: string | null;
+  montoReal: string | null;
+  diferencia: string | null;
+  saldo: string | null;
+  aFavorDe: AFavorDe | null;
+  estado: EstadoRendicion;
+  saldadoEn: string | null;
+  observaciones: string | null;
+  abono: ArchivoRef | null;
+  sustento: ArchivoRef | null;
+  saldoArchivo: ArchivoRef | null;
+  sustentoDelServicio: ArchivoRef | null;
+}
+
+export interface TotalGastos {
+  moneda: string;
+  cantidad: number;
+  estimado: string;
+  depositado: string;
+  gastado: string;
+  porRendir: string;
+  aFavorDelTrabajador: string;
+  aFavorDeCitec: string;
+}
+
+interface PaginaGastos {
+  total: number;
+  pagina: number;
+  porPagina: number;
+  totales: TotalGastos[];
+  datos: Gasto[];
+}
+
+const TODOS = '__todos__';
+const SIN_VALOR = '__ninguno__';
+const POR_PAGINA = 50;
+const MONTO_VALIDO = /^\d{1,12}(\.\d{1,2})?$/;
+const LISTA_CONCEPTOS = 'gastos-conceptos-sugeridos';
+
+const CAMPOS = [
+  'responsableId',
+  'modalidad',
+  'montoDepositado',
+  'fechaDeposito',
+  'nombreAbonado',
+  'montoReal',
+  'saldadoEn',
+  'observaciones',
+  'concepto',
+  'detalle',
+  'montoEstimado',
+] as const;
+type Campo = (typeof CAMPOS)[number];
+type Valores = Record<Campo, string>;
+
+function valoresDe(gasto: Gasto): Valores {
+  return {
+    responsableId: gasto.responsable ? String(gasto.responsable.id) : '',
+    modalidad: gasto.modalidad ?? '',
+    montoDepositado: gasto.montoDepositado ?? '',
+    fechaDeposito: gasto.fechaDeposito ?? '',
+    nombreAbonado: gasto.nombreAbonado ?? '',
+    montoReal: gasto.montoReal ?? '',
+    saldadoEn: gasto.saldadoEn ?? '',
+    observaciones: gasto.observaciones ?? '',
+    concepto: gasto.deServicio ? '' : gasto.concepto,
+    detalle: gasto.detalle ?? '',
+    montoEstimado: gasto.deServicio ? '' : (gasto.montoEstimado ?? ''),
+  };
+}
+
+/** Solo lo que cambió: el vacío viaja como `null` para borrar el dato. */
+export function cambiosDe(antes: Valores, ahora: Valores): Record<string, string | number | null> {
+  const cambios: Record<string, string | number | null> = {};
+  for (const campo of CAMPOS) {
+    const valor = ahora[campo].trim();
+    if (valor === antes[campo].trim()) continue;
+    cambios[campo] = valor === '' ? null : campo === 'responsableId' ? Number(valor) : valor;
+  }
+  return cambios;
+}
+
+function EstadoGasto({ estado }: { estado: EstadoRendicion }) {
+  return (
+    <Badge
+      variant={estado === 'SALDADO' ? 'secondary' : 'outline'}
+      className={cn(
+        'font-normal',
+        estado === 'POR_SALDAR' && 'border-advertencia text-foreground',
+        estado === 'SIN_SUSTENTO' && 'text-muted-foreground',
+      )}
+    >
+      {NOMBRE_ESTADO_RENDICION[estado]}
+    </Badge>
+  );
+}
+
+/** «A favor de…» con lo que toca hacer; nunca solo color. */
+function TextoSaldo({ aFavorDe, saldado }: { aFavorDe: AFavorDe | null; saldado: boolean }) {
+  if (!aFavorDe) return <>—</>;
+  return (
+    <>
+      {NOMBRE_A_FAVOR_DE[aFavorDe]}
+      {saldado ? null : (
+        <span className="block text-xs text-muted-foreground">{ACCION_A_FAVOR_DE[aFavorDe]}</span>
+      )}
+    </>
+  );
+}
+
+function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
+      <dd className="text-sm break-words">{children || '—'}</dd>
+    </div>
+  );
+}
+
+function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <section className="border-t pt-4 first:border-t-0 first:pt-0">
+      <h3 className="mb-3 text-sm font-semibold">{titulo}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Campo({
+  etiqueta,
+  ayuda,
+  children,
+  id,
+}: {
+  etiqueta: string;
+  ayuda?: string;
+  id: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid content-start gap-1.5">
+      <Label htmlFor={id}>{etiqueta}</Label>
+      {children}
+      {ayuda ? <p className="text-xs text-muted-foreground">{ayuda}</p> : null}
+    </div>
+  );
+}
+
+function SelectorModalidad({
+  id,
+  valor,
+  onCambio,
+}: {
+  id: string;
+  valor: string;
+  onCambio: (valor: string) => void;
+}) {
+  return (
+    <Select
+      value={valor === '' ? SIN_VALOR : valor}
+      onValueChange={(nuevo) => onCambio(nuevo === SIN_VALOR ? '' : nuevo)}
+    >
+      <SelectTrigger id={id} className="w-full">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={SIN_VALOR}>Sin registrar</SelectItem>
+        {MODALIDADES_GASTO.map((modalidad) => (
+          <SelectItem key={modalidad} value={modalidad}>
+            {NOMBRE_MODALIDAD_GASTO[modalidad]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function ConceptosSugeridos() {
+  return (
+    <datalist id={LISTA_CONCEPTOS}>
+      {CONCEPTOS_GASTO_SUGERIDOS.map((concepto) => (
+        <option key={concepto} value={concepto} />
+      ))}
+    </datalist>
+  );
+}
+
+function useOpcionesPersonal(actual?: { id: number; nombre: string } | null) {
+  const personal = usePersonalActivo();
+  const opciones = (personal.data ?? []).map((p) => ({
+    valor: String(p.id),
+    etiqueta: `${p.nombres} ${p.apellidos}`.trim(),
+  }));
+  if (actual && !opciones.some((o) => o.valor === String(actual.id))) {
+    opciones.push({ valor: String(actual.id), etiqueta: actual.nombre });
+  }
+  return opciones;
+}
+
+/** Comprobante de la rendición: se sube al elegirlo; el anterior queda anulado, no borrado. */
+function CampoComprobante({
+  gasto,
+  tipo,
+  etiqueta,
+  actual,
+  onSubido,
+}: {
+  gasto: Gasto;
+  tipo: ComprobanteGasto;
+  etiqueta: string;
+  actual: ArchivoRef | null;
+  onSubido: (gasto: Gasto) => void;
+}) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const [subiendo, setSubiendo] = useState(false);
+
+  async function subir(archivo: File | null, limpiar: () => void) {
+    if (!archivo) return;
+    const invalido = validarArchivoCliente(archivo);
+    if (invalido) {
+      setError(invalido);
+      limpiar();
+      return;
+    }
+    setError(null);
+    setSubiendo(true);
+    try {
+      const actualizado = await subirComprobanteGasto<Gasto>(gasto.id, tipo, archivo);
+      toast.success('Archivo adjuntado');
+      await queryClient.invalidateQueries({ queryKey: ['gastos'] });
+      onSubido(actualizado);
+    } catch (fallo) {
+      setError(mensajeDeError(fallo));
+    } finally {
+      setSubiendo(false);
+      limpiar();
+    }
+  }
+
+  return (
+    <div className="grid content-start gap-1.5 sm:col-span-2">
+      <Label htmlFor={id}>{etiqueta}</Label>
+      {actual ? (
+        <p className="text-sm break-words">
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto p-0 text-left whitespace-normal"
+            onClick={() =>
+              descargarComprobanteGasto(gasto.id, tipo, actual.nombreOriginal).catch((fallo) =>
+                toast.error(mensajeDeError(fallo)),
+              )
+            }
+          >
+            {actual.nombreOriginal}
+          </Button>
+        </p>
+      ) : null}
+      <Input
+        id={id}
+        type="file"
+        accept={ACCEPT_ARCHIVOS}
+        disabled={subiendo}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={`${id}-ayuda`}
+        onChange={(evento) => {
+          const entrada = evento.target;
+          void subir(entrada.files?.[0] ?? null, () => {
+            entrada.value = '';
+          });
+        }}
+      />
+      <p
+        id={`${id}-ayuda`}
+        role={error ? 'alert' : undefined}
+        className={cn('text-xs break-words', error ? 'text-error' : 'text-muted-foreground')}
+      >
+        {error ??
+          (subiendo
+            ? 'Subiendo…'
+            : actual
+              ? `Elige otro archivo para reemplazarlo. ${AYUDA_ARCHIVOS}`
+              : AYUDA_ARCHIVOS)}
+      </p>
+    </div>
+  );
+}
+
+function FormularioGasto({
+  gasto,
+  onGuardado,
+  onAnulado,
+}: {
+  gasto: Gasto;
+  onGuardado: (gasto: Gasto) => void;
+  onAnulado: () => void;
+}) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const iniciales = valoresDe(gasto);
+  const [valores, setValores] = useState<Valores>(iniciales);
+  const [error, setError] = useState<string | null>(null);
+  const [anulando, setAnulando] = useState(false);
+  const personal = useOpcionesPersonal(gasto.responsable);
+  const cambiar = (campo: Campo) => (valor: string) =>
+    setValores((v) => ({ ...v, [campo]: valor }));
+  const entrada = (campo: Campo) => ({
+    id: `${id}-${campo}`,
+    value: valores[campo],
+    onChange: (evento: { target: { value: string } }) => cambiar(campo)(evento.target.value),
+  });
+
+  const cambios = cambiosDe(iniciales, valores);
+  const hayCambios = Object.keys(cambios).length > 0;
+
+  const mutacion = useMutation({
+    mutationFn: () => api.patch<Gasto>(`/gastos/${gasto.id}`, cambios),
+    onSuccess: async (guardado) => {
+      toast.success('Gasto guardado');
+      await queryClient.invalidateQueries({ queryKey: ['gastos'] });
+      onGuardado(guardado);
+    },
+    onError: (fallo) => setError(mensajeDeError(fallo)),
+  });
+
+  const montos: [Campo, string][] = [
+    ['montoEstimado', 'El monto estimado'],
+    ['montoDepositado', 'El monto depositado'],
+    ['montoReal', 'El monto gastado'],
+  ];
+
+  function fallar(campo: Campo, mensaje: string) {
+    setError(mensaje);
+    document.getElementById(`${id}-${campo}`)?.focus();
+  }
+
+  function enviar(evento: FormEvent) {
+    evento.preventDefault();
+    setError(null);
+    for (const [campo, nombre] of montos) {
+      const valor = valores[campo].trim();
+      if (valor !== '' && !MONTO_VALIDO.test(valor)) {
+        fallar(campo, `${nombre} debe ser un número con hasta 2 decimales, por ejemplo 125.50`);
+        return;
+      }
+    }
+    if (!gasto.deServicio) {
+      if (valores.concepto.trim().length < 2) return fallar('concepto', 'Indica el concepto');
+      if (valores.montoEstimado.trim() === '') {
+        return fallar('montoEstimado', 'Indica el monto estimado');
+      }
+      if (valores.responsableId === '') {
+        return fallar('responsableId', 'Un gasto sin servicio necesita un responsable');
+      }
+    }
+    if (valores.saldadoEn !== '' && valores.montoReal.trim() === '') {
+      return fallar(
+        'montoReal',
+        'Registra primero el monto realmente gastado: sin él no hay diferencia que saldar',
+      );
+    }
+    mutacion.mutate();
+  }
+
+  // La diferencia se recalcula mientras se escribe, con la misma regla del servidor.
+  const montoValido = (valor: string) => (MONTO_VALIDO.test(valor.trim()) ? valor.trim() : null);
+  const rendicion = calcularRendicion({
+    montoDepositado: montoValido(valores.montoDepositado),
+    montoReal: montoValido(valores.montoReal),
+    saldadoEn: valores.saldadoEn || null,
+  });
+  const hoy = hoyISO();
+
+  return (
+    <form onSubmit={enviar} noValidate className="flex flex-col gap-5">
+      <Bloque titulo="Gasto">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+          <Dato etiqueta="Fecha">{formatearFecha(gasto.fecha)}</Dato>
+          <Dato etiqueta="Base">{gasto.base.nombre}</Dato>
+          <Dato etiqueta="Tipo">{gasto.tipo}</Dato>
+          {gasto.servicio ? (
+            <>
+              <Dato etiqueta="N.° de instalación">{gasto.servicio.instalacion}</Dato>
+              <Dato etiqueta="Código de acta">
+                <Link
+                  to="/servicios/$servicioId"
+                  params={{ servicioId: String(gasto.servicio.id) }}
+                  className="text-primary underline-offset-4 hover:underline"
+                >
+                  {gasto.servicio.codigoActa}
+                </Link>
+              </Dato>
+              <Dato etiqueta="Día del servicio">Día {gasto.servicio.dia}</Dato>
+              <Dato etiqueta="Cliente">{gasto.servicio.cliente}</Dato>
+              <Dato etiqueta="Placa">{gasto.placa}</Dato>
+              <Dato etiqueta="Concepto">{gasto.concepto}</Dato>
+              <Dato etiqueta="Cantidad">{gasto.cantidad}</Dato>
+              <Dato etiqueta="Monto estimado">
+                <span className="cifras">{formatearDinero(gasto.montoEstimado, gasto.moneda)}</span>
+              </Dato>
+            </>
+          ) : null}
+          <Dato etiqueta="Registrado por">{gasto.registradoPor}</Dato>
+        </dl>
+        {gasto.deServicio ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            El concepto y el monto estimado se corrigen en el registro diario del servicio. La
+            valorización conserva ese monto.
+          </p>
+        ) : (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Campo etiqueta="Concepto" id={`${id}-concepto`}>
+              <Input
+                list={LISTA_CONCEPTOS}
+                maxLength={LARGO_RENDICION_GASTO.concepto}
+                {...entrada('concepto')}
+              />
+            </Campo>
+            <Campo etiqueta={`Monto estimado (${gasto.moneda})`} id={`${id}-montoEstimado`}>
+              <Input inputMode="decimal" className="cifras" {...entrada('montoEstimado')} />
+            </Campo>
+            <div className="sm:col-span-2">
+              <Campo etiqueta="Detalle" id={`${id}-detalle`}>
+                <Input maxLength={LARGO_RENDICION_GASTO.detalle} {...entrada('detalle')} />
+              </Campo>
+            </div>
+          </div>
+        )}
+        <div className="mt-4">
+          <Campo
+            etiqueta="Responsable"
+            id={`${id}-responsableId`}
+            ayuda="Quien recibe el dinero y sustenta el gasto."
+          >
+            <BuscadorOpciones
+              id={`${id}-responsableId`}
+              opciones={personal}
+              valor={valores.responsableId || null}
+              onCambiar={(valor) => cambiar('responsableId')(valor ?? '')}
+              placeholder="Escribe un nombre"
+            />
+          </Campo>
+        </div>
+      </Bloque>
+
+      <Bloque titulo="Depósito">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo
+            etiqueta="Modalidad"
+            id={`${id}-modalidad`}
+            ayuda={
+              valores.modalidad
+                ? DESCRIPCION_MODALIDAD_GASTO[valores.modalidad as ModalidadGasto]
+                : 'Adelanto o reembolso.'
+            }
+          >
+            <SelectorModalidad
+              id={`${id}-modalidad`}
+              valor={valores.modalidad}
+              onCambio={cambiar('modalidad')}
+            />
+          </Campo>
+          <Campo
+            etiqueta={`Monto depositado (${gasto.moneda})`}
+            id={`${id}-montoDepositado`}
+            ayuda="Lo entregado al trabajador. Vacío si aún no se le depositó."
+          >
+            <Input inputMode="decimal" className="cifras" {...entrada('montoDepositado')} />
+          </Campo>
+          <Campo etiqueta="Fecha de depósito" id={`${id}-fechaDeposito`}>
+            <Input type="date" max={hoy} {...entrada('fechaDeposito')} />
+          </Campo>
+          <Campo etiqueta="Nombre abonado" id={`${id}-nombreAbonado`}>
+            <Input maxLength={LARGO_RENDICION_GASTO.nombreAbonado} {...entrada('nombreAbonado')} />
+          </Campo>
+          <CampoComprobante
+            gasto={gasto}
+            tipo="abono"
+            etiqueta="Comprobante del depósito"
+            actual={gasto.abono}
+            onSubido={onGuardado}
+          />
+        </div>
+      </Bloque>
+
+      <Bloque titulo="Rendición">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo
+            etiqueta={`Monto gastado (${gasto.moneda})`}
+            id={`${id}-montoReal`}
+            ayuda="Lo que realmente se gastó, según el sustento."
+          >
+            <Input inputMode="decimal" className="cifras" {...entrada('montoReal')} />
+          </Campo>
+          <div className="grid content-start gap-1.5" aria-live="polite">
+            <p className="text-sm font-medium">Diferencia</p>
+            {rendicion.saldo === null ? (
+              <p className="text-sm text-muted-foreground">
+                Se calcula al registrar el monto gastado.
+              </p>
+            ) : rendicion.aFavorDe === null ? (
+              <p className="text-sm">Sin diferencia: el gasto queda saldado.</p>
+            ) : (
+              <p className="text-sm">
+                <span className="cifras font-semibold">
+                  {formatearDinero(rendicion.saldo.toFixed(2), gasto.moneda)}
+                </span>{' '}
+                a favor {rendicion.aFavorDe === 'CITEC' ? 'de CITEC' : 'del trabajador'}.
+                <span className="block text-xs text-muted-foreground">
+                  {ACCION_A_FAVOR_DE[rendicion.aFavorDe]}.
+                </span>
+              </p>
+            )}
+          </div>
+          <CampoComprobante
+            gasto={gasto}
+            tipo="sustento"
+            etiqueta="Sustento del gasto"
+            actual={gasto.sustento}
+            onSubido={onGuardado}
+          />
+          {gasto.sustentoDelServicio ? (
+            <p className="text-xs text-muted-foreground sm:col-span-2">
+              En el servicio ya se adjuntó:{' '}
+              <Button
+                type="button"
+                variant="link"
+                className="h-auto p-0 text-xs"
+                onClick={() =>
+                  descargarArchivoServicio(gasto.sustentoDelServicio!).catch((fallo) =>
+                    toast.error(mensajeDeError(fallo)),
+                  )
+                }
+              >
+                {gasto.sustentoDelServicio.nombreOriginal}
+              </Button>
+            </p>
+          ) : null}
+        </div>
+      </Bloque>
+
+      <Bloque titulo="Saldo de la diferencia">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo
+            etiqueta="Fecha de saldo"
+            id={`${id}-saldadoEn`}
+            ayuda="El día en que se devolvió o se repuso la diferencia. Con fecha, el gasto queda saldado."
+          >
+            <Input type="date" max={hoy} {...entrada('saldadoEn')} />
+          </Campo>
+          <CampoComprobante
+            gasto={gasto}
+            tipo="saldo"
+            etiqueta="Comprobante del saldo"
+            actual={gasto.saldoArchivo}
+            onSubido={onGuardado}
+          />
+        </div>
+      </Bloque>
+
+      <Bloque titulo="Observaciones">
+        <Label htmlFor={`${id}-observaciones`} className="sr-only">
+          Observaciones
+        </Label>
+        <Textarea
+          rows={3}
+          maxLength={LARGO_RENDICION_GASTO.observaciones}
+          {...entrada('observaciones')}
+        />
+      </Bloque>
+
+      {error ? (
+        <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t bg-background px-4 py-3">
+        {gasto.deServicio ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            className="mr-auto text-error hover:text-error"
+            onClick={() => setAnulando(true)}
+          >
+            Anular gasto
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!hayCambios || mutacion.isPending}
+          onClick={() => {
+            setValores(iniciales);
+            setError(null);
+          }}
+        >
+          Descartar cambios
+        </Button>
+        <Button type="submit" disabled={!hayCambios || mutacion.isPending}>
+          {mutacion.isPending ? (
+            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+          ) : null}
+          Guardar
+        </Button>
+      </div>
+
+      <MotivoDialog
+        abierto={anulando}
+        onAbiertoChange={setAnulando}
+        titulo="Anular gasto"
+        descripcion={`«${gasto.concepto}» del ${formatearFecha(gasto.fecha)}. No se borra: queda anulado y el motivo se guarda en la bitácora.`}
+        textoConfirmar="Anular gasto"
+        onConfirmar={async (motivo) => {
+          try {
+            await api.post(`/gastos/${gasto.id}/anular`, { motivo });
+          } catch (fallo) {
+            toast.error(mensajeDeError(fallo));
+            throw fallo;
+          }
+          toast.success('Gasto anulado');
+          await queryClient.invalidateQueries({ queryKey: ['gastos'] });
+          onAnulado();
+        }}
+      />
+    </form>
+  );
+}
+
+const NUEVO_INICIAL = {
+  fecha: '',
+  baseId: '',
+  responsableId: '',
+  concepto: '',
+  detalle: '',
+  montoEstimado: '',
+  moneda: 'PEN',
+  modalidad: '',
+};
+
+/** Gasto que no pertenece a un servicio: se asigna a un responsable. */
+function DialogoNuevoGasto({
+  abierto,
+  onAbiertoChange,
+  onCreado,
+}: {
+  abierto: boolean;
+  onAbiertoChange: (abierto: boolean) => void;
+  onCreado: (gasto: Gasto) => void;
+}) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const bases = useBases();
+  const personal = useOpcionesPersonal();
+  const [valores, setValores] = useState({ ...NUEVO_INICIAL, fecha: hoyISO() });
+  const [error, setError] = useState<string | null>(null);
+  const cambiar = (campo: keyof typeof NUEVO_INICIAL) => (valor: string) =>
+    setValores((v) => ({ ...v, [campo]: valor }));
+
+  const mutacion = useMutation({
+    mutationFn: () =>
+      api.post<Gasto>('/gastos', {
+        fecha: valores.fecha,
+        baseId: Number(valores.baseId),
+        responsableId: Number(valores.responsableId),
+        concepto: valores.concepto.trim(),
+        detalle: valores.detalle.trim() || null,
+        montoEstimado: valores.montoEstimado.trim(),
+        moneda: valores.moneda,
+        modalidad: valores.modalidad || null,
+      }),
+    onSuccess: async (creado) => {
+      toast.success('Gasto registrado');
+      await queryClient.invalidateQueries({ queryKey: ['gastos'] });
+      setValores({ ...NUEVO_INICIAL, fecha: hoyISO() });
+      onAbiertoChange(false);
+      onCreado(creado);
+    },
+    onError: (fallo) => setError(mensajeDeError(fallo)),
+  });
+
+  function enviar(evento: FormEvent) {
+    evento.preventDefault();
+    const faltas: [boolean, string, string][] = [
+      [valores.fecha === '', 'fecha', 'Indica la fecha del gasto'],
+      [valores.baseId === '', 'baseId', 'Elige la base'],
+      [valores.responsableId === '', 'responsableId', 'Elige al responsable'],
+      [valores.concepto.trim().length < 2, 'concepto', 'Indica el concepto'],
+      [
+        !MONTO_VALIDO.test(valores.montoEstimado.trim()),
+        'montoEstimado',
+        'El monto estimado debe ser un número con hasta 2 decimales, por ejemplo 125.50',
+      ],
+    ];
+    const falta = faltas.find(([falla]) => falla);
+    if (falta) {
+      setError(falta[2]);
+      document.getElementById(`${id}-${falta[1]}`)?.focus();
+      return;
+    }
+    setError(null);
+    mutacion.mutate();
+  }
+
+  return (
+    <Dialog
+      open={abierto}
+      onOpenChange={(estado) => {
+        if (!estado) setError(null);
+        onAbiertoChange(estado);
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Registrar gasto sin servicio</DialogTitle>
+          <DialogDescription>
+            Para gastos que no pertenecen a un servicio. Los de un servicio se registran en su
+            registro diario y aparecen aquí solos.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={enviar} noValidate className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo etiqueta="Fecha" id={`${id}-fecha`}>
+              <Input
+                id={`${id}-fecha`}
+                type="date"
+                max={hoyISO()}
+                value={valores.fecha}
+                onChange={(evento) => cambiar('fecha')(evento.target.value)}
+              />
+            </Campo>
+            <Campo etiqueta="Base" id={`${id}-baseId`}>
+              <Select value={valores.baseId} onValueChange={cambiar('baseId')}>
+                <SelectTrigger id={`${id}-baseId`} className="w-full">
+                  <SelectValue placeholder="Elige la base" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(bases.data ?? []).map((base) => (
+                    <SelectItem key={base.id} value={String(base.id)}>
+                      {base.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Campo>
+          </div>
+          <Campo
+            etiqueta="Responsable"
+            id={`${id}-responsableId`}
+            ayuda="Quien recibe el dinero y sustenta el gasto."
+          >
+            <BuscadorOpciones
+              id={`${id}-responsableId`}
+              opciones={personal}
+              valor={valores.responsableId || null}
+              onCambiar={(valor) => cambiar('responsableId')(valor ?? '')}
+              placeholder="Escribe un nombre"
+            />
+          </Campo>
+          <Campo
+            etiqueta="Concepto"
+            id={`${id}-concepto`}
+            ayuda="Elige uno de la lista o escribe otro."
+          >
+            <Input
+              id={`${id}-concepto`}
+              list={LISTA_CONCEPTOS}
+              maxLength={LARGO_RENDICION_GASTO.concepto}
+              value={valores.concepto}
+              onChange={(evento) => cambiar('concepto')(evento.target.value)}
+            />
+          </Campo>
+          <Campo etiqueta="Detalle (opcional)" id={`${id}-detalle`}>
+            <Input
+              id={`${id}-detalle`}
+              maxLength={LARGO_RENDICION_GASTO.detalle}
+              value={valores.detalle}
+              onChange={(evento) => cambiar('detalle')(evento.target.value)}
+            />
+          </Campo>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Campo etiqueta="Monto estimado" id={`${id}-montoEstimado`}>
+              <Input
+                id={`${id}-montoEstimado`}
+                inputMode="decimal"
+                className="cifras"
+                value={valores.montoEstimado}
+                onChange={(evento) => cambiar('montoEstimado')(evento.target.value)}
+              />
+            </Campo>
+            <Campo etiqueta="Moneda" id={`${id}-moneda`}>
+              <Select value={valores.moneda} onValueChange={cambiar('moneda')}>
+                <SelectTrigger id={`${id}-moneda`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="PEN">Soles (PEN)</SelectItem>
+                  <SelectItem value="USD">Dólares (USD)</SelectItem>
+                </SelectContent>
+              </Select>
+            </Campo>
+            <Campo etiqueta="Modalidad" id={`${id}-modalidad`}>
+              <SelectorModalidad
+                id={`${id}-modalidad`}
+                valor={valores.modalidad}
+                onCambio={cambiar('modalidad')}
+              />
+            </Campo>
+          </div>
+          {error ? (
+            <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+              {error}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onAbiertoChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={mutacion.isPending}>
+              {mutacion.isPending ? (
+                <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+              ) : null}
+              Registrar gasto
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function FiltroLista({
+  etiqueta,
+  valor,
+  onCambio,
+  todos,
+  opciones,
+  ancho = 'w-40',
+}: {
+  etiqueta: string;
+  valor: string;
+  onCambio: (valor: string) => void;
+  todos: string;
+  opciones: { valor: string; nombre: string }[];
+  ancho?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{etiqueta}</Label>
+      <Select value={valor} onValueChange={onCambio}>
+        <SelectTrigger id={id} className={ancho}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={TODOS}>{todos}</SelectItem>
+          {opciones.map((opcion) => (
+            <SelectItem key={opcion.valor} value={opcion.valor}>
+              {opcion.nombre}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/** Totales del filtro, por moneda: cuánto se depositó, cuánto se gastó y qué queda pendiente. */
+function Totales({ totales, cargando }: { totales: TotalGastos[]; cargando: boolean }) {
+  if (cargando) return <Skeleton className="mb-4 h-20 w-full" />;
+  if (totales.length === 0) return null;
+  return (
+    <div className="mb-4 flex flex-col gap-2">
+      {totales.map((total) => {
+        const cifras: [string, string, string?][] = [
+          ['Estimado', total.estimado],
+          ['Depositado', total.depositado],
+          ['Gastado', total.gastado],
+          ['Por rendir', total.porRendir, 'Depositado sin sustento'],
+          ['A favor del trabajador', total.aFavorDelTrabajador, 'CITEC le repone'],
+          ['A favor de CITEC', total.aFavorDeCitec, 'El trabajador devuelve'],
+        ];
+        return (
+          <section
+            key={total.moneda}
+            aria-label={`Totales en ${total.moneda}`}
+            className="rounded-md border px-4 py-3"
+          >
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 xl:grid-cols-6">
+              {cifras.map(([etiqueta, valor, nota]) => (
+                <div key={etiqueta} className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
+                  <dd className="cifras text-base font-semibold">
+                    {formatearDinero(valor, total.moneda)}
+                  </dd>
+                  {nota ? <dd className="text-xs text-muted-foreground">{nota}</dd> : null}
+                </div>
+              ))}
+            </dl>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+const FILTRO_INICIAL = {
+  q: '',
+  desde: '',
+  hasta: '',
+  baseId: TODOS,
+  responsableId: TODOS,
+  estado: TODOS,
+  origen: TODOS,
+};
+
+export function PaginaGastos() {
+  const [filtro, setFiltro] = useState(FILTRO_INICIAL);
+  const [pagina, setPagina] = useState(1);
+  const [abierto, setAbierto] = useState<Gasto | null>(null);
+  const [nuevo, setNuevo] = useState(false);
+  const [descargando, setDescargando] = useState(false);
+  const idBuscar = useId();
+  const idDesde = useId();
+  const idHasta = useId();
+
+  const bases = useBases();
+  const personal = useOpcionesPersonal();
+
+  const opcion = (valor: string) => (valor === TODOS || valor === '' ? undefined : valor);
+  const rangoInvalido = filtro.desde !== '' && filtro.hasta !== '' && filtro.desde > filtro.hasta;
+  const consultaFiltro = {
+    q: filtro.q.trim() || undefined,
+    desde: opcion(filtro.desde),
+    hasta: opcion(filtro.hasta),
+    baseId: opcion(filtro.baseId),
+    responsableId: opcion(filtro.responsableId),
+    estado: opcion(filtro.estado),
+    origen: opcion(filtro.origen),
+  };
+
+  const consulta = useQuery({
+    queryKey: ['gastos', consultaFiltro, pagina],
+    queryFn: () =>
+      api.get<PaginaGastos>('/gastos', {
+        query: { ...consultaFiltro, pagina, porPagina: POR_PAGINA },
+      }),
+    placeholderData: keepPreviousData,
+    enabled: !rangoInvalido,
+  });
+
+  const total = consulta.data?.total ?? 0;
+  const paginas = Math.max(Math.ceil(total / POR_PAGINA), 1);
+  const datos = consulta.data?.datos ?? [];
+  const hayFiltros = JSON.stringify(filtro) !== JSON.stringify(FILTRO_INICIAL);
+
+  function filtrar(cambio: Partial<typeof FILTRO_INICIAL>) {
+    setFiltro((actual) => ({ ...actual, ...cambio }));
+    setPagina(1);
+  }
+
+  async function descargar() {
+    setDescargando(true);
+    try {
+      const parametros = new URLSearchParams();
+      for (const [clave, valor] of Object.entries(consultaFiltro)) {
+        if (valor !== undefined) parametros.set(clave, valor);
+      }
+      const consultaTexto = parametros.toString();
+      await descargarArchivo(
+        `/gastos/exportar.xlsx${consultaTexto ? `?${consultaTexto}` : ''}`,
+        `gastos-${hoyISO()}.xlsx`,
+      );
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+    } finally {
+      setDescargando(false);
+    }
+  }
+
+  const COLUMNAS = 10;
+
+  return (
+    <>
+      <ConceptosSugeridos />
+      <PageHeader
+        titulo="Gastos"
+        descripcion="Rendición de viáticos y gastos: lo depositado, lo realmente gastado y a favor de quién queda la diferencia."
+        acciones={
+          <>
+            <Button variant="outline" onClick={descargar} disabled={descargando || rangoInvalido}>
+              {descargando ? (
+                <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+              ) : (
+                <DownloadIcon aria-hidden="true" />
+              )}
+              Descargar Excel
+            </Button>
+            <Button onClick={() => setNuevo(true)}>
+              <PlusIcon aria-hidden="true" />
+              Registrar gasto
+            </Button>
+          </>
+        }
+      />
+
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor={idBuscar}>Buscar</Label>
+          <Input
+            id={idBuscar}
+            type="search"
+            value={filtro.q}
+            onChange={(evento) => filtrar({ q: evento.target.value })}
+            placeholder="Concepto, acta o instalación"
+            className="w-64"
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor={idDesde}>Desde</Label>
+          <Input
+            id={idDesde}
+            type="date"
+            value={filtro.desde}
+            max={filtro.hasta || undefined}
+            aria-invalid={rangoInvalido || undefined}
+            onChange={(evento) => filtrar({ desde: evento.target.value })}
+            className="w-40"
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor={idHasta}>Hasta</Label>
+          <Input
+            id={idHasta}
+            type="date"
+            value={filtro.hasta}
+            min={filtro.desde || undefined}
+            aria-invalid={rangoInvalido || undefined}
+            onChange={(evento) => filtrar({ hasta: evento.target.value })}
+            className="w-40"
+          />
+        </div>
+        <FiltroLista
+          etiqueta="Base"
+          valor={filtro.baseId}
+          onCambio={(baseId) => filtrar({ baseId })}
+          todos="Todas"
+          opciones={(bases.data ?? []).map((b) => ({ valor: String(b.id), nombre: b.nombre }))}
+          ancho="w-32"
+        />
+        <FiltroLista
+          etiqueta="Responsable"
+          valor={filtro.responsableId}
+          onCambio={(responsableId) => filtrar({ responsableId })}
+          todos="Todos"
+          opciones={personal.map((p) => ({ valor: p.valor, nombre: p.etiqueta }))}
+          ancho="w-52"
+        />
+        <FiltroLista
+          etiqueta="Estado"
+          valor={filtro.estado}
+          onCambio={(estado) => filtrar({ estado })}
+          todos="Todos"
+          opciones={ESTADOS_RENDICION.map((estado) => ({
+            valor: estado,
+            nombre: NOMBRE_ESTADO_RENDICION[estado],
+          }))}
+          ancho="w-48"
+        />
+        <FiltroLista
+          etiqueta="Origen"
+          valor={filtro.origen}
+          onCambio={(origen) => filtrar({ origen })}
+          todos="Todos"
+          opciones={[
+            { valor: 'servicio', nombre: 'De un servicio' },
+            { valor: 'sin-servicio', nombre: 'Sin servicio' },
+          ]}
+          ancho="w-40"
+        />
+        {hayFiltros ? (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setFiltro(FILTRO_INICIAL);
+              setPagina(1);
+            }}
+          >
+            Limpiar filtros
+          </Button>
+        ) : null}
+      </div>
+
+      {rangoInvalido ? (
+        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          «Desde» no puede ser posterior a «hasta». Corrige el rango de fechas.
+        </div>
+      ) : consulta.isError ? (
+        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          {mensajeDeError(consulta.error)}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <Totales totales={consulta.data?.totales ?? []} cargando={consulta.isLoading} />
+          <div className="overflow-x-auto rounded-md border">
+            <Table className="min-w-[1120px]">
+              <TableHeader className="bg-primary-50">
+                <TableRow className="hover:bg-transparent">
+                  {['Fecha', 'Concepto', 'Responsable', 'Servicio'].map((titulo) => (
+                    <TableHead key={titulo} className="h-9 px-3 text-xs font-semibold">
+                      {titulo}
+                    </TableHead>
+                  ))}
+                  {['Estimado', 'Depositado', 'Gastado', 'Diferencia'].map((titulo) => (
+                    <TableHead key={titulo} className="h-9 px-3 text-right text-xs font-semibold">
+                      {titulo}
+                    </TableHead>
+                  ))}
+                  {['A favor de', 'Estado'].map((titulo) => (
+                    <TableHead key={titulo} className="h-9 px-3 text-xs font-semibold">
+                      {titulo}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {consulta.isLoading ? (
+                  Array.from({ length: 8 }, (_, fila) => (
+                    <TableRow key={fila} className="hover:bg-transparent">
+                      {Array.from({ length: COLUMNAS }, (_, celda) => (
+                        <TableCell key={celda} className="px-3">
+                          <Skeleton className="h-4 w-full max-w-28" />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                ) : datos.length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell
+                      colSpan={COLUMNAS}
+                      className="px-3 py-10 text-center text-muted-foreground"
+                    >
+                      {hayFiltros
+                        ? 'No hay gastos con estos filtros.'
+                        : 'Aún no hay gastos. Los de cada servicio aparecen aquí al registrarlos en su registro diario.'}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  datos.map((fila) => (
+                    <TableRow key={fila.id} className="hover:bg-accent/60">
+                      <TableCell className="cifras px-3 whitespace-nowrap">
+                        {formatearFecha(fila.fecha)}
+                      </TableCell>
+                      <TableCell className="max-w-64 min-w-44 px-3 whitespace-normal">
+                        <Button
+                          variant="link"
+                          className="h-auto justify-start p-0 text-left font-medium whitespace-normal"
+                          aria-label={`Abrir el gasto «${fila.concepto}» del ${formatearFecha(fila.fecha)}`}
+                          onClick={() => setAbierto(fila)}
+                        >
+                          <span className="line-clamp-2">{fila.concepto}</span>
+                        </Button>
+                        <span className="block text-xs text-muted-foreground">{fila.tipo}</span>
+                      </TableCell>
+                      <TableCell className="max-w-48 min-w-36 px-3 whitespace-normal">
+                        {fila.responsable?.nombre ?? (
+                          <span className="text-muted-foreground">Sin responsable</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-3 whitespace-nowrap">
+                        {fila.servicio ? (
+                          <>
+                            <span className="cifras">{fila.servicio.instalacion}</span>
+                            <span className="block text-xs text-muted-foreground">
+                              {fila.servicio.codigoActa}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground">Sin servicio</span>
+                        )}
+                        <span className="block text-xs text-muted-foreground">
+                          {fila.base.codigo}
+                        </span>
+                      </TableCell>
+                      <TableCell className="cifras px-3 text-right whitespace-nowrap">
+                        {formatearDinero(fila.montoEstimado, fila.moneda)}
+                      </TableCell>
+                      <TableCell className="cifras px-3 text-right">
+                        {formatearMonto(fila.montoDepositado)}
+                      </TableCell>
+                      <TableCell className="cifras px-3 text-right">
+                        {formatearMonto(fila.montoReal)}
+                      </TableCell>
+                      <TableCell className="cifras px-3 text-right">
+                        {formatearMonto(fila.saldo)}
+                      </TableCell>
+                      <TableCell className="px-3 whitespace-nowrap">
+                        <TextoSaldo aFavorDe={fila.aFavorDe} saldado={fila.estado === 'SALDADO'} />
+                      </TableCell>
+                      <TableCell className="px-3">
+                        <EstadoGasto estado={fila.estado} />
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p role="status" className="cifras text-sm text-muted-foreground">
+              {consulta.isLoading
+                ? 'Cargando…'
+                : `${total.toLocaleString('es-PE')} gasto${total === 1 ? '' : 's'}`}
+            </p>
+            <nav aria-label="Paginación de gastos" className="flex items-center gap-2">
+              <span className="cifras text-sm text-muted-foreground">
+                Página {pagina} de {paginas}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pagina <= 1 || consulta.isFetching}
+                onClick={() => setPagina((p) => Math.max(1, p - 1))}
+              >
+                Anterior
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pagina >= paginas || consulta.isFetching}
+                onClick={() => setPagina((p) => p + 1)}
+              >
+                Siguiente
+              </Button>
+            </nav>
+          </div>
+        </div>
+      )}
+
+      <Sheet
+        open={abierto !== null}
+        onOpenChange={(estado) => (estado ? undefined : setAbierto(null))}
+      >
+        <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
+          <SheetHeader>
+            <SheetTitle>{abierto?.concepto ?? 'Gasto'}</SheetTitle>
+            <SheetDescription>
+              {abierto
+                ? `${formatearFecha(abierto.fecha)} · ${abierto.responsable?.nombre ?? 'Sin responsable'}`
+                : ''}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="px-4 pb-0">
+            {abierto ? (
+              <FormularioGasto
+                key={`${abierto.id}-${JSON.stringify(valoresDe(abierto))}`}
+                gasto={abierto}
+                onGuardado={setAbierto}
+                onAnulado={() => setAbierto(null)}
+              />
+            ) : null}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <DialogoNuevoGasto abierto={nuevo} onAbiertoChange={setNuevo} onCreado={setAbierto} />
+    </>
+  );
+}

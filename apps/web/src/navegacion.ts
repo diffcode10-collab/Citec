@@ -15,6 +15,8 @@ import {
   FileUpIcon,
   HistoryIcon,
   HouseIcon,
+  LandmarkIcon,
+  ReceiptTextIcon,
   ListChecksIcon,
   ListTodoIcon,
   MailIcon,
@@ -120,12 +122,6 @@ export const MENU: GrupoMenu[] = [
         roles: ROLES_HOMOLOGACION,
       },
       // «Importar de Solgas» cuelga de /operaciones: el menú solo marca la entrada más específica.
-      {
-        titulo: 'Acta de liquidación',
-        ruta: '/acta-liquidacion',
-        icono: FileCheck2Icon,
-        modulo: 'ACTA_LIQUIDACION',
-      },
       { titulo: 'Operaciones', ruta: '/operaciones', icono: ClipboardPlusIcon, roles: OPERACION },
       {
         titulo: 'Importar de Solgas',
@@ -156,6 +152,29 @@ export const MENU: GrupoMenu[] = [
   {
     entradas: [
       { titulo: 'Reportes', ruta: '/reportes', icono: FileSpreadsheetIcon, roles: SIN_SOMA },
+    ],
+  },
+  {
+    // Módulos de acceso restringido (REQ-096): Gerencia decide qué roles los ven.
+    entradas: [
+      {
+        titulo: 'Administrativo',
+        ruta: '/administrativo',
+        icono: LandmarkIcon,
+        modulo: 'ADMINISTRATIVO',
+      },
+      {
+        titulo: 'Gastos',
+        ruta: '/gastos',
+        icono: ReceiptTextIcon,
+        modulo: 'GASTOS',
+      },
+      {
+        titulo: 'Acta de liquidación',
+        ruta: '/acta-liquidacion',
+        icono: FileCheck2Icon,
+        modulo: 'ACTA_LIQUIDACION',
+      },
     ],
   },
   {
