@@ -20,6 +20,7 @@ export * from './plan-accion';
 export * from './prioridad';
 export * from './programacion-dias';
 export * from './registro-diario';
+export * from './rendicion-gastos';
 export * from './servicio';
 export * from './stock-materiales';
 export * from './tablero';

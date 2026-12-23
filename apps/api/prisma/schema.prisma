@@ -166,15 +166,16 @@ model Base {
   nombre String  @db.VarChar(60)
   activo Boolean @default(true)
 
-  usuarios      UsuarioBase[]
-  cuadrillas    Cuadrilla[]
-  personas      Persona[]
-  instalaciones Instalacion[]
-  servicios     Servicio[]
-  asignaciones  AsignacionPersonal[]
-  conteosStock  ConteoStock[]
-  stockMinimos  StockMinimo[]
-  vehiculos     Vehiculo[]
+  usuarios         UsuarioBase[]
+  cuadrillas       Cuadrilla[]
+  personas         Persona[]
+  instalaciones    Instalacion[]
+  servicios        Servicio[]
+  asignaciones     AsignacionPersonal[]
+  conteosStock     ConteoStock[]
+  stockMinimos     StockMinimo[]
+  vehiculos        Vehiculo[]
+  rendicionesGasto RendicionGasto[]
 
   @@map("base")
 }
@@ -214,6 +215,7 @@ model Usuario {
   sugerenciasMaterial  SugerenciaMaterial[]
   conteosStock         ConteoStock[]
   lecturasOdometro     LecturaOdometro[]
+  rendicionesCreadas   RendicionGasto[]        @relation("RendicionCreadaPor")
 
   @@map("usuario")
 }
@@ -406,8 +408,9 @@ model Persona {
   lidera       Cuadrilla[]
   asignaciones AsignacionPersonal[]
 
-  perfilManoObra PerfilManoObra? @relation(fields: [perfilManoObraId], references: [id])
-  gastosDia      GastoDia[]
+  perfilManoObra   PerfilManoObra?  @relation(fields: [perfilManoObraId], references: [id])
+  gastosDia        GastoDia[]
+  rendicionesGasto RendicionGasto[]
 
   @@index([baseId])
   @@map("persona")
@@ -978,6 +981,7 @@ model GastoDia {
   archivo   Archivo?            @relation("GastoDiaSustento", fields: [archivoId], references: [id])
   creadoPor Usuario?            @relation("GastoDiaCreadoPor", fields: [creadoPorId], references: [id])
   lineas    LineaValorizacion[]
+  rendicion RendicionGasto?
 
   @@index([servicioDiaId])
   @@map("gasto_dia")
@@ -1242,6 +1246,9 @@ model Archivo {
   gastosDia             GastoDia[]             @relation("GastoDiaSustento")
   vehiculoSoat          Vehiculo?              @relation("VehiculoSoat")
   vehiculoRevision      Vehiculo?              @relation("VehiculoRevisionTecnica")
+  rendicionAbono        RendicionGasto?        @relation("RendicionAbono")
+  rendicionSustento     RendicionGasto?        @relation("RendicionSustento")
+  rendicionSaldo        RendicionGasto?        @relation("RendicionSaldo")
 
   @@index([servicioId])
   @@map("archivo")
@@ -1432,4 +1439,49 @@ model ControlAdministrativo {
   estadoPagoManttone CatalogoItem? @relation("ControlEstadoPagoManttone", fields: [estadoPagoManttoneId], references: [id])
 
   @@map("control_administrativo")
+}
+
+/// Rendición de un gasto (REQ-098). Nace sola por cada gasto del registro diario (`gastoDiaId`)
+/// o se registra sin servicio, a cargo de un responsable. `fecha`, `baseId` y `responsableId`
+/// se copian del gasto del servicio para filtrar y ordenar; los montos están en `moneda`.
+model RendicionGasto {
+  id                Int       @id @default(autoincrement())
+  gastoDiaId        Int?      @unique
+  fecha             DateTime  @db.Date
+  baseId            Int
+  responsableId     Int?
+  /// Solo en los gastos sin servicio: el del servicio toma estos datos de `GastoDia`.
+  concepto          String?   @db.VarChar(120)
+  detalle           String?   @db.VarChar(300)
+  montoEstimado     Decimal?  @db.Decimal(14, 2)
+  moneda            Moneda    @default(PEN)
+  /// ADELANTO o REEMBOLSO
+  modalidad         String?   @db.VarChar(20)
+  montoDepositado   Decimal?  @db.Decimal(14, 2)
+  fechaDeposito     DateTime? @db.Date
+  nombreAbonado     String?   @db.VarChar(120)
+  abonoArchivoId    Int?      @unique
+  montoReal         Decimal?  @db.Decimal(14, 2)
+  sustentoArchivoId Int?      @unique
+  saldadoEn         DateTime? @db.Date
+  saldoArchivoId    Int?      @unique
+  observaciones     String?
+  creadoPorId       Int?
+  creadoEn          DateTime  @default(now())
+  actualizadoEn     DateTime  @default(now()) @updatedAt
+  anuladoEn         DateTime?
+  motivoAnulacion   String?
+
+  gastoDia    GastoDia? @relation(fields: [gastoDiaId], references: [id])
+  base        Base      @relation(fields: [baseId], references: [id])
+  responsable Persona?  @relation(fields: [responsableId], references: [id])
+  creadoPor   Usuario?  @relation("RendicionCreadaPor", fields: [creadoPorId], references: [id])
+  abono       Archivo?  @relation("RendicionAbono", fields: [abonoArchivoId], references: [id])
+  sustento    Archivo?  @relation("RendicionSustento", fields: [sustentoArchivoId], references: [id])
+  saldo       Archivo?  @relation("RendicionSaldo", fields: [saldoArchivoId], references: [id])
+
+  @@index([fecha])
+  @@index([baseId, fecha])
+  @@index([responsableId])
+  @@map("rendicion_gasto")
 }
