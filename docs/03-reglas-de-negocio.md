@@ -190,6 +190,7 @@ Con la valorización FINAL el servicio se liquida con Solgas: se le envía el ac
   - La **programación semanal** (Gantt) muestra por cuadrilla y día los servicios frente a la capacidad («2/2»), el **total de la semana** frente a la capacidad semanal (capacidad diaria × días laborables) y el **% de uso**, y resalta la **sobrecarga** (un día por encima de la capacidad, o la semana por encima de la capacidad semanal). Un día no laborable no suma capacidad: sus servicios se cuentan y se muestran aparte.
   - Los servicios abiertos con fecha programada (o un día por trabajar) en la semana y **sin cuadrilla** se listan aparte como **«por asignar»**; no cuentan en la capacidad de ninguna cuadrilla.
 - **Horario contractual:** lunes a sábado de 7:00 a 18:00. Fuera de ese horario se marca como «coordinado con Solgas».
+- **Turno de madrugada (REQ-091):** un turno puede terminar al día siguiente (22:00–02:00). Solo el último turno del día puede cruzar la medianoche, sin alcanzar el primero; sus horas cuentan completas y queda fuera del horario contractual.
 - **Cuadrilla:** pertenece a una base y tiene un líder. Un servicio con fecha y sin cuadrilla queda «por asignar».
 - **Semáforo:** vencido / programación vencida / vence en ≤ 7 días / vence en ≤ 30 días / sin fecha límite.
 - **Reprogramación:** motivo de catálogo (categoría, responsable, acción sugerida, plazo). El contador sube en +1. Con 2 reprogramaciones se escala al supervisor de Solgas; con 3, a gerencia.
@@ -240,6 +241,12 @@ Con la valorización FINAL el servicio se liquida con Solgas: se le envía el ac
 
 ## 8. Trazabilidad
 
-- Ningún registro se elimina: se **anula con motivo**.
+- Ningún registro con historia se elimina: se **anula con motivo** (o se inactiva, en los maestros).
+- **Excepción acordada con Gerencia el 23/12/2026 (REQ-094):** se puede **eliminar lo que nunca se usó**, con motivo obligatorio y el registro completo en la bitácora.
+  - Material: sin líneas de valorización, gastos, conteos de stock, sugerencias ni kits.
+  - Actividad principal: sin servicios ni servicios de Solgas vinculados.
+  - Partida (actividad secundaria): sin líneas de valorización, sugerencias, adicionales ni actividades que la usen.
+  - Servicio: sin programación, valorización, adicionales, archivos, homologación, diferencias, lecturas de odómetro ni control de Solgas.
+  - Si no cumple, el sistema lo rechaza diciendo qué lo impide. Eliminan Gerencia, Administración y Coordinación.
 - Bitácora de cada versión, adicional, autorización y cambio de estado, con usuario y fecha.
 - Toda sugerencia (reglas o IA) registra qué se propuso y qué aceptó o corrigió la persona.

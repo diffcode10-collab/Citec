@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 22/12/2026. `test` tiene hasta REQ-087 (desplegado el 22/12/2026); `dev` lleva además REQ-088 (curva S del panel) y REQ-089 (Gantt de seguimiento), pendientes de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 23/12/2026. `test` tiene hasta REQ-089 (desplegado el 22/12/2026); `dev` lleva además REQ-090 a REQ-095 (pedido del 23/12/2026), pendientes de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -14,14 +14,15 @@ Corte del 22/12/2026. `test` tiene hasta REQ-087 (desplegado el 22/12/2026); `de
 | Base B2B de Solgas (adenda) | REQ-073 | 1 implementado |
 | Pedido del 22/12/2026 (REQ-083 va a la adenda) | REQ-074 a 086 | 13 implementados |
 | Cuadrilla armada al programar (por clasificar) | REQ-087 | 1 implementado |
-| Curva S del panel y Gantt de seguimiento (por clasificar) | REQ-088 y 089 | 2 implementados en `dev` |
-| **Total** | **89** | **88 implementados y 1 parcial** |
+| Curva S del panel y Gantt de seguimiento (por clasificar) | REQ-088 y 089 | 2 implementados |
+| Pedido del 23/12/2026, bloques 1 y 2 (por clasificar) | REQ-090 a 095 | 6 implementados en `dev` |
+| **Total** | **95** | **94 implementados y 1 parcial** |
 
 ## Ambientes
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Lleva REQ-088 y REQ-089, que todavía no están en `test` |
+| Desarrollo | `dev` | Lleva REQ-090 a REQ-095, que todavía no están en `test`. Traen 2 migraciones: firmas de la prevalorización y documentos del vehículo |
 | Pruebas | `test` | Desplegado en el VPS el 17/12/2026 con REQ-001 a 068 y todas las migraciones (respaldo previo `2026-12-17_1101`). El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex; después del despliegue, el plan de acción de los 14 motivos de reprogramación (3 con una propuesta de DIFFCODE, porque no están en el planificador), 127 filas de kits y 361 conteos de stock de Lima y Sur (ver `docs/09`, P16) |
 | Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
 
@@ -35,7 +36,7 @@ Todo el monorepo queda en verde con los mismos comandos que corre la integració
 | Comando | Resultado |
 |---|---|
 | `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
-| `pnpm test` | **729 pruebas** · `@citec/api` 254 · `@citec/web` 259 · `@citec/shared` 216 |
+| `pnpm test` | **749 pruebas** · `@citec/api` 264 · `@citec/web` 268 · `@citec/shared` 217 |
 
 > Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
 
@@ -183,7 +184,7 @@ Pedido de Gerencia del 22/12/2026. Está en `dev`; no se revisó todavía con us
 
 ## Gantt de seguimiento (REQ-089)
 
-Pedido de Gerencia del 22/12/2026. Está en `dev`; no se revisó todavía con usuarios.
+Pedido de Gerencia del 22/12/2026. En `test` desde el 22/12/2026; no se revisó todavía con usuarios.
 
 - **Abrir la ficha**: toda la barra del servicio es un enlace a su ficha. Al volver, el Gantt conserva la base, la semana y los filtros (mientras no se recargue la página).
 - **Información**: el ícono de la esquina superior derecha abre un panel ordenado: acta y estado, instalación, actividad, día y horario, rango, días de trabajo, fecha límite, vehículo, prioridad, ejecución real y avisos. No repite la cuadrilla ni el personal, que están en la columna «Cuadrilla». Se quitó la etiqueta que salía al pasar el cursor.
@@ -195,6 +196,28 @@ Pedido de Gerencia del 22/12/2026. Está en `dev`; no se revisó todavía con us
 - **Instalación**: un buscador filtra por número o nombre de la instalación, sin distinguir tildes ni mayúsculas; con él solo se ven las filas que tienen algo.
 - **Datos**: `GET /programacion/seguimiento` (servicios de cualquier estado con su tramo); la regla está en `packages/shared` (`seguimiento-gantt.ts`). Sin migraciones.
 - Límites: la consulta trae como máximo 1500 servicios por rango. Una base con muchos pendientes vencidos llena la fila «Sin programar» al activar «Pendiente». El vencido del Gantt usa el plazo del plan; la tarjeta «Vencido acumulado» del panel sigue usando solo la fecha límite.
+
+## Pedido del 23/12/2026, bloques 1 y 2 (REQ-090 a 095)
+
+Lista de 21 pedidos de Gerencia. Se desarrollaron los 16 que no necesitaban más contexto; están en `dev`, revisados en local con datos ficticios y sin revisar todavía con usuarios. Los 3 módulos nuevos (Administrativo, Gastos y Acta de liquidación) esperan el material de CITEC (ver «Pendiente»).
+
+- **Prevalorización (REQ-090)**:
+  - El documento muestra el ubigeo como distrito, provincia y departamento, y ya no dice «(no cobrable)».
+  - **Vista previa** antes de cerrar: el PDF en pantalla y, al lado, las firmas («Elaborado por» y «Revisado por», nombre y cargo escritos), que es lo único que se edita ahí. Con la versión cerrada no se cambian.
+  - En B.3 se puede **crear una actividad secundaria** que no está en el listado: se guarda en el tarifario como no contractual, con su tarifa, y queda disponible para los siguientes servicios. Solo Gerencia y Coordinación.
+- **Gantt y turnos (REQ-091)**: la franja del rango lleva «Inicio» arriba a la izquierda del primer día y «Fin» arriba a la derecha del último. Un turno puede **cruzar la medianoche** (22:00–00:00, 22:00–02:00): se acepta, se avisa que termina al día siguiente y cuenta sus horas completas.
+- **Vehículos y cuadrillas (REQ-092)**: año, odómetro y kilometrajes solo aceptan números. El SOAT y la revisión técnica se **adjuntan como archivo** (opcionales) y conservan su fecha de vencimiento. Las tablas de personal y de cuadrillas muestran el teléfono.
+- **Nota diaria (REQ-093)**: se mantiene el resumen del día y se agrega **una nota por servicio**, como texto para copiar, con su cuadrilla, personal, vehículo y los datos de la instalación.
+- **Carga masiva y eliminación (REQ-094)**:
+  - Materiales y Actividades tienen «Carga masiva» por Excel con plantilla descargable: valida primero y crea solo lo que no existe.
+  - Se pueden **eliminar** materiales, actividades, partidas y servicios **que nunca se usaron**, con motivo y bitácora. Lo que tiene historia se sigue inactivando o anulando (regla en `docs/03`, sección 8). Eliminan Gerencia, Administración y Coordinación.
+- **Panel, menú y reportes (REQ-095)**:
+  - Inicio dice «Cotizado» en lugar de «Prevalorizado». Los indicadores de producción son cuatro tarjetas por etapa (actas cargadas, cotizado, ejecutado y valorizado), cada una con su color, su monto y el porcentaje de las actas cargadas que llegó a esa etapa; arriba, la diferencia entre valorizado y cotizado.
+  - El menú «Administración» se llama «Configuración».
+  - En «Registrar gasto» el material se elige con un buscador que acota la lista mientras se escribe.
+  - Reportes ofrece **«Servicios pendientes»** en Excel: lo que falta ejecutar, del más urgente al menos urgente, con los días al límite o el atraso.
+  - En Operaciones, el número junto a cada actividad dice «(N por registrar)»: son las actas importadas de esa instalación que aún no tienen ficha.
+- Límites conocidos: la disponibilidad del personal se compara dentro del mismo día, así que un turno de madrugada no bloquea a la persona la mañana siguiente. La carga masiva no actualiza registros existentes. Eliminar un servicio importado de Solgas no impide que una importación posterior lo vuelva a crear.
 
 ## Cuadrilla armada al programar (REQ-087)
 
@@ -257,6 +280,7 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 - **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
 - **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona) y se cargó en `test`. El 17/12 CITEC respondió las consultas L1 a L24 y se aplicaron: 101 partidas con tarifa, 52 materiales como suministro, 5 perfiles de mano de obra y 131 vínculos de ayuda memoria. Quedan pendientes L9, L11, L14 y L15 (`docs/09`, P15).
 - **Respaldo fuera del VPS**: copia de los respaldos a una cuenta de CITEC.
+- **Módulos nuevos del pedido del 23/12/2026**: «Administrativo» y «Gastos» (acceso restringido; CITEC enviará un Excel de cada uno y dirá quién accede) y «Acta de liquidación» (CITEC enviará un PDF con el contexto). No se empiezan sin ese material.
 - **Manual de usuario**: congelado por indicación del usuario; no cubre REQ-042 a 060 y su sección de limitaciones describe defectos que ya se corrigieron.
 
 ## Decisiones de diseño tomadas durante el desarrollo (a confirmar con CITEC)

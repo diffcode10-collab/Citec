@@ -374,11 +374,16 @@ describe('Panel de inicio', () => {
       seccion.getByText(titulo, { selector: 'span' }).closest('div')?.textContent;
     expect(valor('Actas cargadas')).toContain('69');
     expect(valor('Actas cargadas')).toContain('USD 17,000.00');
-    expect(valor('Prevalorizado')).toContain('26');
-    expect(valor('Prevalorizado')).toContain('USD 4,000.50');
+    expect(valor('Cotizado')).toContain('26');
+    expect(valor('Cotizado')).toContain('USD 4,000.50');
     expect(valor('Ejecutado')).toContain('15');
     expect(valor('Valorizado')).toContain('6');
     expect(valor('Valorizado')).toContain('USD 4,100.00');
+    // REQ-095: cada etapa dice cuánto de lo cargado llegó hasta ahí, y la diferencia va arriba.
+    expect(valor('Cotizado')).toContain('38 % de las actas cargadas');
+    expect(valor('Valorizado')).toContain('9 % de las actas cargadas');
+    expect(valor('Actas cargadas')).not.toContain('de las actas cargadas');
+    expect(seccion.getByText('Valorizado frente a cotizado').textContent).toContain('+2.49 %');
   });
 
   it('compara la producción por base con una columna por base y el total', async () => {
@@ -403,17 +408,17 @@ describe('Panel de inicio', () => {
     ]);
     // Ejecutados en cantidad y su ingreso.
     expect(celdas('Ejecutados')[3]).toBe('15 servicios, USD4,100.00');
-    expect(celdas('Prevalorizado')[1]).toContain('2,500.50');
+    expect(celdas('Cotizado')[1]).toContain('2,500.50');
     // Norte supera la tolerancia del 10 %: se anuncia, Lima no.
     expect(celdas('Diferencia')[0]).toBe('+13.33 %, fuera de la tolerancia de 10 %');
     expect(celdas('Diferencia')[1]).toBe('-4.02 %');
   });
 
-  it('dibuja la tendencia de prevalorizado frente a valorizado con su tabla accesible', async () => {
+  it('dibuja la tendencia de cotizado frente a valorizado con su tabla accesible', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS);
 
     const figura = within(
-      await screen.findByRole('figure', { name: /Prevalorizado frente a valorizado/ }),
+      await screen.findByRole('figure', { name: /Cotizado frente a valorizado/ }),
     );
     expect(
       figura.getByRole('rowheader', { name: 'Noviembre de 2026' }).closest('tr'),
