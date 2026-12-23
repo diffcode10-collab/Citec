@@ -43,6 +43,16 @@ La carga de la base en `test` es trabajo de DIFFCODE (ver la sección 3).
 
 Del mismo pedido quedan por clasificar (sección 3): REQ-077 (historial de otros adicionales por actividad) y REQ-080 (turnos por día y cuadrilla distinta por día). El resto (REQ-074 a 076, 078, 079, 081, 082 y 084 a 086) se trata como ajustes sobre lo ya construido.
 
+### Módulos nuevos del pedido del 23/12/2026
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-096 Permisos de módulos por rol | El contrato define roles fijos; no incluye configurar qué rol ve cada módulo. Implementado en `dev` el 23/12/2026 |
+| REQ-097 Módulo Administrativo (control de cobro por servicio) | El contrato llega hasta la valorización; el seguimiento de facturación, detracción y pago no está en el alcance. Implementado en `dev` el 23/12/2026 |
+| REQ-098 Módulo Gastos (rendición de viáticos y gastos) | El contrato registra el gasto del servicio para valorizarlo; no incluye depósitos, sustentos ni saldos con el trabajador. Implementado en `dev` el 23/12/2026 |
+
+El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando se desarrolle.
+
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 
 CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escrito (cláusula 19.4). Si no se firma un intercambio sin costo, van a la adenda.

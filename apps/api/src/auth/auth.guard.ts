@@ -9,17 +9,21 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { Rol } from '../generated/prisma/enums.js';
-import { CLAVE_PUBLICO, CLAVE_ROLES, UsuarioSesion } from '../comun/sesion.js';
+import type { ModuloRestringido } from '@citec/shared';
+import { CLAVE_MODULO, CLAVE_PUBLICO, CLAVE_ROLES, UsuarioSesion } from '../comun/sesion.js';
+import { PermisosService } from './permisos.service.js';
 
 /**
  * Guard global: exige token de acceso salvo en rutas `@Publico()` y,
- * si la ruta o el controlador declara `@Roles(...)`, exige uno de esos roles.
+ * si la ruta o el controlador declara `@Roles(...)`, exige uno de esos roles. Con `@Modulo(...)`
+ * exige además el permiso del rol sobre ese módulo restringido (REQ-096).
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly reflector: Reflector,
+    private readonly permisos: PermisosService,
   ) {}
 
   async canActivate(contexto: ExecutionContext): Promise<boolean> {
@@ -43,6 +47,14 @@ export class AuthGuard implements CanActivate {
     const roles = this.reflector.getAllAndOverride<Rol[] | undefined>(CLAVE_ROLES, destinos);
     if (roles?.length && !roles.includes(peticion.usuario.rol)) {
       throw new ForbiddenException('Tu rol no tiene permiso para esta acción');
+    }
+
+    const modulo = this.reflector.getAllAndOverride<ModuloRestringido | undefined>(
+      CLAVE_MODULO,
+      destinos,
+    );
+    if (modulo && !(await this.permisos.permite(peticion.usuario.rol, modulo))) {
+      throw new ForbiddenException('Tu rol no tiene acceso a este módulo');
     }
     return true;
   }

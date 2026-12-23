@@ -72,6 +72,9 @@ Programación (Fase 2, ahora priorizada)
 
 Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración, SOMA) ── Base(s)
 Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
+PermisoModulo (REQ-096): qué rol ve cada módulo restringido (Administrativo, Gastos); Gerencia siempre entra
+ControlAdministrativo (REQ-097): 1:1 con el Servicio; lo que se registra a mano para el cobro (OT, Manttone, status de informe y acta, detracción, factura, pago)
+RendicionGasto (REQ-098): 1:1 con cada GastoDia, o suelta (gasto sin servicio, con responsable); depositado, gastado, comprobantes y fecha de saldo. La diferencia y «a favor de» se calculan
 Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla y días laborables por semana, recargos 20 %/50 %, factor de rentabilidad, escalamiento de reprogramaciones)
 MotivoAccion (REQ-064): plan de acción del motivo de reprogramación (categoría, responsable, acción sugerida, plazo en días), 1:1 con su valor del catálogo
 Catálogos que se alimentan solos con la importación de Solgas (REQ-050): servicio de Solgas (mapeado a la actividad principal), alcance, rubro (de la instalación) y clasificación

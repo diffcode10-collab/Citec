@@ -1,3 +1,4 @@
+import type { ModuloRestringido } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRoundIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
@@ -39,6 +40,7 @@ import {
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBases, type Base } from '@/lib/datos';
+import { CLAVE_MIS_MODULOS } from '@/lib/modulos';
 import { NOMBRE_ROL, ROLES, type Rol } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
 
@@ -422,6 +424,119 @@ function DialogoClave({
   );
 }
 
+interface PermisosModulos {
+  rolFijo: Rol;
+  modulos: { codigo: ModuloRestringido; nombre: string; descripcion: string; roles: Rol[] }[];
+}
+
+/**
+ * Permisos de los módulos de acceso restringido (REQ-096): un check por rol y módulo. Solo
+ * Gerencia los cambia; Coordinación los ve. Gerencia siempre conserva el acceso.
+ */
+export function SeccionPermisosModulos() {
+  const { usuario } = useAuth();
+  const queryClient = useQueryClient();
+  const editable = usuario?.rol === 'GERENCIA';
+
+  const consulta = useQuery({
+    queryKey: ['permisos-modulos', 'matriz'],
+    queryFn: () => api.get<PermisosModulos>('/permisos-modulos'),
+  });
+
+  const mutacion = useMutation({
+    mutationFn: (cambio: { rol: Rol; modulo: ModuloRestringido; permitido: boolean }) =>
+      api.put<PermisosModulos>('/permisos-modulos', cambio),
+    onSuccess: async (datos, cambio) => {
+      queryClient.setQueryData(['permisos-modulos', 'matriz'], datos);
+      await queryClient.invalidateQueries({ queryKey: CLAVE_MIS_MODULOS });
+      const modulo = datos.modulos.find((m) => m.codigo === cambio.modulo)?.nombre ?? '';
+      toast.success(
+        cambio.permitido
+          ? `${NOMBRE_ROL[cambio.rol]} ahora entra a ${modulo}`
+          : `${NOMBRE_ROL[cambio.rol]} ya no entra a ${modulo}`,
+      );
+    },
+    onError: (error) => toast.error(mensajeDeError(error)),
+  });
+
+  return (
+    <section aria-labelledby="titulo-permisos" className="mt-8">
+      <h2 id="titulo-permisos" className="text-base font-semibold">
+        Permisos de módulos
+      </h2>
+      <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+        Marca qué roles entran a cada módulo de acceso restringido. Aplica a todos los usuarios del
+        rol. {editable ? 'El cambio rige de inmediato.' : 'Solo Gerencia puede cambiarlos.'}
+      </p>
+
+      {consulta.isError ? (
+        <div role="alert" className="mt-3 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          {mensajeDeError(consulta.error)}
+        </div>
+      ) : (
+        <div className="mt-3 overflow-x-auto rounded-md border">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="border-b bg-muted/50 text-left">
+                <th scope="col" className="px-3 py-2 font-medium">
+                  Módulo
+                </th>
+                {ROLES.map((rol) => (
+                  <th key={rol} scope="col" className="px-2 py-2 text-center font-medium">
+                    {NOMBRE_ROL[rol]}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {consulta.isLoading ? (
+                <tr>
+                  <td colSpan={ROLES.length + 1} className="px-3 py-4 text-muted-foreground">
+                    Cargando permisos…
+                  </td>
+                </tr>
+              ) : (
+                consulta.data?.modulos.map((modulo) => (
+                  <tr key={modulo.codigo} className="border-b last:border-b-0">
+                    <th scope="row" className="px-3 py-2 text-left font-normal">
+                      <span className="font-medium">{modulo.nombre}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {modulo.descripcion}
+                      </span>
+                    </th>
+                    {ROLES.map((rol) => {
+                      const fijo = rol === consulta.data.rolFijo;
+                      return (
+                        <td key={rol} className="px-2 py-2 text-center">
+                          <input
+                            type="checkbox"
+                            className="size-4 accent-primary disabled:cursor-not-allowed"
+                            aria-label={`${NOMBRE_ROL[rol]} entra a ${modulo.nombre}`}
+                            title={fijo ? 'Gerencia siempre tiene acceso' : undefined}
+                            checked={modulo.roles.includes(rol)}
+                            disabled={!editable || fijo || mutacion.isPending}
+                            onChange={(evento) =>
+                              mutacion.mutate({
+                                rol,
+                                modulo: modulo.codigo,
+                                permitido: evento.target.checked,
+                              })
+                            }
+                          />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function PaginaUsuarios() {
   const { usuario: actual } = useAuth();
   const queryClient = useQueryClient();
@@ -558,6 +673,8 @@ export function PaginaUsuarios() {
           vacio={{ titulo: 'No hay usuarios registrados' }}
         />
       )}
+
+      <SeccionPermisosModulos />
 
       <DialogoUsuario
         usuario={dialogo.usuario}

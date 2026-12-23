@@ -43,6 +43,10 @@ export const NOMBRES_CATALOGO: Record<TipoCatalogo, string> = {
   ALCANCE: 'Alcances de Solgas (importación)',
   RUBRO: 'Rubros de instalación (importación)',
   CLASIFICACION: 'Clasificaciones de Solgas (importación)',
+  // Listas del módulo Administrativo (REQ-097).
+  STATUS_ACTA: 'Status del acta (Administrativo)',
+  ESTADO_MANTTONE: 'Estados de Manttone (Administrativo)',
+  ESTADO_PAGO_MANTTONE: 'Estados de pago de Manttone (Administrativo)',
 };
 
 const tipoCatalogo = z
