@@ -1,0 +1,243 @@
+import Decimal from 'decimal.js';
+
+/**
+ * Motor de cálculo de la valorización. Reproduce la «Ficha de control operativo» del Excel
+ * de Operaciones de CITEC:
+ *
+ *   A. Suministros            precio = costo de compra × factor de rentabilidad
+ *   B.1 Mano de obra          cantidad × precio, más el recargo horario sobre el subtotal
+ *   B.2 Facilidades           cantidad × precio
+ *   B.3 Actividades secundarias  cantidad × tarifa del contrato
+ *   B.4 Grúa y maniobras      cantidad × precio (se compara con el monto propuesto por el supervisor)
+ *   B.5 Otros adicionales     cantidad × precio
+ *
+ *   Total sin IGV = A + B · IGV = total × % · Total con IGV = total + IGV
+ *
+ * Es código puro (sin base de datos ni fechas del sistema) y usa aritmética decimal exacta.
+ * Todos los resultados están en USD; los montos en soles se convierten con el tipo de cambio.
+ */
+
+export const SECCIONES = [
+  'SUMINISTRO',
+  'MANO_OBRA',
+  'FACILIDAD',
+  'ACTIVIDAD_SECUNDARIA',
+  'GRUA',
+  'OTRO',
+] as const;
+export type Seccion = (typeof SECCIONES)[number];
+
+export const NOMBRE_SECCION: Record<Seccion, string> = {
+  SUMINISTRO: 'A. Suministros',
+  MANO_OBRA: 'B.1 Mano de obra',
+  FACILIDAD: 'B.2 Facilidades',
+  ACTIVIDAD_SECUNDARIA: 'B.3 Actividades secundarias',
+  GRUA: 'B.4 Grúa y maniobras',
+  OTRO: 'B.5 Otros adicionales',
+};
+
+export type MonedaCalculo = 'USD' | 'PEN';
+export type Numero = Decimal.Value;
+
+export interface LineaEntrada {
+  seccion: Seccion;
+  cantidad: Numero;
+  /** Costo unitario para CITEC, en `moneda`. */
+  costoUnitario: Numero;
+  /** Precio unitario al cliente, en `moneda`. */
+  precioUnitario: Numero;
+  moneda?: MonedaCalculo;
+  /** Si no es cobrable, suma al costo pero no al ingreso. */
+  cobrable?: boolean;
+  /** Si le aplica el recargo horario. Por defecto, solo a la mano de obra. */
+  aplicaRecargo?: boolean;
+  /** Grúa: monto total propuesto por el supervisor del cliente, en `moneda`. */
+  montoPropuesto?: Numero | null;
+}
+
+export interface ParametrosCalculo {
+  /** Soles por dólar. */
+  tipoCambio: Numero;
+  /** Recargo horario en porcentaje (20 = +20 %). */
+  recargoPorcentaje?: Numero;
+  /** IGV en porcentaje (18 = 18 %). */
+  igvPorcentaje?: Numero;
+}
+
+export interface LineaCalculada {
+  costoUsd: Decimal;
+  ingresoUsd: Decimal;
+  margenUsd: Decimal;
+  /** Grúa: monto propuesto − costo. `null` si no hay monto propuesto. */
+  rentabilidadPropuestaUsd: Decimal | null;
+}
+
+export interface ResultadoCalculo {
+  lineas: LineaCalculada[];
+  /** Subtotales de ingreso y costo por sección (sin el recargo). */
+  secciones: Record<Seccion, { ingresoUsd: Decimal; costoUsd: Decimal }>;
+  /** Recargo horario: base sobre la que se aplica y monto resultante. */
+  recargo: { baseUsd: Decimal; porcentaje: Decimal; montoUsd: Decimal };
+  totalSuministrosUsd: Decimal;
+  totalServicioUsd: Decimal;
+  /** Total al cliente sin IGV. */
+  ingresoUsd: Decimal;
+  costoUsd: Decimal;
+  margenUsd: Decimal;
+  /** Margen sobre el ingreso, en porcentaje. `null` si el ingreso es cero. */
+  margenPorcentaje: Decimal | null;
+  igvUsd: Decimal;
+  totalUsd: Decimal;
+  /** Los mismos totales en soles. */
+  ingresoPen: Decimal;
+  igvPen: Decimal;
+  totalPen: Decimal;
+}
+
+const CERO = new Decimal(0);
+const DECIMALES_LINEA = 4;
+const DECIMALES_TOTAL = 2;
+
+const redondear = (valor: Decimal, decimales: number) =>
+  valor.toDecimalPlaces(decimales, Decimal.ROUND_HALF_UP);
+
+function exigirNoNegativo(valor: Decimal, nombre: string) {
+  if (!valor.isFinite() || valor.isNegative()) {
+    throw new RangeError(`${nombre} debe ser un número mayor o igual a cero`);
+  }
+}
+
+/** Precio de lo no contractual: costo de compra × factor de rentabilidad. */
+export function precioDesdeCosto(costo: Numero, factorRentabilidad: Numero): Decimal {
+  const c = new Decimal(costo);
+  const f = new Decimal(factorRentabilidad);
+  exigirNoNegativo(c, 'El costo');
+  if (!f.isFinite() || f.lte(0))
+    throw new RangeError('El factor de rentabilidad debe ser mayor que cero');
+  return redondear(c.times(f), DECIMALES_LINEA);
+}
+
+export function calcularValorizacion(
+  lineas: LineaEntrada[],
+  parametros: ParametrosCalculo,
+): ResultadoCalculo {
+  const tipoCambio = new Decimal(parametros.tipoCambio);
+  if (!tipoCambio.isFinite() || tipoCambio.lte(0)) {
+    throw new RangeError('El tipo de cambio debe ser mayor que cero');
+  }
+  const recargoPct = new Decimal(parametros.recargoPorcentaje ?? 0);
+  const igvPct = new Decimal(parametros.igvPorcentaje ?? 18);
+  exigirNoNegativo(recargoPct, 'El recargo');
+  exigirNoNegativo(igvPct, 'El IGV');
+
+  const aUsd = (monto: Decimal, moneda: MonedaCalculo | undefined) =>
+    moneda === 'PEN' ? monto.div(tipoCambio) : monto;
+
+  const secciones = Object.fromEntries(
+    SECCIONES.map((seccion) => [seccion, { ingresoUsd: CERO, costoUsd: CERO }]),
+  ) as ResultadoCalculo['secciones'];
+
+  let baseRecargo = CERO;
+
+  const calculadas = lineas.map((linea, indice): LineaCalculada => {
+    const cantidad = new Decimal(linea.cantidad);
+    const costoUnitario = new Decimal(linea.costoUnitario);
+    const precioUnitario = new Decimal(linea.precioUnitario);
+    exigirNoNegativo(cantidad, `La cantidad de la línea ${indice + 1}`);
+    exigirNoNegativo(costoUnitario, `El costo de la línea ${indice + 1}`);
+    exigirNoNegativo(precioUnitario, `El precio de la línea ${indice + 1}`);
+
+    const cobrable = linea.cobrable ?? true;
+    const costoUsd = redondear(aUsd(cantidad.times(costoUnitario), linea.moneda), DECIMALES_LINEA);
+    const ingresoUsd = cobrable
+      ? redondear(aUsd(cantidad.times(precioUnitario), linea.moneda), DECIMALES_LINEA)
+      : CERO;
+
+    const subtotal = secciones[linea.seccion];
+    subtotal.costoUsd = subtotal.costoUsd.plus(costoUsd);
+    subtotal.ingresoUsd = subtotal.ingresoUsd.plus(ingresoUsd);
+
+    if (linea.aplicaRecargo ?? linea.seccion === 'MANO_OBRA') {
+      baseRecargo = baseRecargo.plus(ingresoUsd);
+    }
+
+    const propuesto =
+      linea.montoPropuesto === null || linea.montoPropuesto === undefined
+        ? null
+        : redondear(aUsd(new Decimal(linea.montoPropuesto), linea.moneda), DECIMALES_LINEA);
+
+    return {
+      costoUsd,
+      ingresoUsd,
+      margenUsd: ingresoUsd.minus(costoUsd),
+      rentabilidadPropuestaUsd: propuesto ? propuesto.minus(costoUsd) : null,
+    };
+  });
+
+  const montoRecargo = redondear(baseRecargo.times(recargoPct).div(100), DECIMALES_LINEA);
+
+  const totalSuministros = secciones.SUMINISTRO.ingresoUsd;
+  const totalServicio = SECCIONES.filter((s) => s !== 'SUMINISTRO')
+    .reduce((suma, s) => suma.plus(secciones[s].ingresoUsd), CERO)
+    .plus(montoRecargo);
+
+  const ingresoUsd = redondear(totalSuministros.plus(totalServicio), DECIMALES_TOTAL);
+  const costoUsd = redondear(
+    SECCIONES.reduce((suma, s) => suma.plus(secciones[s].costoUsd), CERO),
+    DECIMALES_TOTAL,
+  );
+  const margenUsd = ingresoUsd.minus(costoUsd);
+  const igvUsd = redondear(ingresoUsd.times(igvPct).div(100), DECIMALES_TOTAL);
+  const totalUsd = ingresoUsd.plus(igvUsd);
+
+  return {
+    lineas: calculadas,
+    secciones,
+    recargo: { baseUsd: baseRecargo, porcentaje: recargoPct, montoUsd: montoRecargo },
+    totalSuministrosUsd: redondear(totalSuministros, DECIMALES_TOTAL),
+    totalServicioUsd: redondear(totalServicio, DECIMALES_TOTAL),
+    ingresoUsd,
+    costoUsd,
+    margenUsd,
+    margenPorcentaje: ingresoUsd.isZero()
+      ? null
+      : redondear(margenUsd.div(ingresoUsd).times(100), DECIMALES_TOTAL),
+    igvUsd,
+    totalUsd,
+    ingresoPen: redondear(ingresoUsd.times(tipoCambio), DECIMALES_TOTAL),
+    igvPen: redondear(igvUsd.times(tipoCambio), DECIMALES_TOTAL),
+    totalPen: redondear(totalUsd.times(tipoCambio), DECIMALES_TOTAL),
+  };
+}
+
+/**
+ * Diferencias de control (regla 5):
+ * Δ1 = final − preliminar, Δ2 = presentado − final, Δ3 = aprobado − presentado.
+ * Devuelve `null` en la diferencia cuyo par de montos aún no existe.
+ */
+export function calcularDiferencias(montos: {
+  preliminar?: Numero | null;
+  final?: Numero | null;
+  presentado?: Numero | null;
+  aprobado?: Numero | null;
+}): { d1: Decimal | null; d2: Decimal | null; d3: Decimal | null } {
+  const resta = (a?: Numero | null, b?: Numero | null) =>
+    a === null || a === undefined || b === null || b === undefined ? null : new Decimal(a).minus(b);
+  return {
+    d1: resta(montos.final, montos.preliminar),
+    d2: resta(montos.presentado, montos.final),
+    d3: resta(montos.aprobado, montos.presentado),
+  };
+}
+
+/** Indica si la variación entre el monto preliminar y el final supera la tolerancia (en %). */
+export function superaTolerancia(
+  preliminar: Numero,
+  final: Numero,
+  toleranciaPorcentaje: Numero,
+): boolean {
+  const base = new Decimal(preliminar);
+  const diferencia = new Decimal(final).minus(base).abs();
+  if (base.isZero()) return !diferencia.isZero();
+  return diferencia.div(base).times(100).gt(toleranciaPorcentaje);
+}

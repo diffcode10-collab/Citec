@@ -1,0 +1,1626 @@
+// Modelo de datos del Sistema de Control Económico y Operativo de Servicios (CITEC).
+//
+// Reglas transversales:
+// - Dinero y cantidades: siempre Decimal (numeric), nunca Float.
+// - Nada se borra: los registros se inactivan (`activo`) o se anulan con motivo (`anuladoEn`).
+//   Ninguna relación usa borrado en cascada sobre entidades de negocio.
+// - Lo valorizado guarda una copia (snapshot) de tarifa, costo, factor y tipo de cambio.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Enumeraciones ─────────────────────────────
+
+enum Rol {
+  GERENCIA
+  COORDINACION
+  SUPERVISOR
+  ANALISTA
+  PRACTICANTE
+  ALMACEN
+  ADMINISTRACION
+  SOMA // seguridad, salud ocupacional y medio ambiente: gestiona la homologación (REQ-056)
+}
+
+enum Moneda {
+  USD
+  PEN
+}
+
+enum TipoCatalogo {
+  CODIGO_SERVICIO // MPV, MCP, INS… (código de acta)
+  ACTIVO_ACTA // INT, TNQ, MRE…
+  TIPO_INSTALACION // DC, SI, CA…
+  TIPO_TANQUE
+  CARGO_PERSONAL
+  FAMILIA_MATERIAL
+  TIPO_OTRO // grúa, andamio, obra civil…
+  TIPO_DOCUMENTO // documentos de sustento
+  MOTIVO_REPROGRAMACION
+  MOTIVO_CANCELACION
+  MOTIVO_REASIGNACION
+  MOTIVO_ANULACION
+  MOTIVO_ADICIONAL
+  MOTIVO_DIFERENCIA
+  MOTIVO_OBSERVACION
+  // Se alimentan solos con la importación del Excel de asignados de Solgas (REQ-050)
+  SERVICIO_SOLGAS // «Servicio» de Solgas; se mapea a la actividad principal
+  ALCANCE
+  RUBRO // de la instalación (p. ej. «DC - RESTAURANTES»)
+  CLASIFICACION // AFI o GASTO
+  // Listas del módulo Administrativo (REQ-097); se editan en Catálogos
+  STATUS_ACTA
+  ESTADO_MANTTONE
+  ESTADO_PAGO_MANTTONE
+}
+
+enum EstadoServicio {
+  PENDIENTE
+  PROGRAMADO
+  REPROGRAMADO
+  EJECUTADO
+  OBSERVADO
+  CANCELADO
+}
+
+/// Flujo de la homologación (REQ-056); las transiciones válidas están en `@citec/shared`.
+enum EstadoHomologacion {
+  ELABORADO
+  PENDIENTE_HOMOLOGACION
+  OBSERVADO
+  LEVANTAMIENTO_OBSERVACIONES
+  CONCLUIDO
+}
+
+enum TipoHistorial {
+  CREACION
+  EDICION
+  CAMBIO_ESTADO
+  PROGRAMACION
+  REPROGRAMACION
+  CANCELACION
+  REASIGNACION
+  CULMINACION
+  ANULACION
+  IMPORTACION // datos de Solgas actualizados por un lote (REQ-050)
+  HOMOLOGACION // requisitos, estado y comentarios de la homologación (REQ-056)
+}
+
+enum EstadoValorizacion {
+  BORRADOR
+  PRELIMINAR
+  EN_ACTUALIZACION
+  POR_VALIDAR
+  OBSERVADA
+  FINAL
+}
+
+enum SeccionLinea {
+  SUMINISTRO // A. compra de suministros
+  MANO_OBRA // B.1
+  FACILIDAD // B.2 transporte y facilidades
+  ACTIVIDAD_SECUNDARIA // B.3 partidas del contrato
+  GRUA // B.4 grúa y maniobras
+  OTRO // B.5 otros adicionales
+}
+
+enum OrigenLinea {
+  PREVALORIZADA
+  SUGERIDA
+  ADICIONAL
+  AJUSTE
+  REGISTRO_DIARIO // gasto del registro diario de un día trabajado (REQ-058)
+}
+
+/// Tipo de gasto del registro diario (REQ-058). Cada uno va a una sección de la ficha.
+enum TipoGastoDia {
+  HORAS_HOMBRE // B.1 mano de obra
+  MOVILIZACION // B.2 facilidades
+  REPUESTO // A. suministros
+  GRUA // B.4 grúa y maniobras
+  OTRO // B.5 otros adicionales
+}
+
+enum TipoManoObra {
+  DIRECTA
+  INDIRECTA
+}
+
+enum EstadoAdicional {
+  PENDIENTE
+  AUTORIZADO
+  RECHAZADO
+}
+
+enum TipoDiferencia {
+  D1 // final − preliminar
+  D2 // presentado − final
+  D3 // aprobado − presentado
+}
+
+enum FuenteTipoCambio {
+  BCRP
+  SUNAT
+  MANUAL
+}
+
+enum TipoParametro {
+  NUMERO
+  PORCENTAJE
+  TEXTO
+  BOOLEANO
+  LISTA_NUMEROS
+}
+
+// ───────────────────────────── Acceso ─────────────────────────────
+
+model Base {
+  id     Int     @id @default(autoincrement())
+  codigo String  @unique @db.VarChar(10) // CTN, CTL, CTS
+  nombre String  @db.VarChar(60)
+  activo Boolean @default(true)
+
+  usuarios         UsuarioBase[]
+  cuadrillas       Cuadrilla[]
+  personas         Persona[]
+  instalaciones    Instalacion[]
+  servicios        Servicio[]
+  asignaciones     AsignacionPersonal[]
+  conteosStock     ConteoStock[]
+  stockMinimos     StockMinimo[]
+  vehiculos        Vehiculo[]
+  rendicionesGasto RendicionGasto[]
+
+  @@map("base")
+}
+
+model Usuario {
+  id               Int       @id @default(autoincrement())
+  usuario          String    @unique @db.VarChar(60)
+  nombre           String    @db.VarChar(120)
+  correo           String?   @db.VarChar(160)
+  claveHash        String
+  rol              Rol
+  activo           Boolean   @default(true)
+  debeCambiarClave Boolean   @default(false)
+  intentosFallidos Int       @default(0)
+  bloqueadoHasta   DateTime?
+  ultimoAcceso     DateTime?
+  creadoEn         DateTime  @default(now())
+  actualizadoEn    DateTime  @updatedAt
+
+  bases                UsuarioBase[]
+  sesiones             Sesion[]
+  bitacora             Bitacora[]
+  historial            HistorialServicio[]
+  lotes                LoteImportacion[]
+  versiones            VersionValorizacion[]   @relation("VersionCreadaPor")
+  validaciones         VersionValorizacion[]   @relation("VersionValidadaPor")
+  archivos             Archivo[]
+  tiposDeCambio        TipoCambio[]
+  culminaciones        Servicio[]              @relation("ServicioCulminadoPor")
+  sugerencias          SugerenciaPartida[]
+  requisitosCreados    RequisitoHomologacion[] @relation("RequisitoCreadoPor")
+  requisitosSubsanados RequisitoHomologacion[] @relation("RequisitoSubsanadoPor")
+  diasCerrados         ServicioDia[]           @relation("DiaCerradoPor")
+  diasCreados          ServicioDia[]           @relation("DiaCreadoPor")
+  asignacionesCreadas  AsignacionPersonal[]
+  gastosDia            GastoDia[]              @relation("GastoDiaCreadoPor")
+  sugerenciasMaterial  SugerenciaMaterial[]
+  conteosStock         ConteoStock[]
+  lecturasOdometro     LecturaOdometro[]
+  expedientesGenerados ExpedienteVersion[]
+  rendicionesCreadas   RendicionGasto[]        @relation("RendicionCreadaPor")
+
+  @@map("usuario")
+}
+
+model UsuarioBase {
+  usuarioId Int
+  baseId    Int
+  usuario   Usuario @relation(fields: [usuarioId], references: [id])
+  base      Base    @relation(fields: [baseId], references: [id])
+
+  @@id([usuarioId, baseId])
+  @@map("usuario_base")
+}
+
+/// Refresh tokens. Se guarda solo el hash; cerrar sesión lo revoca.
+model Sesion {
+  id         String    @id @default(uuid()) @db.Uuid
+  usuarioId  Int
+  tokenHash  String    @unique
+  expiraEn   DateTime
+  revocadaEn DateTime?
+  creadaEn   DateTime  @default(now())
+  agente     String?   @db.VarChar(300)
+  usuario    Usuario   @relation(fields: [usuarioId], references: [id])
+
+  @@index([usuarioId])
+  @@map("sesion")
+}
+
+/// Registro transversal de cambios. Solo se inserta; nunca se actualiza ni se borra.
+model Bitacora {
+  id        BigInt   @id @default(autoincrement())
+  entidad   String   @db.VarChar(60)
+  entidadId String   @db.VarChar(60)
+  accion    String   @db.VarChar(40) // CREAR, EDITAR, ANULAR, INACTIVAR, ACTIVAR, ESTADO…
+  antes     Json?
+  despues   Json?
+  motivo    String?
+  usuarioId Int?
+  fecha     DateTime @default(now())
+  usuario   Usuario? @relation(fields: [usuarioId], references: [id])
+
+  @@index([entidad, entidadId])
+  @@index([fecha])
+  @@map("bitacora")
+}
+
+// ───────────────────────────── Catálogos y parámetros ─────────────────────────────
+
+/// Catálogos editables por CITEC. Un valor en uso se inactiva, no se elimina.
+model CatalogoItem {
+  id          Int          @id @default(autoincrement())
+  tipo        TipoCatalogo
+  codigo      String       @db.VarChar(30)
+  nombre      String       @db.VarChar(160)
+  descripcion String?
+  orden       Int          @default(0)
+  activo      Boolean      @default(true)
+  creadoEn    DateTime     @default(now())
+  /// Solo en SERVICIO_SOLGAS: actividad principal a la que corresponde (REQ-050).
+  actividadId Int?
+
+  actividad              ActividadPrincipal?     @relation("ServicioSolgasActividad", fields: [actividadId], references: [id])
+  instalacionesTipo      Instalacion[]           @relation("InstalacionTipo")
+  instalacionesRubro     Instalacion[]           @relation("InstalacionRubro")
+  serviciosSolgas        Servicio[]              @relation("ServicioServicioSolgas")
+  serviciosClasificacion Servicio[]              @relation("ServicioClasificacion")
+  serviciosAlcance       Servicio[]              @relation("ServicioAlcance")
+  tanquesTipo            Tanque[]                @relation("TanqueTipo")
+  personasCargo          Persona[]               @relation("PersonaCargo")
+  materialesFamilia      Material[]              @relation("MaterialFamilia")
+  actividadesCodigo      ActividadPrincipal[]    @relation("ActividadCodigoServicio")
+  actividadesActivo      ActividadPrincipal[]    @relation("ActividadActivoActa")
+  controlesStatusActa    ControlAdministrativo[] @relation("ControlStatusActa")
+  controlesManttone      ControlAdministrativo[] @relation("ControlEstadoManttone")
+  controlesPagoManttone  ControlAdministrativo[] @relation("ControlEstadoPagoManttone")
+  serviciosCodigo        Servicio[]              @relation("ServicioCodigoServicio")
+  serviciosActivo        Servicio[]              @relation("ServicioActivoActa")
+  historialMotivo        HistorialServicio[]
+  lineasTipoOtro         LineaValorizacion[]
+  archivosTipo           Archivo[]
+  adicionalesMotivo      Adicional[]
+  diferenciasMotivo      Diferencia[]
+  diasMotivo             ServicioDia[]
+  gastosDiaTipoOtro      GastoDia[]              @relation("GastoDiaTipoOtro")
+  /// Solo en MOTIVO_REPROGRAMACION: su plan de acción (REQ-064).
+  accion                 MotivoAccion?
+
+  @@unique([tipo, codigo])
+  @@map("catalogo_item")
+}
+
+/// Categoría del motivo de reprogramación (REQ-064). Los nombres visibles están en `@citec/shared`.
+enum CategoriaMotivo {
+  CLIENTE_FINAL
+  SOLGAS
+  CITEC_INTERNO
+  SEGURIDAD
+  EXTERNO
+  OTRO
+}
+
+/// Plan de acción de un motivo de reprogramación (REQ-064, fuera del contrato): 1:1 con el valor
+/// del catálogo MOTIVO_REPROGRAMACION. Se edita en Maestros → Catálogos con bitácora; no se borra
+/// (el motivo se inactiva).
+model MotivoAccion {
+  catalogoItemId Int             @id
+  categoria      CategoriaMotivo
+  /// Quién actúa: «Coordinador CITEC», «Ejecutivo comercial Solgas»… (texto libre).
+  responsable    String          @db.VarChar(120)
+  accionSugerida String          @db.VarChar(500)
+  /// Días calendario para reprogramar, desde la fecha que se movió.
+  plazoDias      Int
+  creadoEn       DateTime        @default(now())
+  actualizadoEn  DateTime        @updatedAt
+
+  motivo CatalogoItem @relation(fields: [catalogoItemId], references: [id])
+
+  @@map("motivo_accion")
+}
+
+/// Parámetros del cálculo y de las alertas (factor de rentabilidad, tolerancia, días de alerta…).
+model Parametro {
+  clave         String        @id @db.VarChar(60)
+  grupo         String        @db.VarChar(40)
+  nombre        String        @db.VarChar(160)
+  descripcion   String?
+  tipo          TipoParametro
+  valor         String
+  actualizadoEn DateTime      @updatedAt
+
+  @@map("parametro")
+}
+
+/// Condición horaria del servicio («escenario» del Excel) con su recargo sobre la mano de obra.
+model CondicionHoraria {
+  id                Int     @id @default(autoincrement())
+  codigo            String  @unique @db.VarChar(30)
+  nombre            String  @db.VarChar(80)
+  recargoPorcentaje Decimal @default(0) @db.Decimal(7, 4)
+  activo            Boolean @default(true)
+
+  servicios Servicio[]
+
+  @@map("condicion_horaria")
+}
+
+model TipoCambio {
+  fecha         DateTime         @id @db.Date
+  compra        Decimal          @db.Decimal(10, 4)
+  venta         Decimal          @db.Decimal(10, 4)
+  fuente        FuenteTipoCambio
+  usuarioId     Int?
+  actualizadoEn DateTime         @updatedAt
+  usuario       Usuario?         @relation(fields: [usuarioId], references: [id])
+
+  @@map("tipo_cambio")
+}
+
+/// Correlativos (número de cotización, etc.).
+model Correlativo {
+  clave  String @id @db.VarChar(60)
+  ultimo Int    @default(0)
+
+  @@map("correlativo")
+}
+
+// ───────────────────────────── Personal y cuadrillas ─────────────────────────────
+
+model Persona {
+  id                Int       @id @default(autoincrement())
+  nombres           String    @db.VarChar(120)
+  apellidos         String    @db.VarChar(120)
+  documento         String?   @unique @db.VarChar(20)
+  telefono          String?   @db.VarChar(30)
+  cargoId           Int?
+  baseId            Int
+  sctrVence         DateTime? @db.Date
+  examenMedicoVence DateTime? @db.Date
+  induccionVence    DateTime? @db.Date
+  /// Perfil de mano de obra que se propone al registrar sus horas-hombre (REQ-058).
+  perfilManoObraId  Int?
+  activo            Boolean   @default(true)
+  creadoEn          DateTime  @default(now())
+  actualizadoEn     DateTime  @updatedAt
+
+  cargo        CatalogoItem?         @relation("PersonaCargo", fields: [cargoId], references: [id])
+  base         Base                  @relation(fields: [baseId], references: [id])
+  cuadrillas   CuadrillaIntegrante[]
+  lidera       Cuadrilla[]
+  asignaciones AsignacionPersonal[]
+
+  perfilManoObra   PerfilManoObra?  @relation(fields: [perfilManoObraId], references: [id])
+  gastosDia        GastoDia[]
+  rendicionesGasto RendicionGasto[]
+
+  @@index([baseId])
+  @@map("persona")
+}
+
+model Cuadrilla {
+  id            Int      @id @default(autoincrement())
+  codigo        String   @db.VarChar(20)
+  nombre        String?  @db.VarChar(80)
+  baseId        Int
+  liderId       Int?
+  placaUnidad   String?  @db.VarChar(15)
+  /// Servicios por día que atiende (REQ-065). Sin valor, el parámetro CAPACIDAD_CUADRILLA_DIA.
+  capacidadDia  Int?
+  /// REQ-083: vehículo en que se traslada la cuadrilla.
+  vehiculoId    Int?
+  activo        Boolean  @default(true)
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  base        Base                  @relation(fields: [baseId], references: [id])
+  lider       Persona?              @relation(fields: [liderId], references: [id])
+  vehiculo    Vehiculo?             @relation(fields: [vehiculoId], references: [id])
+  integrantes CuadrillaIntegrante[]
+  servicios   Servicio[]
+  /// REQ-080: días que trabaja la cuadrilla (cada día del servicio tiene la suya).
+  dias        ServicioDia[]
+
+  @@unique([baseId, codigo])
+  @@map("cuadrilla")
+}
+
+model CuadrillaIntegrante {
+  cuadrillaId Int
+  personaId   Int
+  cuadrilla   Cuadrilla @relation(fields: [cuadrillaId], references: [id])
+  persona     Persona   @relation(fields: [personaId], references: [id])
+
+  @@id([cuadrillaId, personaId])
+  @@map("cuadrilla_integrante")
+}
+
+// ───────────────────────────── Instalaciones ─────────────────────────────
+
+model Instalacion {
+  id               Int      @id @default(autoincrement())
+  numero           String   @unique @db.VarChar(20)
+  razonSocial      String   @db.VarChar(200)
+  tipoId           Int?
+  baseId           Int
+  direccion        String?  @db.VarChar(300)
+  distrito         String?  @db.VarChar(80)
+  provincia        String?  @db.VarChar(80)
+  departamento     String?  @db.VarChar(80)
+  ubigeo           String?  @db.VarChar(6)
+  latitud          Decimal? @db.Decimal(10, 7)
+  longitud         Decimal? @db.Decimal(10, 7)
+  enlaceMapa       String?  @db.VarChar(500)
+  zonaMovilizacion String?  @db.VarChar(60)
+  contactoNombre   String?  @db.VarChar(120)
+  contactoTelefono String?  @db.VarChar(60)
+  /// Correo del contacto (REQ-086): lo registra CITEC a mano.
+  contactoCorreo   String?  @db.VarChar(120)
+  /// RUC o DNI del cliente atendido, para el informe del acta de liquidación (REQ-099).
+  ruc              String?  @db.VarChar(15)
+  observaciones    String?
+  /// Rubro que informa Solgas (catálogo RUBRO, REQ-050).
+  rubroId          Int?
+  activo           Boolean  @default(true)
+  creadoEn         DateTime @default(now())
+  actualizadoEn    DateTime @updatedAt
+
+  tipo      CatalogoItem? @relation("InstalacionTipo", fields: [tipoId], references: [id])
+  rubro     CatalogoItem? @relation("InstalacionRubro", fields: [rubroId], references: [id])
+  base      Base          @relation(fields: [baseId], references: [id])
+  tanques   Tanque[]
+  servicios Servicio[]
+
+  @@index([baseId])
+  @@map("instalacion")
+}
+
+/// Datos de referencia de Solgas por instalación (base B2B, REQ-073). No dependen de que la
+/// instalación exista en el maestro: se buscan por su número.
+model InstalacionSolgas {
+  id                     Int      @id @default(autoincrement())
+  numero                 String   @unique @db.VarChar(20)
+  nombreInstalacion      String?  @db.VarChar(160)
+  canal                  String?  @db.VarChar(20)
+  fichaSap               String?  @db.VarChar(60)
+  direccionOsinergmin    String?  @db.VarChar(300)
+  distritoOsinergmin     String?  @db.VarChar(80)
+  provinciaOsinergmin    String?  @db.VarChar(80)
+  departamentoOsinergmin String?  @db.VarChar(80)
+  latitud                Decimal? @db.Decimal(10, 7)
+  longitud               Decimal? @db.Decimal(10, 7)
+  /// Tanques según el SAP de Solgas: [{ serie, capacidadGal }].
+  tanquesSap             Json     @default("[]")
+  creadoEn               DateTime @default(now())
+  actualizadoEn          DateTime @updatedAt
+
+  @@map("instalacion_solgas")
+}
+
+model Tanque {
+  id              Int      @id @default(autoincrement())
+  instalacionId   Int
+  serie           String   @db.VarChar(40)
+  capacidadGal    Decimal  @db.Decimal(10, 2)
+  tipoId          Int?
+  anioFabricacion Int?
+  /// Fabricante y accesorios (válvulas) para el informe del acta de liquidación (REQ-099).
+  /// `accesorios`: `{ [accesorio]: { marca, codigo, serie, fabricacion } }`.
+  fabricante      String?  @db.VarChar(80)
+  accesorios      Json?
+  activo          Boolean  @default(true)
+  creadoEn        DateTime @default(now())
+
+  instalacion Instalacion   @relation(fields: [instalacionId], references: [id])
+  tipo        CatalogoItem? @relation("TanqueTipo", fields: [tipoId], references: [id])
+  servicios   Servicio[]
+
+  @@unique([instalacionId, serie])
+  @@map("tanque")
+}
+
+// ───────────────────────────── Actividades, partidas y tarifas ─────────────────────────────
+
+model ActividadPrincipal {
+  id               Int     @id @default(autoincrement())
+  codigo           String  @unique @db.VarChar(30)
+  nombre           String  @db.VarChar(120)
+  /// Código de servicio y activo sugeridos para el código de acta.
+  codigoServicioId Int?
+  activoActaId     Int?
+  /// En rotación, cambio de válvulas y recertificación el acta usa la serie del tanque.
+  usaSerieTanque   Boolean @default(false)
+  orden            Int     @default(0)
+  activo           Boolean @default(true)
+
+  codigoServicio  CatalogoItem?      @relation("ActividadCodigoServicio", fields: [codigoServicioId], references: [id])
+  activoActa      CatalogoItem?      @relation("ActividadActivoActa", fields: [activoActaId], references: [id])
+  partidas        ActividadPartida[]
+  kitMateriales   KitMaterial[]
+  servicios       Servicio[]
+  serviciosSolgas CatalogoItem[]     @relation("ServicioSolgasActividad")
+
+  @@map("actividad_principal")
+}
+
+/// Actividad secundaria: ítem del tarifario (contractual o no).
+model Partida {
+  id              Int      @id @default(autoincrement())
+  codigo          String   @unique @db.VarChar(30)
+  descripcion     String   @db.VarChar(400)
+  unidad          String   @db.VarChar(20)
+  capacidadMinGal Decimal? @db.Decimal(10, 2)
+  capacidadMaxGal Decimal? @db.Decimal(10, 2)
+  contractual     Boolean  @default(true)
+  /// Frase con que la partida entra en las conclusiones del informe del acta (REQ-099).
+  fraseConclusion String?  @db.VarChar(300)
+  activo          Boolean  @default(true)
+  creadoEn        DateTime @default(now())
+
+  tarifas     TarifaPartida[]
+  actividades ActividadPartida[]
+  lineas      LineaValorizacion[]
+  sugerencias SugerenciaPartida[]
+  adicionales Adicional[]
+
+  @@map("partida")
+}
+
+/// Una tarifa nunca se sobrescribe: un cambio cierra la vigencia y abre otra.
+model TarifaPartida {
+  id           Int       @id @default(autoincrement())
+  partidaId    Int
+  monto        Decimal   @db.Decimal(14, 4)
+  moneda       Moneda    @default(USD)
+  vigenteDesde DateTime  @db.Date
+  vigenteHasta DateTime? @db.Date
+  referencia   String?   @db.VarChar(160) // contrato o adenda
+  creadoEn     DateTime  @default(now())
+
+  partida Partida @relation(fields: [partidaId], references: [id])
+
+  @@index([partidaId, vigenteDesde])
+  @@map("tarifa_partida")
+}
+
+/// «Ayuda memoria»: qué actividades secundarias se proponen por actividad y capacidad.
+model ActividadPartida {
+  id               Int      @id @default(autoincrement())
+  actividadId      Int
+  partidaId        Int
+  capacidadMinGal  Decimal? @db.Decimal(10, 2)
+  capacidadMaxGal  Decimal? @db.Decimal(10, 2)
+  cantidadSugerida Decimal  @default(1) @db.Decimal(12, 4)
+  porTanque        Boolean  @default(true)
+  obligatoria      Boolean  @default(false)
+  activo           Boolean  @default(true)
+
+  actividad ActividadPrincipal @relation(fields: [actividadId], references: [id])
+  partida   Partida            @relation(fields: [partidaId], references: [id])
+
+  @@index([actividadId])
+  @@map("actividad_partida")
+}
+
+model Material {
+  id          Int      @id @default(autoincrement())
+  codigo      String   @unique @db.VarChar(40)
+  descripcion String   @db.VarChar(300)
+  unidad      String   @db.VarChar(20)
+  familiaId   Int?
+  facturable  Boolean  @default(true)
+  activo      Boolean  @default(true)
+  creadoEn    DateTime @default(now())
+
+  familia     CatalogoItem?        @relation("MaterialFamilia", fields: [familiaId], references: [id])
+  precios     PrecioMaterial[]
+  lineas      LineaValorizacion[]
+  gastosDia   GastoDia[]
+  kits        KitMaterial[]
+  sugerencias SugerenciaMaterial[]
+  conteos     ConteoStock[]
+  minimos     StockMinimo[]
+
+  @@map("material")
+}
+
+/// Conteo físico del stock de un material en una base (REQ-067). Cada conteo queda en el
+/// historial; el stock vigente es el del último conteo no anulado (fecha de conteo más reciente
+/// y, a igual fecha, el último registrado). Un conteo errado se corrige con otro conteo o se anula
+/// con motivo. No es un kardex: los servicios no descuentan stock.
+model ConteoStock {
+  id              Int       @id @default(autoincrement())
+  materialId      Int
+  baseId          Int
+  cantidad        Decimal   @db.Decimal(14, 4)
+  fechaConteo     DateTime  @db.Date
+  registradoPorId Int?
+  creadoEn        DateTime  @default(now())
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  material      Material @relation(fields: [materialId], references: [id])
+  base          Base     @relation(fields: [baseId], references: [id])
+  registradoPor Usuario? @relation(fields: [registradoPorId], references: [id], onDelete: SetNull)
+
+  @@index([materialId, baseId, fechaConteo])
+  @@index([baseId])
+  @@map("conteo_stock")
+}
+
+/// Stock mínimo de un material en una base (REQ-067). `minimo = null`: sin mínimo (se quitó;
+/// el cambio queda en la bitácora). Por debajo del mínimo el material se marca y se avisa.
+model StockMinimo {
+  id            Int      @id @default(autoincrement())
+  materialId    Int
+  baseId        Int
+  minimo        Decimal? @db.Decimal(14, 4)
+  actualizadoEn DateTime @updatedAt
+
+  material Material @relation(fields: [materialId], references: [id])
+  base     Base     @relation(fields: [baseId], references: [id])
+
+  @@unique([materialId, baseId])
+  @@index([baseId])
+  @@map("stock_minimo")
+}
+
+/// Kit estándar de materiales (REQ-063): qué materiales lleva cada tanque según la actividad
+/// principal y el rango de capacidad, con la cantidad por tanque y si se factura a Solgas (el
+/// mismo material puede facturarse en un kit y no en otro). Rangos inclusivos (`null` = sin
+/// límite) que no se cruzan para un mismo material de la actividad. No se borra: se inactiva
+/// con motivo (queda en la bitácora).
+model KitMaterial {
+  id                Int      @id @default(autoincrement())
+  actividadId       Int
+  materialId        Int
+  capacidadMinGal   Decimal? @db.Decimal(10, 2)
+  capacidadMaxGal   Decimal? @db.Decimal(10, 2)
+  cantidadPorTanque Decimal  @db.Decimal(12, 4)
+  facturable        Boolean  @default(true)
+  activo            Boolean  @default(true)
+  creadoEn          DateTime @default(now())
+
+  actividad ActividadPrincipal @relation(fields: [actividadId], references: [id])
+  material  Material           @relation(fields: [materialId], references: [id])
+
+  @@index([actividadId])
+  @@index([materialId])
+  @@map("kit_material")
+}
+
+model PrecioMaterial {
+  id           Int       @id @default(autoincrement())
+  materialId   Int
+  costo        Decimal   @db.Decimal(14, 4)
+  moneda       Moneda    @default(PEN)
+  vigenteDesde DateTime  @db.Date
+  vigenteHasta DateTime? @db.Date
+  creadoEn     DateTime  @default(now())
+
+  material Material @relation(fields: [materialId], references: [id])
+
+  @@index([materialId, vigenteDesde])
+  @@map("precio_material")
+}
+
+/// Perfil de mano de obra (técnico, ayudante, ingeniero de seguridad…) con su costo.
+model PerfilManoObra {
+  id     Int          @id @default(autoincrement())
+  codigo String       @unique @db.VarChar(30)
+  nombre String       @db.VarChar(120)
+  tipo   TipoManoObra @default(DIRECTA)
+  unidad String       @default("H-H") @db.VarChar(20)
+  costo  Decimal      @db.Decimal(14, 4)
+  moneda Moneda       @default(PEN)
+  activo Boolean      @default(true)
+
+  lineas    LineaValorizacion[]
+  personas  Persona[]
+  gastosDia GastoDia[]
+
+  @@map("perfil_mano_obra")
+}
+
+// ───────────────────────────── Servicio ─────────────────────────────
+
+/// Prioridad al programar (REQ-055). El orden es el de la escala: ordenar `desc` deja Alta primero.
+enum Prioridad {
+  BAJA
+  MEDIA
+  ALTA
+}
+
+/// Estado de un día de trabajo del servicio (REQ-057).
+enum EstadoDia {
+  PROGRAMADO
+  EN_CURSO
+  EJECUTADO
+  REPROGRAMADO // se movió a otra fecha: el día nuevo apunta a este
+  ANULADO
+}
+
+/// Unidad de control. La identifica el código de acta de Solgas (único).
+model Servicio {
+  id                   Int                 @id @default(autoincrement())
+  instalacionId        Int
+  baseId               Int
+  actividadId          Int
+  tanqueId             Int?
+  codigoServicioId     Int?
+  activoActaId         Int?
+  /// Código de acta asignado por Solgas: identifica al servicio. El sistema no lo genera.
+  codigoActa           String              @unique @db.VarChar(80)
+  estado               EstadoServicio      @default(PENDIENTE)
+  fechaAsignacion      DateTime            @db.Date
+  /// Opcional (REQ-054): Solgas a veces la asigna sin fecha límite y el analista la completa
+  /// después. Sin fecha límite no cuenta para vencidos ni alertas.
+  fechaLimite          DateTime?           @db.Date
+  condicionHorariaId   Int?
+  ingenieroSolgas      String?             @db.VarChar(120)
+  requiereHomologacion Boolean             @default(false)
+  estadoHomologacion   EstadoHomologacion?
+  indicaciones         String?
+  observaciones        String?
+
+  // Datos de Solgas que trae la importación del Excel de asignados (REQ-050)
+  servicioSolgasId   Int?
+  clasificacionId    Int?
+  alcanceId          Int?
+  /// Lote de importación que creó el servicio.
+  loteId             Int?
+  /// `false` si la base se sugirió desde el código de acta y falta que el analista la confirme.
+  baseConfirmada     Boolean @default(true)
+  /// Un lote posterior cambió datos de Solgas: el analista lo revisa (detalle en el historial).
+  revisarImportacion Boolean @default(false)
+
+  // Programación. Desde REQ-057 el plan está en los días (`ServicioDia`): fecha, hora y duración
+  // son el resumen que mantiene `sincronizarResumen` (primer día por trabajar y total de horas).
+  cuadrillaId          Int?
+  /// REQ-087: programado con una cuadrilla armada (sin cuadrilla del maestro: la forma el
+  /// personal de cada día). Lo mantiene `sincronizarResumen`.
+  cuadrillaArmada      Boolean    @default(false)
+  fechaProgramada      DateTime?  @db.Date
+  horaProgramada       String?    @db.VarChar(5) // HH:mm
+  duracionHoras        Decimal?   @db.Decimal(5, 2)
+  prioridad            Prioridad?
+  coordinadoConCliente Boolean    @default(false)
+  reprogramaciones     Int        @default(0)
+  /// Fecha y hora tentativas de inicio y fin que se indican al programar (REQ-057).
+  inicioTentativo      DateTime?
+  finTentativo         DateTime?
+  /// Cantidad de días del plan vigente y fecha del último (resumen de los días).
+  diasRequeridos       Int?
+  fechaFinProgramada   DateTime?  @db.Date
+
+  // Ejecución
+  inicioReal     DateTime?
+  culminadoEn    DateTime? // inicia el reloj de 12 h
+  /// Quien registra la culminación: responde por la valorización en 12 h (indicador por analista).
+  culminadoPorId Int?
+  valorizadoEn   DateTime?
+  fueraDePlazo   Boolean   @default(false)
+
+  // Montos de control (USD sin IGV)
+  montoPreliminar Decimal? @db.Decimal(14, 4)
+  montoFinal      Decimal? @db.Decimal(14, 4)
+  montoPresentado Decimal? @db.Decimal(14, 4)
+  montoAprobado   Decimal? @db.Decimal(14, 4)
+  paraRevision    Boolean  @default(false) // superó la tolerancia
+
+  // Anulación lógica
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  instalacion      Instalacion        @relation(fields: [instalacionId], references: [id])
+  base             Base               @relation(fields: [baseId], references: [id])
+  actividad        ActividadPrincipal @relation(fields: [actividadId], references: [id])
+  tanque           Tanque?            @relation(fields: [tanqueId], references: [id])
+  codigoServicio   CatalogoItem?      @relation("ServicioCodigoServicio", fields: [codigoServicioId], references: [id])
+  activoActa       CatalogoItem?      @relation("ServicioActivoActa", fields: [activoActaId], references: [id])
+  condicionHoraria CondicionHoraria?  @relation(fields: [condicionHorariaId], references: [id])
+  cuadrilla        Cuadrilla?         @relation(fields: [cuadrillaId], references: [id])
+  servicioSolgas   CatalogoItem?      @relation("ServicioServicioSolgas", fields: [servicioSolgasId], references: [id])
+  clasificacion    CatalogoItem?      @relation("ServicioClasificacion", fields: [clasificacionId], references: [id])
+  alcance          CatalogoItem?      @relation("ServicioAlcance", fields: [alcanceId], references: [id])
+  lote             LoteImportacion?   @relation(fields: [loteId], references: [id])
+
+  culminadoPor Usuario? @relation("ServicioCulminadoPor", fields: [culminadoPorId], references: [id])
+
+  historial              HistorialServicio[]
+  versiones              VersionValorizacion[]
+  adicionales            Adicional[]
+  archivos               Archivo[]
+  diferencias            Diferencia[]
+  requisitosHomologacion RequisitoHomologacion[]
+  dias                   ServicioDia[]
+  /// Datos de cobro de Solgas y envío del acta de liquidación (REQ-068).
+  controlSolgas          ControlSolgas?
+  controlAdministrativo  ControlAdministrativo?
+  lecturasOdometro       LecturaOdometro[]
+  expedienteActa         ExpedienteActa?
+
+  @@index([instalacionId])
+  @@index([instalacionId, actividadId])
+  @@index([loteId])
+  @@index([baseId, estado])
+  @@index([fechaLimite])
+  @@index([fechaProgramada, cuadrillaId])
+  @@map("servicio")
+}
+
+/// Día de trabajo de un servicio (REQ-057). Los días no tienen que ser seguidos. Al reprogramar
+/// no se edita la fecha: el día pasa a REPROGRAMADO y se crea otro que apunta a él. Nada se
+/// borra: un día se anula con motivo.
+model ServicioDia {
+  id               Int       @id @default(autoincrement())
+  servicioId       Int
+  /// Posición del día en el plan vigente, por fecha (1, 2, 3…); se recalcula al cambiar el plan.
+  numero           Int
+  fecha            DateTime  @db.Date
+  /// `HH:mm`. Pueden faltar solo en los días migrados de antes de REQ-057.
+  horaInicio       String?   @db.VarChar(5)
+  horaFin          String?   @db.VarChar(5)
+  horasEstimadas   Decimal?  @db.Decimal(5, 2)
+  /// REQ-080: turnos del día (`[{horaInicio, horaFin}]`) cuando son varios; `horaInicio` y
+  /// `horaFin` guardan el inicio del primero y el fin del último. Nulo: un solo turno.
+  turnos           Json?
+  /// REQ-080: cuadrilla de ese día (puede ser distinta de la de otros días del servicio).
+  cuadrillaId      Int?
+  /// REQ-087: cuadrilla armada. El día no lleva cuadrilla del maestro: su personal es la cuadrilla.
+  armada           Boolean   @default(false)
+  /// REQ-087: vehículo elegido al programar (si falta, el de la cuadrilla del día).
+  vehiculoId       Int?
+  estado           EstadoDia @default(PROGRAMADO)
+  // Ejecución del día (el registro diario de lo realizado y gastado es REQ-058)
+  inicioReal       DateTime?
+  finReal          DateTime?
+  horasEjecutadas  Decimal?  @db.Decimal(5, 2)
+  realizado        String?
+  cerradoPorId     Int?
+  /// Día que este reemplaza al reprogramarse.
+  reprogramadoDeId Int?      @unique
+  /// Motivo del catálogo (MOTIVO_REPROGRAMACION) con que se reprogramó este día.
+  motivoId         Int?
+  anuladoEn        DateTime?
+  motivoAnulacion  String?
+  creadoPorId      Int?
+  creadoEn         DateTime  @default(now())
+
+  servicio       Servicio             @relation(fields: [servicioId], references: [id])
+  cuadrilla      Cuadrilla?           @relation(fields: [cuadrillaId], references: [id])
+  vehiculo       Vehiculo?            @relation(fields: [vehiculoId], references: [id])
+  cerradoPor     Usuario?             @relation("DiaCerradoPor", fields: [cerradoPorId], references: [id])
+  creadoPor      Usuario?             @relation("DiaCreadoPor", fields: [creadoPorId], references: [id])
+  reprogramadoDe ServicioDia?         @relation("DiaReprogramado", fields: [reprogramadoDeId], references: [id])
+  reprogramadoA  ServicioDia?         @relation("DiaReprogramado")
+  motivo         CatalogoItem?        @relation(fields: [motivoId], references: [id])
+  personal       AsignacionPersonal[]
+  /// Lo gastado en el día (REQ-058).
+  gastos         GastoDia[]
+
+  @@index([servicioId])
+  @@index([fecha])
+  @@index([cuadrillaId, fecha])
+  @@map("servicio_dia")
+}
+
+/// Persona asignada a un día de trabajo (REQ-059): la cuadrilla real de cada día. La cuadrilla del
+/// servicio queda como equipo/plantilla (código, líder, placa, fila del Gantt). Una persona está
+/// ocupada si tiene otra asignación vigente en la misma fecha con horas que se cruzan. Nada se
+/// borra: al quitarla del día, reprogramar o anular el día, la asignación se anula con motivo.
+model AsignacionPersonal {
+  id              Int       @id @default(autoincrement())
+  servicioDiaId   Int
+  personaId       Int
+  /// Copia de la fecha del día, para buscar rápido quién está ocupado en una fecha.
+  fecha           DateTime  @db.Date
+  esLider         Boolean   @default(false)
+  /// Base de la persona al asignarla (foto): si no es la del servicio, se coordina su traslado.
+  baseOrigenId    Int
+  creadoPorId     Int?
+  creadoEn        DateTime  @default(now())
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  dia        ServicioDia @relation(fields: [servicioDiaId], references: [id])
+  persona    Persona     @relation(fields: [personaId], references: [id])
+  baseOrigen Base        @relation(fields: [baseOrigenId], references: [id])
+  creadoPor  Usuario?    @relation(fields: [creadoPorId], references: [id])
+
+  @@index([personaId, fecha])
+  @@index([servicioDiaId])
+  @@map("asignacion_personal")
+}
+
+/// Gasto registrado en un día trabajado (REQ-058): horas-hombre, movilización, repuestos, grúa u
+/// otros. Guarda la foto del costo (perfil o material vigente en la fecha del día). Al cerrar el
+/// día se incorpora como línea REGISTRO_DIARIO a la versión abierta de la valorización. No se
+/// borra: se anula con motivo y su línea queda como no realizada.
+model GastoDia {
+  id              Int          @id @default(autoincrement())
+  servicioDiaId   Int
+  tipo            TipoGastoDia
+  /// Sección de la ficha a la que va (se deriva del tipo).
+  seccion         SeccionLinea
+  personaId       Int?
+  perfilId        Int?
+  materialId      Int?
+  tipoOtroId      Int?
+  descripcion     String       @db.VarChar(300)
+  unidad          String?      @db.VarChar(20)
+  cantidad        Decimal      @db.Decimal(12, 4)
+  moneda          Moneda       @default(PEN)
+  /// Costo para CITEC congelado al registrar (en `moneda`).
+  costoUnitario   Decimal      @db.Decimal(14, 4)
+  cobrable        Boolean      @default(true)
+  /// Archivo de sustento (boleta, guía, foto…) del módulo de archivos del servicio.
+  archivoId       Int?
+  creadoPorId     Int?
+  creadoEn        DateTime     @default(now())
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  dia       ServicioDia         @relation(fields: [servicioDiaId], references: [id])
+  persona   Persona?            @relation(fields: [personaId], references: [id])
+  perfil    PerfilManoObra?     @relation(fields: [perfilId], references: [id])
+  material  Material?           @relation(fields: [materialId], references: [id])
+  tipoOtro  CatalogoItem?       @relation("GastoDiaTipoOtro", fields: [tipoOtroId], references: [id])
+  archivo   Archivo?            @relation("GastoDiaSustento", fields: [archivoId], references: [id])
+  creadoPor Usuario?            @relation("GastoDiaCreadoPor", fields: [creadoPorId], references: [id])
+  lineas    LineaValorizacion[]
+  rendicion RendicionGasto?
+
+  @@index([servicioDiaId])
+  @@map("gasto_dia")
+}
+
+/// Lote de importación del Excel de asignados de Solgas (REQ-050). Solo se inserta.
+model LoteImportacion {
+  id            Int      @id @default(autoincrement())
+  /// L-AAAAMMDD-NN: fecha de subida (Lima) y correlativo del día.
+  codigo        String   @unique @db.VarChar(20)
+  archivoNombre String   @db.VarChar(260)
+  /// Para avisar «este archivo ya se importó».
+  archivoSha256 String   @db.VarChar(64)
+  usuarioId     Int
+  creadoEn      DateTime @default(now())
+  filas         Int
+  nuevos        Int
+  actualizados  Int
+  omitidos      Int
+  conError      Int
+  /// Resultado fila por fila: nuevos, actualizados (con los cambios), omitidos y con error.
+  detalle       Json
+
+  usuario   Usuario    @relation(fields: [usuarioId], references: [id])
+  servicios Servicio[]
+
+  @@index([archivoSha256])
+  @@index([creadoEn])
+  @@map("lote_importacion")
+}
+
+/// Historial de fechas y estados. La fecha anterior nunca se pierde.
+model HistorialServicio {
+  id         Int           @id @default(autoincrement())
+  servicioId Int
+  tipo       TipoHistorial
+  motivoId   Int?
+  comentario String?
+  antes      Json?
+  despues    Json?
+  usuarioId  Int?
+  fecha      DateTime      @default(now())
+
+  servicio Servicio      @relation(fields: [servicioId], references: [id])
+  motivo   CatalogoItem? @relation(fields: [motivoId], references: [id])
+  usuario  Usuario?      @relation(fields: [usuarioId], references: [id])
+
+  @@index([servicioId])
+  @@map("historial_servicio")
+}
+
+// ───────────────────────────── Valorización ─────────────────────────────
+
+/// Cada versión es inmutable una vez cerrada. La v1 cerrada es la PRELIMINAR.
+model VersionValorizacion {
+  id               Int                @id @default(autoincrement())
+  servicioId       Int
+  numero           Int
+  estado           EstadoValorizacion @default(BORRADOR)
+  numeroCotizacion String?            @db.VarChar(40)
+
+  // Snapshot de los parámetros usados en el cálculo
+  tipoCambio         Decimal  @db.Decimal(10, 4)
+  fechaTipoCambio    DateTime @db.Date
+  factorRentabilidad Decimal  @db.Decimal(8, 4)
+  recargoPorcentaje  Decimal  @default(0) @db.Decimal(7, 4)
+  igvPorcentaje      Decimal  @default(18) @db.Decimal(5, 2)
+
+  // Totales en USD sin IGV (y totales con IGV)
+  ingresoUsd Decimal @default(0) @db.Decimal(14, 4)
+  costoUsd   Decimal @default(0) @db.Decimal(14, 4)
+  margenUsd  Decimal @default(0) @db.Decimal(14, 4)
+  igvUsd     Decimal @default(0) @db.Decimal(14, 4)
+  totalUsd   Decimal @default(0) @db.Decimal(14, 4)
+
+  comentario    String?
+  creadoPorId   Int?
+  validadoPorId Int?
+  creadoEn      DateTime  @default(now())
+  cerradoEn     DateTime?
+  validadoEn    DateTime?
+
+  /// Firmas del documento (REQ-090). Vacías, se usa a quien elaboró y al ingeniero del cliente.
+  firmaElaboradoNombre String? @db.VarChar(120)
+  firmaElaboradoCargo  String? @db.VarChar(80)
+  firmaRevisadoNombre  String? @db.VarChar(120)
+  firmaRevisadoCargo   String? @db.VarChar(80)
+
+  servicio            Servicio             @relation(fields: [servicioId], references: [id])
+  creadoPor           Usuario?             @relation("VersionCreadaPor", fields: [creadoPorId], references: [id])
+  validadoPor         Usuario?             @relation("VersionValidadaPor", fields: [validadoPorId], references: [id])
+  lineas              LineaValorizacion[]
+  sugerencias         SugerenciaPartida[]
+  /// Materiales del kit propuestos en Suministros (REQ-063).
+  sugerenciasMaterial SugerenciaMaterial[]
+
+  @@unique([servicioId, numero])
+  @@map("version_valorizacion")
+}
+
+model LineaValorizacion {
+  id        Int          @id @default(autoincrement())
+  versionId Int
+  seccion   SeccionLinea
+  origen    OrigenLinea  @default(PREVALORIZADA)
+  orden     Int          @default(0)
+
+  partidaId  Int?
+  materialId Int?
+  perfilId   Int?
+  tipoOtroId Int?
+
+  descripcion String  @db.VarChar(400)
+  unidad      String? @db.VarChar(20)
+  cantidad    Decimal @db.Decimal(12, 4)
+
+  // Valores congelados al momento de valorizar, en la moneda de origen
+  moneda         Moneda   @default(USD)
+  costoUnitario  Decimal  @default(0) @db.Decimal(14, 4)
+  precioUnitario Decimal  @default(0) @db.Decimal(14, 4)
+  /// Grúa: monto propuesto por el supervisor del cliente.
+  montoPropuesto Decimal? @db.Decimal(14, 4)
+  cobrable       Boolean  @default(true)
+  aplicaRecargo  Boolean  @default(false)
+  realizada      Boolean?
+  /// Gasto del registro diario del que sale la línea (REQ-058); se copia a las versiones nuevas.
+  gastoDiaId     Int?
+
+  // Subtotales en USD
+  costoUsd   Decimal @default(0) @db.Decimal(14, 4)
+  ingresoUsd Decimal @default(0) @db.Decimal(14, 4)
+
+  version  VersionValorizacion @relation(fields: [versionId], references: [id])
+  partida  Partida?            @relation(fields: [partidaId], references: [id])
+  material Material?           @relation(fields: [materialId], references: [id])
+  perfil   PerfilManoObra?     @relation(fields: [perfilId], references: [id])
+  tipoOtro CatalogoItem?       @relation(fields: [tipoOtroId], references: [id])
+  gastoDia GastoDia?           @relation(fields: [gastoDiaId], references: [id])
+
+  @@index([versionId])
+  @@index([gastoDiaId])
+  @@map("linea_valorizacion")
+}
+
+model Adicional {
+  id                   Int             @id @default(autoincrement())
+  servicioId           Int
+  partidaId            Int?
+  descripcion          String          @db.VarChar(400)
+  cantidad             Decimal         @db.Decimal(12, 4)
+  montoUsd             Decimal         @db.Decimal(14, 4)
+  motivoId             Int?
+  estado               EstadoAdicional @default(PENDIENTE)
+  requiereAutorizacion Boolean         @default(true)
+  sustentoId           Int?            @unique
+  autorizacionId       Int?            @unique
+  comentario           String?
+  creadoEn             DateTime        @default(now())
+  resueltoEn           DateTime?
+  anuladoEn            DateTime?
+  motivoAnulacion      String?
+
+  servicio     Servicio      @relation(fields: [servicioId], references: [id])
+  partida      Partida?      @relation(fields: [partidaId], references: [id])
+  motivo       CatalogoItem? @relation(fields: [motivoId], references: [id])
+  sustento     Archivo?      @relation("AdicionalSustento", fields: [sustentoId], references: [id])
+  autorizacion Archivo?      @relation("AdicionalAutorizacion", fields: [autorizacionId], references: [id])
+
+  @@index([servicioId])
+  @@map("adicional")
+}
+
+/// Requisito que pide la homologación del servicio (REQ-056). El analista lo registra y el SOMA
+/// lo subsana (con observación y archivo de sustento). No se borra: se anula con motivo.
+model RequisitoHomologacion {
+  id              Int                @id @default(autoincrement())
+  servicioId      Int
+  descripcion     String             @db.VarChar(300)
+  observacion     String?            @db.VarChar(1000)
+  /// Archivo de sustento (módulo de archivos del servicio).
+  sustentoId      Int?               @unique
+  /// Estado propio del requisito (REQ-072): el mismo flujo que la homologación. El de la
+  /// homologación se calcula con los de sus requisitos.
+  estado          EstadoHomologacion @default(ELABORADO)
+  /// `subsanado` es «estado = CONCLUIDO»; se mantiene junto con el estado.
+  subsanado       Boolean            @default(false)
+  subsanadoEn     DateTime?
+  subsanadoPorId  Int?
+  creadoPorId     Int?
+  creadoEn        DateTime           @default(now())
+  actualizadoEn   DateTime           @updatedAt
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  servicio     Servicio @relation(fields: [servicioId], references: [id])
+  sustento     Archivo? @relation("RequisitoSustento", fields: [sustentoId], references: [id])
+  creadoPor    Usuario? @relation("RequisitoCreadoPor", fields: [creadoPorId], references: [id])
+  subsanadoPor Usuario? @relation("RequisitoSubsanadoPor", fields: [subsanadoPorId], references: [id])
+
+  @@index([servicioId])
+  @@map("requisito_homologacion")
+}
+
+model Diferencia {
+  id         Int            @id @default(autoincrement())
+  servicioId Int
+  tipo       TipoDiferencia
+  montoUsd   Decimal        @db.Decimal(14, 4)
+  motivoId   Int?
+  comentario String?
+  creadoEn   DateTime       @default(now())
+
+  servicio Servicio      @relation(fields: [servicioId], references: [id])
+  motivo   CatalogoItem? @relation(fields: [motivoId], references: [id])
+
+  @@unique([servicioId, tipo])
+  @@map("diferencia")
+}
+
+/// Control Solgas del servicio valorizado (REQ-068, fuera del contrato: adenda de la Fase 4):
+/// envío del acta de liquidación y datos de cobro de Solgas. Uno por servicio; se crea al
+/// registrar el primer dato. Cada cambio queda en la bitácora (entidad Servicio, CONTROL_SOLGAS).
+model ControlSolgas {
+  id             Int       @id @default(autoincrement())
+  servicioId     Int       @unique
+  /// Día en que se envió el acta de liquidación o el informe a Solgas.
+  fechaEnvio     DateTime? @db.Date
+  numeroAfiGasto String?   @db.VarChar(40)
+  tipoTrabajo    String?   @db.VarChar(120)
+  solped         String?   @db.VarChar(40)
+  ordenCompra    String?   @db.VarChar(40)
+  /// Hoja de entrada de servicio emitida por Solgas.
+  hes            String?   @db.VarChar(40)
+  creadoEn       DateTime  @default(now())
+  actualizadoEn  DateTime  @updatedAt
+
+  servicio Servicio @relation(fields: [servicioId], references: [id])
+
+  @@map("control_solgas")
+}
+
+model Archivo {
+  id              Int       @id @default(autoincrement())
+  servicioId      Int?
+  tipoDocumentoId Int?
+  nombreOriginal  String    @db.VarChar(260)
+  ruta            String    @db.VarChar(500)
+  mime            String    @db.VarChar(120)
+  tamanoBytes     Int
+  subidoPorId     Int?
+  creadoEn        DateTime  @default(now())
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+
+  servicio      Servicio?     @relation(fields: [servicioId], references: [id])
+  tipoDocumento CatalogoItem? @relation(fields: [tipoDocumentoId], references: [id])
+  subidoPor     Usuario?      @relation(fields: [subidoPorId], references: [id])
+
+  adicionalSustento     Adicional?             @relation("AdicionalSustento")
+  adicionalAutorizacion Adicional?             @relation("AdicionalAutorizacion")
+  requisitoHomologacion RequisitoHomologacion? @relation("RequisitoSustento")
+  gastosDia             GastoDia[]             @relation("GastoDiaSustento")
+  vehiculoSoat          Vehiculo?              @relation("VehiculoSoat")
+  vehiculoRevision      Vehiculo?              @relation("VehiculoRevisionTecnica")
+  firmanteFirma         Firmante?              @relation("FirmanteFirma")
+  firmanteDocumento     FirmanteDocumento?
+  expedienteAdjunto     ExpedienteAdjunto?
+  expedienteVersion     ExpedienteVersion?
+  rendicionAbono        RendicionGasto?        @relation("RendicionAbono")
+  rendicionSustento     RendicionGasto?        @relation("RendicionSustento")
+  rendicionSaldo        RendicionGasto?        @relation("RendicionSaldo")
+
+  @@index([servicioId])
+  @@map("archivo")
+}
+
+// ───────────────────────────── Sugerencias y notificaciones ─────────────────────────────
+
+/// Sugerencia de partidas por reglas (REQ-035): qué se propuso y qué aceptó o corrigió la persona.
+model SugerenciaPartida {
+  id                Int       @id @default(autoincrement())
+  versionId         Int
+  partidaId         Int
+  cantidadPropuesta Decimal   @db.Decimal(12, 4)
+  aceptada          Boolean?
+  cantidadAceptada  Decimal?  @db.Decimal(12, 4)
+  usuarioId         Int?
+  creadoEn          DateTime  @default(now())
+  resueltoEn        DateTime?
+
+  version VersionValorizacion @relation(fields: [versionId], references: [id])
+  partida Partida             @relation(fields: [partidaId], references: [id])
+  usuario Usuario?            @relation(fields: [usuarioId], references: [id])
+
+  @@index([versionId])
+  @@map("sugerencia_partida")
+}
+
+/// Material del kit propuesto en A. Suministros de una versión (REQ-063): qué se propuso y qué
+/// aceptó o corrigió la persona. Si el kit no lo factura a Solgas, la línea entra como costo de
+/// CITEC (no cobrable).
+model SugerenciaMaterial {
+  id                Int       @id @default(autoincrement())
+  versionId         Int
+  materialId        Int
+  cantidadPropuesta Decimal   @db.Decimal(12, 4)
+  facturable        Boolean
+  aceptada          Boolean?
+  cantidadAceptada  Decimal?  @db.Decimal(12, 4)
+  usuarioId         Int?
+  creadoEn          DateTime  @default(now())
+  resueltoEn        DateTime?
+
+  version  VersionValorizacion @relation(fields: [versionId], references: [id])
+  material Material            @relation(fields: [materialId], references: [id])
+  usuario  Usuario?            @relation(fields: [usuarioId], references: [id])
+
+  @@index([versionId])
+  @@map("sugerencia_material")
+}
+
+enum EstadoNotificacion {
+  PENDIENTE
+  ENVIADA
+  ERROR
+  OMITIDA // sin SMTP configurado o sin destinatarios
+}
+
+/// Registro de correos enviados (REQ-033). La clave única evita repetir el mismo aviso.
+model Notificacion {
+  id            Int                @id @default(autoincrement())
+  clave         String             @unique @db.VarChar(200)
+  tipo          String             @db.VarChar(60) // VALORIZACION_12H, ADICIONAL_PENDIENTE, FECHA_LIMITE…
+  destinatarios String
+  asunto        String             @db.VarChar(300)
+  cuerpo        String
+  entidad       String?            @db.VarChar(60)
+  entidadId     String?            @db.VarChar(60)
+  estado        EstadoNotificacion @default(PENDIENTE)
+  intentos      Int                @default(0)
+  error         String?
+  creadoEn      DateTime           @default(now())
+  enviadoEn     DateTime?
+
+  @@index([estado])
+  @@map("notificacion")
+}
+
+// ───────────── Vehículos (REQ-083, fuera del contrato) ─────────────
+
+enum OrigenLecturaOdometro {
+  MANUAL
+  SERVICIO
+  MANTENIMIENTO
+}
+
+/// Vehículo en que se traslada una cuadrilla: documentos, odómetro y mantenimiento por km.
+model Vehiculo {
+  id                        Int       @id @default(autoincrement())
+  placa                     String    @unique @db.VarChar(10)
+  marca                     String    @db.VarChar(60)
+  modelo                    String    @db.VarChar(60)
+  anio                      Int?
+  baseId                    Int
+  /// N.° de póliza o aseguradora del SOAT.
+  soat                      String?   @db.VarChar(60)
+  soatVence                 DateTime? @db.Date
+  /// N.° de certificado de la revisión técnica.
+  revisionTecnica           String?   @db.VarChar(60)
+  revisionTecnicaVence      DateTime? @db.Date
+  /// Documento adjunto del SOAT y de la revisión técnica (REQ-092), opcionales.
+  soatArchivoId             Int?      @unique
+  revisionTecnicaArchivoId  Int?      @unique
+  /// Última lectura registrada: nunca baja.
+  odometroKm                Int       @default(0)
+  ultimoMantenimientoFecha  DateTime? @db.Date
+  ultimoMantenimientoKm     Int?
+  /// Cada cuántos kilómetros toca el mantenimiento.
+  frecuenciaMantenimientoKm Int?
+  activo                    Boolean   @default(true)
+  creadoEn                  DateTime  @default(now())
+  actualizadoEn             DateTime  @updatedAt
+
+  base                   Base              @relation(fields: [baseId], references: [id])
+  soatArchivo            Archivo?          @relation("VehiculoSoat", fields: [soatArchivoId], references: [id])
+  revisionTecnicaArchivo Archivo?          @relation("VehiculoRevisionTecnica", fields: [revisionTecnicaArchivoId], references: [id])
+  cuadrillas             Cuadrilla[]
+  lecturas               LecturaOdometro[]
+  dias                   ServicioDia[]
+
+  @@index([baseId])
+  @@map("vehiculo")
+}
+
+/// Historial de lecturas del odómetro: al culminar un servicio, a mano o en un mantenimiento.
+model LecturaOdometro {
+  id           Int                   @id @default(autoincrement())
+  vehiculoId   Int
+  km           Int
+  kmAnterior   Int
+  origen       OrigenLecturaOdometro @default(MANUAL)
+  servicioId   Int?
+  nota         String?               @db.VarChar(300)
+  usuarioId    Int?
+  registradoEn DateTime              @default(now())
+
+  vehiculo Vehiculo  @relation(fields: [vehiculoId], references: [id])
+  servicio Servicio? @relation(fields: [servicioId], references: [id])
+  usuario  Usuario?  @relation(fields: [usuarioId], references: [id])
+
+  @@index([vehiculoId, registradoEn])
+  @@map("lectura_odometro")
+}
+
+/// Permiso de un rol sobre un módulo de acceso restringido (REQ-096). Si la fila existe, el rol
+/// entra. Gerencia entra siempre, tenga o no fila.
+model PermisoModulo {
+  rol      Rol
+  modulo   String   @db.VarChar(30)
+  creadoEn DateTime @default(now())
+
+  @@id([rol, modulo])
+  @@map("permiso_modulo")
+}
+
+/// ───────────── Acta de liquidación: expediente para Solgas (REQ-099) ─────────────
+
+/// Persona que firma las actas (responsable de la EECC, de la cotización o ingeniero del informe).
+/// Su firma escaneada y su legajo se suben una vez y se eligen en cada acta.
+model Firmante {
+  id             Int      @id @default(autoincrement())
+  nombre         String   @db.VarChar(120)
+  cargo          String?  @db.VarChar(120)
+  documento      String?  @db.VarChar(20)
+  colegiatura    String?  @db.VarChar(40)
+  telefono       String?  @db.VarChar(40)
+  correo         String?  @db.VarChar(120)
+  firmaArchivoId Int?     @unique
+  activo         Boolean  @default(true)
+  creadoEn       DateTime @default(now())
+  actualizadoEn  DateTime @updatedAt
+
+  firmaArchivo Archivo?            @relation("FirmanteFirma", fields: [firmaArchivoId], references: [id])
+  documentos   FirmanteDocumento[]
+  responsable  ExpedienteActa[]    @relation("ExpedienteResponsable")
+  cotizador    ExpedienteActa[]    @relation("ExpedienteCotizador")
+  ingeniero    ExpedienteActa[]    @relation("ExpedienteIngeniero")
+
+  @@map("firmante")
+}
+
+/// Documento del legajo del firmante (CV, habilidad, título, certificados). `vence` es opcional.
+model FirmanteDocumento {
+  id         Int       @id @default(autoincrement())
+  firmanteId Int
+  titulo     String    @db.VarChar(160)
+  archivoId  Int       @unique
+  orden      Int       @default(0)
+  vence      DateTime? @db.Date
+  retiradoEn DateTime?
+  creadoEn   DateTime  @default(now())
+
+  firmante Firmante @relation(fields: [firmanteId], references: [id])
+  archivo  Archivo  @relation(fields: [archivoId], references: [id])
+
+  @@index([firmanteId])
+  @@map("firmante_documento")
+}
+
+/// Expediente del acta de un servicio. `datos` guarda lo que se corrigió o llenó a mano; lo demás
+/// se lee del servicio cada vez (ver `apps/api/src/acta-liquidacion`).
+model ExpedienteActa {
+  id               Int      @id @default(autoincrement())
+  servicioId       Int      @unique
+  datos            Json     @default("{}")
+  responsableId    Int?
+  cotizadorId      Int?
+  ingenieroId      Int?
+  incluirLegajo    Boolean  @default(true)
+  actualizadoPorId Int?
+  creadoEn         DateTime @default(now())
+  actualizadoEn    DateTime @default(now())
+
+  servicio    Servicio              @relation(fields: [servicioId], references: [id])
+  responsable Firmante?             @relation("ExpedienteResponsable", fields: [responsableId], references: [id])
+  cotizador   Firmante?             @relation("ExpedienteCotizador", fields: [cotizadorId], references: [id])
+  ingeniero   Firmante?             @relation("ExpedienteIngeniero", fields: [ingenieroId], references: [id])
+  grupos      ExpedienteGrupoFoto[]
+  adjuntos    ExpedienteAdjunto[]
+  versiones   ExpedienteVersion[]
+
+  @@map("expediente_acta")
+}
+
+/// Grupo de fotos del informe («Actividad 1: foto antes y después…»), con su descripción.
+model ExpedienteGrupoFoto {
+  id           Int       @id @default(autoincrement())
+  expedienteId Int
+  orden        Int       @default(0)
+  descripcion  String    @db.VarChar(300)
+  retiradoEn   DateTime?
+  creadoEn     DateTime  @default(now())
+
+  expediente ExpedienteActa      @relation(fields: [expedienteId], references: [id])
+  fotos      ExpedienteAdjunto[]
+
+  @@index([expedienteId])
+  @@map("expediente_grupo_foto")
+}
+
+/// Foto del informe (con grupo) o anexo escaneado (acta de entrega operativa, PSSR u otro).
+model ExpedienteAdjunto {
+  id           Int       @id @default(autoincrement())
+  expedienteId Int
+  archivoId    Int       @unique
+  clase        String    @db.VarChar(10) // FOTO | ANEXO
+  grupoId      Int?
+  tipo         String?   @db.VarChar(30) // anexos: ENTREGA_OPERATIVA | PSSR | OTRO
+  titulo       String?   @db.VarChar(160)
+  orden        Int       @default(0)
+  retiradoEn   DateTime?
+  creadoEn     DateTime  @default(now())
+
+  expediente ExpedienteActa       @relation(fields: [expedienteId], references: [id])
+  archivo    Archivo              @relation(fields: [archivoId], references: [id])
+  grupo      ExpedienteGrupoFoto? @relation(fields: [grupoId], references: [id])
+
+  @@index([expedienteId])
+  @@index([grupoId])
+  @@map("expediente_adjunto")
+}
+
+/// PDF definitivo generado del expediente. Cada generación queda como versión.
+model ExpedienteVersion {
+  id            Int      @id @default(autoincrement())
+  expedienteId  Int
+  numero        Int
+  archivoId     Int      @unique
+  paginas       Int
+  generadoPorId Int?
+  creadoEn      DateTime @default(now())
+
+  expediente  ExpedienteActa @relation(fields: [expedienteId], references: [id])
+  archivo     Archivo        @relation(fields: [archivoId], references: [id])
+  generadoPor Usuario?       @relation(fields: [generadoPorId], references: [id])
+
+  @@unique([expedienteId, numero])
+  @@map("expediente_version")
+}
+
+/// Control administrativo del servicio (REQ-097): lo que Administración registra a mano para
+/// cobrar. Lo demás (acta, cliente, fechas, monto, OC, HES) sale del servicio y de ControlSolgas.
+/// Facturación y pago no guardan estado: se deducen del número de factura y de la fecha de pago.
+model ControlAdministrativo {
+  id                   Int       @id @default(autoincrement())
+  servicioId           Int       @unique
+  ot                   String?   @db.VarChar(40)
+  estadoManttoneId     Int?
+  estadoPagoManttoneId Int?
+  /// PENDIENTE o ELABORADO
+  statusInforme        String?   @db.VarChar(20)
+  statusActaId         Int?
+  fechaFirmaActa       DateTime? @db.Date
+  /// PENDIENTE, PAGADO o NO_APLICA
+  detraccionEstado     String?   @db.VarChar(20)
+  detraccionFechaPago  DateTime? @db.Date
+  /// Vacío: rige la detracción sugerida (porcentaje de Parámetros).
+  detraccionMonto      Decimal?  @db.Decimal(14, 2)
+  fechaOrdenCompra     DateTime? @db.Date
+  fechaHes             DateTime? @db.Date
+  numeroFactura        String?   @db.VarChar(40)
+  fechaFacturacion     DateTime? @db.Date
+  fechaVencimiento     DateTime? @db.Date
+  pagoReal             Decimal?  @db.Decimal(14, 2)
+  fechaPago            DateTime? @db.Date
+  ordenTelebanking     String?   @db.VarChar(40)
+  observaciones        String?
+  creadoEn             DateTime  @default(now())
+  actualizadoEn        DateTime  @updatedAt
+
+  servicio           Servicio      @relation(fields: [servicioId], references: [id])
+  statusActa         CatalogoItem? @relation("ControlStatusActa", fields: [statusActaId], references: [id])
+  estadoManttone     CatalogoItem? @relation("ControlEstadoManttone", fields: [estadoManttoneId], references: [id])
+  estadoPagoManttone CatalogoItem? @relation("ControlEstadoPagoManttone", fields: [estadoPagoManttoneId], references: [id])
+
+  @@map("control_administrativo")
+}
+
+/// Rendición de un gasto (REQ-098). Nace sola por cada gasto del registro diario (`gastoDiaId`)
+/// o se registra sin servicio, a cargo de un responsable. `fecha`, `baseId` y `responsableId`
+/// se copian del gasto del servicio para filtrar y ordenar; los montos están en `moneda`.
+model RendicionGasto {
+  id                Int       @id @default(autoincrement())
+  gastoDiaId        Int?      @unique
+  fecha             DateTime  @db.Date
+  baseId            Int
+  responsableId     Int?
+  /// Solo en los gastos sin servicio: el del servicio toma estos datos de `GastoDia`.
+  concepto          String?   @db.VarChar(120)
+  detalle           String?   @db.VarChar(300)
+  montoEstimado     Decimal?  @db.Decimal(14, 2)
+  moneda            Moneda    @default(PEN)
+  /// ADELANTO o REEMBOLSO
+  modalidad         String?   @db.VarChar(20)
+  montoDepositado   Decimal?  @db.Decimal(14, 2)
+  fechaDeposito     DateTime? @db.Date
+  nombreAbonado     String?   @db.VarChar(120)
+  abonoArchivoId    Int?      @unique
+  montoReal         Decimal?  @db.Decimal(14, 2)
+  sustentoArchivoId Int?      @unique
+  saldadoEn         DateTime? @db.Date
+  saldoArchivoId    Int?      @unique
+  observaciones     String?
+  creadoPorId       Int?
+  creadoEn          DateTime  @default(now())
+  actualizadoEn     DateTime  @default(now()) @updatedAt
+  anuladoEn         DateTime?
+  motivoAnulacion   String?
+
+  gastoDia    GastoDia? @relation(fields: [gastoDiaId], references: [id])
+  base        Base      @relation(fields: [baseId], references: [id])
+  responsable Persona?  @relation(fields: [responsableId], references: [id])
+  creadoPor   Usuario?  @relation("RendicionCreadaPor", fields: [creadoPorId], references: [id])
+  abono       Archivo?  @relation("RendicionAbono", fields: [abonoArchivoId], references: [id])
+  sustento    Archivo?  @relation("RendicionSustento", fields: [sustentoArchivoId], references: [id])
+  saldo       Archivo?  @relation("RendicionSaldo", fields: [saldoArchivoId], references: [id])
+
+  @@index([fecha])
+  @@index([baseId, fecha])
+  @@index([responsableId])
+  @@map("rendicion_gasto")
+}

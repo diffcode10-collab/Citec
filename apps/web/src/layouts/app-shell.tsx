@@ -1,0 +1,374 @@
+import { Link, Outlet, useRouterState } from '@tanstack/react-router';
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  KeyRoundIcon,
+  LogOutIcon,
+  MenuIcon,
+  PanelLeftIcon,
+  UserRoundIcon,
+} from 'lucide-react';
+import { useId, useState } from 'react';
+import { Isotipo } from '@/components/logo';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAuth } from '@/lib/auth';
+import { debeCambiarClave, NOMBRE_ROL, nombresDeBases, type Usuario } from '@/lib/sesion';
+import { cn } from '@/lib/utils';
+import { useMisModulos } from '@/lib/modulos';
+import { entradaActivaDelMenu, menuPara, type EntradaMenu } from '@/navegacion';
+
+const CLAVE_COLAPSADO = 'citec.menu.colapsado';
+
+function leerColapsado(): boolean {
+  try {
+    return window.localStorage.getItem(CLAVE_COLAPSADO) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function guardarColapsado(colapsado: boolean) {
+  try {
+    window.localStorage.setItem(CLAVE_COLAPSADO, colapsado ? '1' : '0');
+  } catch {
+    // Sin almacenamiento (modo privado): la preferencia dura solo esta sesión.
+  }
+}
+
+function Marca({ colapsado }: { colapsado: boolean }) {
+  return (
+    <Link
+      to="/"
+      className={cn(
+        'flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border px-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset',
+        colapsado && 'justify-center px-0',
+      )}
+    >
+      <Isotipo />
+      {colapsado ? (
+        <span className="sr-only">CITEC · Control de servicios</span>
+      ) : (
+        <span className="min-w-0 leading-tight">
+          <span className="block font-display text-sm font-semibold tracking-wide text-white">
+            CITEC
+          </span>
+          <span className="block truncate text-xs text-sidebar-muted">Control de servicios</span>
+        </span>
+      )}
+    </Link>
+  );
+}
+
+function EnlaceMenu({
+  entrada,
+  activa,
+  colapsado,
+  anidada,
+  onNavegar,
+}: {
+  entrada: EntradaMenu;
+  activa: boolean;
+  colapsado: boolean;
+  anidada?: boolean;
+  onNavegar?: () => void;
+}) {
+  const { titulo, ruta, icono: Icono } = entrada;
+  const enlace = (
+    <Link
+      to={ruta}
+      // La marca de activa la decide el menú (solo la entrada más específica), no el router.
+      activeOptions={{ exact: true }}
+      aria-current={activa ? 'page' : undefined}
+      data-activa={activa ? 'true' : undefined}
+      onClick={onNavegar}
+      aria-label={colapsado ? titulo : undefined}
+      className={cn(
+        'relative flex h-9 items-center gap-3 rounded-lg px-3 text-sm text-primary-200 outline-none',
+        'hover:bg-sidebar-hover hover:text-white focus-visible:ring-[3px] focus-visible:ring-primary-400',
+        'data-[activa=true]:bg-sidebar-active data-[activa=true]:font-medium data-[activa=true]:text-white',
+        // Indicador ámbar de la entrada activa: único uso del acento de marca en el menú.
+        'data-[activa=true]:before:absolute data-[activa=true]:before:inset-y-1.5 data-[activa=true]:before:left-0 data-[activa=true]:before:w-[3px] data-[activa=true]:before:rounded-full data-[activa=true]:before:bg-brand-accent',
+        colapsado && 'justify-center px-0',
+        anidada && !colapsado && 'h-8',
+      )}
+    >
+      <Icono aria-hidden="true" className="size-4 shrink-0" />
+      {colapsado ? null : <span className="truncate">{titulo}</span>}
+    </Link>
+  );
+  return colapsado ? (
+    <Tooltip>
+      <TooltipTrigger asChild>{enlace}</TooltipTrigger>
+      <TooltipContent side="right" sideOffset={6}>
+        {titulo}
+      </TooltipContent>
+    </Tooltip>
+  ) : (
+    enlace
+  );
+}
+
+function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: () => void }) {
+  const { usuario } = useAuth();
+  const pathname = useRouterState({ select: (estado) => estado.location.pathname });
+  const idBase = useId();
+  // Mientras deba cambiar la clave, el router solo deja estar en /cuenta: no se ofrece el menú.
+  const bloqueado = debeCambiarClave(usuario);
+  const { modulos } = useMisModulos();
+  const menu = usuario && !bloqueado ? menuPara(usuario.rol, modulos) : [];
+  const activa = entradaActivaDelMenu(menu, pathname);
+  // Lo que el usuario abrió o cerró a mano; sin decisión, el grupo se abre solo si contiene la pantalla actual.
+  const [manual, setManual] = useState<Record<string, boolean>>({});
+
+  return (
+    <nav aria-label="Principal" className="flex-1 overflow-y-auto px-2 py-3">
+      {bloqueado && !colapsado ? (
+        <p className="flex items-start gap-2 px-3 py-2 text-xs text-primary-200">
+          <KeyRoundIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          Cambia tu contraseña para usar el menú.
+        </p>
+      ) : null}
+      {menu.map((grupo, indice) => {
+        const titulo = grupo.titulo;
+        const contieneActiva = grupo.entradas.some((entrada) => entrada === activa);
+        const enlaces = grupo.entradas.map((entrada) => (
+          <li key={entrada.ruta}>
+            <EnlaceMenu
+              entrada={entrada}
+              activa={entrada === activa}
+              colapsado={colapsado}
+              anidada={titulo !== undefined}
+              onNavegar={onNavegar}
+            />
+          </li>
+        ));
+        // Entradas sueltas, o menú contraído a íconos: todo a la vista, con una línea entre grupos.
+        if (!titulo || colapsado) {
+          return (
+            <div key={titulo ?? grupo.entradas[0]?.ruta} className={cn(indice > 0 && 'mt-1')}>
+              {titulo && colapsado ? (
+                <div aria-hidden="true" className="mx-2 my-2 border-t border-sidebar-border" />
+              ) : null}
+              <ul className="flex flex-col gap-0.5">{enlaces}</ul>
+            </div>
+          );
+        }
+        const abierto = manual[titulo] ?? contieneActiva;
+        const GrupoIcono = grupo.icono;
+        const panelId = `${idBase}-${titulo}`;
+        return (
+          <div key={titulo} className="mt-1">
+            <button
+              type="button"
+              aria-expanded={abierto}
+              aria-controls={panelId}
+              onClick={() => setManual((previo) => ({ ...previo, [titulo]: !abierto }))}
+              className="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-white outline-none hover:bg-sidebar-hover focus-visible:ring-[3px] focus-visible:ring-primary-400"
+            >
+              {GrupoIcono ? <GrupoIcono aria-hidden="true" className="size-4 shrink-0" /> : null}
+              <span className="min-w-0 flex-1 truncate">{titulo}</span>
+              {/* Grupo cerrado con la pantalla actual dentro: un punto ámbar avisa dónde está. */}
+              {contieneActiva && !abierto ? (
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-brand-accent" />
+              ) : null}
+              <ChevronRightIcon
+                aria-hidden="true"
+                className={cn(
+                  'size-4 shrink-0 text-sidebar-muted transition-transform duration-150',
+                  abierto && 'rotate-90',
+                )}
+              />
+            </button>
+            <ul
+              id={panelId}
+              hidden={!abierto}
+              className="mt-0.5 ml-5 flex flex-col gap-0.5 border-l border-sidebar-border pl-2"
+            >
+              {enlaces}
+            </ul>
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
+/**
+ * Iniciales del avatar: primera letra del primer y del último nombre. Solo cuentan las
+ * letras (con tildes y ñ) y se ignoran las aclaraciones entre paréntesis: «Juan Pérez (demo)»
+ * da «JP», no «J(».
+ */
+export function iniciales(nombre: string): string {
+  const partes = nombre
+    .replace(/\([^)]*\)?/g, ' ')
+    .split(/\s+/)
+    .map((parte) => parte.match(/\p{L}/u)?.[0] ?? '')
+    .filter(Boolean);
+  const primera = partes[0] ?? '';
+  const segunda = partes.length > 1 ? (partes[partes.length - 1] ?? '') : '';
+  return (primera + segunda).toLocaleUpperCase('es-PE') || '?';
+}
+
+function MenuUsuario({ usuario }: { usuario: Usuario }) {
+  const { cerrarSesion } = useAuth();
+  const [saliendo, setSaliendo] = useState(false);
+
+  async function salir() {
+    setSaliendo(true);
+    // Al quedar sin sesión, el router lleva a /login.
+    await cerrarSesion();
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          className="h-10 gap-2.5 px-2"
+          aria-label={`Cuenta de ${usuario.nombre}`}
+        >
+          <span
+            aria-hidden="true"
+            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-100 text-xs font-semibold text-primary-800"
+          >
+            {iniciales(usuario.nombre)}
+          </span>
+          <span className="hidden min-w-0 text-left leading-tight sm:block">
+            <span className="block max-w-48 truncate text-sm font-medium text-foreground">
+              {usuario.nombre}
+            </span>
+            <span className="block text-xs font-normal text-muted-foreground">
+              {NOMBRE_ROL[usuario.rol] ?? usuario.rol}
+            </span>
+          </span>
+          <ChevronDownIcon aria-hidden="true" className="text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuLabel className="font-normal">
+          <span className="block truncate font-medium">{usuario.nombre}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {usuario.usuario} · {NOMBRE_ROL[usuario.rol] ?? usuario.rol}
+          </span>
+          <span className="mt-1 block text-xs text-muted-foreground">
+            {usuario.bases.length === 1 ? 'Base' : 'Bases'}: {nombresDeBases(usuario)}
+          </span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/cuenta">
+            <UserRoundIcon aria-hidden="true" />
+            Mi cuenta
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={saliendo} onSelect={() => void salir()}>
+          <LogOutIcon aria-hidden="true" />
+          Cerrar sesión
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Estructura de las pantallas con sesión: menú lateral, cabecera y contenido. */
+export function AppShell() {
+  const { usuario } = useAuth();
+  const [colapsado, setColapsado] = useState(leerColapsado);
+  const [menuMovil, setMenuMovil] = useState(false);
+
+  function alternarColapsado() {
+    setColapsado((actual) => {
+      guardarColapsado(!actual);
+      return !actual;
+    });
+  }
+
+  // Sin usuario no hay nada que mostrar: la guarda de la ruta ya está llevando a /login.
+  if (!usuario) return null;
+
+  return (
+    <div className="flex h-dvh overflow-hidden bg-canvas">
+      <a
+        href="#contenido"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary focus:shadow-md"
+      >
+        Saltar al contenido
+      </a>
+
+      <aside
+        className={cn(
+          'hidden shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex',
+          colapsado ? 'w-14' : 'w-60',
+        )}
+      >
+        <Marca colapsado={colapsado} />
+        <Navegacion colapsado={colapsado} />
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-primary-200 bg-canvas-header px-2 md:px-3">
+          <Sheet open={menuMovil} onOpenChange={setMenuMovil}>
+            <SheetTrigger asChild>
+              <Button variant="ghost" size="icon" className="md:hidden" aria-label="Abrir el menú">
+                <MenuIcon aria-hidden="true" />
+              </Button>
+            </SheetTrigger>
+            <SheetContent
+              side="left"
+              className="w-64 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground [&>button]:text-white"
+            >
+              <SheetHeader className="sr-only">
+                <SheetTitle>Menú</SheetTitle>
+                <SheetDescription>Navegación principal</SheetDescription>
+              </SheetHeader>
+              <Marca colapsado={false} />
+              <Navegacion colapsado={false} onNavegar={() => setMenuMovil(false)} />
+            </SheetContent>
+          </Sheet>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden md:inline-flex"
+            aria-label={colapsado ? 'Expandir el menú' : 'Contraer el menú'}
+            aria-expanded={!colapsado}
+            onClick={alternarColapsado}
+          >
+            <PanelLeftIcon aria-hidden="true" />
+          </Button>
+
+          <div className="ml-auto">
+            <MenuUsuario usuario={usuario} />
+          </div>
+        </header>
+
+        <main
+          id="contenido"
+          tabIndex={-1}
+          className="flex-1 overflow-y-auto [--muted-foreground:var(--neutral-700)] outline-none"
+        >
+          <div className="mx-auto w-full max-w-[1600px] px-4 py-5 md:px-6 md:py-6">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

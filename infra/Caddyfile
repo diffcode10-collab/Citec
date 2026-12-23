@@ -1,0 +1,49 @@
+# Caddy de borde del VPS: HTTPS automático (Let's Encrypt) para producción y pruebas.
+# Los dominios vienen del .env del despliegue (DOMINIO_PROD, DOMINIO_TEST, ACME_EMAIL).
+# Para una prueba local sin TLS se puede usar, por ejemplo, DOMINIO_TEST=http://test.localhost.
+{
+	email {$ACME_EMAIL}
+}
+
+(seguridad) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+		-X-Powered-By
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Producción
+{$DOMINIO_PROD} {
+	import seguridad
+
+	handle /api/* {
+		reverse_proxy api-prod:3310
+	}
+	handle {
+		reverse_proxy web-prod:8080
+	}
+}
+
+# Pruebas (validación de CITEC): fuera de los buscadores.
+{$DOMINIO_TEST} {
+	import seguridad
+	header X-Robots-Tag "noindex, nofollow"
+
+	handle /api/* {
+		reverse_proxy api-test:3310
+	}
+	handle {
+		reverse_proxy web-test:8080
+	}
+}

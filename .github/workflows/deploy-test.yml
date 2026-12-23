@@ -1,0 +1,24 @@
+# Merge a `test` → despliega el ambiente de pruebas (validación de CITEC) en el VPS.
+# Pasos en deploy-comun.yml. Environment de GitHub: `test`.
+name: Despliegue a pruebas
+
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+concurrency:
+  group: despliegue-test
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    uses: ./.github/workflows/deploy-comun.yml
+    with:
+      ambiente: test
+      environment: test
+    secrets: inherit

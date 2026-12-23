@@ -1,0 +1,107 @@
+import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
+import { semaforoFechaLimite } from '@citec/shared';
+import { z } from 'zod';
+import { filtroBase, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { ZodPipe } from '../comun/zod.pipe.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { ParametrosModule, ParametrosService } from '../parametros/parametros.module.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
+
+// Estados en los que el trabajo aún no se concluye: la fecha límite sigue en juego.
+// «Ejecutado» ya cumplió y «Cancelado» queda fuera.
+const ESTADOS_ABIERTOS = ['PENDIENTE', 'PROGRAMADO', 'REPROGRAMADO', 'OBSERVADO'] as const;
+
+const filtroAlertas = z.object({
+  baseId: z.coerce.number().int().positive().optional(),
+  /** Lote de importación de Solgas (REQ-042), para el panel de inicio. */
+  loteId: z.coerce.number().int().positive().optional(),
+  /** `true` para incluir también los servicios sin alerta (semáforo en verde). */
+  todos: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+});
+type FiltroAlertas = z.infer<typeof filtroAlertas>;
+
+const seleccion = {
+  id: true,
+  codigoActa: true,
+  estado: true,
+  fechaLimite: true,
+  fechaProgramada: true,
+  cuadrillaId: true,
+  requiereHomologacion: true,
+  estadoHomologacion: true,
+  instalacion: { select: { id: true, numero: true, razonSocial: true } },
+  base: { select: { id: true, codigo: true, nombre: true } },
+  actividad: { select: { codigo: true, nombre: true } },
+  cuadrilla: { select: { id: true, codigo: true, nombre: true } },
+} as const satisfies Prisma.ServicioSelect;
+
+@Injectable()
+export class AlertasService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly parametros: ParametrosService,
+  ) {}
+
+  /**
+   * Semáforo de fecha límite de los servicios abiertos. Por defecto solo los que tienen alerta
+   * (vencidos o dentro de los días de anticipación configurados), ordenados del más urgente al
+   * menos urgente. Respeta las bases del usuario.
+   */
+  async listar(filtro: FiltroAlertas, usuario: UsuarioSesion) {
+    const umbrales = await this.parametros.listaNumeros('DIAS_ALERTA_FECHA_LIMITE');
+    const hoy = hoyEnLima();
+    const servicios = await this.prisma.servicio.findMany({
+      where: {
+        AND: [
+          filtroBase(usuario),
+          {
+            baseId: filtro.baseId,
+            loteId: filtro.loteId,
+            anuladoEn: null,
+            estado: { in: [...ESTADOS_ABIERTOS] },
+          },
+          // Sin fecha límite no hay semáforo (REQ-054): esos servicios no generan alertas.
+          { fechaLimite: { not: null } },
+        ],
+      },
+      select: seleccion,
+      orderBy: { fechaLimite: 'asc' },
+    });
+
+    const conSemaforo = servicios.flatMap((servicio) => {
+      const semaforo = semaforoFechaLimite(servicio.fechaLimite, hoy, umbrales);
+      return semaforo ? [{ ...servicio, semaforo }] : [];
+    });
+    const resultado = filtro.todos
+      ? conSemaforo
+      : conSemaforo.filter((s) => s.semaforo.nivel !== 'NORMAL');
+    // Más urgente primero: los vencidos (días negativos) encabezan la lista.
+    resultado.sort((a, b) => a.semaforo.dias - b.semaforo.dias);
+    return resultado;
+  }
+}
+
+@Controller('alertas')
+export class AlertasController {
+  constructor(private readonly alertas: AlertasService) {}
+
+  @Get()
+  listar(
+    @Query(new ZodPipe(filtroAlertas)) filtro: FiltroAlertas,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.alertas.listar(filtro, usuario);
+  }
+}
+
+@Module({
+  imports: [ParametrosModule],
+  controllers: [AlertasController],
+  providers: [AlertasService],
+  exports: [AlertasService],
+})
+export class AlertasModule {}

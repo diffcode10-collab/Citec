@@ -1,0 +1,651 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  NOMBRE_CATEGORIA_MOTIVO,
+  type NivelEscalamiento,
+  semaforoFechaLimite,
+  TEXTO_ESCALAMIENTO,
+} from '@citec/shared';
+import { BitacoraService } from '../bitacora/bitacora.service.js';
+import { Notificacion, Prisma } from '../generated/prisma/client.js';
+import { EstadoNotificacion, Rol } from '../generated/prisma/enums.js';
+import { ParametrosService } from '../parametros/parametros.module.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { leerExistencias } from '../stock/stock.service.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
+import {
+  cuerpoTexto,
+  formatoDia,
+  formatoFechaHora,
+  lineasServicio,
+  textoAHtml,
+} from './plantillas.js';
+import { TRANSPORTE_CORREO, type TransporteCorreo } from './transporte-correo.js';
+
+const HORA_MS = 3_600_000;
+const DIA_MS = 86_400_000;
+
+/** Intentos máximos de envío; las ERROR con menos intentos se reintentan. */
+export const MAX_INTENTOS = 3;
+
+/** Un vencido se avisa solo si venció hace pocos días: evita una avalancha en la primera corrida. */
+export const VENTANA_AVISO_VENCIDO_DIAS = 7;
+
+/** Estados en los que la fecha límite sigue en juego (igual que el módulo de alertas). */
+const ESTADOS_ABIERTOS = ['PENDIENTE', 'PROGRAMADO', 'REPROGRAMADO', 'OBSERVADO'] as const;
+
+export const TIPOS_NOTIFICACION = {
+  VALORIZACION_12H: 'VALORIZACION_12H',
+  ADICIONAL_PENDIENTE: 'ADICIONAL_PENDIENTE',
+  FECHA_LIMITE: 'FECHA_LIMITE',
+  STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
+  ESCALAMIENTO: 'ESCALAMIENTO',
+  PRUEBA: 'PRUEBA',
+} as const;
+
+export interface NuevaNotificacion {
+  /** Clave determinística: si ya existe, la notificación no se repite. */
+  clave: string;
+  tipo: string;
+  asunto: string;
+  /** Párrafos del correo (texto plano). El HTML se arma a partir de ellos. */
+  parrafos: string[];
+  destinatarios: string[];
+  entidad?: string;
+  entidadId?: string | number;
+}
+
+export interface ResumenNotificaciones {
+  creadas: number;
+  enviadas: number;
+  omitidas: number;
+  conError: number;
+}
+
+const resumenVacio = (): ResumenNotificaciones => ({
+  creadas: 0,
+  enviadas: 0,
+  omitidas: 0,
+  conError: 0,
+});
+
+function contar(resumen: ResumenNotificaciones, n: Notificacion | null) {
+  if (!n) return;
+  resumen.creadas++;
+  if (n.estado === 'ENVIADA') resumen.enviadas++;
+  else if (n.estado === 'OMITIDA') resumen.omitidas++;
+  else if (n.estado === 'ERROR') resumen.conError++;
+}
+
+/** Día de Lima (`AAAA-MM-DD`) de un instante. */
+const diaLima = (fecha: Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(fecha);
+
+const cantidad = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 4 });
+/** Cantidad para el texto del correo (solo presentación). */
+const formatoCantidad = (valor: { toString(): string }) =>
+  cantidad.format(Number(valor.toString()));
+
+const mensajeError = (error: unknown) =>
+  (error instanceof Error ? error.message : String(error)).slice(0, 1000);
+
+const seleccionServicio = {
+  id: true,
+  codigoActa: true,
+  baseId: true,
+  fechaLimite: true,
+  culminadoEn: true,
+  culminadoPorId: true,
+  instalacion: { select: { numero: true, razonSocial: true } },
+  base: { select: { codigo: true, nombre: true } },
+  culminadoPor: { select: { nombre: true } },
+} as const satisfies Prisma.ServicioSelect;
+
+@Injectable()
+export class NotificacionesService {
+  private readonly logger = new Logger(NotificacionesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly bitacora: BitacoraService,
+    private readonly parametros: ParametrosService,
+    @Inject(TRANSPORTE_CORREO) private readonly transporte: TransporteCorreo,
+  ) {}
+
+  // ───────────────────────────── Núcleo ─────────────────────────────
+
+  /**
+   * Correos de los destinatarios de un aviso sobre una base: usuarios activos con correo,
+   * ANALISTA de esa base y todo COORDINACION, más los usuarios extra indicados. Sin duplicados.
+   */
+  async destinatarios(baseId: number, usuariosExtra: number[] = []): Promise<string[]> {
+    const usuarios = await this.prisma.usuario.findMany({
+      where: {
+        activo: true,
+        correo: { not: null },
+        OR: [
+          { rol: Rol.ANALISTA, bases: { some: { baseId } } },
+          { rol: Rol.COORDINACION },
+          ...(usuariosExtra.length ? [{ id: { in: usuariosExtra } }] : []),
+        ],
+      },
+      select: { correo: true },
+      orderBy: { id: 'asc' },
+    });
+    const vistos = new Map<string, string>();
+    for (const { correo } of usuarios) {
+      const limpio = correo?.trim();
+      if (limpio && limpio.includes('@') && !vistos.has(limpio.toLowerCase())) {
+        vistos.set(limpio.toLowerCase(), limpio);
+      }
+    }
+    return [...vistos.values()];
+  }
+
+  /**
+   * Guarda la notificación y luego intenta enviarla. Devuelve `null` si su clave ya existía
+   * (no se repite). Sin destinatarios o sin SMTP queda OMITIDA; si el envío falla, ERROR.
+   * Con `enSegundoPlano`, el envío no se espera: quien llama responde sin depender del SMTP
+   * (la notificación ya quedó guardada y un error se reintenta como cualquier otro).
+   */
+  async notificar(
+    nueva: NuevaNotificacion,
+    { enSegundoPlano = false }: { enSegundoPlano?: boolean } = {},
+  ): Promise<Notificacion | null> {
+    const existe = await this.prisma.notificacion.findUnique({
+      where: { clave: nueva.clave },
+      select: { id: true },
+    });
+    if (existe) return null;
+
+    let creada: Notificacion;
+    try {
+      creada = await this.prisma.notificacion.create({
+        data: {
+          clave: nueva.clave,
+          tipo: nueva.tipo,
+          asunto: nueva.asunto.slice(0, 300),
+          cuerpo: cuerpoTexto(nueva.parrafos),
+          destinatarios: nueva.destinatarios.join(', '),
+          entidad: nueva.entidad ?? null,
+          entidadId: nueva.entidadId === undefined ? null : String(nueva.entidadId),
+        },
+      });
+    } catch (error) {
+      // Otra ejecución la creó al mismo tiempo: no se repite.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return null;
+      }
+      throw error;
+    }
+    if (enSegundoPlano) {
+      void this.intentarEnvio(creada).catch((error: unknown) =>
+        this.logger.error(
+          `No se pudo enviar la notificación ${creada.clave}: ${mensajeError(error)}`,
+        ),
+      );
+      return creada;
+    }
+    return this.intentarEnvio(creada);
+  }
+
+  private async intentarEnvio(notificacion: Notificacion): Promise<Notificacion> {
+    const para = notificacion.destinatarios
+      .split(',')
+      .map((c) => c.trim())
+      .filter(Boolean);
+
+    if (para.length === 0 || !this.transporte.configurado) {
+      const motivo = para.length === 0 ? 'Sin destinatarios' : 'SMTP no configurado';
+      this.logger.log(
+        `Notificación ${notificacion.clave} OMITIDA (${motivo}): «${notificacion.asunto}»` +
+          (para.length ? ` para ${para.length} destinatario(s)` : ''),
+      );
+      return this.prisma.notificacion.update({
+        where: { id: notificacion.id },
+        data: { estado: EstadoNotificacion.OMITIDA, error: motivo },
+      });
+    }
+
+    try {
+      await this.transporte.enviar({
+        para,
+        asunto: notificacion.asunto,
+        texto: notificacion.cuerpo,
+        html: textoAHtml(notificacion.asunto, notificacion.cuerpo),
+      });
+      return await this.prisma.notificacion.update({
+        where: { id: notificacion.id },
+        data: {
+          estado: EstadoNotificacion.ENVIADA,
+          intentos: { increment: 1 },
+          error: null,
+          enviadoEn: new Date(),
+        },
+      });
+    } catch (error) {
+      const mensaje = mensajeError(error);
+      this.logger.warn(`No se pudo enviar la notificación ${notificacion.clave}: ${mensaje}`);
+      return this.prisma.notificacion.update({
+        where: { id: notificacion.id },
+        data: { estado: EstadoNotificacion.ERROR, intentos: { increment: 1 }, error: mensaje },
+      });
+    }
+  }
+
+  /** Reintenta las notificaciones en ERROR con menos de `MAX_INTENTOS` intentos. */
+  async reintentarFallidas() {
+    const fallidas = await this.prisma.notificacion.findMany({
+      where: { estado: EstadoNotificacion.ERROR, intentos: { lt: MAX_INTENTOS } },
+      orderBy: { id: 'asc' },
+      take: 200,
+    });
+    const resumen = { reintentadas: fallidas.length, enviadas: 0, conError: 0, omitidas: 0 };
+    for (const fallida of fallidas) {
+      const resultado = await this.intentarEnvio(fallida);
+      if (resultado.estado === 'ENVIADA') resumen.enviadas++;
+      else if (resultado.estado === 'OMITIDA') resumen.omitidas++;
+      else resumen.conError++;
+    }
+    return resumen;
+  }
+
+  // ───────────────────────────── Regla R3: reloj de 12 h ─────────────────────────────
+
+  /**
+   * Servicios culminados sin valorizar cuyo plazo (`HORAS_VALORIZACION`, 12 h) ya pasó:
+   * los marca «fuera de plazo» (con bitácora) y avisa a los analistas de la base,
+   * a Coordinación y a quien registró la culminación. No toca los ya valorizados.
+   */
+  async revisarPlazos12h(ahora: Date = new Date()) {
+    const horas = (await this.parametros.numero('HORAS_VALORIZACION')).toNumber();
+    const limite = new Date(ahora.getTime() - horas * HORA_MS);
+    const servicios = await this.prisma.servicio.findMany({
+      where: {
+        culminadoEn: { not: null, lte: limite },
+        valorizadoEn: null,
+        anuladoEn: null,
+      },
+      select: { ...seleccionServicio, fueraDePlazo: true },
+      orderBy: { culminadoEn: 'asc' },
+    });
+
+    const avisados = new Set(
+      (
+        await this.prisma.notificacion.findMany({
+          where: { clave: { in: servicios.map((s) => `VALORIZACION_12H:${s.id}`) } },
+          select: { clave: true },
+        })
+      ).map((n) => n.clave),
+    );
+
+    let marcados = 0;
+    const resumen = resumenVacio();
+    for (const servicio of servicios) {
+      if (!servicio.fueraDePlazo) {
+        const marcado = await this.prisma.$transaction(async (tx) => {
+          // Condicional: si otra ejecución ya lo marcó, no se duplica la bitácora.
+          const r = await tx.servicio.updateMany({
+            where: { id: servicio.id, fueraDePlazo: false, valorizadoEn: null },
+            data: { fueraDePlazo: true },
+          });
+          if (r.count === 0) return false;
+          await this.bitacora.registrar(
+            {
+              entidad: 'Servicio',
+              entidadId: servicio.id,
+              accion: 'EDITAR',
+              antes: { fueraDePlazo: false },
+              despues: { fueraDePlazo: true },
+              motivo: `Sin valorizar a las ${horas} h de la culminación (regla R3)`,
+              usuarioId: null,
+            },
+            tx,
+          );
+          return true;
+        });
+        if (marcado) marcados++;
+      }
+
+      // Ya avisado en una corrida anterior: no se vuelven a consultar los destinatarios.
+      if (avisados.has(`VALORIZACION_12H:${servicio.id}`)) continue;
+      const culminadoEn = servicio.culminadoEn as Date;
+      const parrafos = [
+        `El servicio culminó el ${formatoFechaHora(culminadoEn)} y no tiene la valorización ` +
+          `actualizada en el plazo de ${horas} h (regla R3). Quedó marcado «fuera de plazo».`,
+        lineasServicio(servicio),
+        `Culminación registrada por: ${servicio.culminadoPor?.nombre ?? 'sin registro'}\n` +
+          `Plazo vencido el: ${formatoFechaHora(new Date(culminadoEn.getTime() + horas * HORA_MS))}`,
+        'Ingresa al sistema y actualiza la valorización del servicio.',
+      ];
+      const extra = servicio.culminadoPorId ? [servicio.culminadoPorId] : [];
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `VALORIZACION_12H:${servicio.id}`,
+          tipo: TIPOS_NOTIFICACION.VALORIZACION_12H,
+          asunto: `Valorización fuera de plazo: acta ${servicio.codigoActa}`,
+          parrafos,
+          destinatarios: await this.destinatarios(servicio.baseId, extra),
+          entidad: 'Servicio',
+          entidadId: servicio.id,
+        }),
+      );
+    }
+    return { horas, revisados: servicios.length, marcados, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Adicionales pendientes ─────────────────────────────
+
+  /** Un correo por base con los adicionales PENDIENTE de autorización con más de 24 h. */
+  async avisarAdicionalesPendientes(ahora: Date = new Date()) {
+    const limite = new Date(ahora.getTime() - 24 * HORA_MS);
+    const adicionales = await this.prisma.adicional.findMany({
+      where: {
+        estado: 'PENDIENTE',
+        anuladoEn: null,
+        creadoEn: { lte: limite },
+        servicio: { anuladoEn: null },
+      },
+      select: {
+        id: true,
+        descripcion: true,
+        creadoEn: true,
+        servicio: { select: seleccionServicio },
+      },
+      orderBy: { creadoEn: 'asc' },
+    });
+
+    const porBase = new Map<number, typeof adicionales>();
+    for (const a of adicionales) {
+      porBase.set(a.servicio.baseId, [...(porBase.get(a.servicio.baseId) ?? []), a]);
+    }
+
+    const dia = diaLima(ahora);
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      const base = lista[0]!.servicio.base;
+      const items = lista.map((a) => {
+        const dias = Math.floor((ahora.getTime() - a.creadoEn.getTime()) / DIA_MS);
+        const descripcion =
+          a.descripcion.length > 120 ? `${a.descripcion.slice(0, 117)}...` : a.descripcion;
+        return (
+          `- Acta ${a.servicio.codigoActa} · instalación ` +
+          `${a.servicio.instalacion.numero}: ${descripcion} (registrado el ` +
+          `${formatoFechaHora(a.creadoEn)}, ${dias} día(s) pendiente)`
+        );
+      });
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `ADICIONAL_PENDIENTE:${baseId}:${dia}`,
+          tipo: TIPOS_NOTIFICACION.ADICIONAL_PENDIENTE,
+          asunto: `Adicionales pendientes de autorización: base ${base.nombre} (${lista.length})`,
+          parrafos: [
+            `Hay ${lista.length} adicional(es) de la base ${base.nombre} (${base.codigo}) ` +
+              'pendientes de autorización del cliente desde hace más de 24 h (regla R2).',
+            items.join('\n'),
+            'Gestiona la autorización y adjúntala en el sistema.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { adicionales: adicionales.length, bases: porBase.size, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Fecha límite ─────────────────────────────
+
+  /**
+   * Avisa cuando un servicio abierto cruza un umbral de `DIAS_ALERTA_FECHA_LIMITE` (14, 7, 3, 1)
+   * y cuando vence. Un aviso por umbral: la clave incluye la fecha límite, así un cambio de
+   * fecha reinicia los avisos.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarFechasLimite(hoy: string = hoyEnLima()) {
+    const umbrales = await this.parametros.listaNumeros('DIAS_ALERTA_FECHA_LIMITE');
+    const servicios = await this.prisma.servicio.findMany({
+      // Sin fecha límite no hay aviso (REQ-054): empieza cuando el analista la registra.
+      where: { anuladoEn: null, estado: { in: [...ESTADOS_ABIERTOS] }, fechaLimite: { not: null } },
+      select: seleccionServicio,
+      orderBy: { fechaLimite: 'asc' },
+    });
+
+    const candidatos = servicios.flatMap((servicio) => {
+      const fechaLimite = servicio.fechaLimite;
+      if (!fechaLimite) return [];
+      const semaforo = semaforoFechaLimite(fechaLimite, hoy, umbrales);
+      if (semaforo.nivel === 'NORMAL') return [];
+      if (semaforo.nivel === 'VENCIDO' && -semaforo.dias > VENTANA_AVISO_VENCIDO_DIAS) return [];
+      const marca = semaforo.nivel === 'VENCIDO' ? 'VENCIDO' : String(semaforo.umbral);
+      const fecha = fechaLimite.toISOString().slice(0, 10);
+      return [
+        { servicio, fechaLimite, semaforo, clave: `FECHA_LIMITE:${servicio.id}:${fecha}:${marca}` },
+      ];
+    });
+
+    // Una sola consulta para descartar los avisos ya dados.
+    const existentes = new Set(
+      (
+        await this.prisma.notificacion.findMany({
+          where: { clave: { in: candidatos.map((c) => c.clave) } },
+          select: { clave: true },
+        })
+      ).map((n) => n.clave),
+    );
+
+    const resumen = resumenVacio();
+    for (const { servicio, fechaLimite, semaforo, clave } of candidatos) {
+      if (existentes.has(clave)) continue;
+      const vencido = semaforo.nivel === 'VENCIDO';
+      const situacion = vencido
+        ? `venció el ${formatoDia(fechaLimite)}`
+        : semaforo.dias === 0
+          ? `vence hoy (${formatoDia(fechaLimite)})`
+          : `vence en ${semaforo.dias} día(s), el ${formatoDia(fechaLimite)}`;
+      contar(
+        resumen,
+        await this.notificar({
+          clave,
+          tipo: TIPOS_NOTIFICACION.FECHA_LIMITE,
+          asunto: vencido
+            ? `Fecha límite vencida: acta ${servicio.codigoActa}`
+            : `Fecha límite en ${semaforo.dias} día(s): acta ${servicio.codigoActa}`,
+          parrafos: [
+            `La fecha límite del servicio ${situacion}.`,
+            lineasServicio(servicio),
+            vencido
+              ? 'Revisa el servicio y registra la reprogramación o la ejecución con su motivo.'
+              : 'Revisa la programación del servicio para cumplir la fecha límite.',
+          ],
+          destinatarios: await this.destinatarios(servicio.baseId),
+          entidad: 'Servicio',
+          entidadId: servicio.id,
+        }),
+      );
+    }
+    return { hoy, revisados: servicios.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Stock bajo el mínimo ─────────────────────────────
+
+  /**
+   * REQ-067: un correo por base con los materiales activos cuyo stock vigente (último conteo; sin
+   * conteo cuenta como cero) está por debajo del stock mínimo. Uno al día por base: la clave
+   * incluye el día, así el aviso se repite mientras el material siga bajo el mínimo.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarStockBajoMinimo(hoy: string = hoyEnLima()) {
+    const bajos = (await leerExistencias(this.prisma)).filter((e) => e.bajoMinimo);
+    const porBase = new Map<number, typeof bajos>();
+    for (const e of bajos) porBase.set(e.baseId, [...(porBase.get(e.baseId) ?? []), e]);
+
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      const base = lista[0]!.base;
+      const items = lista.map(
+        (e) =>
+          `- ${e.material.codigo} · ${e.material.descripcion}: stock ` +
+          (e.stock === null
+            ? `sin conteo`
+            : `${formatoCantidad(e.stock)} ${e.material.unidad} (conteo del ${formatoDia(new Date(`${e.fechaConteo}T00:00:00Z`))})`) +
+          `, mínimo ${formatoCantidad(e.minimo!)} ${e.material.unidad}`,
+      );
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `STOCK_BAJO_MINIMO:${baseId}:${hoy}`,
+          tipo: TIPOS_NOTIFICACION.STOCK_BAJO_MINIMO,
+          asunto: `Stock bajo el mínimo: base ${base.nombre} (${lista.length})`,
+          parrafos: [
+            `Hay ${lista.length} material(es) de la base ${base.nombre} (${base.codigo}) con el ` +
+              'stock por debajo del mínimo.',
+            items.join('\n'),
+            'Solicita la reposición o registra el nuevo conteo en Maestros > Stock por base.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { hoy, bajoMinimo: bajos.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Escalamiento de reprogramaciones (REQ-064) ─────────────────────────────
+
+  /**
+   * Avisa que un servicio alcanzó un umbral de escalamiento por sus reprogramaciones. El supervisor
+   * de Solgas no es usuario del sistema: desde su umbral se avisa a Coordinación (y a los
+   * analistas de la base) para que escalen; desde el de Gerencia, también a Gerencia. Un aviso por
+   * servicio y nivel (la clave no se repite).
+   */
+  async avisarEscalamiento(servicioId: number, nivel: NivelEscalamiento) {
+    const servicio = await this.prisma.servicio.findUnique({
+      where: { id: servicioId },
+      select: {
+        ...seleccionServicio,
+        reprogramaciones: true,
+        historial: {
+          where: { tipo: 'REPROGRAMACION' },
+          orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: {
+            despues: true,
+            motivo: {
+              select: {
+                nombre: true,
+                accion: { select: { categoria: true, responsable: true, accionSugerida: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!servicio) return null;
+    const ultima = servicio.historial[0];
+    const despues = (ultima?.despues ?? {}) as {
+      accionTomada?: unknown;
+      fechaProgramada?: unknown;
+    };
+    const accion = ultima?.motivo?.accion;
+    const gerencia =
+      nivel === 'GERENCIA'
+        ? (
+            await this.prisma.usuario.findMany({
+              where: { rol: Rol.GERENCIA, activo: true },
+              select: { id: true },
+            })
+          ).map((u) => u.id)
+        : [];
+    const quien =
+      nivel === 'GERENCIA'
+        ? 'Corresponde escalarlo a Gerencia.'
+        : 'Coordinación debe escalarlo al supervisor de Solgas.';
+    return this.notificar(
+      {
+        clave: `ESCALAMIENTO:${servicio.id}:${nivel}`,
+        tipo: TIPOS_NOTIFICACION.ESCALAMIENTO,
+        asunto: `${TEXTO_ESCALAMIENTO[nivel]}: acta ${servicio.codigoActa} (${servicio.reprogramaciones} reprogramaciones)`,
+        parrafos: [
+          `El servicio lleva ${servicio.reprogramaciones} reprogramaciones. ${quien}`,
+          lineasServicio(servicio),
+          [
+            `Último motivo: ${ultima?.motivo?.nombre ?? 'sin motivo'}`,
+            accion
+              ? `Categoría: ${NOMBRE_CATEGORIA_MOTIVO[accion.categoria]} · responsable: ${accion.responsable}`
+              : null,
+            accion ? `Acción sugerida: ${accion.accionSugerida}` : null,
+            typeof despues.accionTomada === 'string'
+              ? `Acción tomada o compromiso: ${despues.accionTomada}`
+              : null,
+            typeof despues.fechaProgramada === 'string'
+              ? `Nueva fecha programada: ${formatoDia(new Date(`${despues.fechaProgramada}T00:00:00Z`))}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          'Revisa el servicio en el Plan de acción de la programación.',
+        ],
+        destinatarios: await this.destinatarios(servicio.baseId, gerencia),
+        entidad: 'Servicio',
+        entidadId: servicio.id,
+      },
+      // La reprogramación ya se guardó: el usuario no espera al servidor de correo.
+      { enSegundoPlano: true },
+    );
+  }
+
+  // ───────────────────────────── Consulta y prueba ─────────────────────────────
+
+  async listar(consulta: {
+    estado?: EstadoNotificacion;
+    tipo?: string;
+    desde?: string;
+    hasta?: string;
+    pagina: number;
+    porPagina: number;
+  }) {
+    // Días de Lima (UTC−5, sin horario de verano); «hasta» es inclusivo.
+    const creadoEn: Prisma.DateTimeFilter = {};
+    if (consulta.desde) creadoEn.gte = new Date(`${consulta.desde}T00:00:00-05:00`);
+    if (consulta.hasta) {
+      creadoEn.lt = new Date(new Date(`${consulta.hasta}T00:00:00-05:00`).getTime() + DIA_MS);
+    }
+    const where: Prisma.NotificacionWhereInput = {
+      estado: consulta.estado,
+      tipo: consulta.tipo,
+      ...(consulta.desde || consulta.hasta ? { creadoEn } : {}),
+    };
+    const [total, datos] = await this.prisma.$transaction([
+      this.prisma.notificacion.count({ where }),
+      this.prisma.notificacion.findMany({
+        where,
+        orderBy: { id: 'desc' },
+        skip: (consulta.pagina - 1) * consulta.porPagina,
+        take: consulta.porPagina,
+      }),
+    ]);
+    return { total, pagina: consulta.pagina, porPagina: consulta.porPagina, datos };
+  }
+
+  /** Envía un correo de prueba con el SMTP configurado. Queda registrado como cualquier otro. */
+  async enviarPrueba(correo: string, solicitante: { id: number; nombre: string }) {
+    const ahora = new Date();
+    const notificacion = await this.notificar({
+      clave: `PRUEBA:${solicitante.id}:${ahora.getTime()}:${Math.random().toString(36).slice(2, 8)}`,
+      tipo: TIPOS_NOTIFICACION.PRUEBA,
+      asunto: 'Correo de prueba del Sistema de Control de Servicios',
+      parrafos: [
+        `Este es un correo de prueba solicitado por ${solicitante.nombre} el ` +
+          `${formatoFechaHora(ahora)}.`,
+        'Si lo recibes, el envío de alertas por correo está bien configurado.',
+      ],
+      destinatarios: [correo],
+      entidad: 'Usuario',
+      entidadId: solicitante.id,
+    });
+    return notificacion;
+  }
+}

@@ -1,0 +1,349 @@
+# Estado de avance (Fase 1)
+
+Corte del 23/12/2026. `test` tiene hasta REQ-095 (desplegado el 23/12/2026); `dev` lleva además REQ-096 a REQ-098 (bloque 3 del pedido del 23/12/2026), pendientes de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+
+## Resumen
+
+| | Requerimientos | Estado |
+|---|---|---|
+| Backlog inicial | REQ-001 a 041 | 41 implementados |
+| Ajustes de la reunión del 28/11 | REQ-042 a 060 | 18 implementados y 1 parcial (REQ-048) |
+| Levantamiento de actividades 2026 | REQ-061 y 062 | 2 implementados |
+| Planificador de CITEC (fuera del contrato: adenda, ver [16](16-fuera-de-contrato.md)) | REQ-063 a 068 | 6 implementados |
+| Menú, rediseño visual, formularios y homologación por requisito | REQ-069 a 072 | 4 implementados |
+| Base B2B de Solgas (adenda) | REQ-073 | 1 implementado |
+| Pedido del 22/12/2026 (REQ-083 va a la adenda) | REQ-074 a 086 | 13 implementados |
+| Cuadrilla armada al programar (por clasificar) | REQ-087 | 1 implementado |
+| Curva S del panel y Gantt de seguimiento (por clasificar) | REQ-088 y 089 | 2 implementados |
+| Pedido del 23/12/2026, bloques 1 y 2 (por clasificar) | REQ-090 a 095 | 6 implementados en `dev` |
+| **Total** | **95** | **94 implementados y 1 parcial** |
+
+## Ambientes
+
+| Ambiente | Rama | Estado |
+|---|---|---|
+| Desarrollo | `dev` | Lleva REQ-096 a REQ-098, que todavía no están en `test`. Traen 4 migraciones: permisos de módulos, catálogos del módulo Administrativo, control administrativo y rendición de gastos |
+| Pruebas | `test` | Desplegado en el VPS el 17/12/2026 con REQ-001 a 068 y todas las migraciones (respaldo previo `2026-12-17_1101`). El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex; después del despliegue, el plan de acción de los 14 motivos de reprogramación (3 con una propuesta de DIFFCODE, porque no están en el planificador), 127 filas de kits y 361 conteos de stock de Lima y Sur (ver `docs/09`, P16) |
+| Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
+
+- El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
+- Dominios de CITEC desde el 20/12/2026: producción `soft.citecservices.com` y pruebas `test.soft.citecservices.com`, con certificados de Let's Encrypt. Los temporales `*.sslip.io` ya no responden.
+
+## Verificación automática
+
+Todo el monorepo queda en verde con los mismos comandos que corre la integración continua (GitHub Actions, también en verde):
+
+| Comando | Resultado |
+|---|---|
+| `pnpm lint` · `pnpm typecheck` · `pnpm build` | En verde |
+| `pnpm test` | **794 pruebas** · `@citec/api` 286 · `@citec/web` 275 · `@citec/shared` 233 |
+
+> Las 2 pruebas de PDF de `apps/api/test/documentos.test.ts` necesitan el Chromium de Playwright (`pnpm --filter @citec/api exec playwright install chromium`). En una máquina sin él fallan por el entorno, no por el código.
+
+- Las pruebas de la API corren contra una base PostgreSQL real (`*_test`).
+- `apps/api/test/reglas-obligatorias.test.ts` recorre el ciclo completo de un servicio y comprueba las **5 reglas obligatorias** (R1 a R5). Si una falla, el CI falla y no se despliega.
+- El despliegue a `test` y a producción vuelve a correr toda la CI (`ci.yml`) antes de publicar.
+
+## Implementado: backlog inicial (REQ-001 a 041)
+
+| Bloque | Requerimientos | Contenido |
+|---|---|---|
+| Base y acceso | REQ-001 a 006 | Monorepo, modelo de datos con migraciones, sistema de diseño, login propio (argon2, refresh en cookie httpOnly, bloqueo), usuarios, roles y permisos por base, bitácora y anulación con motivo |
+| Maestros | REQ-007 a 013 | Cuadrillas y personal, instalaciones y tanques (importación Excel), actividades, partidas y tarifas con vigencia, catálogos, materiales, parámetros, tipo de cambio del BCRP |
+| Servicios | REQ-014 a 016 | Formulario de alta y edición, ficha con historial (incluye ediciones), estados y cambios de fecha con motivo, bolsa de servicios |
+| Prevalorización | REQ-017 a 021 | Motor de cálculo compartido, ficha con el flujo del Excel de Operaciones, grúa y otros, PRELIMINAR con N.° de cotización, PDF y Excel de la ficha |
+| Programación | REQ-022 a 026, 041 | Asignación a cuadrilla y día (exige PRELIMINAR), semáforo de fecha límite, Gantt por base, nota diaria de WhatsApp, panel gerencial, formatos FO-OP-07 y FO-OP-08 en PDF |
+| Ejecución | REQ-027 a 030 | Inicio y culminación con plazo de 12 h, adicionales con sustento y autorización, documentos de sustento, requerimiento de materiales |
+| Valorización final | REQ-031, 032 | Versiones, validación solo por Coordinación, observación, montos presentado y aprobado, diferencias D1 a D3 con motivo, tolerancia, comparación de versiones |
+| Control | REQ-033 a 036 | Alertas por correo (12 h, adicionales pendientes, fechas límite) con registro y reintentos, reportes Excel, sugerencia de partidas con registro de lo aceptado, Gantt proyectado vs. real |
+| Infraestructura | REQ-037, 038 | Imágenes Docker, compose de producción con Caddy (HTTPS) y PostgreSQL, despliegue por GitHub Actions, respaldo y restauración. Ver [14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md) |
+| Calidad | REQ-039, 040 | Prueba de las 5 reglas en el CI; manual de usuario y documentación técnica ([15-documentacion-tecnica.md](15-documentacion-tecnica.md), `docs/manual/`) |
+
+## Ajustes de la reunión del 28/11 (REQ-042 a 060)
+
+Observaciones de Gerencia en la primera presentación y requerimientos que la jefatura comparó con el backlog. Están en el módulo «Ajustes reunión 28/11», sin modificar los REQ-001 a 041. Cada uno entró a `dev` por su rama y su PR.
+
+### Panel de inicio (REQ-042 a 049)
+
+| Requerimiento | Estado | Qué se hizo |
+|---|---|---|
+| REQ-042 Filtro por lote | Implementado | Selector de **lote importado** (REQ-050), con «Todos los lotes» por defecto; el mes de asignación queda como filtro secundario. Todo el panel respeta el lote (tarjetas, listas, indicadores, comparativa, tendencia y alertas). `GET /tablero?loteId=…&mes=AAAA-MM` |
+| REQ-043 Tarjetas del día | Implementado | Pendientes (respeta el mes), Programados para hoy, Vencen hoy, Vencido acumulado y Ejecutados hoy. Al hacer clic se abre la lista de sus servicios (`GET /tablero/tarjetas/:tarjeta`). Sin fecha límite no cuentan como vencidos ni «vencen hoy» |
+| REQ-044 Indicadores | Implementado | En cantidad y USD sin IGV: **actas cargadas** (importadas, con lote), **prevalorizado** (con PRELIMINAR, monto preliminar), **ejecutado** (culminados) y **valorizado** (con valorización FINAL, monto final). Actas y ejecutado suman el monto de referencia: el final o, si no hay, el preliminar |
+| REQ-045 Comparativa por base | Implementado | Una columna por base y el total: actas cargadas, prevalorizado, ejecutados con su ingreso, valorizado y diferencia. Respeta el lote y las bases del usuario |
+| REQ-046 Prevalorizado vs. valorizado | Implementado | Gráfico de los últimos 6 meses y diferencia % resaltada si supera la tolerancia de Parámetros |
+| REQ-047 Horas trabajadas | Implementado | Bloque «Horas trabajadas» del panel, con el lote, el mes y la base. **Ejecutadas**: suma de las horas de los días ejecutados (registro diario); **estimadas**: días del plan vigente (sin reprogramados ni anulados); **horas-hombre**: personas × horas registradas. Por actividad principal, promedio real frente al estimado por servicio y desviación %, solo de los servicios que terminaron su plan. Cálculo en `resumirHoras` (`@citec/shared`); `GET /tablero` devuelve `horas` |
+| REQ-048 Buscar instalación por razón social | **Parcial** | El alta guiada de Operaciones (REQ-052) busca por número o razón social. El formulario clásico de servicio sigue buscando solo por número: quedó en espera por decisión del equipo |
+| REQ-049 Etiquetas del Gantt | Implementado | La barra muestra hora y duración, N.° de instalación, razón social y distintivos con texto (Vencido, retraso, Homolog.) |
+
+- El cálculo de la producción vive en `packages/shared/src/tablero.ts` (con pruebas) y lo usa la API.
+- Las definiciones de lote, tarjetas, indicadores y horas las fijó la jefatura el 01/12/2026 (`docs/09`, P14).
+- Los analistas ven los montos de producción (ingreso) de su base. Si CITEC confirma que los montos son solo para Gerencia y Coordinación (`docs/09`, P12.12), hay que ocultarlos para ese rol.
+
+### Servicios, Operaciones y ejecución (REQ-050 a 060)
+
+| Requerimiento | Estado | Qué se hizo |
+|---|---|---|
+| REQ-050 Importación de asignados de Solgas | Implementado | Carga el Excel de asignados como un **lote** (`L-AAAAMMDD-nn`) con vista previa antes de confirmar. Los servicios nuevos quedan pendientes y sin ficha. Al reimportar, los que cambiaron se actualizan y se marcan; los STAND_BY no se cargan hasta que cambien. La base se elige a mano. Catálogos de servicio Solgas, alcance, rubro y clasificación |
+| REQ-051 Código de acta como identificador | Implementado | El código de acta de Solgas es único y reemplaza a la OT. Se lee para sugerir la base y el tanque (`leerCodigoActa` en `@citec/shared`), sin rechazar formatos nuevos |
+| REQ-052 Operaciones: alta guiada | Implementado | Instalación → actividades principales → códigos de acta (los importados sin ficha o uno pegado a mano) → actividades secundarias de la ayuda memoria → una ficha por acta |
+| REQ-053 «Otros» y Recertificación / Emisiones acústicas | Implementado | «Otros» lleva líneas y código manuales; Recertificación y Emisiones acústicas son una sola actividad principal |
+| REQ-054 Fecha límite faltante | Implementado | La fecha límite es opcional y la completa el analista (edición normal, sin motivo, queda en el historial). Sin fecha no hay semáforo, alertas ni vencidos |
+| REQ-055 Prioridad | Implementado | Baja, Media o Alta al programar; las prioridades numéricas anteriores pasaron a Media |
+| REQ-056 Homologación con rol SOMA | Implementado · cambio de alcance | El analista registra los requisitos y el SOMA concluye la homologación. Mientras esté abierta no se puede programar, reprogramar ni reasignar. El SOMA no ve montos |
+| REQ-072 Homologación: estado por requisito | Implementado · ajuste de REQ-056 | Cada requisito tiene su estado y el de la homologación se calcula con ellos (concluye sola); también se cambia a mano. Gerencia y Coordinación pueden reabrir lo concluido, con motivo |
+| REQ-057 Programación por días | Implementado · cambio de alcance | Cada día del servicio tiene cuadrilla, hora y duración; reprogramar un día cuenta como reprogramación. El plazo de 12 h corre desde el cierre del último día. Aviso si el plan pasa la fecha límite |
+| REQ-058 Registro diario | Implementado | Por cada día: lo realizado, horas, horas-hombre, movilización, repuestos, grúa y otros. Alimenta la valorización; no se puede enviar a validación con días pendientes |
+| REQ-059 Armado de cuadrilla | Implementado · cambio de alcance | Al programar se elige el personal disponible del día (ocupado = horas que se cruzan). `GET /programacion/disponibilidad` |
+| REQ-060 Requerimiento de materiales | Implementado | Cada servicio se identifica por su código de acta y la instalación (API, Excel y web), en lugar de la OT |
+
+La homologación, la programación por días y el armado de cuadrilla se formalizaron como **cambio de alcance**.
+
+## Levantamiento de actividades 2026 (REQ-061 y 062)
+
+| Requerimiento | Estado | Qué se hizo |
+|---|---|---|
+| REQ-061 Importar la ayuda memoria desde Excel | Implementado | Maestros → Actividades y partidas → «Importar ayuda memoria». Plantilla con actividad, partida, capacidad mín. y máx., cantidad sugerida, por tanque, obligatoria, activo y motivo. Primero simula y muestra los errores por fila; luego carga todo en una transacción con bitácora. Un vínculo por actividad y partida: si existe se actualiza; con Activo = No se inactiva con motivo |
+| REQ-062 Corregir el monto y la fecha de una tarifa o precio | Implementado | Pedido de CITEC en las respuestas L1, L2, L7 y L8. En Maestros → Partidas (panel «Tarifas») y Maestros → Materiales (panel «Precios», nuevo) cada vigencia tiene «Corregir»: monto o costo, moneda, fecha de inicio y, en tarifas, referencia, con motivo. Si cambia el inicio, el fin de la vigencia anterior se ajusta; no se acepta un inicio que se cruce con la anterior o la siguiente. Queda en la bitácora («Corrección de tarifa» / «Corrección de precio»). Las líneas ya valorizadas conservan su precio. Solo Gerencia y Coordinación |
+
+## Planificador de CITEC (REQ-063 a 068)
+
+Mejoras tomadas del planificador en Excel que CITEC usa hoy. Están fuera del contrato: se desarrollan en la Fase 1 y se presentan en la adenda ([16-fuera-de-contrato.md](16-fuera-de-contrato.md)). Las consultas abiertas están en `docs/09`, P16.
+
+| Requerimiento | Estado | Qué se hizo |
+|---|---|---|
+| REQ-063 Kit de materiales por actividad y capacidad | Implementado | Maestros → Actividades: kit por actividad y rango de capacidad, con importación Excel. En la prevalorización, «Sugerir materiales» propone cantidad por tanque × tanques del rango; el analista acepta o descarta. El requerimiento de materiales suma el kit de los servicios sin ficha cerrada |
+| REQ-064 Plan de acción y escalamiento | Implementado | Cada motivo de reprogramación tiene categoría, responsable, acción sugerida y plazo. Reprogramar exige la acción tomada. Desde la 2.ª reprogramación se avisa a Coordinación y a los analistas de la base; desde la 3.ª, también a Gerencia (parámetros). Pantalla Programación → Plan de acción |
+| REQ-065 Capacidad de cuadrillas y carga semanal | Implementado | Capacidad por cuadrilla (o la general: 2 por día, 6 días). El Gantt muestra servicios por día frente a la capacidad, % de uso, sobrecarga y servicios por asignar. Superar la capacidad avisa, no bloquea |
+| REQ-066 Indicadores de cumplimiento | Implementado | Inicio: programados, ejecutados, % de cumplimiento, % a tiempo, pendientes, reprogramaciones y vencido acumulado del mes, avance semanal y reprogramaciones por causa. Cada indicador abre su lista de servicios |
+| REQ-067 Stock de materiales por base | Implementado | Maestros → Stock por base: conteos, stock mínimo e importación Excel. El requerimiento de materiales muestra stock, faltante, valor y «Solicitar». Aviso diario de stock bajo el mínimo. No es un kardex: los servicios no descuentan stock |
+| REQ-068 Acta de liquidación y control de Solgas | Implementado | Ficha → Valorización: datos de Solgas (envío, AFI, Solped, orden de compra, HES) con motivo al corregir, y acta de liquidación en PDF desde la versión FINAL. Filtro de la bolsa por estado de liquidación y actas por enviar en Inicio |
+
+Revisión de código (17/12/2026), corregida en los PR #36 a #39:
+
+- REQ-063: aceptar un material del kit en un borrador lo sacaba del requerimiento hasta cerrar la versión; dos «Aplicar» a la vez podían duplicar la línea.
+- REQ-064: la reprogramación esperaba al servidor de correo para responder.
+- REQ-065: reasignar la cuadrilla no avisaba si la nueva superaba su capacidad.
+- REQ-068: la API dejaba al SOMA filtrar la bolsa por estado de liquidación.
+
+Desplegados en `test` el 17/12/2026, con el plan de acción de los motivos, los kits (127 filas) y el stock (361 conteos de Lima y Sur) ya cargados.
+
+## Base B2B de Solgas (REQ-073)
+
+Fuera del contrato (ver [16-fuera-de-contrato.md](16-fuera-de-contrato.md)). Pedido de Gerencia del 21/12/2026.
+
+| Requerimiento | Estado | Qué hace |
+|---|---|---|
+| REQ-073 Datos de Solgas por instalación | Implementado en `dev` | Ficha → Resumen → «Instalación»: nombre de la instalación, canal, ficha según SAP, dirección, distrito, provincia y departamento de Osinergmin, latitud y longitud con enlace a Google Maps y las series de los tanques según SAP. Se cargan en Maestros → Instalaciones → «Importar datos de Solgas» (Gerencia y Coordinación), con plantilla y simulación. |
+
+Decisiones a confirmar con CITEC:
+
+- Los datos son de referencia: se guardan aparte (`instalacion_solgas`) y se buscan por número de instalación. No cambian la razón social, la dirección ni los tanques del maestro.
+- Volver a importar reemplaza los datos de la instalación por los del archivo; cada cambio queda en la bitácora. Las altas de una importación se anotan en una sola entrada.
+- Una instalación puede tener varios tanques en el SAP: se muestran todos, con su capacidad. Los que el SAP tiene sin serie salen como «Sin serie».
+
+## Pedido del 22/12/2026 (REQ-074 a 086)
+
+Trece pedidos de Gerencia tras usar `test`. Todos están en `dev`; ninguno se revisó todavía con usuarios.
+
+| Requerimiento | Estado | Qué hace |
+|---|---|---|
+| REQ-074 Tanque por código de acta | Implementado | El servicio toma su tanque de la serie que trae el código de acta. `POST /instalaciones/completar-tanques-servicios` completa los servicios ya cargados (hay que llamarlo una vez en cada ambiente) |
+| REQ-075 Crear ítem desde «Agregar línea» | Implementado | Gerencia y Coordinación crean un material o un perfil de mano de obra sin salir de la prevalorización |
+| REQ-076 Recomendar por tanque | Implementado | «Agregar línea» pone primero, marcado «Recomendado», lo que aplica a la capacidad del tanque del servicio |
+| REQ-077 Historial de «Otros adicionales» | Implementado · por clasificar | Al agregar una línea de «Otros» se ofrecen los conceptos ya usados en servicios de la misma actividad (descripción y unidad, no el costo) |
+| REQ-078 PDF de la prevalorización | Implementado | Nombre del archivo, título y firmas según el pedido |
+| REQ-079 Homologación: selector e historial | Implementado | El estado de cada requisito se cambia con un selector visible y el historial se lee como una conversación |
+| REQ-080 Turnos y cuadrilla por día | Implementado · por clasificar | Cada día del plan puede tener hasta 4 turnos y su propia cuadrilla (una por día). El contador de días elegidos cambia de color y se ajusta con flechas |
+| REQ-081 Formulario de persona | Implementado | Fechas alineadas y validación de documento, nombres y teléfono (reglas en `packages/shared`) |
+| REQ-082 Bolsa de servicios | Implementado | Busca también por el nombre de la instalación y ordena los filtros |
+| REQ-083 Módulo de vehículos | Implementado · adenda | Maestros → Vehículos: placa, documentos, odómetro y mantenimiento por kilometraje, con alertas. Detalle abajo |
+| REQ-084 Requerimiento de materiales | Implementado | Deja fuera los servicios ya ejecutados y se descarga en PDF |
+| REQ-085 Revisión del diseño adaptable | Implementado | Las 27 pantallas revisadas a 375, 768 y 1280 px. Detalle abajo |
+| REQ-086 Nota diaria con datos mínimos | Implementado | Cada servicio de la nota lleva instalación, dirección, contacto (nombre, teléfono y correo, registrados a mano por CITEC en la instalación) y tanque; lo que falta no sale |
+
+### Vehículos (REQ-083)
+
+- **Datos**: placa (única, 6 o 7 letras y números), marca, modelo, año, base, SOAT y revisión técnica con su vencimiento. No se borra: se inactiva con motivo y deja de estar en su cuadrilla.
+- **Cuadrilla**: cada cuadrilla puede llevar un vehículo activo de su base (Maestros → Cuadrillas).
+- **Odómetro**: se registra a mano, al registrar un mantenimiento o al culminar un servicio (o cerrar un día); toma el vehículo de la cuadrilla del día. No acepta un valor menor que el anterior y cada lectura queda en el historial.
+- **Mantenimiento por kilometraje**: fecha y odómetro del último mantenimiento más la frecuencia en km; el sistema calcula cuándo toca el siguiente.
+- **Alertas** en la pantalla de Vehículos: mantenimiento cercano o pasado, SOAT y revisión técnica por vencer o vencidos. Umbrales en Parámetros → Vehículos: 500 km y 30 días por defecto.
+- Límite: las alertas todavía no salen en Inicio ni por correo.
+
+## Curva S del panel de inicio (REQ-088)
+
+Pedido de Gerencia del 22/12/2026. Está en `dev`; no se revisó todavía con usuarios.
+
+- La gráfica «Avance semanal» del cumplimiento pasa a ser «Avance acumulado (curva S)»: dos curvas, programado acumulado y ejecutado acumulado, en cantidad de servicios.
+- **Por día**: cada día del mes elegido en el panel. Cierra en los programados y ejecutados del mes.
+- **Por mes**: de enero a diciembre del año del mes elegido; suma los programados y ejecutados de cada mes. Un servicio con días en dos meses cuenta en ambos, igual que en los indicadores.
+- Los días y meses que aún no llegan no tienen ejecutado. Una línea marca hoy (o el mes actual).
+- Al pasar por la gráfica se ve el programado, el ejecutado y lo que falta por ejecutar. La tabla oculta da los mismos datos al lector de pantalla.
+- Las fórmulas están en `packages/shared` (`curvaDelMes` y `curvaDelAnio`, en `cumplimiento.ts`). `GET /tablero/cumplimiento` devuelve `curva.dias` y `curva.meses`, y ya no devuelve `semanas`.
+
+## Gantt de seguimiento (REQ-089)
+
+Pedido de Gerencia del 22/12/2026. En `test` desde el 22/12/2026; no se revisó todavía con usuarios.
+
+- **Abrir la ficha**: toda la barra del servicio es un enlace a su ficha. Al volver, el Gantt conserva la base, la semana y los filtros (mientras no se recargue la página).
+- **Información**: el ícono de la esquina superior derecha abre un panel ordenado: acta y estado, instalación, actividad, día y horario, rango, días de trabajo, fecha límite, vehículo, prioridad, ejecución real y avisos. No repite la cuadrilla ni el personal, que están en la columna «Cuadrilla». Se quitó la etiqueta que salía al pasar el cursor.
+- **Todas las bases**: el selector de base la ofrece a quien ve más de una; las cuadrillas se agrupan por base. La capacidad semanal, «Por asignar» y el PDF FO-OP-07 siguen siendo por base.
+- **Estados**: botones «Programados» (por defecto: programados y reprogramados) y «Todos», y uno por estado con la cantidad de servicios en el rango. Antes se veía todo servicio con días en el plan, también los ejecutados; ahora los ejecutados, observados y cancelados se ven al activar su estado.
+- **Pendientes**: un servicio sin programar no tiene fechas tentativas, así que se ubica en su **fecha límite**, en la fila «Sin programar» de su base. Sin fecha límite no se puede dibujar: sigue solo en la bolsa.
+- **Rango**: una franja punteada va del inicio al fin tentativos (ampliada si algún día de trabajo cae fuera); encima, los días de trabajo. Un servicio se ve en la semana aunque no tenga día de trabajo en ella.
+- **Vencido que se arrastra**: un servicio abierto (pendiente, programado, reprogramado u observado) con el plazo pasado se pinta con un rayado rojo desde el día siguiente al plazo hasta hoy, semana tras semana, con «Vencido · N d». El **plazo** es el fin de su rango o su fecha límite, lo que llegue primero. Deja de arrastrarse al ejecutarlo, cancelarlo o reprogramarlo a una fecha que no pasó.
+- **Instalación**: un buscador filtra por número o nombre de la instalación, sin distinguir tildes ni mayúsculas; con él solo se ven las filas que tienen algo.
+- **Datos**: `GET /programacion/seguimiento` (servicios de cualquier estado con su tramo); la regla está en `packages/shared` (`seguimiento-gantt.ts`). Sin migraciones.
+- Límites: la consulta trae como máximo 1500 servicios por rango. Una base con muchos pendientes vencidos llena la fila «Sin programar» al activar «Pendiente». El vencido del Gantt usa el plazo del plan; la tarjeta «Vencido acumulado» del panel sigue usando solo la fecha límite.
+
+## Pedido del 23/12/2026, bloques 1 y 2 (REQ-090 a 095)
+
+Lista de 21 pedidos de Gerencia. Se desarrollaron los 16 que no necesitaban más contexto; están en `dev`, revisados en local con datos ficticios y sin revisar todavía con usuarios. Los 3 módulos nuevos (Administrativo, Gastos y Acta de liquidación) esperan el material de CITEC (ver «Pendiente»).
+
+- **Prevalorización (REQ-090)**:
+  - El documento muestra el ubigeo como distrito, provincia y departamento, y ya no dice «(no cobrable)».
+  - **Vista previa** antes de cerrar: el PDF en pantalla y, al lado, las firmas («Elaborado por» y «Revisado por», nombre y cargo escritos), que es lo único que se edita ahí. Con la versión cerrada no se cambian.
+  - En B.3 se puede **crear una actividad secundaria** que no está en el listado: se guarda en el tarifario como no contractual, con su tarifa, y queda disponible para los siguientes servicios. Solo Gerencia y Coordinación.
+- **Gantt y turnos (REQ-091)**: la franja del rango lleva «Inicio» arriba a la izquierda del primer día y «Fin» arriba a la derecha del último. Un turno puede **cruzar la medianoche** (22:00–00:00, 22:00–02:00): se acepta, se avisa que termina al día siguiente y cuenta sus horas completas.
+- **Vehículos y cuadrillas (REQ-092)**: año, odómetro y kilometrajes solo aceptan números. El SOAT y la revisión técnica se **adjuntan como archivo** (opcionales) y conservan su fecha de vencimiento. Las tablas de personal y de cuadrillas muestran el teléfono.
+- **Nota diaria (REQ-093)**: se mantiene el resumen del día y se agrega **una nota por servicio**, como texto para copiar, con su cuadrilla, personal, vehículo y los datos de la instalación.
+- **Carga masiva y eliminación (REQ-094)**:
+  - Materiales y Actividades tienen «Carga masiva» por Excel con plantilla descargable: valida primero y crea solo lo que no existe.
+  - Se pueden **eliminar** materiales, actividades, partidas y servicios **que nunca se usaron**, con motivo y bitácora. Lo que tiene historia se sigue inactivando o anulando (regla en `docs/03`, sección 8). Eliminan Gerencia, Administración y Coordinación.
+- **Panel, menú y reportes (REQ-095)**:
+  - Inicio dice «Cotizado» en lugar de «Prevalorizado». Los indicadores de producción son cuatro tarjetas por etapa (actas cargadas, cotizado, ejecutado y valorizado), cada una con su color, su monto y el porcentaje de las actas cargadas que llegó a esa etapa; arriba, la diferencia entre valorizado y cotizado.
+  - El menú «Administración» se llama «Configuración».
+  - En «Registrar gasto» el material se elige con un buscador que acota la lista mientras se escribe.
+  - Reportes ofrece **«Servicios pendientes»** en Excel: lo que falta ejecutar, del más urgente al menos urgente, con los días al límite o el atraso.
+  - En Operaciones, el número junto a cada actividad dice «(N por registrar)»: son las actas importadas de esa instalación que aún no tienen ficha.
+- **Módulo Acta de liquidación (REQ-099)**, en `dev` desde el 23/12/2026:
+  - Lista de servicios ejecutados con el estado del expediente; editor en pantalla dividida (datos a la izquierda, vista previa del PDF a la derecha; en el celular se alternan).
+  - Expediente en un solo PDF: carátula, cotización, informe con fotos y conclusiones, anexos escaneados y legajo. Lo que falta se sombrea. PDF definitivo solo con valorización FINAL, guardado por versiones. Word de las partes generadas.
+  - Biblioteca de firmantes (firma escaneada y legajo), accesorios en el maestro de tanques y «frase para la conclusión» en el maestro de partidas.
+  - Trae 1 migración. Reglas en [03-reglas-de-negocio.md](03-reglas-de-negocio.md), sección 4.3. Falta validar con CITEC el formato impreso contra un acta real.
+- Límites conocidos: la disponibilidad del personal se compara dentro del mismo día, así que un turno de madrugada no bloquea a la persona la mañana siguiente. La carga masiva no actualiza registros existentes. Eliminar un servicio importado de Solgas no impide que una importación posterior lo vuelva a crear.
+
+## Pedido del 23/12/2026, bloque 3: módulos nuevos (REQ-096 a 098)
+
+Pedido de Gerencia del 23/12/2026, con los Excel que hoy lleva CITEC como referencia. Implementado en `dev` el 23/12/2026; **falta desplegarlo en `test` y revisarlo con usuarios**. No se carga el historial de esos Excel. Fuera del contrato: va a la adenda (`docs/16`).
+
+- **Permisos de módulos (REQ-096)**: Administrativo y Gastos son módulos de acceso restringido. En Configuración → Usuarios, Gerencia marca con un check qué roles los ven; Gerencia siempre entra. Sin permiso, el módulo no aparece en el menú y la API responde 403. Cada cambio queda en la bitácora. Por defecto: Administrativo para Gerencia, Coordinación y Administración; Gastos, además, para el Analista.
+- **Módulo Administrativo (REQ-097)**: control de cobro por servicio, con las 47 columnas del Excel de control de CITEC.
+  - La tabla muestra lo principal; el N.° de instalación abre el registro completo. Lo que el sistema ya conoce se llena solo (instalación, acta, cliente, fechas, monto final, OC y HES de Solgas); el resto se registra a mano: OT, estado y pago de Manttone, status del informe y del acta, detracción, fechas de OC y HES, factura, vencimiento, pago real y orden de Telebanking.
+  - **Status acta** es una lista editable (catálogo): Pendiente, Observado, Ejecutado, Entregado y Firmado.
+  - La **detracción** se sugiere (12 % del monto con IGV, parámetro `DETRACCION`) y se puede cambiar.
+  - Facturación y pago se deducen: con número de factura está «Facturado»; con fecha de pago, «Pagado».
+  - Filtros por base, mes de culminación, estado, status acta, facturación y pago. «Descargar Excel» baja todos los registros del filtro con las 47 columnas.
+- **Módulo Gastos (REQ-098)**: rendición de viáticos y gastos, gasto por gasto.
+  - Cada gasto del registro diario de un servicio aparece solo, con su servicio, concepto y monto estimado. También se registran **gastos sin servicio**, a cargo de un responsable.
+  - Por gasto se anota la modalidad (adelanto o reembolso), lo depositado, lo realmente gastado y los comprobantes (depósito, sustento y saldo). El sistema calcula la diferencia y a favor de quién queda: si sobró, el trabajador devuelve; si faltó, CITEC le repone. Con la fecha de saldo, el gasto queda saldado.
+  - Arriba, los totales del filtro por moneda: estimado, depositado, gastado, por rendir y lo pendiente a favor del trabajador y de CITEC. Filtros por rango de fechas, base, responsable, estado y origen; con el responsable se ve todo lo que debe o se le debe.
+  - «Descargar Excel» baja los gastos del filtro con las columnas del formulario de viáticos más las de la rendición.
+  - En «Registrar gasto» del servicio, el tipo «Otro» sugiere los conceptos frecuentes (alimentación, peaje, hospedaje…) y admite cualquier otro.
+  - **La valorización no cambia**: conserva el monto registrado al inicio; el monto real no entra. Es la consulta P17 de `docs/09`, pendiente de CITEC.
+- Límites conocidos: el concepto y el monto estimado de un gasto de servicio solo se corrigen en el registro diario; un gasto de servicio se anula allí, no en el módulo. Los totales no convierten monedas: soles y dólares van por separado.
+- **Pendiente**: el módulo «Acta de liquidación» (expediente en PDF para Solgas) está analizado con Gerencia; falta su pase para desarrollarlo.
+
+## Cuadrilla armada al programar (REQ-087)
+
+Pedido de Gerencia del 22/12/2026, después de usar «Programar servicio» en `test`. Desplegado en `test` el 22/12/2026; no se revisó todavía con usuarios.
+
+- **Formulario**: ya no se elige primero la cuadrilla. Orden: inicio y fin tentativos, cantidad de días, días a trabajar, personal y vehículo.
+- **Personal**: lista a todo el personal activo de todas las bases, con su cargo o perfil, su base y su cuadrilla del maestro. La base y la cuadrilla son referencia: se puede elegir a cualquiera. Lo elegido es la cuadrilla (armada) de ese servicio; las cuadrillas del maestro no cambian.
+- **Atajo**: «Precargar una cuadrilla (opcional)» trae a los integrantes libres de una cuadrilla del maestro. Si no se agrega a nadie de fuera, el servicio se guarda con esa cuadrilla, como antes; si se agrega a alguien de fuera, pasa a ser una cuadrilla armada.
+- **Se mantiene**: un líder por día, y no se puede elegir a quien ya tiene otro servicio a la misma hora ni a quien no está habilitado. El personal de otra base sigue avisando con quién coordinar el traslado.
+- **Por día**: «Cada día con su propio personal» deja armar el personal de cada día por separado.
+- **Vehículo**: se elige al programar (cualquier vehículo activo; se propone el de la cuadrilla precargada). Es obligatorio en el formulario si hay vehículos activos. El odómetro no se pide al programar: se registra al culminar, en el vehículo elegido.
+- **Gantt**: cada cuadrilla armada tiene su fila «Cuadrilla armada», con sus integrantes y su capacidad, que es la cantidad de personas asignadas. El mismo personal en varios servicios o días es la misma fila. Los formatos FO-OP-07 y FO-OP-08 y la nota diaria también la agrupan así.
+- **Datos**: `servicio_dia.armada` y `servicio_dia.vehiculoId`; `servicio.cuadrillaArmada` distingue «programado con cuadrilla armada» de «por asignar».
+- Límites: la API acepta programar sin vehículo (la obligación está en el formulario). La capacidad semanal en servicios por día (REQ-065) sigue siendo solo de las cuadrillas del maestro; una cuadrilla armada no entra en ese cálculo. «Agregar día» y «Reprogramar día» conservan la cuadrilla armada y su personal, pero no dejan cambiar el vehículo.
+
+### Revisión del diseño adaptable (REQ-085)
+
+Se recorrieron las 27 pantallas con datos ficticios en una base local, a 375, 768 y 1280 px de ancho, midiendo si la página se desplaza en horizontal y abriendo los diálogos más largos en un móvil de 375 × 600.
+
+| Hallazgo | Dónde | Corrección |
+|---|---|---|
+| La página se desplazaba 492 px en horizontal en móvil y 516 px en tablet | Gantt de Programación y ficha de un servicio programado | Los textos para lector de pantalla (`.sr-only`) se escapaban de los contenedores con desplazamiento. Regla base en `globals.css`: todo contenedor con desplazamiento queda posicionado y los recorta |
+| La página se desplazaba 34 px en tablet | Inicio (gráficos de cumplimiento y de producción) | La tabla accesible de cada gráfico va dentro de un contenedor oculto: una tabla ignora el ancho de 1 px de `.sr-only` |
+| Unos 40 diálogos no tenían alto máximo: en un móvil bajo el contenido quedaba fuera de la pantalla | Diálogos de toda la app | El diálogo base tiene alto máximo (`100dvh − 2rem`) y desplazamiento vertical |
+| Las horas de un turno se partían en dos renglones | Programar servicio, móvil | La etiqueta «Turno n» va en su renglón y las dos horas comparten el ancho |
+| El código de acta se partía casi letra por letra | Bolsa de servicios, móvil | Ancho mínimo en la columna; la tabla se desplaza dentro de su contenedor |
+| Casilla «Solo con alertas» con un área táctil de 16 px | Vehículos | La etiqueta completa es el área táctil (32 px de alto) |
+
+Resultado: ninguna pantalla se desplaza en horizontal en los tres anchos; las tablas anchas se desplazan dentro de su contenedor.
+
+Lo que no cubrió la revisión:
+
+- Se hizo en un navegador de escritorio que emula el ancho, no en teléfonos reales.
+- La base local no tiene tarifario ni materiales: la prevalorización, el requerimiento de materiales y los reportes se midieron con pocas filas o vacíos.
+- Los PDF no se revisaron (tienen tamaño de página fijo).
+- Los encabezados que ordenan las tablas miden 24 px de alto: cumplen el mínimo de accesibilidad, pero son ajustados para el dedo.
+
+## Correcciones tras la revisión con datos de demostración (28/11)
+
+Al tomar las capturas del manual se recorrió la app con datos ficticios y se corrigió:
+
+- **Regla R1**: reprogramar y reasignar también exigen la prevalorización PRELIMINAR (antes solo programar). «Quitar programación» se bloquea en servicios iniciados, ejecutados o cancelados.
+- **Programar un servicio**: nuevo diálogo (cuadrilla, día, hora, duración, prioridad, coordinado con el cliente) en la bolsa y la ficha.
+- **Mi cuenta** (`/cuenta`): cambio de contraseña; si el sistema exige cambiarla (usuario nuevo, clave restablecida, admin inicial), la web obliga a hacerlo antes de seguir. Cambiar la clave conserva la sesión actual y cierra las demás.
+- **Partidas y tarifas** y **perfiles de mano de obra** (pestañas en «Actividades y partidas»), con vigencias e importación Excel; la mano de obra de la prevalorización elige un perfil y congela su costo.
+- Menú filtrado por rol (Usuarios, Bitácora y Notificaciones solo para Gerencia y Coordinación) y aviso claro si se entra por URL sin permiso.
+- Nota diaria y Gantt arrancan en la base del usuario y solo ofrecen sus bases.
+- Inicio: «Servicios del día» cuenta los de hoy; «Por ejecutar hoy», los que faltan.
+- Montos a 2 decimales, etiquetas legibles en parámetros y bitácora, ajustes de ancho en la bolsa y la prevalorización.
+
+## Pendiente
+
+### Para pasar a producción
+
+- **Validación de CITEC en `test`** de los ajustes REQ-042 a 060 y de REQ-061 a 068.
+- **PR `test` → `main`**: despliega producción y actualiza el Portal DIFFCODE. Después del primer ingreso del admin de producción hay que quitar la clave inicial del `.env` del servidor.
+
+### Depende de CITEC
+
+- **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
+- **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona) y se cargó en `test`. El 17/12 CITEC respondió las consultas L1 a L24 y se aplicaron: 101 partidas con tarifa, 52 materiales como suministro, 5 perfiles de mano de obra y 131 vínculos de ayuda memoria. Quedan pendientes L9, L11, L14 y L15 (`docs/09`, P15).
+- **Respaldo fuera del VPS**: copia de los respaldos a una cuenta de CITEC.
+- **Módulos nuevos del pedido del 23/12/2026**: «Administrativo» y «Gastos» (acceso restringido; CITEC enviará un Excel de cada uno y dirá quién accede) y «Acta de liquidación» (CITEC enviará un PDF con el contexto). No se empiezan sin ese material.
+- **Manual de usuario**: congelado por indicación del usuario; no cubre REQ-042 a 060 y su sección de limitaciones describe defectos que ya se corrigieron.
+
+## Decisiones de diseño tomadas durante el desarrollo (a confirmar con CITEC)
+
+Backlog inicial:
+
+- Un adicional autorizado con una versión de actualización ya abierta entra en la **siguiente** versión.
+- Después de FINAL se puede abrir otra versión mientras no se haya registrado el monto presentado.
+- Autorizar o rechazar un adicional lo puede hacer cualquier rol de operación de la base.
+- La tarifa de un adicional con partida es la vigente **el día del registro**.
+- Las líneas no realizadas quedan con subtotal cero (se conserva la cantidad registrada).
+- El aviso de fecha límite se envía una vez por umbral (14, 7, 3 y 1 días) y al vencer (solo vencidos de hasta 7 días, para no enviar correos masivos de servicios antiguos).
+
+Ajustes del 28/11:
+
+- **Programación por días**: agregar un día no cuenta como reprogramación. Un día fuera del inicio o fin tentativo solo genera un aviso. La web no permite programar días pasados.
+- **Registro diario**: horas-hombre y movilización son cobrables; grúa y «otros» no lo son por defecto. Los gastos de un día anulado no entran en la valorización. «Lo realizado» es obligatorio solo en la web.
+- **Horas trabajadas**: el mes es el de asignación; los promedios solo cuentan servicios que terminaron su plan.
+- **Homologación**: falta confirmar si Gerencia puede reabrir una homologación concluida y si el SOMA ve Parámetros y Catálogos.
+- **Importación de Solgas**: falta confirmar qué indica la columna «Activo» del Excel de asignados. Según el levantamiento de actas 2026, las actas de Recertificación / Emisiones acústicas llegan con los códigos de servicio RCT y RCI.
+
+Planificador (REQ-063 a 068):
+
+- **Cumplimiento de un servicio que cruza de mes** (REQ-066): cuenta como programado en cada mes donde tiene un día y como ejecutado solo si culmina en un mes donde estaba programado. Un servicio del 28/11 al 02/12 queda pendiente en noviembre. Falta confirmar con Gerencia (`docs/09`, P16.13).
+- **Escalamiento** (REQ-064): el supervisor de Solgas no es usuario del sistema; el aviso del primer nivel va a Coordinación y a los analistas de la base, que escalan a Solgas.
+- **Kit** (REQ-063): un material sin precio vigente no se puede aceptar en la ficha; uno no facturable entra como costo de CITEC sin ingreso.
+- **Acta de liquidación** (REQ-068): usa la última versión FINAL; las firmas de CITEC (responsable, DNI, cargo) salen en blanco.
+- **Stock** (REQ-067): cualquier rol de operación registra conteos y mínimos de sus bases; el faltante se valoriza al costo del día.
+
+## Deuda técnica conocida
+
+- La obligación de cambiar la contraseña la aplica la web; la API todavía no bloquea otras rutas mientras `debeCambiarClave` sea verdadero.
+- **Error 500 intermitente al programar**: apareció una vez en unas 6 corridas locales de la suite completa y nunca en el CI. El 17/12 volvió a aparecer en `servicios.test.ts` en dos corridas locales (los agentes y la revisión); al repetirla, pasa. El aviso de `pg` («client.query() when the client is already executing») sale del intérprete interno de Prisma. Se retomará si vuelve a ocurrir.
+- Las pantallas nuevas (Operaciones, importación, homologación, programación por días, registro diario) no pasaron todavía por la revisión de diseño (`impeccable`: `audit` y `polish`) prevista antes de producción.
+- La API de perfiles de mano de obra vive en el módulo de valorización (`src/valorizacion/perfiles.ts`); encajaría mejor en el tarifario.
+- El costo de un perfil de mano de obra no tiene historial de vigencias (lo ya valorizado conserva su costo porque la línea lo congela).
+- Los REQ-001 a 041 entraron a `dev` sin una rama por requerimiento (los commits llevan su código `REQ-…`). Desde REQ-042 cada requerimiento tiene su rama y su PR.
+- El paquete JS de la web no está dividido por ruta todavía.
+- **Requerimiento de materiales** (REQ-067): agrupa por material y unidad. Si una línea de la ficha tiene la unidad escrita distinto a la del material, el mismo material sale en dos filas y cada una se compara con todo el stock de la base.
+- **Indicadores de cumplimiento** (REQ-066): cada carga del panel lee todos los servicios del ámbito, de todos los meses. Con miles de servicios conviene filtrar en SQL por el mes.

@@ -1,0 +1,26 @@
+# Base de datos para desarrollo local. Nombre de proyecto, volumen y puerto propios
+# para no chocar con otros proyectos de la misma máquina.
+name: citec-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: citec-dev-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      TZ: America/Lima
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5544}:5432'
+    volumes:
+      - citec_dev_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  citec_dev_pgdata:

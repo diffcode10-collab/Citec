@@ -6,14 +6,15 @@ Es el modelo conceptual que se usará como base de la arquitectura. La propuesta
 
 ```
 Base (Norte CTN · Lima CTL · Sur CTS)
- ├─ Cuadrilla (C1, C2, C3, C-2B, C-L…) ── Líder + Técnicos/Ayudantes
+ ├─ Cuadrilla (C1, C2, C3, C-2B, C-L…) ── Líder + Técnicos/Ayudantes · capacidad en servicios por día (REQ-065; sin ella, la del parámetro)
  │     └─ Unidad / Vehículo (placa)
  └─ Instalación (N° instalación Solgas, razón social, tipo DC/SI/CA, ubigeo, GPS, zona de movilización, contactos)
        └─ Tanque (serie, capacidad gal, tipo: a nivel / elevado / soterrado, año)
 
-ActividadPrincipal (Preventivo, Correctivo, Cambio de válvulas, Rotación, Inspección, Recertificación/Emisiones acústicas, Inyecto asistido…)
- └─ Escenario (2–4 por actividad; variante de alcance)
-       └─ EscenarioPartida (obligatoria?, cantidad sugerida por tanque/capacidad)
+ActividadPrincipal (Cambio de válvulas, Inspección, Inyecto asistido, Mantenimiento correctivo, Mantenimiento preventivo, Recertificación / Emisiones acústicas, Rotación, Otros)
+ ├─ Escenario (2–4 por actividad; variante de alcance)
+ │     └─ EscenarioPartida (obligatoria?, cantidad sugerida por tanque/capacidad)
+ └─ KitMaterial (REQ-063: material, rango de capacidad, cantidad por tanque, facturable a Solgas sí/no)
 
 Partida (código Anexo 2, descripción, unidad, rango de capacidad, contractual sí/no)
  ├─ TarifaVigencia (USD/PEN, desde–hasta, adenda)
@@ -22,31 +23,61 @@ Partida (código Anexo 2, descripción, unidad, rango de capacidad, contractual 
  └─ tiempo estándar
 
 Material (familia: válvulas, tanques, mangueras, manómetros, accesorios…) ── PrecioVigencia
+ ├─ ConteoStock (REQ-067: base, cantidad, fecha de conteo, registrado por; anulación con motivo; el último no anulado es el stock vigente)
+ └─ StockMinimo (REQ-067: base, mínimo; sin mínimo = no se vigila)
 TipoCambio (fecha, compra/venta, fuente oficial)
 
-Servicio  ⟵ unidad de control  (OT + N° instalación, único)
- ├─ código de acta, fecha asignación, fecha límite, inicio/fin (programado y real)
+Vehiculo (REQ-083, adenda: placa única, marca, modelo, año, base, SOAT y revisión técnica con vencimiento, odómetro actual, último mantenimiento y frecuencia en km; se inactiva con motivo)
+ └─ LecturaOdometro (km, km anterior, origen: a mano / al culminar un servicio / mantenimiento, servicio, usuario; nunca baja)
+Cuadrilla ── Vehiculo (opcional: el vehículo en que se traslada)
+
+InstalacionSolgas (REQ-073, adenda: datos de referencia de la base B2B de Solgas por número de instalación: nombre, canal, ficha SAP, dirección de Osinergmin, coordenadas, tanques según SAP; sin relación con Instalacion)
+
+LoteImportacion (L-AAAAMMDD-NN, archivo y su huella, usuario, contadores, detalle fila por fila) — REQ-050
+
+Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
+ ├─ instalación, base (sugerida por el acta; si viene de una importación queda «por confirmar»), tanque, fecha asignación, fecha límite (opcional: la completa el analista, REQ-054), inicio/fin (programado y real)
+ ├─ datos de Solgas (REQ-050): servicio de Solgas, clasificación (AFI/GASTO), alcance, lote que lo creó; marca «por revisar» si un lote posterior cambió esos datos
  ├─ actividad, escenario, condición horaria (normal / nocturno / domingo-feriado)
- ├─ ingeniero Solgas, requiere homologación sí/no
+ ├─ ingeniero Solgas, requiere homologación sí/no + estado de homologación (REQ-056: Elaborado → Pendiente → Observado → Levantamiento → Concluido)
+ ├─ RequisitoHomologacion (descripción, observación, estado propio, sustento = Archivo, concluido por/en, anulación con motivo) — REQ-056, REQ-072
+ ├─ Plan de días (REQ-057): inicio y fin tentativos, cantidad de días, último día
+ │   └─ cada día (REQ-080): hasta 4 turnos (hora de inicio y fin de cada uno) y su propia cuadrilla, una por día
+ │   └─ cuadrilla armada (REQ-087): el día va sin cuadrilla del maestro y su personal es la cuadrilla; cada día guarda
+ │      además el vehículo elegido al programar (su odómetro se registra al culminar)
+ │     └─ ServicioDia (n.°, fecha, hora inicio/fin, horas estimadas, estado PROGRAMADO / EN_CURSO / EJECUTADO / REPROGRAMADO / ANULADO,
+ │                     inicio y fin reales, horas ejecutadas, lo realizado, cerrado por, reprogramado de → día anterior,
+ │                     motivo, anulación con motivo)
+ │           └─ GastoDia (REQ-058: horas-hombre / movilización / repuesto / grúa / otro; persona, perfil o material;
+ │                        cantidad, foto del costo, se cobra, sustento; anulación con motivo)
+ │           └─ AsignacionPersonal (REQ-059: persona, fecha del día, líder sí/no, base de origen (foto), creado por, anulación con motivo)
+ │              · la cuadrilla real del día; la Cuadrilla del servicio queda como equipo/plantilla y fila del Gantt
+ │        · fecha programada, hora y duración del servicio son el resumen de sus días (primer día por trabajar y total de horas)
  ├─ HistorialFechas (reprogramación / cancelación / reasignación + motivo + responsable)
  ├─ Valorizacion
  │     └─ VersionValorizacion (v1 PRELIMINAR, v2…, estado, montos, usuario, fecha)
- │           └─ LineaValorizacion (partida | material | otro, cant., tarifa congelada, subtotal, origen: prevalorizada/automática/adicional)
+ │           └─ LineaValorizacion (partida | material | otro, cant., tarifa congelada, subtotal,
+ │                                  origen: prevalorizada/sugerida/adicional/ajuste/registro diario → GastoDia)
  ├─ Adicional (partida, cant., motivo, sustento adjunto, estado autorización: pendiente/autorizado/rechazado)
  ├─ Otro (tipo, costo est./real, margen, precio, cobrable, aprobación Solgas, cotizaciones ≥2, requisitos especiales)
  ├─ Montos (preliminar, final, presentado, aprobado) + Diferencia (Δ1, Δ2, Δ3, motivo, comentario)
  ├─ Documento/Adjunto (16 tipos de sustento)
- └─ ControlSolgas (AFI, tipo de trabajo, Solped, OC, HES)          ← Fase 4
+ └─ ControlSolgas (fecha de envío del acta, AFI o gasto, tipo de trabajo, Solped, OC, HES; 1 por servicio)  ← Fase 4, adelantado en REQ-068 (adenda)
 
 Programación (Fase 2, ahora priorizada)
  ├─ ProgramacionSemanal (FO-OP-07) / ProgramacionDiaria (FO-OP-08)
- ├─ Asignación servicio ↔ cuadrilla ↔ día (+ hora, prioridad, duración)
+ ├─ Asignación servicio ↔ cuadrilla ↔ días (REQ-057: días no seguidos dentro del plazo, cada uno con su horario; prioridad Baja/Media/Alta)
  ├─ NotaDiaria (texto WhatsApp por base y fecha)
  └─ Semáforo / Alerta / Escalamiento
 
-Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración) ── Base(s)
+Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, Practicante, Almacén, Administración, SOMA) ── Base(s)
 Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
-Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla, recargos 20 %/50 %, factor de rentabilidad)
+PermisoModulo (REQ-096): qué rol ve cada módulo restringido (Administrativo, Gastos); Gerencia siempre entra
+ControlAdministrativo (REQ-097): 1:1 con el Servicio; lo que se registra a mano para el cobro (OT, Manttone, status de informe y acta, detracción, factura, pago)
+RendicionGasto (REQ-098): 1:1 con cada GastoDia, o suelta (gasto sin servicio, con responsable); depositado, gastado, comprobantes y fecha de saldo. La diferencia y «a favor de» se calculan
+Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla y días laborables por semana, recargos 20 %/50 %, factor de rentabilidad, escalamiento de reprogramaciones)
+MotivoAccion (REQ-064): plan de acción del motivo de reprogramación (categoría, responsable, acción sugerida, plazo en días), 1:1 con su valor del catálogo
+Catálogos que se alimentan solos con la importación de Solgas (REQ-050): servicio de Solgas (mapeado a la actividad principal), alcance, rubro (de la instalación) y clasificación
 ```
 
 ## Volumen de referencia
@@ -68,8 +99,14 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 |---|---|
 | Solgas | Cliente de CITEC; asigna servicios bajo el Contrato N.° 351 (vigencia 01/08/2025–31/07/2028). |
 | ManttOne | Plataforma de Solgas donde se registran servicios. Sin integración en Fase 1. |
-| OT | Orden de trabajo del servicio. |
-| Actividad principal | Tipo de trabajo asignado por Solgas. |
+| Código de acta | Código que Solgas asigna al servicio y lo identifica (único). Lo trae Solgas; el sistema no lo genera. Ver `03-reglas-de-negocio.md`. |
+| OT | Orden de trabajo de Solgas. No se usa en el sistema desde REQ-051 (28/11/2026). |
+| Actividad principal | Tipo de trabajo asignado por Solgas. Recertificación y emisiones acústicas son una sola actividad (REQ-053). |
+| Actividad «Otros» | Actividad principal sin actividades secundarias predeterminadas (ayuda memoria vacía): el analista agrega las líneas a mano y el código de servicio llega en el código de acta (REQ-053). No confundir con los «Otros» fuera del contrato. |
+| Kit de materiales | Materiales estándar que lleva cada tanque según la actividad principal y su rango de capacidad (REQ-063), con la cantidad por tanque y si se factura a Solgas; el mismo material puede facturarse en un kit y no en otro. La ficha lo propone en A. Suministros (cantidad × tanques) y el requerimiento de materiales lo suma. Lo no facturable entra como costo de CITEC, sin precio de venta. |
+| Stock por base | Stock contado de cada material en cada base (REQ-067). Cada conteo queda en el historial; el vigente es el de fecha de conteo más reciente (a igual fecha, el último registrado). Un conteo errado se corrige con otro o se anula con motivo. No es un kardex: los servicios no descuentan stock. |
+| Stock mínimo | Cantidad por debajo de la cual un material de una base se marca «bajo el mínimo» y se avisa por correo (REQ-067). Sin conteo, el stock cuenta como cero. |
+| Faltante | En el requerimiento de materiales: lo que piden los servicios de la base menos su stock vigente (nunca negativo), valorizado en USD con el costo vigente. «Solicitar» se marca si hay faltante o si, atendido el requerimiento, el saldo queda bajo el mínimo (REQ-067). |
 | Actividad secundaria / partida | Ítem del tarifario (Anexo 2 o no contractual) que compone el servicio. |
 | Escenario | Variante de alcance de una actividad (2–4 por actividad). |
 | Prevalorización PRELIMINAR | Monto estimado antes de ejecutar (versión 1). |
@@ -79,6 +116,12 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | HES | Hoja de entrada de servicio emitida por Solgas. |
 | AFI / Solped | Códigos de gasto y solicitud de pedido de Solgas (control de pago). |
 | FO-OP-07 / FO-OP-08 | Formatos de programación semanal y diaria. |
-| Homologación | Documentación de acceso que exige la instalación/cliente antes de ingresar. |
+| Día de trabajo | Cada día programado de un servicio (REQ-057). Los días no tienen que ser seguidos y se eligen entre la asignación y la fecha límite. Reprogramar un día cuenta como reprogramación del servicio; el servicio se culmina al cerrar su último día. |
+| Personal del día | Personas asignadas a un día de trabajo, con su líder (REQ-059). Una persona está ocupada si ya tiene otra asignación vigente esa fecha con horas que se cruzan (sin horas: el día completo); si es de otra base, se coordina su traslado con el supervisor de esa base. |
+| Registro diario | Lo realizado y lo gastado en cada día trabajado (REQ-058). Al cerrar el día, lo gastado entra como líneas «Registro diario» a la versión abierta de la valorización (o a la siguiente). Ver `03-reglas-de-negocio.md`, sección 4.1. |
+| Homologación | Documentación de acceso que exige la instalación/cliente antes de ingresar. Se gestiona en su módulo (REQ-056): el analista registra los requisitos y el SOMA los subsana; sin homologación concluida el servicio no se programa. Concluida, el servicio muestra «Homologación lista». |
+| SOMA | Seguridad, salud ocupacional y medio ambiente. Rol que gestiona la homologación (REQ-056); no ve montos. |
 | DC / SI / CA | Tipo de instalación: Doméstico Comercial / Servicio Industrial / Canalizado. |
 | Usuario líder | Coordinadora de Operaciones de Mantenimiento e Inspecciones (Cinthia). |
+| Lote de importación | Cada carga del Excel de asignados de Solgas (REQ-050), con código L-AAAAMMDD-NN. Crea los servicios nuevos (pendientes, sin ficha y con la base por confirmar), actualiza los datos de Solgas de los existentes y los marca «por revisar»; STAND_BY y lo que no cambió se omiten. |
+| Base por confirmar | Base que la importación sugiere desde el código de acta (CTL, CTN o CTS) y que el analista confirma (o corrige) en la ficha. No se deduce de la provincia. |

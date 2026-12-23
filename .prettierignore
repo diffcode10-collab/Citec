@@ -1,0 +1,12 @@
+node_modules
+dist
+.turbo
+coverage
+pnpm-lock.yaml
+.claude
+.diffcode
+docs
+assets
+*.md
+generated
+migrations

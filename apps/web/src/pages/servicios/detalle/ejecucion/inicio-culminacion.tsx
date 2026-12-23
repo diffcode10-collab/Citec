@@ -1,0 +1,610 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  FlagIcon,
+  PlayIcon,
+  TimerIcon,
+  TriangleAlertIcon,
+} from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+import { EstadoBadge } from '@/components/estado-badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Form,
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { mensajeDeError } from '@/lib/api';
+import { esPendiente, esVigente, useDiasServicio } from '@/lib/dias';
+import {
+  culminarServicio,
+  esErrorR1,
+  estadoPlazo,
+  iniciarServicio,
+  refrescarServicio,
+  useHorasValorizacion,
+  useVehiculoDelServicio,
+  type CamposEjecucion,
+} from '@/lib/ejecucion';
+import { formatearFecha, formatearFechaHora } from '@/lib/formato';
+import { textoCambioValorizacion } from '@/lib/registro-diario';
+import { cn } from '@/lib/utils';
+import type { ServicioDetalle } from '../../servicio-comun';
+import { ErrorRaiz, PieDialogo, Seccion } from './comun';
+
+export type ServicioConEjecucion = ServicioDetalle & CamposEjecucion;
+
+/** Estados desde los que se registra inicio o culminación (coincide con la API). */
+const ESTADOS_EJECUTABLES = ['PROGRAMADO', 'REPROGRAMADO'];
+
+/** Margen para relojes desfasados (la API admite 5 min). */
+const TOLERANCIA_FUTURO_MS = 5 * 60 * 1000;
+
+/** Fecha y hora local para `<input type="datetime-local">` (`AAAA-MM-DDTHH:mm`). */
+function aFechaHoraLocal(fecha: Date): string {
+  const dos = (n: number) => String(n).padStart(2, '0');
+  return `${fecha.getFullYear()}-${dos(fecha.getMonth() + 1)}-${dos(fecha.getDate())}T${dos(
+    fecha.getHours(),
+  )}:${dos(fecha.getMinutes())}`;
+}
+
+/** Por qué no se puede registrar inicio o culminación, o `null` si se puede. */
+function motivoNoEjecutable(servicio: ServicioConEjecucion): string | null {
+  if (servicio.anuladoEn) return 'El servicio está anulado.';
+  if (servicio.estado === 'EJECUTADO') return null;
+  if (!ESTADOS_EJECUTABLES.includes(servicio.estado)) {
+    return 'El inicio y la culminación se registran cuando el servicio está programado o reprogramado.';
+  }
+  if (servicio.cuadrillaId === null && !servicio.cuadrillaArmada) {
+    return 'Asigna una cuadrilla antes de registrar el inicio o la culminación.';
+  }
+  return null;
+}
+
+/** Quién culminó: la entrada de culminación más reciente del historial. */
+function culminadoPor(servicio: ServicioConEjecucion): string | null {
+  const entrada = servicio.historial.find((h) => h.tipo === 'CULMINACION');
+  return entrada?.usuario?.nombre ?? null;
+}
+
+function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
+  const vacio = children === null || children === undefined || children === '';
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
+      <dd className="mt-0.5 text-sm break-words">
+        {vacio ? <span className="text-muted-foreground">—</span> : children}
+      </dd>
+    </div>
+  );
+}
+
+// ───────────── Plazo de valorización ─────────────
+
+/** Reloj de las 12 h para valorizar (regla R3). Se actualiza cada 30 s mientras corre. */
+export function PlazoValorizacion({ servicio }: { servicio: CamposEjecucion }) {
+  const horas = useHorasValorizacion();
+  const [ahora, setAhora] = useState(() => new Date());
+  const estado = estadoPlazo(servicio, horas.data, ahora);
+  const corriendo = estado.tipo === 'pendiente';
+
+  useEffect(() => {
+    if (!corriendo) return;
+    const reloj = setInterval(() => setAhora(new Date()), 30_000);
+    return () => clearInterval(reloj);
+  }, [corriendo]);
+
+  if (estado.tipo === 'sin-culminar') return null;
+  const plazo = `${horas.data ?? 12} h desde la culminación`;
+
+  const presentacion = {
+    pendiente: {
+      icono: TimerIcon,
+      clases: 'bg-advertencia-fondo text-advertencia',
+      titulo: estado.tipo === 'pendiente' ? estado.texto : '',
+      detalle:
+        estado.tipo === 'pendiente'
+          ? `${estado.restante} para cerrar la valorización final (${plazo}).`
+          : '',
+    },
+    vencido: {
+      icono: TriangleAlertIcon,
+      clases: 'bg-error-fondo text-error',
+      titulo: 'Fuera de plazo',
+      detalle: `El plazo venció el ${formatearFechaHora(estado.vence)} y aún no se valoriza.`,
+    },
+    'a-tiempo': {
+      icono: CircleCheckIcon,
+      clases: 'bg-exito-fondo text-exito',
+      titulo: 'Valorizado a tiempo',
+      detalle: `Valorizado el ${formatearFechaHora(servicio.valorizadoEn)}, dentro del plazo.`,
+    },
+    'valorizado-fuera': {
+      icono: CircleAlertIcon,
+      clases: 'bg-error-fondo text-error',
+      titulo: 'Valorizado fuera de plazo',
+      detalle: `Valorizado el ${formatearFechaHora(servicio.valorizadoEn)}; el plazo venció el ${formatearFechaHora(estado.vence)}.`,
+    },
+  }[estado.tipo];
+  const Icono = presentacion.icono;
+
+  return (
+    <div
+      role="status"
+      aria-label="Plazo de valorización"
+      className={cn('flex items-start gap-2 rounded-md px-3 py-2 text-sm', presentacion.clases)}
+    >
+      <Icono aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <div>
+        <p className="font-medium">
+          <span className="sr-only">Plazo de valorización: </span>
+          {presentacion.titulo}
+        </p>
+        <p className="text-foreground/80">{presentacion.detalle}</p>
+      </div>
+    </div>
+  );
+}
+
+// ───────────── Diálogo de inicio o culminación ─────────────
+
+type Modo = 'inicio' | 'culminacion';
+
+/** Horas con hasta 2 decimales, mayores que cero y hasta 24 (sin pasar por float). */
+const HORAS = /^(\d{1,2})(\.\d{1,2})?$/;
+function horasValidas(texto: string): boolean {
+  if (!HORAS.test(texto) || !/[1-9]/.test(texto)) return false;
+  const [entero = '0', fraccion = ''] = texto.split('.');
+  return Number(entero) < 24 || (Number(entero) === 24 && /^0*$/.test(fraccion));
+}
+
+/**
+ * `conDia`: se cierra un día del plan (REQ-058) y se piden lo realizado (obligatorio) y las
+ * horas ejecutadas (opcional: si faltan, la API toma las que hay entre inicio y cierre).
+ */
+function crearEsquema(
+  modo: Modo,
+  inicioReal: string | null,
+  conDia: boolean,
+  /** REQ-083: último odómetro del vehículo; la lectura nueva no puede ser menor. */
+  odometroAnterior: number | null,
+) {
+  return z
+    .object({
+      odometroKm: z.string().trim(),
+      fechaHora: z.string().min(1, 'Indica la fecha y hora'),
+      comentario: z.string().trim().max(1000, 'Máximo 1000 caracteres'),
+      realizado: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
+      horasEjecutadas: z.string().trim(),
+    })
+    .superRefine((valores, ctx) => {
+      if (modo === 'culminacion' && valores.odometroKm !== '') {
+        const km = Number(valores.odometroKm);
+        if (!/^\d{1,7}$/.test(valores.odometroKm)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Indica los kilómetros en números enteros, sin puntos ni comas',
+            path: ['odometroKm'],
+          });
+        } else if (odometroAnterior !== null && km < odometroAnterior) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `No puede ser menor que el anterior (${odometroAnterior.toLocaleString('es-PE')} km)`,
+            path: ['odometroKm'],
+          });
+        }
+      }
+      if (modo === 'culminacion' && conDia) {
+        if (valores.realizado.length < 3) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Describe lo realizado en el día (al menos 3 caracteres)',
+            path: ['realizado'],
+          });
+        }
+        if (valores.horasEjecutadas && !horasValidas(valores.horasEjecutadas)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Indica horas mayores que cero y hasta 24 (hasta 2 decimales, con punto)',
+            path: ['horasEjecutadas'],
+          });
+        }
+      }
+      const fecha = new Date(valores.fechaHora);
+      if (Number.isNaN(fecha.getTime())) {
+        ctx.addIssue({ code: 'custom', message: 'Fecha y hora no válida', path: ['fechaHora'] });
+        return;
+      }
+      if (fecha.getTime() > Date.now() + TOLERANCIA_FUTURO_MS) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'La fecha y hora no puede ser futura',
+          path: ['fechaHora'],
+        });
+      }
+      if (modo === 'culminacion' && inicioReal && fecha < new Date(inicioReal)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `No puede ser anterior al inicio (${formatearFechaHora(inicioReal)})`,
+          path: ['fechaHora'],
+        });
+      }
+    });
+}
+type ValoresRegistro = z.infer<ReturnType<typeof crearEsquema>>;
+
+export function DialogoRegistro({
+  modo,
+  servicio,
+  dia,
+  onCerrar,
+}: {
+  modo: Modo;
+  servicio: ServicioConEjecucion;
+  /** Día que se inicia o se cierra (REQ-057), si el servicio tiene días. */
+  dia: { numero: number; total: number; inicioReal: string | null } | null;
+  onCerrar: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<{ mensaje: string; r1: boolean } | null>(null);
+  const inicioReal = dia ? dia.inicioReal : (servicio.inicioReal ?? null);
+  // Con varios días, culminar cierra el día; el servicio se culmina al cerrar el último.
+  const cierraDia = dia !== null && dia.total > 1;
+  const culminar = modo === 'culminacion';
+  // REQ-058: al cerrar un día se registra lo realizado y las horas ejecutadas.
+  const registraDia = culminar && dia !== null;
+  // REQ-083: si la cuadrilla tiene vehículo, se puede registrar su odómetro al cerrar.
+  const vehiculo = useVehiculoDelServicio(servicio.id, culminar).data ?? null;
+  const form = useForm<ValoresRegistro>({
+    resolver: zodResolver(
+      crearEsquema(modo, inicioReal, registraDia, vehiculo?.odometroKm ?? null),
+    ),
+    defaultValues: {
+      odometroKm: '',
+      fechaHora: aFechaHoraLocal(new Date()),
+      comentario: '',
+      realizado: '',
+      horasEjecutadas: '',
+    },
+  });
+  const enviando = form.formState.isSubmitting;
+
+  async function enviar(valores: ValoresRegistro) {
+    setError(null);
+    const fechaHora = new Date(valores.fechaHora).toISOString();
+    try {
+      if (culminar) {
+        const resultado = await culminarServicio(
+          servicio.id,
+          fechaHora,
+          valores.comentario,
+          registraDia
+            ? { realizado: valores.realizado, horasEjecutadas: valores.horasEjecutadas }
+            : undefined,
+          vehiculo && valores.odometroKm !== '' ? Number(valores.odometroKm) : undefined,
+        );
+        if (vehiculo && valores.odometroKm !== '') {
+          await queryClient.invalidateQueries({ queryKey: ['vehiculos'] });
+          await queryClient.invalidateQueries({ queryKey: ['servicio', servicio.id, 'vehiculo'] });
+        }
+        toast.success(
+          resultado.plazoValorizacion
+            ? 'Culminación registrada. Corre el plazo de valorización.'
+            : `Día cerrado. Quedan ${resultado.diasPorTrabajar ?? 0} día(s) por trabajar.`,
+          { description: textoCambioValorizacion(resultado.valorizacion) ?? undefined },
+        );
+      } else {
+        await iniciarServicio(servicio.id, fechaHora);
+        toast.success('Inicio registrado');
+      }
+      await refrescarServicio(queryClient, servicio.id);
+      onCerrar();
+    } catch (causa) {
+      setError({ mensaje: mensajeDeError(causa), r1: esErrorR1(causa) });
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{tituloRegistro(culminar, dia)}</DialogTitle>
+          <DialogDescription>
+            Acta {servicio.codigoActa}.{' '}
+            {culminar
+              ? dia && dia.numero < dia.total
+                ? 'Se cierra el día; el servicio sigue en ejecución hasta cerrar el último día.'
+                : 'El servicio pasa a «Ejecutado» y empieza el plazo para cerrar la valorización final.'
+              : 'Registra cuándo empezó la ejecución en campo.'}
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+            noValidate
+            className="flex flex-col gap-4"
+          >
+            <FormField
+              control={form.control}
+              name="fechaHora"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>
+                    {culminar ? 'Fecha y hora de culminación' : 'Fecha y hora de inicio'}
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      type="datetime-local"
+                      required
+                      max={aFechaHoraLocal(new Date())}
+                      min={
+                        culminar && inicioReal ? aFechaHoraLocal(new Date(inicioReal)) : undefined
+                      }
+                      disabled={enviando}
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormDescription>Por defecto, ahora. No puede ser futura.</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            {registraDia ? (
+              <>
+                <FormField
+                  control={form.control}
+                  name="realizado"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Lo realizado en el día</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          rows={3}
+                          maxLength={2000}
+                          required
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        Queda en el registro diario. Lo gastado se carga en cada día.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="horasEjecutadas"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Horas ejecutadas</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          className="cifras w-28"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        Opcional. Si la dejas vacía, se toman las horas entre el inicio y el cierre.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </>
+            ) : null}
+            {culminar && vehiculo ? (
+              <FormField
+                control={form.control}
+                name="odometroKm"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Odómetro del vehículo {vehiculo.placa} (km)</FormLabel>
+                    <FormControl>
+                      <Input
+                        inputMode="numeric"
+                        autoComplete="off"
+                        className="cifras w-36"
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Opcional. Última lectura:{' '}
+                      <span className="cifras">
+                        {vehiculo.odometroKm.toLocaleString('es-PE')} km
+                      </span>
+                      .
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+            {culminar ? (
+              <FormField
+                control={form.control}
+                name="comentario"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Comentario</FormLabel>
+                    <FormControl>
+                      <Textarea rows={3} maxLength={1000} disabled={enviando} {...field} />
+                    </FormControl>
+                    <FormDescription>Opcional. Queda en el historial.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+            {error ? (
+              <ErrorRaiz>
+                <p>{error.mensaje}</p>
+                {error.r1 ? (
+                  <p className="mt-1">
+                    <Link
+                      to="/servicios/$servicioId/prevalorizacion"
+                      params={{ servicioId: String(servicio.id) }}
+                      className="font-medium underline underline-offset-2"
+                    >
+                      Ir a la prevalorización
+                    </Link>
+                  </p>
+                ) : null}
+              </ErrorRaiz>
+            ) : null}
+            <PieDialogo
+              enviando={enviando}
+              onCerrar={onCerrar}
+              textoConfirmar={
+                culminar
+                  ? cierraDia
+                    ? dia.numero < dia.total
+                      ? 'Cerrar día'
+                      : 'Cerrar último día'
+                    : 'Registrar culminación'
+                  : 'Registrar inicio'
+              }
+            />
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** «Registrar inicio del día 2 de 4», «Cerrar día 2 de 4» o los textos de un solo día. */
+function tituloRegistro(culminar: boolean, dia: { numero: number; total: number } | null) {
+  if (!dia || dia.total <= 1) return culminar ? 'Registrar culminación' : 'Registrar inicio';
+  const cual = `${dia.numero} de ${dia.total}`;
+  if (!culminar) return `Registrar inicio del día ${cual}`;
+  return dia.numero < dia.total ? `Cerrar día ${cual}` : `Cerrar último día (${cual})`;
+}
+
+// ───────────── Bloque ─────────────
+
+export function InicioCulminacion({
+  servicio,
+  operar,
+}: {
+  servicio: ServicioConEjecucion;
+  operar: boolean;
+}) {
+  const [dialogo, setDialogo] = useState<Modo | null>(null);
+  const motivo = motivoNoEjecutable(servicio);
+  const ejecutable = motivo === null && servicio.estado !== 'EJECUTADO';
+  const responsable = culminadoPor(servicio);
+  // REQ-057: se inicia y se cierra día por día; sin días (datos anteriores), el servicio entero.
+  const dias = useDiasServicio(servicio.id).data;
+  const conDias = (dias ?? []).filter(esVigente);
+  const pendientes = conDias.filter(esPendiente);
+  const enCurso = pendientes.find((d) => d.estado === 'EN_CURSO') ?? null;
+  const diaActual = enCurso ?? pendientes[0] ?? null;
+  const puedeIniciar =
+    conDias.length > 0 ? !enCurso && pendientes.length > 0 : !servicio.inicioReal;
+  const datosDia = diaActual
+    ? { numero: diaActual.numero, total: conDias.length, inicioReal: diaActual.inicioReal }
+    : null;
+  const cierraDia = pendientes.length > 1;
+  // REQ-058: con días, se inicia y se cierra cada día en el registro diario.
+  const porDias = conDias.length > 0;
+
+  const acciones =
+    operar && ejecutable && !porDias ? (
+      <>
+        {puedeIniciar ? (
+          <Button size="sm" variant="outline" onClick={() => setDialogo('inicio')}>
+            <PlayIcon aria-hidden="true" />
+            Registrar inicio
+          </Button>
+        ) : null}
+        <Button size="sm" onClick={() => setDialogo('culminacion')}>
+          <FlagIcon aria-hidden="true" />
+          {cierraDia && diaActual ? `Cerrar día ${diaActual.numero}` : 'Registrar culminación'}
+        </Button>
+      </>
+    ) : null;
+
+  return (
+    <Seccion
+      titulo="Inicio y culminación"
+      descripcion="Al culminar, el servicio pasa a «Ejecutado» y corre el plazo para cerrar la valorización final."
+      acciones={acciones}
+    >
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+        <Dato etiqueta="Estado">
+          <EstadoBadge estado={servicio.estado} />
+        </Dato>
+        <Dato etiqueta="Cuadrilla">
+          {servicio.cuadrilla
+            ? `${servicio.cuadrilla.codigo}${servicio.cuadrilla.nombre ? ` · ${servicio.cuadrilla.nombre}` : ''}`
+            : servicio.cuadrillaArmada
+              ? 'Cuadrilla armada'
+              : null}
+        </Dato>
+        <Dato etiqueta="Fecha programada">
+          {servicio.fechaProgramada ? (
+            <span className="cifras">{formatearFecha(servicio.fechaProgramada)}</span>
+          ) : null}
+        </Dato>
+        <Dato etiqueta="Inicio real">
+          {servicio.inicioReal ? (
+            <span className="cifras">{formatearFechaHora(servicio.inicioReal)}</span>
+          ) : null}
+        </Dato>
+        <Dato etiqueta="Culminación">
+          {servicio.culminadoEn ? (
+            <span className="cifras">{formatearFechaHora(servicio.culminadoEn)}</span>
+          ) : null}
+        </Dato>
+        <Dato etiqueta="Culminado por">{servicio.culminadoEn ? responsable : null}</Dato>
+      </dl>
+
+      {servicio.culminadoEn ? <PlazoValorizacion servicio={servicio} /> : null}
+
+      {operar && ejecutable && porDias ? (
+        <p className="text-sm text-muted-foreground">
+          Cada día se inicia y se cierra en el registro diario, con lo realizado y lo gastado. El
+          servicio se culmina al cerrar el último día.
+        </p>
+      ) : null}
+
+      {operar && motivo && servicio.estado !== 'EJECUTADO' ? (
+        <p className="text-sm text-muted-foreground">{motivo}</p>
+      ) : null}
+
+      {dialogo ? (
+        <DialogoRegistro
+          key={dialogo}
+          modo={dialogo}
+          servicio={servicio}
+          dia={datosDia}
+          onCerrar={() => setDialogo(null)}
+        />
+      ) : null}
+    </Seccion>
+  );
+}

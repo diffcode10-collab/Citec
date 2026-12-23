@@ -1,3 +1,7 @@
 # Los hooks de git se ejecutan con sh: deben tener finales de línea LF.
 .githooks/* text eol=lf
 *.sh text eol=lf
+# Fuentes siempre en LF (Prettier y CI en Linux)
+* text=auto eol=lf
+*.png binary
+*.webp binary

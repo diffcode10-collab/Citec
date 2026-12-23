@@ -27,7 +27,7 @@ feat/REQ-xxx ──PR──► dev ──(entrega R1/R2/R3 o ajuste)──► te
 - `main` siempre refleja lo que está en producción. `test`, lo que CITEC está validando.
 - Migraciones de base de datos (Prisma): se aplican en el orden dev → test → main, nunca a mano en producción.
 - Datos: `citec_test` puede llevar datos de prueba. `citec_prod` solo datos reales; nunca se copian datos de producción a dev.
-- Secretos (`.env`) por ambiente, nunca en el repositorio. Se guardan en GitHub Actions (environments `test` y `production`).
+- Secretos (`.env`) por ambiente, nunca en el repositorio. Se guardan en GitHub Actions (environments `test` y `produccion`). Despliegue y respaldos: [14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md).
 - Versionado: `vMAJOR.MINOR.PATCH`. R1 = `v0.1.0`, R2 = `v0.2.0`, R3 = `v0.3.0`, puesta en producción de la Fase 1 = `v1.0.0`.
 
 ## Hook que bloquea el push directo a `main` y `test`

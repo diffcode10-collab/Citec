@@ -1,0 +1,1091 @@
+import {
+  ACCESORIOS_TANQUE,
+  DATOS_ACCESORIO,
+  GRUPOS_COTIZACION,
+  NOMBRE_TIPO_ANEXO,
+  TIPOS_ANEXO,
+  TIPOS_INSTALACION_ACTA,
+  TIPOS_INSTALACION_INFORME,
+  TITULO_GRUPO_COTIZACION,
+  type GrupoCotizacion,
+  type ParteExpediente,
+  type TipoAnexo,
+} from '@citec/shared';
+import { Link } from '@tanstack/react-router';
+import {
+  ImagePlusIcon,
+  LoaderCircleIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  UploadIcon,
+  XIcon,
+} from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
+import { api, mensajeDeError } from '@/lib/api';
+import { obtenerArchivo } from '@/lib/archivos';
+import {
+  DATOS_TANQUE,
+  reducirFoto,
+  subirConCampos,
+  type CampoExpedienteApi,
+  type ConclusionPropuesta,
+  type Expediente,
+  type Firmante,
+} from '@/lib/expediente-acta';
+import { cn } from '@/lib/utils';
+import { conAccesorio, lineasDeConclusiones, type Borrador } from './borrador';
+import { CLASE_FALTA } from './comun';
+
+type Cambiar = (cambio: (anterior: Borrador) => Borrador) => void;
+type AlCambiarExpediente = (expediente: Expediente) => void;
+
+const NINGUNO = '__ninguno__';
+
+const OPCIONES_CAMPO: Record<string, readonly string[]> = {
+  tipoInstalacion: TIPOS_INSTALACION_ACTA,
+  tipoInstalacionInforme: TIPOS_INSTALACION_INFORME.flatMap((g) => g.opciones),
+};
+
+export function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-3">
+      <h2 className="text-sm font-semibold text-foreground">{titulo}</h2>
+      {children}
+    </section>
+  );
+}
+
+function CampoTexto({
+  campo,
+  valor,
+  onCambio,
+}: {
+  campo: CampoExpedienteApi;
+  valor: string;
+  onCambio: (valor: string) => void;
+}) {
+  const id = useId();
+  const falta = !campo.opcional && !valor.trim();
+  const corregido = valor.trim() !== campo.automatico;
+  const opciones = OPCIONES_CAMPO[campo.clave];
+  return (
+    <div className={cn('grid content-start gap-1.5', campo.maximo > 160 && 'sm:col-span-2')}>
+      <Label htmlFor={id}>
+        {campo.etiqueta}
+        {campo.opcional ? (
+          <span className="font-normal text-muted-foreground"> (opcional)</span>
+        ) : null}
+      </Label>
+      {opciones ? (
+        <Select
+          value={opciones.includes(valor) ? valor : NINGUNO}
+          onValueChange={(elegido) => onCambio(elegido === NINGUNO ? '' : elegido)}
+        >
+          <SelectTrigger id={id} className={cn('w-full', falta && CLASE_FALTA)}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NINGUNO}>Sin elegir</SelectItem>
+            {opciones.map((opcion) => (
+              <SelectItem key={opcion} value={opcion}>
+                {opcion}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <Input
+          id={id}
+          value={valor}
+          maxLength={campo.maximo}
+          placeholder={campo.ayuda ?? undefined}
+          autoComplete="off"
+          aria-describedby={falta ? `${id}-falta` : undefined}
+          className={cn(falta && CLASE_FALTA)}
+          onChange={(e) => onCambio(e.target.value)}
+        />
+      )}
+      {falta ? (
+        <p id={`${id}-falta`} className="text-xs text-advertencia">
+          Falta llenar
+        </p>
+      ) : corregido && campo.automatico ? (
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          <span className="min-w-0 break-words">Dato del sistema: {campo.automatico}</span>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
+            onClick={() => onCambio(campo.automatico)}
+          >
+            <RotateCcwIcon className="size-3" aria-hidden="true" />
+            Restablecer
+          </button>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function CamposDeParte({
+  expediente,
+  borrador,
+  cambiar,
+  parte,
+  claves,
+}: {
+  expediente: Expediente;
+  borrador: Borrador;
+  cambiar: Cambiar;
+  parte: ParteExpediente;
+  /** Si se indica, solo estos campos y en este orden. */
+  claves?: readonly string[];
+}) {
+  const campos = claves
+    ? claves.flatMap((clave) => expediente.campos.filter((c) => c.clave === clave))
+    : expediente.campos.filter((c) => c.parte === parte);
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {campos.map((campo) => (
+        <CampoTexto
+          key={campo.clave}
+          campo={campo}
+          valor={borrador.campos[campo.clave] ?? ''}
+          onCambio={(valor) =>
+            cambiar((b) => ({ ...b, campos: { ...b.campos, [campo.clave]: valor } }))
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+export function DocumentosDeSustento({
+  expediente,
+  borrador,
+  cambiar,
+}: {
+  expediente: Expediente;
+  borrador: Borrador;
+  cambiar: Cambiar;
+}) {
+  return (
+    <fieldset className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+      <legend className="sr-only">Documentos de sustento adjuntos</legend>
+      {expediente.documentos.map((documento) => {
+        const clave = String(documento.numero);
+        const marcado = borrador.documentos[clave] ?? documento.automatico;
+        return (
+          <label key={clave} className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 accent-primary"
+              checked={marcado}
+              onChange={(e) =>
+                cambiar((b) => {
+                  const documentos = { ...b.documentos };
+                  if (e.target.checked === documento.automatico) delete documentos[clave];
+                  else documentos[clave] = e.target.checked;
+                  return { ...b, documentos };
+                })
+              }
+            />
+            <span>
+              <span className="cifras text-muted-foreground">{documento.numero}.</span>{' '}
+              {documento.nombre}
+            </span>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+export function Cotizacion({
+  expediente,
+  borrador,
+  cambiar,
+}: {
+  expediente: Expediente;
+  borrador: Borrador;
+  cambiar: Cambiar;
+}) {
+  const lineas = expediente.cotizacion.grupos.flatMap((g) => g.lineas);
+  if (!expediente.tieneFinal) {
+    return (
+      <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+        La cotización se llena sola con la valorización FINAL del servicio. Mientras tanto puedes
+        avanzar con el resto del expediente.
+      </p>
+    );
+  }
+  return (
+    <div className="grid gap-2">
+      <p className="text-sm text-muted-foreground">
+        Líneas de la valorización FINAL v{expediente.cotizacion.numeroVersion}. Los montos no se
+        cambian aquí; sí puedes mover una línea a otro grupo.
+      </p>
+      <div
+        role="region"
+        aria-label="Líneas de la cotización"
+        tabIndex={0}
+        className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
+        <table className="w-full min-w-[34rem] text-sm">
+          <thead className="bg-primary-50 text-xs">
+            <tr>
+              <th scope="col" className="px-3 py-2 text-left font-semibold">
+                Descripción
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold">
+                Cant.
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold">
+                Total (USD)
+              </th>
+              <th scope="col" className="px-3 py-2 text-left font-semibold">
+                Grupo
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {lineas.map((linea, i) => {
+              const clave = String(linea.id);
+              const grupo = borrador.gruposLinea[clave] ?? linea.grupoAutomatico;
+              return (
+                <tr key={linea.id ?? `recargo-${i}`}>
+                  <td className="px-3 py-1.5">
+                    {linea.descripcion}
+                    {linea.unidad ? (
+                      <span className="text-xs text-muted-foreground"> · {linea.unidad}</span>
+                    ) : null}
+                  </td>
+                  <td className="cifras px-3 py-1.5 text-right">{linea.cantidad}</td>
+                  <td className="cifras px-3 py-1.5 text-right">{linea.total}</td>
+                  <td className="px-3 py-1.5">
+                    {linea.id === null ? (
+                      TITULO_GRUPO_COTIZACION[linea.grupo]
+                    ) : (
+                      <Select
+                        value={grupo}
+                        onValueChange={(elegido) =>
+                          cambiar((b) => {
+                            const gruposLinea = { ...b.gruposLinea };
+                            if (elegido === linea.grupoAutomatico) delete gruposLinea[clave];
+                            else gruposLinea[clave] = elegido as GrupoCotizacion;
+                            return { ...b, gruposLinea };
+                          })
+                        }
+                      >
+                        <SelectTrigger
+                          size="sm"
+                          className="w-52"
+                          aria-label={`Grupo de ${linea.descripcion}`}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {GRUPOS_COTIZACION.map((g) => (
+                            <SelectItem key={g} value={g}>
+                              {TITULO_GRUPO_COTIZACION[g]}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="border-t bg-muted/50 font-semibold">
+              <td className="px-3 py-2" colSpan={2}>
+                Total final en dólares (sin IGV)
+              </td>
+              <td className="cifras px-3 py-2 text-right">{expediente.cotizacion.total}</td>
+              <td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function Tanques({
+  expediente,
+  borrador,
+  cambiar,
+}: {
+  expediente: Expediente;
+  borrador: Borrador;
+  cambiar: Cambiar;
+}) {
+  const [guardando, setGuardando] = useState<number | null>(null);
+  const [guardados, setGuardados] = useState<Record<number, string>>({});
+
+  if (expediente.tanques.length === 0) {
+    return (
+      <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+        La instalación no tiene tanques registrados. Regístralos en Maestros → Instalaciones.
+      </p>
+    );
+  }
+
+  return (
+    <div className="grid gap-5">
+      {expediente.tanques.map((tanque, indice) => {
+        const clave = String(tanque.id);
+        const enPantalla = borrador.tanques[clave];
+        if (!enPantalla) return null;
+        const firma = JSON.stringify([enPantalla.valores.fabricante, enPantalla.accesorios]);
+        const cambiarTanque = (parte: Partial<typeof enPantalla>) =>
+          cambiar((b) => ({
+            ...b,
+            tanques: { ...b.tanques, [clave]: { ...enPantalla, ...parte } },
+          }));
+
+        async function actualizarMaestro() {
+          setGuardando(tanque.id);
+          try {
+            await api.put(`/expedientes-acta/tanques/${tanque.id}`, {
+              fabricante: enPantalla!.valores.fabricante.trim() || null,
+              accesorios: Object.fromEntries(
+                Object.entries(enPantalla!.accesorios).map(([accesorio, datos]) => [
+                  accesorio,
+                  Object.fromEntries(
+                    Object.entries(datos ?? {}).filter(([, texto]) => (texto ?? '').trim()),
+                  ),
+                ]),
+              ),
+            });
+            setGuardados((g) => ({ ...g, [tanque.id]: firma }));
+            toast.success('Accesorios guardados en el tanque');
+          } catch (e) {
+            toast.error(mensajeDeError(e));
+          } finally {
+            setGuardando(null);
+          }
+        }
+
+        return (
+          <div key={tanque.id} className="grid gap-3 rounded-md border p-3">
+            <h3 className="text-sm font-semibold">
+              Tanque {indice + 1}
+              <span className="cifras font-normal text-muted-foreground">
+                {' · '}
+                {tanque.automatico.serie}
+              </span>
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {DATOS_TANQUE.map((dato) => {
+                const valor = enPantalla.valores[dato.clave];
+                return (
+                  <div key={dato.clave} className="grid gap-1.5">
+                    <Label htmlFor={`tq-${clave}-${dato.clave}`}>{dato.nombre}</Label>
+                    <Input
+                      id={`tq-${clave}-${dato.clave}`}
+                      value={valor}
+                      maxLength={dato.clave === 'fabricante' ? 80 : 40}
+                      autoComplete="off"
+                      inputMode={dato.clave === 'porcentaje' ? 'decimal' : undefined}
+                      className={cn(!valor.trim() && CLASE_FALTA)}
+                      onChange={(e) =>
+                        cambiarTanque({
+                          valores: { ...enPantalla.valores, [dato.clave]: e.target.value },
+                        })
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div
+              role="region"
+              aria-label={`Accesorios del tanque ${indice + 1}`}
+              tabIndex={0}
+              className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <table className="w-full min-w-[56rem] text-xs">
+                <thead className="bg-primary-50">
+                  <tr>
+                    <th scope="col" className="w-24 px-2 py-1.5 text-left font-semibold">
+                      Accesorio
+                    </th>
+                    {ACCESORIOS_TANQUE.map((accesorio) => (
+                      <th key={accesorio.clave} scope="col" className="px-1 py-1.5 font-semibold">
+                        {accesorio.nombre}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {DATOS_ACCESORIO.map((dato) => (
+                    <tr key={dato.clave} className="border-t">
+                      <th scope="row" className="px-2 py-1 text-left font-medium">
+                        {dato.nombre}
+                      </th>
+                      {ACCESORIOS_TANQUE.map((accesorio) => (
+                        <td key={accesorio.clave} className="p-1">
+                          <Input
+                            value={enPantalla.accesorios[accesorio.clave]?.[dato.clave] ?? ''}
+                            maxLength={dato.maximo}
+                            autoComplete="off"
+                            placeholder={dato.clave === 'fabricacion' ? 'MM/AAAA' : undefined}
+                            aria-label={`${dato.nombre} de ${accesorio.nombre}`}
+                            className="h-8 px-2 text-xs"
+                            onChange={(e) =>
+                              cambiarTanque({
+                                accesorios: conAccesorio(
+                                  enPantalla.accesorios,
+                                  accesorio.clave,
+                                  dato.clave,
+                                  e.target.value,
+                                ),
+                              })
+                            }
+                          />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={guardando !== null || guardados[tanque.id] === firma}
+                onClick={() => void actualizarMaestro()}
+              >
+                {guardando === tanque.id ? (
+                  <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                ) : null}
+                Actualizar en el tanque
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                {guardados[tanque.id] === firma
+                  ? 'El tanque ya tiene estos accesorios.'
+                  : 'Guarda el fabricante y los accesorios en el maestro: las próximas actas de este tanque los traerán.'}
+              </p>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Conclusiones({
+  expediente,
+  borrador,
+  cambiar,
+}: {
+  expediente: Expediente;
+  borrador: Borrador;
+  cambiar: Cambiar;
+}) {
+  const id = useId();
+  const [cargando, setCargando] = useState(false);
+  const [pendientes, setPendientes] = useState<string[]>([]);
+  const [confirmar, setConfirmar] = useState(false);
+  const lineas = lineasDeConclusiones(borrador.conclusiones);
+
+  async function proponer() {
+    setCargando(true);
+    try {
+      const propuesta = await api.get<ConclusionPropuesta[]>(
+        `/expedientes-acta/${expediente.servicioId}/conclusiones-propuestas`,
+      );
+      cambiar((b) => ({ ...b, conclusiones: propuesta.map((p) => p.texto).join('\n') }));
+      setPendientes(propuesta.filter((p) => p.pendiente).map((p) => p.texto));
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  const sinRedactar = pendientes.filter((texto) => lineas.includes(texto));
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Label htmlFor={id}>Una conclusión por línea</Label>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={cargando}
+          onClick={() => (lineas.length ? setConfirmar(true) : void proponer())}
+        >
+          {cargando ? (
+            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+          ) : (
+            <SparklesIcon aria-hidden="true" />
+          )}
+          Proponer conclusiones
+        </Button>
+      </div>
+      <Textarea
+        id={id}
+        value={borrador.conclusiones}
+        rows={Math.min(Math.max(lineas.length + 2, 6), 16)}
+        className={cn('text-sm', lineas.length === 0 && CLASE_FALTA)}
+        placeholder="Se realizó la inspección visual de la instalación…"
+        onChange={(e) => cambiar((b) => ({ ...b, conclusiones: e.target.value }))}
+      />
+      {sinRedactar.length > 0 ? (
+        <div className="rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia">
+          <p className="font-medium">
+            {sinRedactar.length === 1
+              ? 'Esta línea no tiene frase en el maestro: redáctala.'
+              : 'Estas líneas no tienen frase en el maestro: redáctalas.'}
+          </p>
+          <ul className="mt-1 list-disc pl-5">
+            {sinRedactar.map((texto) => (
+              <li key={texto}>{texto}</li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          «Proponer conclusiones» junta la frase de cada actividad valorizada. Las frases se
+          escriben una vez en Maestros → Actividades y partidas.
+        </p>
+      )}
+      <ConfirmDialog
+        abierto={confirmar}
+        onAbiertoChange={setConfirmar}
+        titulo="¿Reemplazar las conclusiones?"
+        descripcion="La propuesta reemplaza lo que está escrito. Nada se guarda hasta que pulses «Guardar»."
+        textoConfirmar="Reemplazar"
+        onConfirmar={proponer}
+      />
+    </div>
+  );
+}
+
+/** Miniatura de una foto del expediente (archivo protegido: se trae con el token). */
+function Miniatura({ adjuntoId, nombre }: { adjuntoId: number; nombre: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let vigente = true;
+    let creada: string | null = null;
+    obtenerArchivo(`/expedientes-acta/adjuntos/${adjuntoId}/archivo`)
+      .then((blob) => {
+        if (!vigente) return;
+        creada = URL.createObjectURL(blob);
+        setUrl(creada);
+      })
+      .catch(() => undefined);
+    return () => {
+      vigente = false;
+      if (creada) URL.revokeObjectURL(creada);
+    };
+  }, [adjuntoId]);
+  return url ? (
+    <img src={url} alt={nombre} className="size-full object-cover" />
+  ) : (
+    <Skeleton className="size-full" />
+  );
+}
+
+function GrupoDeFotos({
+  grupo,
+  numero,
+  alCambiar,
+}: {
+  grupo: Expediente['grupos'][number];
+  numero: number;
+  alCambiar: AlCambiarExpediente;
+}) {
+  const id = useId();
+  const entrada = useRef<HTMLInputElement>(null);
+  const [descripcion, setDescripcion] = useState(grupo.descripcion);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [retirar, setRetirar] = useState(false);
+  useEffect(() => setDescripcion(grupo.descripcion), [grupo.descripcion]);
+
+  async function guardarDescripcion() {
+    const texto = descripcion.trim();
+    if (texto === grupo.descripcion) return;
+    if (texto.length < 3) {
+      setDescripcion(grupo.descripcion);
+      return;
+    }
+    try {
+      alCambiar(
+        await api.put<Expediente>(`/expedientes-acta/grupos/${grupo.id}`, { descripcion: texto }),
+      );
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    }
+  }
+
+  async function subir(archivos: FileList | null) {
+    if (!archivos?.length) return;
+    const lista = Array.from(archivos);
+    try {
+      for (const [i, archivo] of lista.entries()) {
+        setOcupado(`Subiendo ${i + 1} de ${lista.length}…`);
+        const { blob, nombre } = await reducirFoto(archivo);
+        alCambiar(
+          await subirConCampos<Expediente>(
+            `/expedientes-acta/grupos/${grupo.id}/fotos`,
+            blob,
+            nombre,
+          ),
+        );
+      }
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    } finally {
+      setOcupado(null);
+      if (entrada.current) entrada.current.value = '';
+    }
+  }
+
+  async function retirarFoto(fotoId: number) {
+    try {
+      alCambiar(await api.post<Expediente>(`/expedientes-acta/adjuntos/${fotoId}/retirar`));
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    }
+  }
+
+  const hojas = Math.ceil(grupo.fotos.length / 2);
+  return (
+    <div className="grid gap-3 rounded-md border p-3">
+      <div className="flex items-end gap-2">
+        <div className="grid min-w-0 flex-1 gap-1.5">
+          <Label htmlFor={`${id}-descripcion`}>Descripción del grupo {numero}</Label>
+          <Input
+            id={`${id}-descripcion`}
+            value={descripcion}
+            maxLength={300}
+            autoComplete="off"
+            onChange={(e) => setDescripcion(e.target.value)}
+            onBlur={() => void guardarDescripcion()}
+          />
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={`Quitar el grupo ${numero}`}
+          onClick={() => setRetirar(true)}
+        >
+          <XIcon aria-hidden="true" />
+        </Button>
+      </div>
+      {grupo.fotos.length > 0 ? (
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2">
+          {grupo.fotos.map((foto, i) => (
+            <li
+              key={foto.id}
+              className="relative aspect-[4/3] overflow-hidden rounded-md border bg-muted"
+            >
+              <Miniatura adjuntoId={foto.id} nombre={`Foto ${i + 1} del grupo ${numero}`} />
+              <button
+                type="button"
+                className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                aria-label={`Quitar la foto ${i + 1} del grupo ${numero}`}
+                onClick={() => void retirarFoto(foto.id)}
+              >
+                <XIcon className="size-3.5" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          ref={entrada}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          multiple
+          className="sr-only"
+          aria-label={`Fotos del grupo ${numero}`}
+          onChange={(e) => void subir(e.target.files)}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={ocupado !== null}
+          onClick={() => entrada.current?.click()}
+        >
+          {ocupado ? (
+            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+          ) : (
+            <ImagePlusIcon aria-hidden="true" />
+          )}
+          Agregar fotos
+        </Button>
+        <p role="status" className="text-xs text-muted-foreground">
+          {ocupado ??
+            (grupo.fotos.length === 0
+              ? 'Sin fotos: este grupo no saldrá en el informe.'
+              : `${grupo.fotos.length} foto${grupo.fotos.length === 1 ? '' : 's'} · ${hojas} hoja${hojas === 1 ? '' : 's'} (2 por hoja)`)}
+        </p>
+      </div>
+      <ConfirmDialog
+        abierto={retirar}
+        onAbiertoChange={setRetirar}
+        titulo={`¿Quitar el grupo ${numero}?`}
+        descripcion="El grupo y sus fotos salen del informe. Los PDF ya generados no cambian."
+        textoConfirmar="Quitar"
+        destructivo
+        onConfirmar={async () => {
+          try {
+            alCambiar(await api.post<Expediente>(`/expedientes-acta/grupos/${grupo.id}/retirar`));
+          } catch (e) {
+            toast.error(mensajeDeError(e));
+            throw e;
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+export function Fotos({
+  expediente,
+  alCambiar,
+}: {
+  expediente: Expediente;
+  alCambiar: AlCambiarExpediente;
+}) {
+  const id = useId();
+  const [descripcion, setDescripcion] = useState('');
+  const [creando, setCreando] = useState(false);
+  const siguiente = expediente.grupos.length + 1;
+
+  async function crear(evento: FormEvent) {
+    evento.preventDefault();
+    setCreando(true);
+    try {
+      alCambiar(
+        await api.post<Expediente>(`/expedientes-acta/${expediente.servicioId}/grupos`, {
+          descripcion: descripcion.trim(),
+        }),
+      );
+      setDescripcion('');
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    } finally {
+      setCreando(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-3">
+      <p className="text-sm text-muted-foreground">
+        Cada grupo lleva su descripción y sus fotos; el informe pone dos por hoja, normalmente el
+        antes y el después.
+      </p>
+      {expediente.grupos.length === 0 ? (
+        <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+          Todavía no hay fotos. Crea el primer grupo y agrégalas.
+        </p>
+      ) : (
+        expediente.grupos.map((grupo, i) => (
+          <GrupoDeFotos key={grupo.id} grupo={grupo} numero={i + 1} alCambiar={alCambiar} />
+        ))
+      )}
+      <form onSubmit={crear} className="flex flex-wrap items-end gap-2">
+        <div className="grid min-w-56 flex-1 gap-1.5">
+          <Label htmlFor={`${id}-nuevo`}>Nuevo grupo de fotos</Label>
+          <Input
+            id={`${id}-nuevo`}
+            value={descripcion}
+            maxLength={300}
+            minLength={3}
+            required
+            autoComplete="off"
+            placeholder={`Actividad ${siguiente}: foto antes y foto después; …`}
+            onChange={(e) => setDescripcion(e.target.value)}
+          />
+        </div>
+        <Button type="submit" variant="outline" disabled={creando}>
+          {creando ? (
+            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+          ) : (
+            <PlusIcon aria-hidden="true" />
+          )}
+          Crear grupo
+        </Button>
+      </form>
+    </div>
+  );
+}
+
+export function Anexos({
+  expediente,
+  alCambiar,
+}: {
+  expediente: Expediente;
+  alCambiar: AlCambiarExpediente;
+}) {
+  const id = useId();
+  const entrada = useRef<HTMLInputElement>(null);
+  const [tipo, setTipo] = useState<TipoAnexo>('ENTREGA_OPERATIVA');
+  const [titulo, setTitulo] = useState('');
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [subiendo, setSubiendo] = useState(false);
+
+  async function subir(evento: FormEvent) {
+    evento.preventDefault();
+    if (!archivo) return;
+    setSubiendo(true);
+    try {
+      alCambiar(
+        await subirConCampos<Expediente>(
+          `/expedientes-acta/${expediente.servicioId}/anexos`,
+          archivo,
+          archivo.name,
+          { tipo, ...(tipo === 'OTRO' && titulo.trim() ? { titulo: titulo.trim() } : {}) },
+        ),
+      );
+      setArchivo(null);
+      setTitulo('');
+      if (entrada.current) entrada.current.value = '';
+      toast.success('Anexo agregado');
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    } finally {
+      setSubiendo(false);
+    }
+  }
+
+  async function retirar(anexoId: number) {
+    try {
+      alCambiar(await api.post<Expediente>(`/expedientes-acta/adjuntos/${anexoId}/retirar`));
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    }
+  }
+
+  return (
+    <div className="grid gap-3">
+      <p className="text-sm text-muted-foreground">
+        Documentos llenados a mano y firmados (acta de entrega operativa, PSSR). Se suben escaneados
+        y van tal cual después del informe, en este orden.
+      </p>
+      {expediente.anexos.length > 0 ? (
+        <ol className="divide-y rounded-md border">
+          {expediente.anexos.map((anexo, i) => (
+            <li key={anexo.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <span className="cifras text-muted-foreground">{i + 1}.</span>
+              <span className="min-w-0 flex-1">
+                <span className="font-medium">{anexo.titulo}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {anexo.archivo.nombre}
+                </span>
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`Quitar ${anexo.titulo}`}
+                onClick={() => void retirar(anexo.id)}
+              >
+                <XIcon aria-hidden="true" />
+              </Button>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <form onSubmit={subir} className="flex flex-wrap items-end gap-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${id}-tipo`}>Documento</Label>
+          <Select value={tipo} onValueChange={(valor) => setTipo(valor as TipoAnexo)}>
+            <SelectTrigger id={`${id}-tipo`} className="w-72">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TIPOS_ANEXO.map((t) => (
+                <SelectItem key={t} value={t}>
+                  {NOMBRE_TIPO_ANEXO[t]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {tipo === 'OTRO' ? (
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-titulo`}>Nombre del documento</Label>
+            <Input
+              id={`${id}-titulo`}
+              value={titulo}
+              maxLength={160}
+              required
+              autoComplete="off"
+              className="w-56"
+              onChange={(e) => setTitulo(e.target.value)}
+            />
+          </div>
+        ) : null}
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${id}-archivo`}>Archivo (PDF, JPG o PNG)</Label>
+          <Input
+            id={`${id}-archivo`}
+            ref={entrada}
+            type="file"
+            required
+            accept="application/pdf,image/jpeg,image/png"
+            className="w-64"
+            onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
+          />
+        </div>
+        <Button type="submit" variant="outline" disabled={subiendo || !archivo}>
+          {subiendo ? (
+            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+          ) : (
+            <UploadIcon aria-hidden="true" />
+          )}
+          Subir anexo
+        </Button>
+      </form>
+    </div>
+  );
+}
+
+const ROLES_FIRMA = [
+  {
+    clave: 'responsableId',
+    etiqueta: 'Responsable de la EECC',
+    ayuda: 'Firma la carátula del acta: se imprimen su nombre, DNI, cargo y firma.',
+    conFirma: true,
+  },
+  {
+    clave: 'cotizadorId',
+    etiqueta: 'Responsable de la cotización',
+    ayuda: 'Se imprimen su nombre, cargo, teléfono y correo al pie de la cotización.',
+    conFirma: false,
+  },
+  {
+    clave: 'ingenieroId',
+    etiqueta: 'Ingeniero que firma el informe',
+    ayuda: 'Firma las conclusiones; su legajo se adjunta al final del expediente.',
+    conFirma: true,
+  },
+] as const;
+
+export function Firmas({
+  firmantes,
+  borrador,
+  cambiar,
+}: {
+  firmantes: Firmante[];
+  borrador: Borrador;
+  cambiar: Cambiar;
+}) {
+  const id = useId();
+  const ingeniero = firmantes.find((f) => f.id === borrador.ingenieroId);
+  return (
+    <div className="grid gap-4">
+      {firmantes.length === 0 ? (
+        <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+          Todavía no hay firmantes registrados.{' '}
+          <Link to="/acta-liquidacion/firmantes" className="font-medium text-primary underline">
+            Registra el primero
+          </Link>
+          .
+        </p>
+      ) : null}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {ROLES_FIRMA.map((rol) => {
+          const elegidoId = borrador[rol.clave];
+          const elegido = firmantes.find((f) => f.id === elegidoId);
+          // Un firmante inactivo sigue visible si ya estaba elegido en esta acta.
+          const opciones = firmantes.filter((f) => f.activo || f.id === elegidoId);
+          return (
+            <div key={rol.clave} className="grid content-start gap-1.5">
+              <Label htmlFor={`${id}-${rol.clave}`}>{rol.etiqueta}</Label>
+              <Select
+                value={elegidoId === null ? NINGUNO : String(elegidoId)}
+                onValueChange={(valor) =>
+                  cambiar((b) => ({ ...b, [rol.clave]: valor === NINGUNO ? null : Number(valor) }))
+                }
+              >
+                <SelectTrigger
+                  id={`${id}-${rol.clave}`}
+                  className={cn('w-full', elegidoId === null && CLASE_FALTA)}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NINGUNO}>Sin elegir</SelectItem>
+                  {opciones.map((f) => (
+                    <SelectItem key={f.id} value={String(f.id)}>
+                      {f.nombre}
+                      {f.cargo ? ` · ${f.cargo}` : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p
+                className={cn(
+                  'text-xs',
+                  rol.conFirma && elegido && !elegido.tieneFirma
+                    ? 'text-advertencia'
+                    : 'text-muted-foreground',
+                )}
+              >
+                {rol.conFirma && elegido && !elegido.tieneFirma
+                  ? 'Todavía no tiene firma escaneada: súbela en Firmantes.'
+                  : rol.ayuda}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 accent-primary"
+          checked={borrador.incluirLegajo}
+          onChange={(e) => cambiar((b) => ({ ...b, incluirLegajo: e.target.checked }))}
+        />
+        <span>
+          Adjuntar el legajo del ingeniero al final del expediente
+          <span className="block text-xs text-muted-foreground">
+            {ingeniero
+              ? `${ingeniero.documentos.length} documento${ingeniero.documentos.length === 1 ? '' : 's'} en el legajo de ${ingeniero.nombre}.`
+              : 'Elige al ingeniero para ver su legajo.'}
+            {ingeniero?.documentos.some((d) => d.vencido)
+              ? ' Hay documentos vencidos: revísalos en Firmantes.'
+              : ''}
+          </span>
+        </span>
+      </label>
+      <p className="text-sm">
+        <Link
+          to="/acta-liquidacion/firmantes"
+          className="font-medium text-primary underline-offset-2 hover:underline"
+        >
+          Administrar firmantes, firmas y legajos
+        </Link>
+      </p>
+    </div>
+  );
+}

@@ -8,7 +8,11 @@
 |---|---|---|
 | Rev. 1 | 26/11/2026 | Preguntas iniciales |
 | Rev. 2 | 26/11/2026 | Respuestas de la segunda reunión **[R2]** y análisis del planificador actual **[XLS-PLAN]** |
-| **Rev. 3** | **27/11/2026** | Respuestas complementarias de DIFFCODE sobre lo acordado con CITEC **[RESP]** y revisión de la web de CITEC **[WEB]** |
+| Rev. 3 | 27/11/2026 | Respuestas complementarias de DIFFCODE sobre lo acordado con CITEC **[RESP]** y revisión de la web de CITEC **[WEB]** |
+| Rev. 4 | 30/11/2026 | Observaciones de la primera presentación del sistema **[PRES1]** (P14) |
+| Rev. 5 | 16/12/2026 | Levantamiento de actividades de actas 2026 **[XLS-ACT26]** y consultas L1 a L24 (P15) |
+| Rev. 6 | 17/12/2026 | Respuestas de CITEC a las consultas L1 a L24 **[RESP-L]** (P15) |
+| **Rev. 7** | **17/12/2026** | Datos del planificador actual **[XLS-PLAN]** cargados en pruebas y consultas P16 |
 
 ## Cómo leer este documento
 
@@ -23,8 +27,8 @@
 
 | | Respondidas | Parciales | Pendientes |
 |---|---|---|---|
-| Información (I-x) | I-1, I-3, I-4, I-5, I-6, I-7, I-8, I-10, I-11 | — | I-2b, I-12 |
-| Preguntas (P-x) | P1, P2, P3, P4, P5, P7, P8, P9, P10, P11, P13 | P6, P12 | — |
+| Información (I-x) | I-1, I-3, I-4, I-5, I-6, I-7, I-8, I-10, I-11 | I-2b | I-12 |
+| Preguntas (P-x) | P1, P2, P3, P4, P5, P7, P8, P9, P10, P11, P13 | P6, P12, P14, P15 | P16 |
 
 ---
 
@@ -40,11 +44,15 @@
 | **[C351]** | Contrato N.° 351 Solgas – CITEC y sus anexos (Anexo 2: tarifas) | Solgas / CITEC |
 | **[XLS-OP]** | Excel «PROYECTO OPERACIONES CITEC.xlsx», hoja PROYECTO (ficha de control operativo, notas y mockups) | CITEC |
 | **[XLS-ACT]** | Excel «ACTIVIDADES CITEC.xlsx» (77 actas valorizadas, por actividad y capacidad) | CITEC |
+| **[XLS-ACT26]** | Excel «ACTIVIDADES CITEC 2026.xlsx»: levantamiento de actividades de actas 2026 (hoja RESUMEN con 295 combinaciones de actividad principal, capacidad y actividad secundaria; hoja ACTIVIDADES con el detalle de 77 actas) | CITEC |
+| **[CONS-L]** | Word «Consultas a CITEC - levantamiento de actividades 2026» (consultas L1 a L24, con los precios del archivo; no se versiona) | DIFFCODE |
+| **[RESP-L]** | El mismo Word con las respuestas anotadas (17/12/2026) | CITEC / DIFFCODE |
 | **[XLS-PART]** | Excel «Partidas_Listado Mantenimiento revisado.xlsx» (hojas MANTENIMIENTO y PROYECTOS) | CITEC |
-| **[XLS-PLAN]** | Excel «Planificador_Servicios_Bases_CITEC_Cronogramas con personal.xlsx»: planificador actual con Gantt por base y personal de cuadrilla | CITEC |
+| **[XLS-PLAN]** | Excel «Planificador_Servicios_Bases_CITEC_Cronogramas con personal.xlsx»: planificador actual con Gantt por base y personal de cuadrilla. La versión 2 (18/11/2026) trae además el tarifario CTC-CT1-2026-466, el kardex de 557 materiales, los kits por tanque y el acta de liquidación | CITEC |
 | **[VID]** | Video de la primera reunión con Gerencia (citec.mp4); se indica el minuto | Reunión CITEC – DIFFCODE |
 | **[R2]** | Audio de la segunda reunión (26/11/2026); se indica el minuto | Reunión CITEC – DIFFCODE |
 | **[RESP]** | Grabación con las respuestas complementarias acordadas con CITEC (27/11/2026); se indica el minuto | DIFFCODE (líder del proyecto) |
+| **[PRES1]** | Grabación de la primera presentación del sistema (28/11/2026); se indica el minuto | Reunión CITEC – DIFFCODE |
 | **[WEB]** | Sitio web https://citecservices.com (marca, servicios, tipografías) | CITEC |
 | **[AUD n]** | Notas de voz de Coordinación, «AUDIO n.ogg» | CITEC |
 | **[GANTT-R2]** | Cronograma Rev. 2, repriorizado | DIFFCODE |
@@ -77,7 +85,7 @@
 |---|---|---|
 | **I-1** | Archivo «Prevalorizaciones_Cambio_Valvulas_REAL.xlsx» | ✅ No hay otro archivo: las actividades reales están en [XLS-ACT] y el modelo en [XLS-OP] [R2 08:52–09:37] |
 | **I-2** | ~~Escenarios por actividad~~ | ✖ **Retirado:** ya no hay escenarios de alcance (P1). Lo reemplaza I-2b |
-| **I-2b** | **«Ayuda memoria» depurada:** actividades secundarias habituales por actividad principal y capacidad de tanque (Actividad · Capacidad · Actividad secundaria · Tipo · Unidad · Cantidad habitual · Precio USD) | ⬜ Fernando la reorganizará con los analistas [R2 29:39–30:23]. **Mientras tanto se usará [XLS-ACT].** Fecha de la versión depurada: ____ |
+| **I-2b** | **«Ayuda memoria» depurada:** actividades secundarias habituales por actividad principal y capacidad de tanque (Actividad · Capacidad · Actividad secundaria · Tipo · Unidad · Cantidad habitual · Precio USD) | 🟡 Llegó **[XLS-ACT26]** (16/12/2026). Se cargó en el ambiente de pruebas con criterios provisionales: 153 partidas con tarifa, 4 perfiles de mano de obra y 184 vínculos de ayuda memoria. Las dudas están en **P15** |
 | **I-3** | Catálogo de materiales (suministros) | ✅ **Carga progresiva por CITEC** desde el sistema [R2 17:48] · [RESP 03:22–03:36] |
 | **I-4** | Mano de obra: perfiles y costos | ✅ **Perfiles editables** desde el sistema y **costos configurables** en una sección de parámetros (CRUD completo) [RESP 03:40–04:33] |
 | **I-5** | Instalaciones y tanques (descarga de ManttOne; una instalación aparece varias veces, una por subtarea) | ✅ **DIFFCODE propone** el formato de importación y lo ajusta con la retroalimentación de CITEC en el primer avance [RESP 04:51–05:36]. *Si CITEC puede compartir un archivo de ejemplo, acelera el diseño, pero no bloquea.* |
@@ -130,6 +138,7 @@ Propuesta de DIFFCODE, aceptada en [RESP 02:23–02:53]: cuando CITEC defina su 
 
 - **P6.2 ✅** Partida 20 (lavado de tanque hasta 500 gal): **el valor correcto es USD 30.80**, el del Anexo 2 del contrato con Solgas [RESP 09:26–09:46]. El 3.80 de [XLS-PART] es un error de digitación.
 - **P6.1** ⬜ El tarifario CTC-CT1-2026-466 (213 ítems, con horas-hombre): ☐ forma parte del contrato por adenda ☐ es solo referencial ☐ no aplica
+  - *17/12/2026:* se cargaron en pruebas las 115 partidas de este tarifario que faltaban en el sistema, con el precio aplicado del planificador. 98 están en el Anexo 2 [XLS-PART] y quedaron como contractuales; las otras 17 quedaron como no contractuales (P16.2).
 - **P6.3** ⬜ Ante cualquier otra diferencia, ¿qué fuente manda? ☐ [C351] Anexo 2 ☐ [XLS-PART] *(sugerencia DIFFCODE: el Anexo 2, igual que en la partida 20)*
 
 ### P7. Tipo de instalación ✅
@@ -196,6 +205,82 @@ Propuesta de DIFFCODE, aceptada en [RESP 02:23–02:53]: cuando CITEC defina su 
 - **Observado** = servicio **observado por Solgas o por Coordinación** [RESP 13:47–13:54].
 - «Vencido» no es un estado: es una **alerta** (fecha límite pasada), que se marca en rojo en el Gantt.
 
+### P14. Panel de inicio: observaciones de la primera presentación 🟡
+
+En [PRES1 48:23–56:04] Gerencia pidió ajustes al panel de inicio. Se implementaron en `dev` (REQ-042 a 046 y REQ-049) con estas definiciones, **que CITEC debe confirmar**:
+
+| N.° | Definición usada | Origen | Estado |
+|---|---|---|---|
+| 14.1 | El **mes** de un servicio es el de su **fecha de asignación** (el programa del cliente llega mes a mes). Vencidos y Por vencer cuentan todos los abiertos, sin importar el mes | [PRES1 48:23–48:54] | ⬜ ☐ Correcto · Corrección: ____ |
+| 14.2 | **Decidido por la jefatura (01/12/2026):** un servicio está **valorizado** cuando su valorización está en estado **FINAL** (monto final: lo que realmente se gastó). Antes se usaba el monto presentado | [PRES1 49:10–51:37] | ✅ |
+| 14.3 | ¿Qué es «**certificado**»? Se mencionó como posible indicador, pero no se definió | [PRES1 50:01] | ⬜ Pendiente: ____ |
+| 14.4 | **Decidido por la jefatura (01/12/2026):** el panel se filtra por **lote importado** (el mes es secundario). Actas cargadas = importadas de Solgas; prevalorizado = con PRELIMINAR (monto preliminar); ejecutado = culminados, y su ingreso suma el monto final o, si no hay, el preliminar. Montos en USD sin IGV | [PRES1 51:11–52:19] | ✅ |
+| 14.5 | La **diferencia** entre valorizado y prevalorizado se compara con la tolerancia de Parámetros (10 %) | [PRES1 52:12–52:14] | ⬜ ☐ Correcto · Corrección: ____ |
+| 14.6 | **Decidido por la jefatura (01/12/2026):** las **horas trabajadas** son las **horas ejecutadas registradas día a día** (REQ-058), comparadas con las **estimadas al programar** (REQ-057). El panel muestra el total del filtro y, por actividad principal, el promedio real frente al estimado por servicio; las **horas-hombre** (personas × horas) se informan aparte | [PRES1 52:39–53:35] | ✅ |
+
+### P15. Levantamiento de actividades de actas 2026 🟡
+
+[XLS-ACT26] se cargó en el ambiente de pruebas con el criterio provisional de cada consulta. El detalle, con precios y códigos de acta, está en [CONS-L]. Las respuestas [RESP-L] llegaron el 17/12/2026 y ese mismo día se aplicaron en pruebas. Una tarifa corregida abre una nueva vigencia y no altera lo ya valorizado.
+
+| N.° | Consulta | Respuesta [RESP-L] y qué se hizo | Estado |
+|---|---|---|---|
+| L1 | Qué fuente manda para el precio: Anexo 2 de [C351] o [XLS-ACT26] (es la P6.3) | Los precios de [XLS-ACT26] son referenciales y deben poder editarse | ✅ |
+| L2 | Desde qué fecha rigen los precios | 01/01/2026. Piden que las fechas también se puedan editar (ver la nota de abajo) | ✅ |
+| L3 | Códigos de las partidas | Correlativos AS-nnn y TR-nnn | ✅ |
+| L4 | Moneda e IGV | USD sin IGV | ✅ |
+| L5 | Precios que dependen de la capacidad | Una partida por rango de capacidad | ✅ |
+| L6 | Diferencias de redondeo en 3 partidas | El valor con más decimales | ✅ |
+| L7 | 8 partidas con precios distintos sin regla clara | El más usado; si hay empate, el mayor. Los precios deben poder editarse | ✅ |
+| L8 | Dos tarifas por hora para técnico y ayudante | La más usada. Los precios deben poder editarse | ✅ |
+| L9 | Si el precio por hora es lo que se cobra a Solgas o el costo de CITEC | **Pendiente.** Mientras tanto, es el precio que se cobra: costo = precio del archivo ÷ factor de rentabilidad | ⬜ |
+| L10 | Supervisor, prevencionista e ingeniero de seguridad | **Tres perfiles distintos.** En pruebas: Supervisor, Prevencionista e Ingeniero de seguridad | ✅ |
+| L11 | Recargos por horario registrados como líneas | Van en Parámetros (condiciones horarias), no como partidas. En pruebas se agregó «Fuera del horario, de lunes a sábado» con el 30 % del archivo; domingo o feriado sigue en 50 % y nocturno en 20 % (P4). Falta confirmar los porcentajes y si «Trabajos nocturno, retiro de manifold» es un recargo o una actividad con precio propio | 🟡 |
+| L12 | Alimentación y hospedaje cambian según el lugar | Partida con el precio más usado; el analista cambia el precio en la ficha | ✅ |
+| L13 | Un solo nombre por tramo de movilización | 6 nombres en lugar de 12 | ✅ |
+| L14 | Si movilización, fletes, grúas y alquileres tienen precio fijo | Pidieron una explicación más clara. Mientras tanto, partidas con precio fijo, fuera de la ayuda memoria | ⬜ |
+| L15 | Unidades escritas de varias formas | Sin respuesta; se mantiene la propuesta (UND, GLB, H-H, DÍA, HORA, ML, M3 y KM) | ⬜ |
+| L16 | Capacidades con asterisco | Se proponen para las dos capacidades del rango | ✅ |
+| L17 | Actividades secundarias «Sin tanque» | Se proponen para cualquier capacidad | ✅ |
+| L18 | Si los materiales se cobran como partida o como suministro | **Los del Anexo 2 como partida; los demás como suministro.** Cruce con [XLS-PART], hoja MANTENIMIENTO: 2 de los 54 están (acople para manómetro de bronce y nitrógeno para emisiones acústicas) y siguen como partida contractual, con el precio del archivo (L1). Los otros 52 pasaron al maestro de materiales (MT-nnn) con costo = precio del archivo ÷ factor de rentabilidad; sus partidas se inactivaron y salieron de la ayuda memoria | ✅ |
+| L19 | 7 grupos de partidas que parecen la misma | Todas separadas | ✅ |
+| L20 | Actividades secundarias obligatorias | Obligatorias, en actividades con 3 actas o más | ✅ |
+| L21 | Cantidades que suben con el número de tanques | Por tanque | ✅ |
+| L22 | Cantidad habitual cuando cambia entre actas | La más frecuente; si hay empate, la mayor. El analista la ajusta en la ficha | ✅ |
+| L23 | Inyecto asistido (1 acta) y Recertificación / emisiones acústicas (5) | Se trabaja con la ayuda memoria del archivo | ✅ |
+| L24 | Códigos de servicio: RCT y RCI, MCP y MCE | RCT y RCI son Recertificación / emisiones acústicas; MCP y MCE, Mantenimiento correctivo | ✅ |
+
+- La API admite un vínculo de ayuda memoria por actividad y partida. Cuando el archivo trae cantidades distintas según la capacidad, el vínculo cubre todas esas capacidades y usa la cantidad más frecuente.
+- **Precios y fechas editables (L1, L2, L7, L8).** Hoy el precio se cambia en cada ficha (el precio de la línea reemplaza la tarifa) y, en Maestros, con una nueva vigencia que empieza después de la actual. No se puede corregir el monto ni la fecha de inicio de una tarifa ya registrada: eso requiere un requerimiento nuevo.
+- Los materiales que pasan a suministro ya no aparecen en la ayuda memoria: el analista los agrega en «A. Suministros» de la ficha.
+
+### P16. Datos del planificador actual [XLS-PLAN] ⬜
+
+No se carga el historial de servicios del planificador (533 servicios): Gerencia quiere el sistema sin datos históricos. Sí se cargaron en pruebas los datos que sirven para registrar servicios nuevos: 285 instalaciones nuevas y 10 completadas, 601 tanques, 19 cuadrillas, 11 motivos de reprogramación, 8 tipos de documento de sustento, 115 partidas del tarifario, la ayuda memoria de Inspección y 546 materiales del kardex. Las mejoras que salen del planificador son REQ-063 a REQ-068 (ver [16-fuera-de-contrato.md](16-fuera-de-contrato.md)).
+
+| N.° | Consulta | Qué se hizo mientras tanto | Respuesta |
+|---|---|---|---|
+| P16.1 | **Recargos.** El tarifario del planificador trae dos porcentajes distintos para «fuera del horario» y «domingos y feriados»: el de la columna Solgas y el aplicado. ¿Cuál vale? (completa L11) | Rige el aplicado, igual que en [XLS-ACT26] | |
+| P16.2 | **Partidas fuera del Anexo 2.** 17 partidas del tarifario no están en [XLS-PART]: inspección de tanque por capacidad, retiro de cobertura, excavación, acopio y reposición por tanque, pistola de pintar, estiba de balón, señalización de inspección parcial, letreros de seguridad, pintado de tanque de 80 gal, modificación de polea y alquiler de manguera de alta presión. ¿Se cobran a Solgas con ese precio? | Cargadas como no contractuales, con el precio aplicado | |
+| P16.3 | **Precios distintos.** 6 partidas tienen en el planificador un precio distinto al de [XLS-ACT26]: reguladores 597FB y 1584 VN, válvulas Apollo de 1" y 1/2", manómetro 0-32 WC y hospedaje. | Se mantiene el de [XLS-ACT26] (L1) | |
+| P16.4 | **Mano de obra.** El tarifario trae oficios que no son perfiles del sistema: ingeniero de proyecto, dibujante CAD, soldador (homologado y no), tubero, pintor y ayudantes de soldador y de tubero. ¿Se agregan como perfiles? El precio del técnico y del ayudante también difiere entre columnas (relacionado con L9). | No se cargaron | |
+| P16.5 | **Movilidad por hora, combustible y peaje.** Son facilidades (B.2) y dependen de L14. | No se cargaron | |
+| P16.6 | **Materiales del kardex.** Se cargaron con su código (MAT-nnnn) y su familia. 283 tienen el precio del ítem de Solgas que el planificador les asoció; en 139 de ellos la coincidencia es «Revisar» o «Manual (validar)». Los otros 263 no tienen ítem de Solgas: quedaron sin precio y como no facturables. ¿Validan los precios y qué materiales se facturan? | Costo = precio ÷ factor de rentabilidad, como en L18 | |
+| P16.7 | **Cuadrillas.** Se cargaron C-1 a C-5, C-1B y C-2B en Norte; C-1 a C-4, C-L y C-C en Sur; C-1 a C-5 y C-M en Lima. ¿Son cuadrillas «C», «M», «R» y «E», y las combinadas (C-1/2, C-2/M)? Falta el personal de cada una (técnico líder, ayudante, conductor, ingeniero supervisor, PDR y placa): en el planificador esas columnas están vacías. ¿Qué es «PDR»? | Sin personal | |
+| P16.8 | **Instalaciones.** 10 aparecen en dos bases y 30 con más de una razón social: se tomó la más usada y las otras quedaron en Observaciones. La zona de movilización del planificador es una zona por defecto según la base. ¿Se revisan? | Cargadas así | |
+| P16.9 | **Capacidad y escalamiento.** El planificador supone 2 servicios por día por cuadrilla y 6 días por semana, y escala a Solgas desde la 2.ª reprogramación y a Gerencia desde la 3.ª. ¿Se confirman? (REQ-064, REQ-065) | Valores por defecto, editables en Parámetros | |
+| P16.10 | **Kits de materiales y valorización estándar.** El planificador indica que son propuestos y que hay que validarlos con almacén y supervisión. (REQ-063) | Se cargarán en pruebas para que los revisen | |
+| P16.11 | **Stock.** Sur tiene conteo al 19/10/2026, Lima al 16/10/2024 y Norte no tiene kardex. ¿Pueden enviar conteos actuales de Lima y Norte? (REQ-067) | Se cargará lo que hay | |
+| P16.12 | **Inspecciones.** El planificador distingue «Inspección», «Inspección y jabonosa» e «Inspección post servicio». ¿Deben ser actividades principales distintas? | Una sola actividad: inspección del tanque según su capacidad (obligatoria) y prueba con agua jabonosa (opcional) | |
+| P16.13 | **Cumplimiento de servicios que cruzan de mes.** Un servicio programado del 28/11 al 02/12 cuenta como programado y pendiente en noviembre (baja el % de noviembre) y como programado y ejecutado en diciembre. ¿Gerencia lo quiere así, o cada servicio debe contar solo en el mes de su último día programado? (REQ-066) | Cuenta en cada mes donde tiene un día | |
+
+### P17. Módulo Gastos: monto real y valorización ⬜
+
+El módulo Gastos (REQ-098) registra, por cada gasto, lo depositado al trabajador y lo que realmente gastó según su sustento.
+
+| N.° | Consulta | Qué se hizo mientras tanto | Respuesta |
+|---|---|---|---|
+| P17.1 | **Monto real.** Cuando el técnico sustenta un monto distinto al registrado al inicio, ¿la valorización del servicio debe pasar al monto real o conserva el monto registrado? | Conserva el monto registrado; el monto real solo se usa en la rendición | |
+
 ---
 
 ## 4. Decisiones
@@ -218,12 +303,12 @@ Propuesta de DIFFCODE, aceptada en [RESP 02:23–02:53]: cuando CITEC defina su 
 | **◆** en la fecha límite; día actual resaltado; domingos en gris | Formato condicional del Gantt | Igual, más la barra «proyectado vs. real» y el rojo para lo vencido |
 | Color de la barra según el **estado** (6 estados) | Formato condicional | Paleta de estados validada (ver [12-paleta-de-colores.md](12-paleta-de-colores.md)) |
 | Personal por servicio: técnico líder, ayudante, conductor, ingeniero supervisor, PDR, zona, placa y hora | Columnas AM–AT del Gantt | Panel de la cuadrilla al hacer clic |
-| **Carga por cuadrilla** (servicios por día frente a la capacidad, % de utilización) | Plan Semanal | Indicador del tablero semanal |
+| **Carga por cuadrilla** (servicios por día frente a la capacidad, % de utilización) | Plan Semanal | Indicador del tablero semanal (REQ-065) |
 | **Semáforo** de vencimientos | Instrucciones y BD_Servicios | Alertas a 14, 7, 3 y 1 día (P10.3) |
-| **Motivos de reprogramación** con categoría, responsable, acción y plazo; escalamiento | Listas · Plan de Acción | Motivo obligatorio al marcar un retraso |
+| **Motivos de reprogramación** con categoría, responsable, acción y plazo; escalamiento | Listas · Plan de Acción | Motivo obligatorio al marcar un retraso; plan de acción con escalamiento (REQ-064) |
 | Estados de documento **INF/ACTA** | Listas | Campo del servicio |
-| Indicadores mensuales por base | Dashboard | Dashboard gerencial (P11) |
+| Indicadores mensuales por base | Dashboard | Dashboard gerencial (P11); indicadores de cumplimiento (REQ-066) |
 
 ---
 
-*Pendientes para CITEC: I-2b (fecha de la «ayuda memoria» depurada), I-12 (datos del contrato), P6.1 y P6.3 (tarifario) y los puntos 1, 4, 5, 7 y 12 de P12.*
+*Pendientes para CITEC: P16 (datos del planificador), P15 (L9, L11, L14 y L15 del levantamiento de actividades), I-12 (datos del contrato), P6.1 y P6.3 (tarifario) y los puntos 1, 4, 5, 7 y 12 de P12.*

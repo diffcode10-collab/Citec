@@ -1,0 +1,170 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './tokens.css';
+
+/* La Fase 1 no tiene modo oscuro: las variantes dark: de shadcn solo aplicarían con la clase .dark, que no se usa. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Solo tema claro en la Fase 1 (docs/12-paleta-de-colores.md, decisión 4). */
+
+@theme inline {
+  --font-sans: 'Inter Variable', 'Inter', system-ui, sans-serif;
+  --font-display: 'Poppins', system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-canvas: var(--canvas);
+  --color-canvas-header: var(--canvas-header);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-primary-50: var(--primary-50);
+  --color-primary-100: var(--primary-100);
+  --color-primary-200: var(--primary-200);
+  --color-primary-300: var(--primary-300);
+  --color-primary-400: var(--primary-400);
+  --color-primary-500: var(--primary-500);
+  --color-primary-600: var(--primary-600);
+  --color-primary-700: var(--primary-700);
+  --color-primary-800: var(--primary-800);
+  --color-primary-900: var(--primary-900);
+  --color-primary-950: var(--primary-950);
+  --color-neutral-50: var(--neutral-50);
+  --color-neutral-100: var(--neutral-100);
+  --color-neutral-200: var(--neutral-200);
+  --color-neutral-300: var(--neutral-300);
+  --color-neutral-400: var(--neutral-400);
+  --color-neutral-500: var(--neutral-500);
+  --color-neutral-600: var(--neutral-600);
+  --color-neutral-700: var(--neutral-700);
+  --color-neutral-800: var(--neutral-800);
+  --color-neutral-900: var(--neutral-900);
+  --color-neutral-950: var(--neutral-950);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-brand-accent: var(--brand-accent);
+  --color-brand-accent-foreground: var(--brand-accent-foreground);
+
+  --color-exito: var(--exito);
+  --color-exito-fondo: var(--exito-fondo);
+  --color-advertencia: var(--advertencia);
+  --color-advertencia-fondo: var(--advertencia-fondo);
+  --color-error: var(--error);
+  --color-error-fondo: var(--error-fondo);
+  --color-info: var(--info);
+  --color-info-fondo: var(--info-fondo);
+
+  --color-estado-ejecutado: var(--estado-ejecutado);
+  --color-estado-programado: var(--estado-programado);
+  --color-estado-pendiente: var(--estado-pendiente);
+  --color-estado-reprogramado: var(--estado-reprogramado);
+  --color-estado-observado: var(--estado-observado);
+  --color-estado-cancelado: var(--estado-cancelado);
+  --color-estado-tinta: var(--estado-tinta);
+  --color-alerta-vencido: var(--alerta-vencido);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 6px);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+    outline-color: color-mix(in srgb, var(--ring) 50%, transparent);
+  }
+
+  /*
+   * REQ-085: un contenedor con desplazamiento que no está posicionado no recorta a sus
+   * descendientes absolutos (los textos `.sr-only` de las tablas y del Gantt): se salían y
+   * ensanchaban la página. Va en la capa base para que `fixed`, `absolute` o `sticky` sigan mandando.
+   */
+  .overflow-auto,
+  .overflow-x-auto,
+  .overflow-y-auto {
+    position: relative;
+  }
+
+  html {
+    color-scheme: light;
+    scrollbar-color: var(--neutral-300) transparent;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    caret-color: var(--primary);
+  }
+
+  ::selection {
+    background-color: var(--primary-200);
+    color: var(--primary-950);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  /* Cifras alineadas en tablas y montos. */
+  table,
+  .cifras {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Las tablas con scroll (región con foco) van sobre blanco aunque el marco tenga color. */
+  [role='region'][tabindex='0'] {
+    background-color: var(--card);
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility estado-rayado {
+  /* Textura de «Cancelado»: nunca se distingue solo por el color. */
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 4px,
+    color-mix(in srgb, var(--estado-tinta) 22%, transparent) 4px 6px
+  );
+}

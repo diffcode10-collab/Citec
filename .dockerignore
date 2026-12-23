@@ -1,0 +1,68 @@
+# Contexto de build de las imágenes (apps/api/Dockerfile y apps/web/Dockerfile).
+# Todo lo que no hace falta para compilar queda fuera: dependencias locales, salidas,
+# secretos, datos y los documentos confidenciales del cliente.
+
+# Git y herramientas
+.git
+.githooks
+.github
+.claude
+.diffcode
+.turbo
+**/.turbo
+.vscode
+.idea
+
+# Dependencias y salidas locales (se reconstruyen dentro de la imagen)
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+apps/api/src/generated
+
+# Secretos y entorno
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+
+# Datos locales (adjuntos, respaldos)
+data
+**/data
+
+# Documentos y carpetas del cliente (confidenciales)
+*.pdf
+*.PDF
+*.docx
+*.doc
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.pptx
+*.mp4
+*.MP4
+*.mov
+*.ogg
+*.mp3
+*.MP3
+*.m4a
+*.wav
+*.zip
+informacioncitec
+PROYECTO OPERACIONES CITEC
+video de la primera reunion
+video de la segunda reunion
+_extract
+
+# No se usan para compilar
+docs
+assets
+infra/docker-compose*.yml
+infra/scripts
+infra/env.prod.example
+*.md
+!apps/**/README.md
+Thumbs.db
+.DS_Store
