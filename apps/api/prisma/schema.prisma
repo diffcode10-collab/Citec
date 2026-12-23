@@ -54,6 +54,10 @@ enum TipoCatalogo {
   ALCANCE
   RUBRO // de la instalación (p. ej. «DC - RESTAURANTES»)
   CLASIFICACION // AFI o GASTO
+  // Listas del módulo Administrativo (REQ-097); se editan en Catálogos
+  STATUS_ACTA
+  ESTADO_MANTTONE
+  ESTADO_PAGO_MANTTONE
 }
 
 enum EstadoServicio {
@@ -272,26 +276,29 @@ model CatalogoItem {
   /// Solo en SERVICIO_SOLGAS: actividad principal a la que corresponde (REQ-050).
   actividadId Int?
 
-  actividad              ActividadPrincipal?  @relation("ServicioSolgasActividad", fields: [actividadId], references: [id])
-  instalacionesTipo      Instalacion[]        @relation("InstalacionTipo")
-  instalacionesRubro     Instalacion[]        @relation("InstalacionRubro")
-  serviciosSolgas        Servicio[]           @relation("ServicioServicioSolgas")
-  serviciosClasificacion Servicio[]           @relation("ServicioClasificacion")
-  serviciosAlcance       Servicio[]           @relation("ServicioAlcance")
-  tanquesTipo            Tanque[]             @relation("TanqueTipo")
-  personasCargo          Persona[]            @relation("PersonaCargo")
-  materialesFamilia      Material[]           @relation("MaterialFamilia")
-  actividadesCodigo      ActividadPrincipal[] @relation("ActividadCodigoServicio")
-  actividadesActivo      ActividadPrincipal[] @relation("ActividadActivoActa")
-  serviciosCodigo        Servicio[]           @relation("ServicioCodigoServicio")
-  serviciosActivo        Servicio[]           @relation("ServicioActivoActa")
+  actividad              ActividadPrincipal?     @relation("ServicioSolgasActividad", fields: [actividadId], references: [id])
+  instalacionesTipo      Instalacion[]           @relation("InstalacionTipo")
+  instalacionesRubro     Instalacion[]           @relation("InstalacionRubro")
+  serviciosSolgas        Servicio[]              @relation("ServicioServicioSolgas")
+  serviciosClasificacion Servicio[]              @relation("ServicioClasificacion")
+  serviciosAlcance       Servicio[]              @relation("ServicioAlcance")
+  tanquesTipo            Tanque[]                @relation("TanqueTipo")
+  personasCargo          Persona[]               @relation("PersonaCargo")
+  materialesFamilia      Material[]              @relation("MaterialFamilia")
+  actividadesCodigo      ActividadPrincipal[]    @relation("ActividadCodigoServicio")
+  actividadesActivo      ActividadPrincipal[]    @relation("ActividadActivoActa")
+  controlesStatusActa    ControlAdministrativo[] @relation("ControlStatusActa")
+  controlesManttone      ControlAdministrativo[] @relation("ControlEstadoManttone")
+  controlesPagoManttone  ControlAdministrativo[] @relation("ControlEstadoPagoManttone")
+  serviciosCodigo        Servicio[]              @relation("ServicioCodigoServicio")
+  serviciosActivo        Servicio[]              @relation("ServicioActivoActa")
   historialMotivo        HistorialServicio[]
   lineasTipoOtro         LineaValorizacion[]
   archivosTipo           Archivo[]
   adicionalesMotivo      Adicional[]
   diferenciasMotivo      Diferencia[]
   diasMotivo             ServicioDia[]
-  gastosDiaTipoOtro      GastoDia[]           @relation("GastoDiaTipoOtro")
+  gastosDiaTipoOtro      GastoDia[]              @relation("GastoDiaTipoOtro")
   /// Solo en MOTIVO_REPROGRAMACION: su plan de acción (REQ-064).
   accion                 MotivoAccion?
 
@@ -839,6 +846,7 @@ model Servicio {
   dias                   ServicioDia[]
   /// Datos de cobro de Solgas y envío del acta de liquidación (REQ-068).
   controlSolgas          ControlSolgas?
+  controlAdministrativo  ControlAdministrativo?
   lecturasOdometro       LecturaOdometro[]
 
   @@index([instalacionId])
@@ -1386,4 +1394,42 @@ model PermisoModulo {
 
   @@id([rol, modulo])
   @@map("permiso_modulo")
+}
+
+/// Control administrativo del servicio (REQ-097): lo que Administración registra a mano para
+/// cobrar. Lo demás (acta, cliente, fechas, monto, OC, HES) sale del servicio y de ControlSolgas.
+/// Facturación y pago no guardan estado: se deducen del número de factura y de la fecha de pago.
+model ControlAdministrativo {
+  id                   Int       @id @default(autoincrement())
+  servicioId           Int       @unique
+  ot                   String?   @db.VarChar(40)
+  estadoManttoneId     Int?
+  estadoPagoManttoneId Int?
+  /// PENDIENTE o ELABORADO
+  statusInforme        String?   @db.VarChar(20)
+  statusActaId         Int?
+  fechaFirmaActa       DateTime? @db.Date
+  /// PENDIENTE, PAGADO o NO_APLICA
+  detraccionEstado     String?   @db.VarChar(20)
+  detraccionFechaPago  DateTime? @db.Date
+  /// Vacío: rige la detracción sugerida (porcentaje de Parámetros).
+  detraccionMonto      Decimal?  @db.Decimal(14, 2)
+  fechaOrdenCompra     DateTime? @db.Date
+  fechaHes             DateTime? @db.Date
+  numeroFactura        String?   @db.VarChar(40)
+  fechaFacturacion     DateTime? @db.Date
+  fechaVencimiento     DateTime? @db.Date
+  pagoReal             Decimal?  @db.Decimal(14, 2)
+  fechaPago            DateTime? @db.Date
+  ordenTelebanking     String?   @db.VarChar(40)
+  observaciones        String?
+  creadoEn             DateTime  @default(now())
+  actualizadoEn        DateTime  @updatedAt
+
+  servicio           Servicio      @relation(fields: [servicioId], references: [id])
+  statusActa         CatalogoItem? @relation("ControlStatusActa", fields: [statusActaId], references: [id])
+  estadoManttone     CatalogoItem? @relation("ControlEstadoManttone", fields: [estadoManttoneId], references: [id])
+  estadoPagoManttone CatalogoItem? @relation("ControlEstadoPagoManttone", fields: [estadoPagoManttoneId], references: [id])
+
+  @@map("control_administrativo")
 }

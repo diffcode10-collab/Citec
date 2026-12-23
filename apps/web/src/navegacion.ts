@@ -14,6 +14,7 @@ import {
   FileUpIcon,
   HistoryIcon,
   HouseIcon,
+  LandmarkIcon,
   ListChecksIcon,
   ListTodoIcon,
   MailIcon,
@@ -149,6 +150,17 @@ export const MENU: GrupoMenu[] = [
   {
     entradas: [
       { titulo: 'Reportes', ruta: '/reportes', icono: FileSpreadsheetIcon, roles: SIN_SOMA },
+    ],
+  },
+  {
+    // Módulos de acceso restringido (REQ-096): Gerencia decide qué roles los ven.
+    entradas: [
+      {
+        titulo: 'Administrativo',
+        ruta: '/administrativo',
+        icono: LandmarkIcon,
+        modulo: 'ADMINISTRATIVO',
+      },
     ],
   },
   {

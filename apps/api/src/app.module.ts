@@ -5,6 +5,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { ActividadesModule } from './actividades/actividades.module.js';
 import { AlertasModule } from './alertas/alertas.module.js';
 import { ArchivosModule } from './archivos/archivos.module.js';
+import { AdministrativoModule } from './administrativo/administrativo.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BitacoraModule } from './bitacora/bitacora.module.js';
 import { CatalogosModule } from './catalogos/catalogos.module.js';
@@ -68,6 +69,7 @@ import { VehiculosModule } from './vehiculos/vehiculos.module.js';
     ReportesModule,
     HomologacionModule,
     ControlSolgasModule,
+    AdministrativoModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaErrorFilter }],
