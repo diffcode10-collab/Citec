@@ -96,6 +96,19 @@ interface Cuadrilla {
   integrantes: Persona[];
 }
 
+/** Teléfono como enlace para llamar desde el celular; «—» si no hay. */
+function Telefono({ numero }: { numero: string | null }) {
+  if (!numero) return <>—</>;
+  return (
+    <a
+      href={`tel:${numero.replace(/[^\d+]/g, '')}`}
+      className="cifras whitespace-nowrap underline-offset-2 hover:underline"
+    >
+      {numero}
+    </a>
+  );
+}
+
 type Estado = 'todos' | 'activos' | 'inactivos';
 const PARAM_ACTIVO: Record<Estado, boolean | undefined> = {
   todos: undefined,
@@ -541,6 +554,12 @@ function SeccionPersonas({ operar, bases }: { operar: boolean; bases: Base[] }) 
       col.accessor('documento', {
         header: 'Documento',
         cell: (ctx) => ctx.row.original.documento ?? '—',
+        meta: { className: 'w-36' },
+      }),
+      // REQ-092: el teléfono a la vista, sin abrir la ficha de la persona.
+      col.accessor('telefono', {
+        header: 'Teléfono',
+        cell: (ctx) => <Telefono numero={ctx.row.original.telefono} />,
         meta: { className: 'w-36' },
       }),
       col.display({
@@ -1114,6 +1133,12 @@ function SeccionCuadrillas({ operar, bases }: { operar: boolean; bases: Base[] }
         id: 'lider',
         header: 'Líder',
         cell: (ctx) => (ctx.row.original.lider ? nombreCompleto(ctx.row.original.lider) : '—'),
+      }),
+      col.display({
+        id: 'telefono',
+        header: 'Teléfono del líder',
+        cell: (ctx) => <Telefono numero={ctx.row.original.lider?.telefono ?? null} />,
+        meta: { className: 'w-40' },
       }),
       col.display({
         id: 'integrantes',

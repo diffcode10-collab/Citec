@@ -79,6 +79,7 @@ function abrir() {
       },
     },
     'POST /vehiculos': anotar('POST /vehiculos'),
+    'POST /vehiculos/1/documentos/soat': anotar('POST /vehiculos/1/documentos/soat'),
     'POST /vehiculos/1/odometro': anotar('POST /vehiculos/1/odometro'),
     'POST /vehiculos/1/mantenimiento': anotar('POST /vehiculos/1/mantenimiento'),
     'POST /vehiculos/1/inactivar': anotar('POST /vehiculos/1/inactivar'),
@@ -138,7 +139,16 @@ describe('Maestro de vehículos (REQ-083)', () => {
 
     await usuario.clear(campo('Placa'));
     await usuario.type(campo('Placa'), 'def-456');
-    await usuario.type(campo('Año'), '2023');
+    // REQ-092: los campos numéricos no dejan escribir otra cosa.
+    await usuario.type(campo('Año'), 'a2b0-2x3');
+    expect(campo('Año')).toHaveValue('2023');
+    // El SOAT y la revisión técnica ya no se escriben: se adjuntan como archivo.
+    expect(within(dialogo).queryByLabelText(/póliza/)).toBeNull();
+    await usuario.upload(
+      campo('SOAT: archivo (opcional)'),
+      new File(['%PDF-1.4 ficticio'], 'soat-ficticio.pdf', { type: 'application/pdf' }),
+    );
+    expect(within(dialogo).getByText('Se adjunta al guardar.')).toBeInTheDocument();
     await usuario.type(campo('Mantenimiento cada (km)'), '5000');
     await usuario.type(campo('Odómetro actual (km)'), '12000');
     await usuario.type(campo('Odómetro de ese mantenimiento (km)'), '13000');
@@ -150,7 +160,9 @@ describe('Maestro de vehículos (REQ-083)', () => {
     await usuario.clear(campo('Odómetro de ese mantenimiento (km)'));
     await usuario.type(campo('Odómetro de ese mantenimiento (km)'), '10000');
     await usuario.click(within(dialogo).getByRole('button', { name: 'Registrar vehículo' }));
-    await vi.waitFor(() => expect(enviados).toHaveLength(1));
+    await vi.waitFor(() => expect(enviados).toHaveLength(2));
+    // Primero se guarda el vehículo y después se sube su archivo.
+    expect(enviados[1]!.ruta).toBe('POST /vehiculos/1/documentos/soat');
     expect(enviados[0]).toEqual({
       ruta: 'POST /vehiculos',
       cuerpo: {
@@ -158,9 +170,7 @@ describe('Maestro de vehículos (REQ-083)', () => {
         marca: 'Marca ficticia',
         modelo: 'Modelo Tres',
         anio: 2023,
-        soat: null,
         soatVence: null,
-        revisionTecnica: null,
         revisionTecnicaVence: null,
         frecuenciaMantenimientoKm: 5000,
         baseId: 2,

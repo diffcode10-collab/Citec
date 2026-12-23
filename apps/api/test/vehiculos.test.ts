@@ -1,4 +1,7 @@
 import { INestApplication } from '@nestjs/common';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hoyEnPeru } from '../src/personal/habilitacion.js';
@@ -42,6 +45,8 @@ describe('Vehículos (REQ-083)', () => {
   const hoy = hoyEnPeru();
 
   beforeAll(async () => {
+    // Los adjuntos de la prueba van a un directorio temporal.
+    process.env.UPLOADS_DIR = await mkdtemp(join(tmpdir(), 'citec-vehiculos-'));
     ({ app, prisma } = await crearApp());
     bases = await asegurarBases(prisma);
     for (const [clave, grupo, valor] of [
@@ -314,6 +319,51 @@ describe('Vehículos (REQ-083)', () => {
     const rechazo = await post(`/servicios/${sinVehiculo}/culminar`, { odometroKm: 5 }).expect(400);
     expect(rechazo.body.message).toMatch(/no tiene un vehículo asignado/);
     await post(`/servicios/${sinVehiculo}/culminar`, {}).expect(201);
+  });
+
+  it('REQ-092: adjunta el SOAT y la revisión técnica como archivos; reemplazar anula el anterior', async () => {
+    const PDF = Buffer.from('%PDF-1.4\n% documento ficticio de prueba\n%%EOF\n');
+    const vehiculo = await crearVehiculo();
+    const subir = (tipo: string, nombre: string, usuario: Usuario = coordinacion) =>
+      http()
+        .post(`/api/vehiculos/${vehiculo.id}/documentos/${tipo}`)
+        .set(usuario.auth)
+        .attach('archivo', PDF, { filename: nombre, contentType: 'application/pdf' });
+
+    // Sin archivo adjunto todavía: no hay nada que descargar.
+    await get(`/vehiculos/${vehiculo.id}/documentos/soat`).expect(404);
+    await subir('licencia', 'otro.pdf').expect(400);
+
+    const conSoat = (await subir('soat', 'SOAT ficticio.pdf').expect(201)).body as {
+      soatArchivo: { id: number; nombreOriginal: string } | null;
+      revisionTecnicaArchivo: { id: number } | null;
+    };
+    expect(conSoat.soatArchivo?.nombreOriginal).toBe('SOAT ficticio.pdf');
+    expect(conSoat.revisionTecnicaArchivo).toBeNull();
+    const descarga = await get(`/vehiculos/${vehiculo.id}/documentos/soat`).expect(200);
+    expect(descarga.headers['content-type']).toContain('application/pdf');
+    expect(descarga.headers['content-disposition']).toContain('attachment;');
+
+    // Reemplazar: el anterior queda anulado, no borrado.
+    const reemplazo = (await subir('soat', 'SOAT nuevo.pdf').expect(201)).body as typeof conSoat;
+    expect(reemplazo.soatArchivo?.nombreOriginal).toBe('SOAT nuevo.pdf');
+    const anterior = await prisma.archivo.findUniqueOrThrow({
+      where: { id: conSoat.soatArchivo!.id },
+    });
+    expect(anterior.anuladoEn).not.toBeNull();
+
+    await subir('revision-tecnica', 'Revision ficticia.pdf').expect(201);
+    await get(`/vehiculos/${vehiculo.id}/documentos/revision-tecnica`).expect(200);
+
+    // Otra base no lo ve ni lo cambia; un tipo de archivo no permitido se rechaza.
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTS]);
+    await get(`/vehiculos/${vehiculo.id}/documentos/soat`, analista).expect(404);
+    await subir('soat', 'ajeno.pdf', analista).expect(403);
+    await http()
+      .post(`/api/vehiculos/${vehiculo.id}/documentos/soat`)
+      .set(coordinacion.auth)
+      .attach('archivo', Buffer.from('texto'), { filename: 'nota.txt', contentType: 'text/plain' })
+      .expect(400);
   });
 
   it('un analista solo ve y opera los vehículos de su base; el SOMA no los modifica', async () => {

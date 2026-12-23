@@ -1232,6 +1232,8 @@ model Archivo {
   adicionalAutorizacion Adicional?             @relation("AdicionalAutorizacion")
   requisitoHomologacion RequisitoHomologacion? @relation("RequisitoSustento")
   gastosDia             GastoDia[]             @relation("GastoDiaSustento")
+  vehiculoSoat          Vehiculo?              @relation("VehiculoSoat")
+  vehiculoRevision      Vehiculo?              @relation("VehiculoRevisionTecnica")
 
   @@index([servicioId])
   @@map("archivo")
@@ -1331,6 +1333,9 @@ model Vehiculo {
   /// N.° de certificado de la revisión técnica.
   revisionTecnica           String?   @db.VarChar(60)
   revisionTecnicaVence      DateTime? @db.Date
+  /// Documento adjunto del SOAT y de la revisión técnica (REQ-092), opcionales.
+  soatArchivoId             Int?      @unique
+  revisionTecnicaArchivoId  Int?      @unique
   /// Última lectura registrada: nunca baja.
   odometroKm                Int       @default(0)
   ultimoMantenimientoFecha  DateTime? @db.Date
@@ -1341,10 +1346,12 @@ model Vehiculo {
   creadoEn                  DateTime  @default(now())
   actualizadoEn             DateTime  @updatedAt
 
-  base       Base              @relation(fields: [baseId], references: [id])
-  cuadrillas Cuadrilla[]
-  lecturas   LecturaOdometro[]
-  dias       ServicioDia[]
+  base                   Base              @relation(fields: [baseId], references: [id])
+  soatArchivo            Archivo?          @relation("VehiculoSoat", fields: [soatArchivoId], references: [id])
+  revisionTecnicaArchivo Archivo?          @relation("VehiculoRevisionTecnica", fields: [revisionTecnicaArchivoId], references: [id])
+  cuadrillas             Cuadrilla[]
+  lecturas               LecturaOdometro[]
+  dias                   ServicioDia[]
 
   @@index([baseId])
   @@map("vehiculo")
