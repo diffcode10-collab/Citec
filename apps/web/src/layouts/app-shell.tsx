@@ -31,6 +31,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAuth } from '@/lib/auth';
 import { debeCambiarClave, NOMBRE_ROL, nombresDeBases, type Usuario } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
+import { useMisModulos } from '@/lib/modulos';
 import { entradaActivaDelMenu, menuPara, type EntradaMenu } from '@/navegacion';
 
 const CLAVE_COLAPSADO = 'citec.menu.colapsado';
@@ -130,7 +131,8 @@ function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: 
   const idBase = useId();
   // Mientras deba cambiar la clave, el router solo deja estar en /cuenta: no se ofrece el menú.
   const bloqueado = debeCambiarClave(usuario);
-  const menu = usuario && !bloqueado ? menuPara(usuario.rol) : [];
+  const { modulos } = useMisModulos();
+  const menu = usuario && !bloqueado ? menuPara(usuario.rol, modulos) : [];
   const activa = entradaActivaDelMenu(menu, pathname);
   // Lo que el usuario abrió o cerró a mano; sin decisión, el grupo se abre solo si contiene la pantalla actual.
   const [manual, setManual] = useState<Record<string, boolean>>({});

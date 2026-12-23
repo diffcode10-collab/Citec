@@ -69,6 +69,7 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   ConteoStock: 'Conteo de stock',
   StockMinimo: 'Stock mínimo',
   CatalogoItem: 'Valor de catálogo',
+  PermisoModulo: 'Permiso de módulo',
   CondicionHoraria: 'Condición horaria',
   Parametro: 'Parámetro',
   TipoCambio: 'Tipo de cambio',
@@ -123,6 +124,7 @@ const NOMBRE_ACCION: Record<string, string> = {
   CORREGIR_TARIFA: 'Corrección de tarifa',
   BLOQUEO: 'Bloqueo de la cuenta',
   CAMBIO_CLAVE: 'Cambio de contraseña',
+  PERMISO: 'Cambio de permiso',
   RESTABLECER_CLAVE: 'Contraseña restablecida',
 };
 

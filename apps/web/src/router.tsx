@@ -11,7 +11,8 @@ import type { ReactNode } from 'react';
 import { AppShell } from '@/layouts/app-shell';
 import { useAuth } from '@/lib/auth';
 import { debeCambiarClave, obtenerSesion } from '@/lib/sesion';
-import { rolPuedeVer } from '@/navegacion';
+import { useMisModulos } from '@/lib/modulos';
+import { moduloDeRuta, rolPuedeVer } from '@/navegacion';
 import { AccesoRestringido, PaginaCuenta } from '@/pages/cuenta';
 import { PaginaLogin } from '@/pages/login';
 import { PaginaBitacora } from '@/pages/admin/bitacora';
@@ -93,7 +94,10 @@ function pantalla<TRuta extends string>(path: TRuta, Componente: () => ReactNode
     path,
     component: function PantallaConPermiso() {
       const { usuario } = useAuth();
-      if (usuario && !rolPuedeVer(usuario.rol, path)) return <AccesoRestringido />;
+      const { modulos, cargando } = useMisModulos();
+      // Módulo restringido (REQ-096): hasta saber los permisos no se muestra ni el aviso.
+      if (usuario && moduloDeRuta(path) && cargando) return null;
+      if (usuario && !rolPuedeVer(usuario.rol, path, modulos)) return <AccesoRestringido />;
       return <Componente />;
     },
   });

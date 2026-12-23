@@ -1376,3 +1376,14 @@ model LecturaOdometro {
   @@index([vehiculoId, registradoEn])
   @@map("lectura_odometro")
 }
+
+/// Permiso de un rol sobre un módulo de acceso restringido (REQ-096). Si la fila existe, el rol
+/// entra. Gerencia entra siempre, tenga o no fila.
+model PermisoModulo {
+  rol      Rol
+  modulo   String   @db.VarChar(30)
+  creadoEn DateTime @default(now())
+
+  @@id([rol, modulo])
+  @@map("permiso_modulo")
+}
