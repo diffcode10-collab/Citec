@@ -26,6 +26,7 @@ enum Rol {
   ALMACEN
   ADMINISTRACION
   SOMA // seguridad, salud ocupacional y medio ambiente: gestiona la homologación (REQ-056)
+  CAMPO // líder de cuadrilla: solo entra por la app de campo (REQ-101)
 }
 
 enum Moneda {
@@ -90,6 +91,7 @@ enum TipoHistorial {
   ANULACION
   IMPORTACION // datos de Solgas actualizados por un lote (REQ-050)
   HOMOLOGACION // requisitos, estado y comentarios de la homologación (REQ-056)
+  CAMPO // operación de la app de campo que no se pudo aplicar (REQ-101)
 }
 
 enum EstadoValorizacion {
@@ -194,7 +196,11 @@ model Usuario {
   ultimoAcceso     DateTime?
   creadoEn         DateTime  @default(now())
   actualizadoEn    DateTime  @updatedAt
+  /// Ficha de personal del usuario de campo (REQ-101): dice qué servicios son suyos.
+  personaId        Int?      @unique
 
+  persona              Persona?                @relation(fields: [personaId], references: [id])
+  operacionesCampo     OperacionCampo[]
   bases                UsuarioBase[]
   sesiones             Sesion[]
   bitacora             Bitacora[]
@@ -412,6 +418,7 @@ model Persona {
   perfilManoObra   PerfilManoObra?  @relation(fields: [perfilManoObraId], references: [id])
   gastosDia        GastoDia[]
   rendicionesGasto RendicionGasto[]
+  usuario          Usuario?
 
   @@index([baseId])
   @@map("persona")
@@ -964,28 +971,31 @@ model AsignacionPersonal {
 /// día se incorpora como línea REGISTRO_DIARIO a la versión abierta de la valorización. No se
 /// borra: se anula con motivo y su línea queda como no realizada.
 model GastoDia {
-  id              Int          @id @default(autoincrement())
-  servicioDiaId   Int
-  tipo            TipoGastoDia
+  id               Int          @id @default(autoincrement())
+  servicioDiaId    Int
+  tipo             TipoGastoDia
   /// Sección de la ficha a la que va (se deriva del tipo).
-  seccion         SeccionLinea
-  personaId       Int?
-  perfilId        Int?
-  materialId      Int?
-  tipoOtroId      Int?
-  descripcion     String       @db.VarChar(300)
-  unidad          String?      @db.VarChar(20)
-  cantidad        Decimal      @db.Decimal(12, 4)
-  moneda          Moneda       @default(PEN)
+  seccion          SeccionLinea
+  personaId        Int?
+  perfilId         Int?
+  materialId       Int?
+  tipoOtroId       Int?
+  descripcion      String       @db.VarChar(300)
+  unidad           String?      @db.VarChar(20)
+  cantidad         Decimal      @db.Decimal(12, 4)
+  moneda           Moneda       @default(PEN)
   /// Costo para CITEC congelado al registrar (en `moneda`).
-  costoUnitario   Decimal      @db.Decimal(14, 4)
-  cobrable        Boolean      @default(true)
+  costoUnitario    Decimal      @db.Decimal(14, 4)
+  cobrable         Boolean      @default(true)
   /// Archivo de sustento (boleta, guía, foto…) del módulo de archivos del servicio.
-  archivoId       Int?
-  creadoPorId     Int?
-  creadoEn        DateTime     @default(now())
-  anuladoEn       DateTime?
-  motivoAnulacion String?
+  archivoId        Int?
+  /// Operación de la app de campo que lo creó (REQ-101). Con valor: lo registró el líder, no el
+  /// analista. Es único: la misma operación reenviada no crea otro gasto.
+  operacionCampoId String?      @unique @db.Uuid
+  creadoPorId      Int?
+  creadoEn         DateTime     @default(now())
+  anuladoEn        DateTime?
+  motivoAnulacion  String?
 
   dia       ServicioDia         @relation(fields: [servicioDiaId], references: [id])
   persona   Persona?            @relation(fields: [personaId], references: [id])
@@ -1677,4 +1687,32 @@ model PlantillaInformeItem {
 
   @@index([plantillaId])
   @@map("plantilla_informe_item")
+}
+
+/// Operación enviada por la app de campo (REQ-101). El `id` lo genera el teléfono: si la reenvía
+/// porque se cortó la señal, no se aplica dos veces. Las rechazadas quedan con su motivo.
+model OperacionCampo {
+  id         String   @id @db.Uuid
+  usuarioId  Int
+  /// INICIAR, CERRAR_DIA o GASTO
+  tipo       String   @db.VarChar(30)
+  servicioId Int
+  diaId      Int?
+  /// APLICADA o RECHAZADA
+  estado     String   @db.VarChar(12)
+  /// Motivo del rechazo, para mostrarlo en la app y al analista.
+  error      String?
+  /// Hora del teléfono cuando el líder hizo la acción.
+  ocurridoEn DateTime
+  latitud    Decimal? @db.Decimal(9, 6)
+  longitud   Decimal? @db.Decimal(9, 6)
+  datos      Json
+  resultado  Json?
+  recibidoEn DateTime @default(now())
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id])
+
+  @@index([servicioId])
+  @@index([usuarioId, recibidoEn])
+  @@map("operacion_campo")
 }

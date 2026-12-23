@@ -1,0 +1,90 @@
+import { Body, Controller, Get, Headers, HttpCode, Module, Post } from '@nestjs/common';
+import { AuthService } from '../auth/auth.service.js';
+import { Campo, Publico, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { ZodPipe } from '../comun/zod.pipe.js';
+import { EjecucionModule } from '../ejecucion/ejecucion.module.js';
+import { CampoService } from './campo.service.js';
+import {
+  CambioClaveCampo,
+  cambioClaveCampo,
+  CredencialesCampo,
+  credencialesCampo,
+  EnvioOperaciones,
+  envioOperaciones,
+  TokenCampo,
+  tokenCampo,
+} from './esquemas.js';
+
+/**
+ * Rutas de la app de campo (REQ-101). La sesión no usa cookies: el teléfono guarda el token de
+ * refresco y lo envía en el cuerpo. Solo entra el rol CAMPO (lo exige `AuthGuard` con `@Campo()`).
+ */
+@Controller('campo')
+@Campo()
+export class CampoController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly campo: CampoService,
+  ) {}
+
+  @Publico()
+  @Post('login')
+  @HttpCode(200)
+  login(
+    @Body(new ZodPipe(credencialesCampo)) datos: CredencialesCampo,
+    @Headers('user-agent') agente?: string,
+  ) {
+    return this.auth.iniciarSesion(datos.usuario, datos.clave, agente, 'campo');
+  }
+
+  @Publico()
+  @Post('renovar')
+  @HttpCode(200)
+  renovar(@Body(new ZodPipe(tokenCampo)) datos: TokenCampo) {
+    return this.auth.renovarCampo(datos.refreshToken);
+  }
+
+  @Publico()
+  @Post('salir')
+  @HttpCode(204)
+  async salir(@Body(new ZodPipe(tokenCampo)) datos: TokenCampo) {
+    await this.auth.cerrarSesion(datos.refreshToken);
+  }
+
+  @Post('cambiar-clave')
+  @HttpCode(204)
+  async cambiarClave(
+    @Body(new ZodPipe(cambioClaveCampo)) datos: CambioClaveCampo,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    await this.auth.cambiarClave(
+      usuario.id,
+      datos.claveActual,
+      datos.claveNueva,
+      datos.refreshToken,
+    );
+  }
+
+  /** Lo programado para el líder, con todo lo necesario para trabajar sin señal. */
+  @Get('servicios')
+  servicios(@UsuarioActual() usuario: UsuarioSesion) {
+    return this.campo.servicios(usuario);
+  }
+
+  /** Lo que el líder hizo en campo. Siempre responde 200 con el resultado de cada operación. */
+  @Post('operaciones')
+  @HttpCode(200)
+  async operaciones(
+    @Body(new ZodPipe(envioOperaciones)) datos: EnvioOperaciones,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return { resultados: await this.campo.aplicar(datos.operaciones, usuario) };
+  }
+}
+
+@Module({
+  imports: [EjecucionModule],
+  controllers: [CampoController],
+  providers: [CampoService],
+})
+export class CampoModule {}

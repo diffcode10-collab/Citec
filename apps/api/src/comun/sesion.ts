@@ -16,6 +16,8 @@ export interface UsuarioSesion {
   /** Bases asignadas (ids y códigos). Los roles globales ven todas igualmente. */
   baseIds: number[];
   bases: string[];
+  /** Ficha de personal del usuario de campo (REQ-101); los demás roles no la tienen. */
+  personaId?: number | null;
 }
 
 export const CLAVE_PUBLICO = 'publico';
@@ -25,6 +27,13 @@ export const Publico = () => SetMetadata(CLAVE_PUBLICO, true);
 export const CLAVE_ROLES = 'roles';
 /** Restringe la ruta a los roles indicados. Sin este decorador basta con tener sesión. */
 export const Roles = (...roles: Rol[]) => SetMetadata(CLAVE_ROLES, roles);
+
+export const CLAVE_CAMPO = 'campo';
+/**
+ * Marca las rutas de la app de campo (REQ-101). El rol CAMPO **solo** entra a rutas con esta
+ * marca: el resto de la API le responde 403 aunque la ruta no declare roles.
+ */
+export const Campo = () => SetMetadata(CLAVE_CAMPO, true);
 
 export const CLAVE_MODULO = 'modulo';
 /**

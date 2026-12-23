@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { BuscadorOpciones } from '@/components/buscador-opciones';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -510,6 +511,11 @@ function TablaGastos({
                 <p id={descripcionId} className={cn(anulado && 'line-through')}>
                   {gasto.descripcion}
                 </p>
+                {gasto.desdeCampo ? (
+                  <Badge variant="outline" className="my-0.5">
+                    Registrado desde campo
+                  </Badge>
+                ) : null}
                 <p className="text-xs text-muted-foreground">
                   {[detalle, gasto.creadoPor?.nombre, formatearFechaHora(gasto.creadoEn)]
                     .filter(Boolean)

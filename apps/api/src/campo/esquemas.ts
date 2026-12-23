@@ -1,0 +1,75 @@
+import { z } from 'zod';
+import { culminar } from '../ejecucion/esquemas.js';
+import { dinero, moneda } from '../tarifario/utiles.js';
+
+export const credencialesCampo = z.object({
+  usuario: z.string().min(1, 'Ingresa tu usuario').max(60),
+  clave: z.string().min(1, 'Ingresa tu contraseña').max(200),
+});
+export type CredencialesCampo = z.infer<typeof credencialesCampo>;
+
+export const tokenCampo = z.object({
+  refreshToken: z.string().min(20, 'Sesión no válida').max(200),
+});
+export type TokenCampo = z.infer<typeof tokenCampo>;
+
+export const cambioClaveCampo = z.object({
+  claveActual: z.string().min(1).max(200),
+  claveNueva: z.string().min(10, 'La contraseña debe tener al menos 10 caracteres').max(200),
+  refreshToken: z.string().max(200).optional(),
+});
+export type CambioClaveCampo = z.infer<typeof cambioClaveCampo>;
+
+/** Operaciones que la app de campo envía (REQ-101). */
+export const TIPOS_OPERACION = ['INICIAR', 'CERRAR_DIA', 'GASTO'] as const;
+export type TipoOperacion = (typeof TIPOS_OPERACION)[number];
+
+export const NOMBRE_OPERACION: Record<TipoOperacion, string> = {
+  INICIAR: 'Iniciar el día',
+  CERRAR_DIA: 'Cerrar el día',
+  GASTO: 'Registrar un gasto',
+};
+
+const id = z.number('Indica un id').int().positive();
+
+/**
+ * Sobre de una operación. `id` lo genera el teléfono (UUID): identifica la acción del líder y hace
+ * que un reenvío no se aplique dos veces. `datos` se valida según el tipo al aplicarla, para que un
+ * dato inválido rechace esa operación y no todo el envío.
+ */
+export const operacion = z.object({
+  id: z.uuid('El identificador de la operación debe ser un UUID'),
+  tipo: z.enum(TIPOS_OPERACION, 'Tipo de operación desconocido'),
+  servicioId: id,
+  diaId: id,
+  /** Hora del teléfono cuando el líder hizo la acción (puede ser horas antes del envío). */
+  ocurridoEn: z.iso
+    .datetime({ offset: true, error: 'La fecha y hora debe ser ISO 8601 con zona horaria' })
+    .transform((v) => new Date(v)),
+  latitud: z.number().min(-90).max(90).nullish(),
+  longitud: z.number().min(-180).max(180).nullish(),
+  datos: z.record(z.string(), z.unknown()).default({}),
+});
+export type Operacion = z.infer<typeof operacion>;
+
+export const envioOperaciones = z.object({
+  operaciones: z
+    .array(operacion)
+    .min(1, 'Envía al menos una operación')
+    .max(50, 'Máximo 50 operaciones por envío'),
+});
+export type EnvioOperaciones = z.infer<typeof envioOperaciones>;
+
+/** Cierre del día desde la app: lo mismo que en la web, sin la hora (es `ocurridoEn`). */
+export const datosCierre = culminar.omit({ fechaHora: true });
+
+/**
+ * Gasto desde la app: el líder indica en qué gastó y cuánto (un «otro» del registro diario). Los
+ * repuestos y las horas-hombre los sigue registrando el analista en la web.
+ */
+export const datosGasto = z.object({
+  concepto: z.string('Indica el concepto').trim().min(2, 'Indica el concepto').max(120),
+  detalle: z.string().trim().max(170, 'Máximo 170 caracteres').nullish(),
+  monto: dinero().refine((v) => v.gt(0), 'El monto debe ser mayor que cero'),
+  moneda: moneda.default('PEN'),
+});

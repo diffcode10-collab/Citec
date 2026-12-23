@@ -23,6 +23,7 @@ Lo desarrolla **DIFFCODE S.A.C.** bajo el contrato DC-CONT-2026-CITEC-01 (Fase 1
 | [docs/13-estado-de-avance.md](docs/13-estado-de-avance.md) | Qué requerimientos están listos y qué falta, con la verificación automática |
 | [docs/16-fuera-de-contrato.md](docs/16-fuera-de-contrato.md) | Lo desarrollado fuera del contrato, para presentarlo en la adenda |
 | [docs/17-comparativo-contrato-fase-1.md](docs/17-comparativo-contrato-fase-1.md) | Comparativo del contrato de la Fase 1 frente a lo desarrollado, por fase |
+| [docs/18-app-de-campo.md](docs/18-app-de-campo.md) | App de campo (Fase 3): decisiones, trabajo sin señal y la API `/api/campo` |
 
 ## Ramas
 

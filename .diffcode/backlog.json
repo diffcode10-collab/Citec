@@ -1535,6 +1535,41 @@
         "Las conclusiones propuestas salen de la plantilla cuando las tiene",
         "El informe usa el título de la plantilla"
       ]
+    },
+    {
+      "codigo": "REQ-101",
+      "nombre": "API de campo: sesión del líder, servicios asignados y operaciones",
+      "descripcion": "Fase 3. Base del servidor para la app de campo: rol de campo con usuario enlazado a su ficha de personal, sesión larga para trabajar sin señal, descarga de los servicios donde la persona es líder y recepción de operaciones (iniciar el día, cerrar el día y registrar gastos) que se aplican una sola vez aunque el teléfono las reenvíe. Reutiliza las reglas del registro diario y de la ejecución.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "Un usuario con rol de campo se enlaza a una persona del maestro y solo entra por la app",
+        "La sesión de la app dura 30 días y se renueva sin perderse si se corta la señal",
+        "La app descarga los días de servicio donde la persona es líder, con instalación, tanques, contactos y personal",
+        "Iniciar el día, cerrar el día y registrar un gasto llegan como operaciones con identificador único",
+        "Una operación reenviada no se aplica dos veces",
+        "Una operación rechazada queda registrada con su motivo",
+        "El gasto registrado desde la app queda marcado como registrado desde campo",
+        "El líder no puede operar servicios que no tiene asignados"
+      ]
+    },
+    {
+      "codigo": "REQ-102",
+      "nombre": "App de campo: base en Flutter, sesión y «Hoy» sin señal",
+      "descripcion": "Fase 3. Aplicación Android en Flutter para el líder de cuadrilla, entregada como APK. Trabaja contra una base local y una cola de envío: muestra los servicios programados, el detalle de la instalación y el botón para abrir el mapa, y permite iniciar el día, registrar gastos y cerrar el día sin señal; sincroniza al recuperar la conexión. Con la paleta y el logo de CITEC.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "El líder inicia sesión una vez y puede trabajar varios días sin señal",
+        "«Hoy» lista sus servicios con horario, instalación y estado",
+        "El detalle muestra instalación, tanques, contactos y personal, y abre la app de mapas",
+        "Iniciar el día, registrar gastos y cerrar el día funcionan sin señal",
+        "Lo pendiente de enviar se ve en la app y se envía solo al recuperar la señal",
+        "Una operación rechazada por el servidor se muestra con su motivo",
+        "Se genera un APK instalable en Android 10 o superior"
+      ]
     }
   ]
 }

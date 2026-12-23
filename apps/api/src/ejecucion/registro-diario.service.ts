@@ -28,6 +28,8 @@ export const seleccionGasto = {
   moneda: true,
   costoUnitario: true,
   cobrable: true,
+  // REQ-101: con valor, lo registró el líder desde la app de campo.
+  operacionCampoId: true,
   creadoEn: true,
   anuladoEn: true,
   motivoAnulacion: true,
@@ -74,8 +76,13 @@ const seleccionDiaRegistro = {
 const DIAS_CON_GASTOS = ['EN_CURSO', 'EJECUTADO'] as const;
 
 /** Agrega el costo total del gasto (cantidad × costo unitario, en su moneda, como texto). */
-function presentarGasto(gasto: GastoLeido) {
-  return { ...gasto, costoTotal: costoTotalGasto(gasto.cantidad, gasto.costoUnitario).toFixed(2) };
+function presentarGasto({ operacionCampoId, ...gasto }: GastoLeido) {
+  return {
+    ...gasto,
+    /** REQ-101: lo registró el líder desde la app de campo (el analista lo revisa). */
+    desdeCampo: operacionCampoId !== null,
+    costoTotal: costoTotalGasto(gasto.cantidad, gasto.costoUnitario).toFixed(2),
+  };
 }
 
 /**
@@ -129,6 +136,8 @@ export class RegistroDiarioService {
     diaId: number,
     datos: RegistrarGasto,
     autor: UsuarioSesion,
+    /** REQ-101: operación de la app de campo que lo crea; la misma no crea dos gastos. */
+    operacionCampoId: string | null = null,
   ) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.servicioConPermiso(tx, servicioId, autor);
@@ -165,6 +174,7 @@ export class RegistroDiarioService {
           costoUnitario: valores.costoUnitario,
           cobrable: datos.cobrable ?? cobrablePorDefecto(datos.tipo, valores.materialFacturable),
           archivoId: datos.archivoId ?? null,
+          operacionCampoId,
           creadoPorId: autor.id,
         },
         select: { id: true },
@@ -183,6 +193,7 @@ export class RegistroDiarioService {
             cantidad: datos.cantidad,
             costoUnitario: valores.costoUnitario,
             moneda: valores.moneda,
+            ...(operacionCampoId && { desdeCampo: true }),
           },
           usuarioId: autor.id,
         },

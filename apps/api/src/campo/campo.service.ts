@@ -1,0 +1,536 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import { CONCEPTOS_GASTO_SUGERIDOS } from '@citec/shared';
+import type { ZodType } from 'zod';
+import type { UsuarioSesion } from '../comun/sesion.js';
+import { EjecucionService, tienePreliminar } from '../ejecucion/ejecucion.service.js';
+import { registrarGasto } from '../ejecucion/esquemas.js';
+import { RegistroDiarioService } from '../ejecucion/registro-diario.service.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { EstadoDia } from '../generated/prisma/enums.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { DIAS_PENDIENTES } from '../programacion/resumen.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
+import { datosCierre, datosGasto, NOMBRE_OPERACION, Operacion } from './esquemas.js';
+
+/** Días hacia atrás y hacia adelante que la app guarda para trabajar sin señal. */
+export const DIAS_ATRAS = 3;
+export const DIAS_ADELANTE = 14;
+
+const DIA_MS = 86_400_000;
+
+/** Estados del día que la app muestra: lo programado, lo que está en curso y lo ya cerrado. */
+const ESTADOS_VISIBLES: EstadoDia[] = ['PROGRAMADO', 'EN_CURSO', 'EJECUTADO'];
+
+const orden = [{ fecha: 'asc' }, { horaInicio: 'asc' }, { id: 'asc' }] as const;
+
+const seleccionDia = {
+  id: true,
+  numero: true,
+  fecha: true,
+  horaInicio: true,
+  horaFin: true,
+  horasEstimadas: true,
+  estado: true,
+  inicioReal: true,
+  finReal: true,
+  horasEjecutadas: true,
+  realizado: true,
+  cuadrilla: { select: { codigo: true, nombre: true } },
+  vehiculo: { select: { placa: true, marca: true, modelo: true } },
+  personal: {
+    where: { anuladoEn: null },
+    orderBy: [{ esLider: 'desc' }, { id: 'asc' }],
+    select: {
+      esLider: true,
+      persona: { select: { id: true, nombres: true, apellidos: true, telefono: true } },
+    },
+  },
+  gastos: {
+    where: { anuladoEn: null, operacionCampoId: { not: null } },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      operacionCampoId: true,
+      descripcion: true,
+      cantidad: true,
+      costoUnitario: true,
+      moneda: true,
+    },
+  },
+  servicio: {
+    select: {
+      id: true,
+      codigoActa: true,
+      estado: true,
+      prioridad: true,
+      fechaLimite: true,
+      indicaciones: true,
+      observaciones: true,
+      tanqueId: true,
+      actividad: { select: { codigo: true, nombre: true } },
+      condicionHoraria: { select: { nombre: true } },
+      base: { select: { codigo: true } },
+      instalacion: {
+        select: {
+          numero: true,
+          razonSocial: true,
+          direccion: true,
+          distrito: true,
+          provincia: true,
+          departamento: true,
+          latitud: true,
+          longitud: true,
+          enlaceMapa: true,
+          contactoNombre: true,
+          contactoTelefono: true,
+          observaciones: true,
+          tanques: {
+            where: { activo: true },
+            orderBy: { serie: 'asc' },
+            select: { id: true, serie: true, capacidadGal: true, fabricante: true },
+          },
+        },
+      },
+    },
+  },
+} as const satisfies Prisma.ServicioDiaSelect;
+
+type DiaLeido = Prisma.ServicioDiaGetPayload<{ select: typeof seleccionDia }>;
+
+const aDia = (fecha: Date) => fecha.toISOString().slice(0, 10);
+
+interface Bloqueo {
+  codigo: 'SIN_PRELIMINAR' | 'DIA_ANTERIOR';
+  mensaje: string;
+}
+
+export interface ResultadoOperacion {
+  id: string;
+  /** PENDIENTE: no se pudo procesar ahora (fallo temporal); el teléfono la reenvía después. */
+  estado: 'APLICADA' | 'RECHAZADA' | 'PENDIENTE';
+  error: string | null;
+}
+
+/**
+ * App de campo (REQ-101). El líder de cuadrilla descarga los días de servicio donde es líder y
+ * envía lo que hizo como **operaciones**: cada una se aplica con las mismas reglas que usa la web
+ * (`EjecucionService`, `RegistroDiarioService`) y queda registrada, aplicada o rechazada.
+ */
+@Injectable()
+export class CampoService {
+  private readonly log = new Logger(CampoService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ejecucion: EjecucionService,
+    private readonly registro: RegistroDiarioService,
+  ) {}
+
+  // ───────────── Bajada: lo programado ─────────────
+
+  /**
+   * Todo lo que el teléfono necesita para trabajar sin señal: los días donde la persona es líder
+   * (desde hace `DIAS_ATRAS` días hasta dentro de `DIAS_ADELANTE`, más cualquiera que siga en
+   * curso), con su servicio, instalación, tanques, contacto y personal. No lleva montos del
+   * servicio: solo los gastos que el propio líder registró.
+   */
+  async servicios(usuario: UsuarioSesion) {
+    const personaId = this.personaDe(usuario);
+    const hoy = new Date(`${hoyEnLima()}T00:00:00.000Z`);
+    const desde = new Date(hoy.getTime() - DIAS_ATRAS * DIA_MS);
+    const hasta = new Date(hoy.getTime() + DIAS_ADELANTE * DIA_MS);
+
+    const [persona, dias] = await Promise.all([
+      this.prisma.persona.findUniqueOrThrow({
+        where: { id: personaId },
+        select: { id: true, nombres: true, apellidos: true },
+      }),
+      this.prisma.servicioDia.findMany({
+        where: {
+          anuladoEn: null,
+          servicio: { anuladoEn: null },
+          personal: { some: { personaId, esLider: true, anuladoEn: null } },
+          OR: [
+            { estado: { in: ESTADOS_VISIBLES }, fecha: { gte: desde, lte: hasta } },
+            { estado: 'EN_CURSO' },
+          ],
+        },
+        orderBy: [...orden],
+        select: seleccionDia,
+      }),
+    ]);
+
+    const servicioIds = [...new Set(dias.map((d) => d.servicio.id))];
+    const [pendientes, conPreliminar, totales] = await Promise.all([
+      this.prisma.servicioDia.findMany({
+        where: { servicioId: { in: servicioIds }, estado: { in: DIAS_PENDIENTES } },
+        orderBy: [...orden],
+        select: { id: true, servicioId: true, numero: true, estado: true },
+      }),
+      this.prisma.versionValorizacion.findMany({
+        where: {
+          servicioId: { in: servicioIds },
+          OR: [{ estado: 'PRELIMINAR' }, { cerradoEn: { not: null } }],
+        },
+        distinct: ['servicioId'],
+        select: { servicioId: true },
+      }),
+      this.prisma.servicioDia.groupBy({
+        by: ['servicioId'],
+        where: { servicioId: { in: servicioIds }, estado: { in: ESTADOS_VISIBLES } },
+        _count: { _all: true },
+      }),
+    ]);
+    const siguiente = new Map<number, { id: number; numero: number }>();
+    for (const p of pendientes) if (!siguiente.has(p.servicioId)) siguiente.set(p.servicioId, p);
+    const listos = new Set(conPreliminar.map((v) => v.servicioId));
+    const totalDias = new Map(totales.map((t) => [t.servicioId, t._count._all]));
+
+    return {
+      sincronizadoEn: new Date().toISOString(),
+      hoy: hoyEnLima(),
+      persona: { id: persona.id, nombre: `${persona.nombres} ${persona.apellidos}` },
+      conceptosGasto: [...CONCEPTOS_GASTO_SUGERIDOS],
+      dias: dias.map((dia) =>
+        this.presentarDia(dia, {
+          total: totalDias.get(dia.servicio.id) ?? 1,
+          bloqueo: this.bloqueoDe(dia, siguiente.get(dia.servicio.id), listos),
+        }),
+      ),
+    };
+  }
+
+  /**
+   * Por qué el líder no puede iniciar este día todavía (`null` si puede). El código le permite a
+   * la app levantar sola el bloqueo DIA_ANTERIOR cuando el líder cierra ese día sin señal.
+   */
+  private bloqueoDe(
+    dia: DiaLeido,
+    siguiente: { id: number; numero: number } | undefined,
+    conPreliminar: Set<number>,
+  ): Bloqueo | null {
+    if (dia.estado !== 'PROGRAMADO') return null;
+    if (!conPreliminar.has(dia.servicio.id)) {
+      return {
+        codigo: 'SIN_PRELIMINAR',
+        mensaje: 'El servicio aún no tiene la prevalorización cerrada. Avisa a tu analista.',
+      };
+    }
+    if (siguiente && siguiente.id !== dia.id) {
+      return {
+        codigo: 'DIA_ANTERIOR',
+        mensaje: `Primero se debe cerrar el día ${siguiente.numero} de este servicio.`,
+      };
+    }
+    return null;
+  }
+
+  private presentarDia(dia: DiaLeido, extra: { total: number; bloqueo: Bloqueo | null }) {
+    const { servicio, personal, gastos, cuadrilla, vehiculo, ...resto } = dia;
+    const { instalacion, tanqueId, actividad, condicionHoraria, base, ...datosServicio } = servicio;
+    return {
+      ...resto,
+      fecha: aDia(dia.fecha),
+      total: extra.total,
+      bloqueo: extra.bloqueo?.mensaje ?? null,
+      bloqueoCodigo: extra.bloqueo?.codigo ?? null,
+      cuadrilla: cuadrilla ? (cuadrilla.nombre ?? cuadrilla.codigo) : null,
+      vehiculo: vehiculo
+        ? [vehiculo.placa, vehiculo.marca, vehiculo.modelo].filter(Boolean).join(' · ')
+        : null,
+      personal: personal.map((p) => ({
+        id: p.persona.id,
+        nombre: `${p.persona.nombres} ${p.persona.apellidos}`,
+        telefono: p.persona.telefono,
+        esLider: p.esLider,
+      })),
+      gastos: gastos.map((g) => ({
+        id: g.id,
+        operacionId: g.operacionCampoId,
+        descripcion: g.descripcion,
+        monto: g.cantidad.mul(g.costoUnitario).toFixed(2),
+        moneda: g.moneda,
+      })),
+      servicio: {
+        ...datosServicio,
+        fechaLimite: servicio.fechaLimite ? aDia(servicio.fechaLimite) : null,
+        actividad: actividad.nombre,
+        condicionHoraria: condicionHoraria?.nombre ?? null,
+        base: base.codigo,
+      },
+      instalacion: {
+        ...instalacion,
+        latitud: instalacion.latitud?.toNumber() ?? null,
+        longitud: instalacion.longitud?.toNumber() ?? null,
+        tanques: instalacion.tanques.map((t) => ({
+          serie: t.serie,
+          capacidadGal: t.capacidadGal.toString(),
+          fabricante: t.fabricante,
+          delServicio: t.id === tanqueId,
+        })),
+      },
+    };
+  }
+
+  // ───────────── Subida: lo que hizo el líder ─────────────
+
+  /**
+   * Aplica las operaciones en el orden en que llegan. Una ya recibida devuelve su resultado sin
+   * volver a aplicarse. Ante un fallo temporal (base de datos, error inesperado) esa operación y
+   * las siguientes quedan PENDIENTE: el orden importa (no se cierra un día que no se inició).
+   */
+  async aplicar(operaciones: Operacion[], usuario: UsuarioSesion): Promise<ResultadoOperacion[]> {
+    const personaId = this.personaDe(usuario);
+    const resultados: ResultadoOperacion[] = [];
+    let cortado = false;
+    for (const operacion of operaciones) {
+      if (cortado) {
+        resultados.push({ id: operacion.id, estado: 'PENDIENTE', error: null });
+        continue;
+      }
+      try {
+        resultados.push(await this.aplicarUna(operacion, usuario, personaId));
+      } catch (error) {
+        this.log.error(`Operación de campo ${operacion.id} sin procesar`, error as Error);
+        resultados.push({ id: operacion.id, estado: 'PENDIENTE', error: null });
+        cortado = true;
+      }
+    }
+    return resultados;
+  }
+
+  private async aplicarUna(
+    operacion: Operacion,
+    usuario: UsuarioSesion,
+    personaId: number,
+  ): Promise<ResultadoOperacion> {
+    const previa = await this.prisma.operacionCampo.findUnique({ where: { id: operacion.id } });
+    if (previa) return this.yaRecibida(previa, usuario);
+
+    // El reloj del teléfono puede ir adelantado: nunca se registra una hora futura.
+    const ahora = new Date();
+    const momento = operacion.ocurridoEn > ahora ? ahora : operacion.ocurridoEn;
+
+    let estado: 'APLICADA' | 'RECHAZADA' = 'APLICADA';
+    let mensaje: string | null = null;
+    let resultado: Prisma.InputJsonObject | null = null;
+    try {
+      resultado = await this.ejecutar(operacion, momento, usuario, personaId);
+    } catch (error) {
+      // Un 4xx es definitivo (la regla de negocio no lo permite); lo demás se reintenta.
+      if (!(error instanceof HttpException) || error.getStatus() >= 500) throw error;
+      estado = 'RECHAZADA';
+      mensaje = error.message;
+    }
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.operacionCampo.create({
+          data: {
+            id: operacion.id,
+            usuarioId: usuario.id,
+            tipo: operacion.tipo,
+            servicioId: operacion.servicioId,
+            diaId: operacion.diaId,
+            estado,
+            error: mensaje,
+            ocurridoEn: operacion.ocurridoEn,
+            latitud: operacion.latitud ?? null,
+            longitud: operacion.longitud ?? null,
+            datos: operacion.datos as Prisma.InputJsonObject,
+            resultado: resultado ?? Prisma.JsonNull,
+          },
+        });
+        if (estado === 'RECHAZADA') await this.anotarRechazo(tx, operacion, mensaje!, usuario);
+      });
+    } catch (error) {
+      // Llegó dos veces a la vez: vale el resultado de la que se registró primero.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const otra = await this.prisma.operacionCampo.findUniqueOrThrow({
+          where: { id: operacion.id },
+        });
+        return this.yaRecibida(otra, usuario);
+      }
+      throw error;
+    }
+    return { id: operacion.id, estado, error: mensaje };
+  }
+
+  private yaRecibida(
+    previa: { id: string; usuarioId: number; estado: string; error: string | null },
+    usuario: UsuarioSesion,
+  ): ResultadoOperacion {
+    if (previa.usuarioId !== usuario.id) {
+      return {
+        id: previa.id,
+        estado: 'RECHAZADA',
+        error: 'El identificador de la operación ya fue usado por otro usuario',
+      };
+    }
+    return {
+      id: previa.id,
+      estado: previa.estado === 'APLICADA' ? 'APLICADA' : 'RECHAZADA',
+      error: previa.error,
+    };
+  }
+
+  /** Aplica la operación con las reglas de la web. Lanza un 4xx si la regla no lo permite. */
+  private async ejecutar(
+    operacion: Operacion,
+    momento: Date,
+    usuario: UsuarioSesion,
+    personaId: number,
+  ): Promise<Prisma.InputJsonObject> {
+    const { servicioId, diaId } = operacion;
+    const dia = await this.prisma.servicioDia.findFirst({
+      where: {
+        id: diaId,
+        servicioId,
+        personal: { some: { personaId, esLider: true, anuladoEn: null } },
+      },
+      select: {
+        id: true,
+        numero: true,
+        estado: true,
+        inicioReal: true,
+        finReal: true,
+        servicio: { select: { baseId: true } },
+      },
+    });
+    if (!dia) {
+      throw new ForbiddenException('Ya no figuras como líder de este día de servicio');
+    }
+    // La asignación como líder es el permiso: el autor opera sobre la base de ese servicio.
+    const autor: UsuarioSesion = { ...usuario, baseIds: [dia.servicio.baseId] };
+
+    if (operacion.tipo === 'INICIAR') {
+      // Se aplicó pero no llegó a registrarse (corte a mitad): no es un rechazo.
+      if (dia.estado === 'EN_CURSO' && dia.inicioReal?.getTime() === momento.getTime()) {
+        return { diaEstado: 'EN_CURSO' };
+      }
+      if (dia.estado !== 'PROGRAMADO') {
+        throw new ConflictException(
+          dia.estado === 'EN_CURSO'
+            ? `El día ${dia.numero} ya fue iniciado`
+            : `El día ${dia.numero} está ${dia.estado.toLowerCase()}: no se puede iniciar`,
+        );
+      }
+      const siguiente = await this.prisma.servicioDia.findFirst({
+        where: { servicioId, estado: { in: DIAS_PENDIENTES } },
+        orderBy: [...orden],
+        select: { id: true, numero: true },
+      });
+      if (siguiente && siguiente.id !== dia.id) {
+        throw new ConflictException(
+          `Primero se debe cerrar el día ${siguiente.numero} de este servicio`,
+        );
+      }
+      if (!(await tienePreliminar(this.prisma, servicioId))) {
+        throw new ConflictException(
+          'El servicio aún no tiene la prevalorización cerrada. Avisa a tu analista',
+        );
+      }
+      await this.ejecucion.iniciar(servicioId, { fechaHora: momento }, autor);
+      return { diaEstado: 'EN_CURSO' };
+    }
+
+    if (operacion.tipo === 'CERRAR_DIA') {
+      if (dia.estado === 'EJECUTADO' && dia.finReal?.getTime() === momento.getTime()) {
+        return { diaEstado: 'EJECUTADO' };
+      }
+      if (dia.estado !== 'EN_CURSO') {
+        throw new ConflictException(
+          dia.estado === 'PROGRAMADO'
+            ? `El día ${dia.numero} no tiene registrado su inicio`
+            : `El día ${dia.numero} está ${dia.estado.toLowerCase()}: no se puede cerrar`,
+        );
+      }
+      const datos = this.validar(datosCierre, operacion.datos);
+      const cierre = await this.ejecucion.culminar(
+        servicioId,
+        { ...datos, fechaHora: momento },
+        autor,
+      );
+      return { diaEstado: 'EJECUTADO', servicioEstado: cierre.estado };
+    }
+
+    // GASTO
+    const existente = await this.prisma.gastoDia.findUnique({
+      where: { operacionCampoId: operacion.id },
+      select: { id: true },
+    });
+    if (existente) return { gastoId: existente.id };
+    const datos = this.validar(datosGasto, operacion.datos);
+    const gasto = this.validar(registrarGasto, {
+      tipo: 'OTRO',
+      descripcion: datos.detalle ? `${datos.concepto}: ${datos.detalle}` : datos.concepto,
+      unidad: 'UND',
+      cantidad: 1,
+      costoUnitario: datos.monto.toString(),
+      moneda: datos.moneda,
+    });
+    const creado = await this.registro.registrarGasto(
+      servicioId,
+      diaId,
+      gasto,
+      autor,
+      operacion.id,
+    );
+    return { gastoId: creado.gasto.id };
+  }
+
+  /** Lo que no se aplicó queda en el historial del servicio, para que el analista lo revise. */
+  private async anotarRechazo(
+    tx: Prisma.TransactionClient,
+    operacion: Operacion,
+    motivo: string,
+    usuario: UsuarioSesion,
+  ) {
+    // Solo en servicios donde la persona estuvo asignada: no se anota en servicios ajenos.
+    const servicio = await tx.servicio.findFirst({
+      where: {
+        id: operacion.servicioId,
+        dias: { some: { personal: { some: { personaId: usuario.personaId ?? -1 } } } },
+      },
+      select: { id: true },
+    });
+    if (!servicio) return;
+    await tx.historialServicio.create({
+      data: {
+        servicioId: servicio.id,
+        tipo: 'CAMPO',
+        comentario: `App de campo: no se aplicó «${NOMBRE_OPERACION[operacion.tipo]}». ${motivo}`,
+        despues: {
+          operacionId: operacion.id,
+          tipo: operacion.tipo,
+          diaId: operacion.diaId,
+          ocurridoEn: operacion.ocurridoEn.toISOString(),
+          datos: operacion.datos as Prisma.InputJsonObject,
+        },
+        usuarioId: usuario.id,
+      },
+    });
+  }
+
+  private validar<T>(esquema: ZodType<T>, valor: unknown): T {
+    const resultado = esquema.safeParse(valor);
+    if (resultado.success) return resultado.data;
+    const [primero] = resultado.error.issues;
+    throw new ConflictException(primero?.message ?? 'Datos inválidos');
+  }
+
+  private personaDe(usuario: UsuarioSesion): number {
+    if (!usuario.personaId) {
+      throw new ForbiddenException(
+        'Tu usuario no está enlazado a una ficha de personal. Avisa a tu coordinador',
+      );
+    }
+    return usuario.personaId;
+  }
+}

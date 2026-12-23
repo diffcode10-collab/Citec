@@ -38,6 +38,8 @@ export interface GastoDia {
   tipoOtro: RefSimple | null;
   archivo: { id: number; nombreOriginal: string; anuladoEn: string | null } | null;
   creadoPor: { id: number; nombre: string } | null;
+  /** REQ-101: lo registró el líder desde la app de campo. */
+  desdeCampo?: boolean;
   /** Versiones de la valorización que ya lo incluyen. */
   lineas: {
     realizada: boolean | null;
