@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 23/12/2026. `test` tiene hasta REQ-095 (desplegado el 23/12/2026); `dev` lleva además REQ-096 a REQ-098 (bloque 3 del pedido del 23/12/2026), pendientes de pasar a `test`. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 23/12/2026. `dev`, `test` y `main` tienen REQ-001 a REQ-099: `test` se desplegó el 23/12/2026 y **producción se desplegó por primera vez el 23/12/2026**. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -22,9 +22,9 @@ Corte del 23/12/2026. `test` tiene hasta REQ-095 (desplegado el 23/12/2026); `de
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Lleva REQ-096 a REQ-098, que todavía no están en `test`. Traen 4 migraciones: permisos de módulos, catálogos del módulo Administrativo, control administrativo y rendición de gastos |
+| Desarrollo | `dev` | Igual que `test` y `main` (REQ-001 a REQ-099) |
 | Pruebas | `test` | Desplegado en el VPS el 17/12/2026 con REQ-001 a 068 y todas las migraciones (respaldo previo `2026-12-17_1101`). El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex; después del despliegue, el plan de acción de los 14 motivos de reprogramación (3 con una propuesta de DIFFCODE, porque no están en el planificador), 127 filas de kits y 361 conteos de stock de Lima y Sur (ver `docs/09`, P16) |
-| Producción | `main` | **Sin desplegar.** `main` solo tiene el backlog del 27/11; se despliega con el PR `test` → `main` |
+| Producción | `main` | **Desplegado el 23/12/2026** en `soft.citecservices.com` con REQ-001 a REQ-099 y las 30 migraciones. Se copiaron de pruebas los maestros: bases, catálogos, motivos con plan de acción, parámetros, recargos horarios, tipo de cambio, 298 instalaciones con 601 tanques y los datos de Solgas, 8 actividades principales, 268 partidas con tarifa, ayuda memoria, 598 materiales con precios, kits y perfiles de mano de obra. **No** se copiaron cuadrillas, personal, vehículos, stock, lotes de asignados ni servicios: producción arranca sin servicios. No se corrió el `db:seed`: no existe el usuario `admin`; el único usuario es `soporte.diffcode` (Gerencia, de DIFFCODE), que crea a los demás. Respaldo previo y copia en `/root/copia-maestros-2026-12-23_0444` del VPS |
 
 - El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
 - Dominios de CITEC desde el 20/12/2026: producción `soft.citecservices.com` y pruebas `test.soft.citecservices.com`, con certificados de Let's Encrypt. Los temporales `*.sslip.io` ya no responden.
@@ -222,6 +222,12 @@ Lista de 21 pedidos de Gerencia. Se desarrollaron los 16 que no necesitaban más
   - Expediente en un solo PDF: carátula, cotización, informe con fotos y conclusiones, anexos escaneados y legajo. Lo que falta se sombrea. PDF definitivo solo con valorización FINAL, guardado por versiones. Word de las partes generadas.
   - Biblioteca de firmantes (firma escaneada y legajo), accesorios en el maestro de tanques y «frase para la conclusión» en el maestro de partidas.
   - Trae 1 migración. Reglas en [03-reglas-de-negocio.md](03-reglas-de-negocio.md), sección 4.3. Falta validar con CITEC el formato impreso contra un acta real.
+- **Plantillas de informe por actividad (REQ-100, Fase 3)**, en `dev` desde el 23/12/2026; **falta desplegarlo en `test`**:
+  - Maestro en Acta de liquidación → «Plantillas de informe»: título del informe, lista de fotos (foto, antes y después o video; por tanque; obligatoria o «si aplica») y conclusiones. Una plantilla sirve a una o más actividades.
+  - Vienen cargadas tres, según los formatos que entregó CITEC: mantenimiento y visita técnica (50 ítems), cambio de válvulas (13) y presurización de nitrógeno (8). Rotación y Otros quedan sin plantilla y siguen con grupos de fotos libres.
+  - En el acta, «Aplicar plantilla» crea los casilleros de foto ya descritos y en orden (los ítems por tanque se repiten por tanque), sin duplicar los que existen. Los obligatorios incompletos salen entre lo que falta. El video se marca como verificado: no se sube.
+  - «Proponer conclusiones» trae las de la plantilla; si no tiene, junta las frases de las partidas como antes. El tope de fotos por expediente sube de 60 a 150.
+  - Trae 1 migración. La misma lista será el checklist de fotos mínimas de la app de campo.
 - Límites conocidos: la disponibilidad del personal se compara dentro del mismo día, así que un turno de madrugada no bloquea a la persona la mañana siguiente. La carga masiva no actualiza registros existentes. Eliminar un servicio importado de Solgas no impide que una importación posterior lo vuelva a crear.
 
 ## Pedido del 23/12/2026, bloque 3: módulos nuevos (REQ-096 a 098)
@@ -296,10 +302,12 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 
 ## Pendiente
 
-### Para pasar a producción
+### Después de la puesta en producción
 
-- **Validación de CITEC en `test`** de los ajustes REQ-042 a 060 y de REQ-061 a 068.
-- **PR `test` → `main`**: despliega producción y actualiza el Portal DIFFCODE. Después del primer ingreso del admin de producción hay que quitar la clave inicial del `.env` del servidor.
+- **Validación de CITEC** de lo desarrollado desde el 28/11 (REQ-042 a REQ-099): producción y pruebas tienen lo mismo, pero los usuarios todavía no lo revisaron.
+- **Usuarios de CITEC**: los crea soporte desde `soporte.diffcode`. CITEC registra sus cuadrillas, personal y vehículos.
+- **Conformidad del Hito 3**, capacitación y manual actualizado (ver [17-comparativo-contrato-fase-1.md](17-comparativo-contrato-fase-1.md), sección 3).
+- Quitar `PROD_SEED_ADMIN_CLAVE` del `.env` del servidor: ya no se usa.
 
 ### Depende de CITEC
 
