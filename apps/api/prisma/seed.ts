@@ -127,6 +127,30 @@ const catalogos: Record<TipoCatalogo, [codigo: string, nombre: string][]> = {
   ALCANCE: [],
   RUBRO: [],
   CLASIFICACION: [],
+  // Listas del módulo Administrativo (REQ-097): las mismas que carga la migración.
+  STATUS_ACTA: [
+    ['PENDIENTE', 'Pendiente'],
+    ['OBSERVADO', 'Observado'],
+    ['EJECUTADO', 'Ejecutado'],
+    ['ENTREGADO', 'Entregado'],
+    ['FIRMADO', 'Firmado'],
+  ],
+  ESTADO_MANTTONE: [
+    ['ASIGNADO', 'Asignado'],
+    ['EJECUTADO', 'Ejecutado'],
+    ['APROBADO', 'Aprobado'],
+    ['OBSERVADO', 'Observado'],
+    ['CERTIFICADO', 'Certificado'],
+  ],
+  ESTADO_PAGO_MANTTONE: [
+    ['PENDIENTE', 'Pendiente'],
+    ['EN_PROCESO_DE_PAGO', 'En proceso de pago'],
+    ['PAGADO', 'Pagado'],
+    ['OBSERVADO', 'Observado'],
+    ['CERTIFICADO', 'Certificado'],
+    ['RECHAZADO', 'Rechazado'],
+    ['POR_CONTRATOS', 'Por contratos'],
+  ],
 };
 
 /** Plan de acción de los motivos de reprogramación de ejemplo (REQ-064). */
@@ -173,6 +197,14 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     'Se aplica al costo de lo no contractual (1.3 = margen de 30 %)',
   ],
   ['IGV', 'calculo', 'IGV (%)', 'PORCENTAJE', '18'],
+  [
+    'DETRACCION',
+    'calculo',
+    'Detracción (%)',
+    'PORCENTAJE',
+    '12',
+    'Sugerencia del módulo Administrativo, sobre el monto con IGV; el analista puede corregirla',
+  ],
   [
     'TOLERANCIA',
     'calculo',

@@ -38,6 +38,7 @@ import { PaginaNotaDiaria } from '@/pages/programacion/nota';
 import { PaginaPlanAccion } from '@/pages/programacion/plan-accion';
 import { PaginaRequerimientoMateriales } from '@/pages/programacion/requerimiento';
 import { PaginaReportes } from '@/pages/reportes';
+import { PaginaAdministrativo } from '@/pages/administrativo/administrativo';
 import { PaginaBolsa } from '@/pages/servicios/bolsa';
 import { PaginaFichaServicio, PESTANAS_FICHA, type PestanaFicha } from '@/pages/servicios/ficha';
 import { PaginaPrevalorizacion } from '@/pages/servicios/prevalorizacion';
@@ -221,6 +222,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
     pantalla('/programacion/nota', PaginaNotaDiaria),
     pantalla('/programacion/requerimiento', PaginaRequerimientoMateriales),
     pantalla('/reportes', PaginaReportes),
+    pantalla('/administrativo', PaginaAdministrativo),
     pantalla('/maestros/instalaciones', PaginaInstalaciones),
     pantalla('/maestros/cuadrillas', PaginaCuadrillas),
     pantalla('/maestros/vehiculos', PaginaVehiculos),

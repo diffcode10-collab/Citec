@@ -125,6 +125,7 @@ const NOMBRE_ACCION: Record<string, string> = {
   BLOQUEO: 'Bloqueo de la cuenta',
   CAMBIO_CLAVE: 'Cambio de contraseña',
   PERMISO: 'Cambio de permiso',
+  CONTROL_ADMINISTRATIVO: 'Control administrativo',
   RESTABLECER_CLAVE: 'Contraseña restablecida',
 };
 
