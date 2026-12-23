@@ -104,6 +104,78 @@ function agruparPorCuadrilla(servicios: ServicioAgenda[]): GrupoCuadrilla[] {
   return grupos;
 }
 
+/** Líneas de un servicio en la nota: horario, instalación, actividad, personal, vehículo y marcas. */
+function lineasDeServicio(servicio: ServicioAgenda): string[] {
+  const lineas: string[] = [];
+  // REQ-080: con varios turnos, «08:00–12:00 y 14:00–18:00».
+  const hora = textoHorarioDia({
+    horaInicio: servicio.horaProgramada,
+    horaFin: servicio.horaFin,
+    turnos: servicio.turnos,
+  });
+  // REQ-057: un servicio de varios días dice qué día del plan es («día 2/4»).
+  const dia =
+    servicio.dia && servicio.dia.total > 1
+      ? ` · Día ${textoNumeroDia(servicio.dia.numero, servicio.dia.total)}`
+      : '';
+  lineas.push(
+    `• ${hora}${dia} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
+  );
+  lineas.push(`   ${servicio.actividad.nombre} · Acta ${servicio.codigoActa}`);
+  // REQ-086: datos de la instalación, «---» y el servicio con su comentario.
+  if (servicio.nota) lineas.push(...lineasNotaServicio(servicio.nota));
+  // REQ-059: quién va ese día (el personal asignado al día, no la plantilla).
+  const personal = textoPersonal(servicio.personal);
+  if (personal) lineas.push(`   Personal: ${personal}`);
+  // REQ-093: el vehículo elegido al programar.
+  if (servicio.vehiculo) {
+    const { placa, marca, modelo } = servicio.vehiculo;
+    lineas.push(`   Vehículo: ${placa} · ${marca} ${modelo}`);
+  }
+  const marcas: string[] = [];
+  const prioridad = etiquetaPrioridad(servicio.prioridad);
+  if (prioridad) marcas.push(`Prioridad ${prioridad.toLowerCase()}`);
+  if (servicio.coordinadoConCliente) marcas.push('🤝 Coordinado con cliente');
+  if (servicio.requiereHomologacion) {
+    marcas.push(
+      homologacionLista(servicio)
+        ? `🛡️ ${ETIQUETA_HOMOLOGACION_LISTA}`
+        : '🛡️ Requiere homologación',
+    );
+  }
+  if (marcas.length > 0) lineas.push(`   ${marcas.join(' · ')}`);
+  return lineas;
+}
+
+/** «CTL-01 · Nombre», o «Cuadrilla armada» si se armó al programar (REQ-087). */
+function nombreDeCuadrilla(servicio: ServicioAgenda): string {
+  if (servicio.armada) return 'Cuadrilla armada';
+  const { codigo, nombre } = servicio.cuadrilla;
+  return nombre ? `${codigo} · ${nombre}` : codigo;
+}
+
+/**
+ * Nota de un solo servicio (REQ-093), para enviarla por separado a su equipo: el mismo detalle
+ * que lleva en la nota del día, con su base, su fecha y su cuadrilla.
+ */
+export function construirNotaServicio(
+  servicio: ServicioAgenda,
+  baseNombre: string,
+  fecha: string,
+): string {
+  return [
+    `📋 Programación — ${baseNombre || 'Base'}`,
+    `📅 ${capitalizar(fmtFechaLarga.format(fechaUTC(fecha)))}`,
+    `👥 ${nombreDeCuadrilla(servicio)}`,
+    '',
+    ...lineasDeServicio(servicio),
+  ].join('\n');
+}
+
+/** Clave estable de un servicio en un día (un servicio puede tener varios días). */
+const claveDeNota = (servicio: ServicioAgenda) =>
+  `${servicio.id}-${servicio.dia?.id ?? servicio.fechaProgramada}`;
+
 /**
  * Texto plano de la programación del día, listo para pegar en WhatsApp: encabezado con base
  * y fecha, un resumen por cuadrilla (con cuántos servicios) y el detalle de cada servicio.
@@ -141,39 +213,8 @@ export function construirNota(
       `👥 ${nombreCuadrilla} — ${contar(grupo.servicios.length, 'servicio', 'servicios')}`,
     );
     for (const servicio of grupo.servicios) {
-      // REQ-080: con varios turnos, «08:00–12:00 y 14:00–18:00».
-      const hora = textoHorarioDia({
-        horaInicio: servicio.horaProgramada,
-        horaFin: servicio.horaFin,
-        turnos: servicio.turnos,
-      });
-      // REQ-057: un servicio de varios días dice qué día del plan es («día 2/4»).
-      const dia =
-        servicio.dia && servicio.dia.total > 1
-          ? ` · Día ${textoNumeroDia(servicio.dia.numero, servicio.dia.total)}`
-          : '';
       lineas.push('');
-      lineas.push(
-        `• ${hora}${dia} · Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`,
-      );
-      lineas.push(`   ${servicio.actividad.nombre} · Acta ${servicio.codigoActa}`);
-      // REQ-086: datos de la instalación, «---» y el servicio con su comentario.
-      if (servicio.nota) lineas.push(...lineasNotaServicio(servicio.nota));
-      // REQ-059: quién va ese día (el personal asignado al día, no la plantilla).
-      const personal = textoPersonal(servicio.personal);
-      if (personal) lineas.push(`   Personal: ${personal}`);
-      const marcas: string[] = [];
-      const prioridad = etiquetaPrioridad(servicio.prioridad);
-      if (prioridad) marcas.push(`Prioridad ${prioridad.toLowerCase()}`);
-      if (servicio.coordinadoConCliente) marcas.push('🤝 Coordinado con cliente');
-      if (servicio.requiereHomologacion) {
-        marcas.push(
-          homologacionLista(servicio)
-            ? `🛡️ ${ETIQUETA_HOMOLOGACION_LISTA}`
-            : '🛡️ Requiere homologación',
-        );
-      }
-      if (marcas.length > 0) lineas.push(`   ${marcas.join(' · ')}`);
+      lineas.push(...lineasDeServicio(servicio));
     }
   }
 
@@ -258,6 +299,38 @@ export function PaginaNotaDiaria() {
     } catch {
       // El usuario canceló el diálogo nativo o no se pudo compartir: sin acción.
     }
+  }
+
+  // ── REQ-093: una nota por servicio, en el mismo orden que la nota del día ──
+  const notasPorServicio = useMemo(
+    () =>
+      agruparPorCuadrilla(servicios).flatMap((grupo) =>
+        grupo.servicios.map((servicio) => ({
+          clave: claveDeNota(servicio),
+          servicio,
+          texto: construirNotaServicio(servicio, baseNombre, fecha),
+        })),
+      ),
+    [servicios, baseNombre, fecha],
+  );
+  const [copiaServicio, setCopiaServicio] = useState<{ clave: string; ok: boolean } | null>(null);
+  const temporizadorServicio = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (temporizadorServicio.current) clearTimeout(temporizadorServicio.current);
+    };
+  }, []);
+
+  async function copiarServicio(clave: string, texto: string) {
+    let ok = true;
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch {
+      ok = false;
+    }
+    setCopiaServicio({ clave, ok });
+    if (temporizadorServicio.current) clearTimeout(temporizadorServicio.current);
+    temporizadorServicio.current = setTimeout(() => setCopiaServicio(null), 2500);
   }
 
   const sinBases = !bases.isLoading && basesLista.length === 0;
@@ -418,6 +491,62 @@ export function PaginaNotaDiaria() {
               {mensajeCopia}
             </span>
           </div>
+
+          {notasPorServicio.length > 0 ? (
+            <section aria-labelledby={`${notaId}-servicios`} className="mt-4 flex flex-col gap-3">
+              <div>
+                <h2 id={`${notaId}-servicios`} className="text-base font-semibold">
+                  Una nota por servicio
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Para enviar a cada equipo solo lo suyo. Cada nota lleva su cuadrilla, su personal
+                  y los datos de la instalación.
+                </p>
+              </div>
+              <ul className="grid gap-3 xl:grid-cols-2">
+                {notasPorServicio.map(({ clave, servicio, texto }) => {
+                  const copia = copiaServicio?.clave === clave ? copiaServicio : null;
+                  const titulo = `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`;
+                  return (
+                    <li key={clave} className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold break-words">{titulo}</h3>
+                          <p className="text-xs text-muted-foreground">
+                            {nombreDeCuadrilla(servicio)} · Acta {servicio.codigoActa}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void copiarServicio(clave, texto)}
+                          aria-label={`Copiar la nota de ${titulo}`}
+                        >
+                          {copia?.ok ? (
+                            <CheckIcon aria-hidden="true" />
+                          ) : (
+                            <CopyIcon aria-hidden="true" />
+                          )}
+                          {copia ? (copia.ok ? 'Copiado' : 'No se pudo copiar') : 'Copiar'}
+                        </Button>
+                      </div>
+                      <pre className="max-h-64 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+                        {texto}
+                      </pre>
+                    </li>
+                  );
+                })}
+              </ul>
+              <span role="status" aria-live="polite" className="sr-only">
+                {copiaServicio
+                  ? copiaServicio.ok
+                    ? 'Nota del servicio copiada'
+                    : 'No se pudo copiar la nota del servicio'
+                  : ''}
+              </span>
+            </section>
+          ) : null}
         </div>
       )}
     </>
