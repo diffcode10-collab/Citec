@@ -715,11 +715,13 @@ describe('Ficha del servicio', () => {
     await usuario.click(screen.getByRole('button', { name: 'Agregar día' }));
     const agregar = within(await screen.findByRole('dialog', { name: 'Agregar día' }));
     fireEvent.change(agregar.getByLabelText('Fecha'), { target: { value: '2099-03-20' } });
-    fireEvent.change(agregar.getByLabelText('Hora de fin'), { target: { value: '07:00' } });
+    // Fin igual al inicio: no dura nada. (Un fin anterior sería un turno de madrugada, REQ-091.)
+    const inicio = (agregar.getByLabelText('Hora de inicio') as HTMLInputElement).value;
+    fireEvent.change(agregar.getByLabelText('Hora de fin'), { target: { value: inicio } });
     await usuario.type(agregar.getByLabelText('Motivo'), 'Falta terminar el pintado');
     await usuario.click(agregar.getByRole('button', { name: 'Agregar día' }));
     expect(
-      await agregar.findByText('La hora de fin debe ser posterior a la de inicio'),
+      await agregar.findByText('La hora de fin no puede ser igual a la de inicio'),
     ).toBeInTheDocument();
     fireEvent.change(agregar.getByLabelText('Hora de fin'), { target: { value: '16:00' } });
     await usuario.click(agregar.getByRole('button', { name: 'Agregar día' }));

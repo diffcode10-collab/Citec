@@ -266,7 +266,7 @@ describe('Programación por días (REQ-057)', () => {
         },
         /repetido/,
       ],
-      [plan(cuadrillaId, ['2026-12-02'], {}, ['12:00', '08:00']), /hora de fin/],
+      [plan(cuadrillaId, ['2026-12-02'], {}, ['12:00', '12:00']), /hora de fin/],
       [plan(cuadrillaId, ['2026-12-02'], { finTentativo: '2026-12-20T17:00' }), /tentativos/],
     ];
     for (const [cuerpo, mensaje] of intentos) {

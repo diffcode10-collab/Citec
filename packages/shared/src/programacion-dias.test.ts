@@ -27,10 +27,10 @@ function plan(cambios: Partial<PlanProgramacion> = {}): PlanProgramacion {
 }
 
 describe('programación por días (REQ-057)', () => {
-  it('calcula las horas del día y rechaza un fin que no es posterior al inicio', () => {
+  it('calcula las horas del día; un fin anterior al inicio cruza la medianoche', () => {
     expect(horasEntre('08:00', '17:30')).toBe('9.50');
     expect(horasEntre('07:15', '08:00')).toBe('0.75');
-    expect(horasEntre('17:00', '08:00')).toBeNull();
+    expect(horasEntre('17:00', '08:00')).toBe('15.00');
     expect(horasEntre('08:00', '08:00')).toBeNull();
     expect(horasEntre('8:00', '17:00')).toBeNull();
   });
@@ -77,9 +77,16 @@ describe('programación por días (REQ-057)', () => {
       'El fin tentativo debe ser posterior al inicio tentativo',
     );
     const horas = plan();
-    horas.dias[0] = { fecha: '2027-02-02', horaInicio: '17:00', horaFin: '09:00' };
+    horas.dias[0] = { fecha: '2027-02-02', horaInicio: '17:00', horaFin: '17:00' };
     expect(validarPlan(horas).errores).toContain(
-      'El día 02/02: la hora de fin debe ser posterior a la de inicio',
+      'El día 02/02: la hora de fin no puede ser igual a la de inicio',
+    );
+    // REQ-091: un turno de madrugada se acepta y se avisa.
+    horas.dias[0] = { fecha: '2027-02-02', horaInicio: '22:00', horaFin: '02:00' };
+    const nocturno = validarPlan(horas);
+    expect(nocturno.errores).toEqual([]);
+    expect(nocturno.advertencias).toContain(
+      'El día 02/02: el turno 22:00–02:00 termina al día siguiente',
     );
   });
 

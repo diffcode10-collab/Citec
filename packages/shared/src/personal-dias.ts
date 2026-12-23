@@ -8,7 +8,7 @@
  *
  * Fechas como `AAAA-MM-DD` y horas como `HH:mm` (24 h, hora de Lima).
  */
-import { diaCorto, esHora, textoTurnos, type Turno } from './programacion-dias';
+import { diaCorto, esHora, textoTurno, textoTurnos, type Turno } from './programacion-dias';
 
 /** Etiqueta del personal que no se puede elegir porque ya trabaja en otro servicio. */
 export const ETIQUETA_OCUPADO = 'Asignado a otra actividad';
@@ -32,7 +32,9 @@ function intervalo(h: Horario): [number, number] | null {
   if (!h.horaInicio || !h.horaFin || !esHora(h.horaInicio) || !esHora(h.horaFin)) return null;
   const inicio = minutos(h.horaInicio);
   const fin = minutos(h.horaFin);
-  return fin > inicio ? [inicio, fin] : null;
+  if (fin === inicio) return null;
+  // REQ-091: un turno que termina al día siguiente ocupa hasta pasada la medianoche.
+  return [inicio, fin > inicio ? fin : fin + 24 * 60];
 }
 
 /** Intervalos de cada turno del día, o `null` si alguno no es válido (día completo). */
@@ -164,7 +166,9 @@ export function avisoOtraBase(datos: {
 /** «08:00–12:00» o «día completo» si el día no tiene horas. */
 export function textoHorario(h: Horario): string {
   if (h.turnos && h.turnos.length > 1 && intervalos(h)) return textoTurnos(h.turnos);
-  return intervalo(h) ? `${h.horaInicio}–${h.horaFin}` : 'día completo';
+  return intervalo(h) && h.horaInicio && h.horaFin
+    ? textoTurno({ horaInicio: h.horaInicio, horaFin: h.horaFin })
+    : 'día completo';
 }
 
 /**
