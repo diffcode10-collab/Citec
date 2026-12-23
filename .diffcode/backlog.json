@@ -1515,6 +1515,26 @@
         "El PDF definitivo solo se genera con valorización FINAL y queda guardado como versión",
         "Solo entran los roles con permiso del módulo (REQ-096)"
       ]
+    },
+    {
+      "codigo": "REQ-100",
+      "nombre": "Plantillas de informe técnico por actividad",
+      "descripcion": "Fase 3 (cierre documentario). Cada actividad principal tiene su plantilla de informe: título, lista de fotos y conclusiones. Al aplicarla en el acta de liquidación se crean los casilleros de foto ya descritos y en orden, y se avisa cuáles faltan. La misma lista servirá de checklist de fotos mínimas en la app de campo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acta de liquidación",
+      "criterios_aceptacion": [
+        "Hay un maestro de plantillas de informe con título, ítems de foto y conclusiones",
+        "Cada ítem indica si es foto, antes y después o video, si se repite por tanque y si es obligatorio",
+        "Una plantilla se asigna a una o más actividades principales",
+        "Vienen cargadas las plantillas de mantenimiento, cambio de válvulas y presurización de nitrógeno",
+        "Al aplicar la plantilla en el acta se crean los casilleros de foto sin duplicar los que ya existen",
+        "Los ítems por tanque se repiten por cada tanque del servicio",
+        "Los casilleros obligatorios incompletos aparecen entre lo que falta del expediente",
+        "Un ítem de video se marca como verificado sin subir archivo",
+        "Las conclusiones propuestas salen de la plantilla cuando las tiene",
+        "El informe usa el título de la plantilla"
+      ]
     }
   ]
 }
