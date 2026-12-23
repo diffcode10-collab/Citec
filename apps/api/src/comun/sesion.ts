@@ -37,6 +37,12 @@ export const ROLES_GLOBALES: Rol[] = [Rol.GERENCIA, Rol.COORDINACION, Rol.ADMINI
 /** Roles que administran maestros, parámetros y usuarios. */
 export const ROLES_ADMIN: Rol[] = [Rol.GERENCIA, Rol.COORDINACION];
 
+/**
+ * Roles que eliminan registros sin uso (REQ-094): materiales, actividades, partidas y servicios
+ * que nunca se usaron.
+ */
+export const ROLES_ELIMINAR: Rol[] = [Rol.GERENCIA, Rol.ADMINISTRACION, Rol.COORDINACION];
+
 /** Roles que registran y editan la operación diaria. */
 export const ROLES_OPERACION: Rol[] = [
   Rol.GERENCIA,

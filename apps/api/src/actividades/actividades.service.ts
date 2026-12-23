@@ -12,6 +12,7 @@ import {
   marcarRepetidos,
   ResultadoImportacion,
 } from '../comun/excel.js';
+import { noSePuedeEliminar, textoUsos, traducirErrorDeReferencia } from '../comun/eliminar.js';
 import { UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
@@ -90,6 +91,9 @@ export interface ResultadoImportacionAyudaMemoria extends ResultadoImportacion {
 /** Igualdad de dos capacidades opcionales (`null` = sin límite). */
 const mismaCapacidad = (a: Prisma.Decimal | null, b: Prisma.Decimal | null) =>
   a === null || b === null ? a === b : a.equals(b);
+
+/** Columnas de la plantilla de actividades principales (REQ-094). */
+export const COLUMNAS_ACTIVIDADES = ['Código', 'Nombre', 'Usa serie del tanque'] as const;
 
 @Injectable()
 export class ActividadesService {
@@ -225,6 +229,139 @@ export class ActividadesService {
       );
       return despues;
     });
+  }
+
+  /**
+   * Elimina una actividad que nunca se usó (REQ-094): sin servicios ni servicios de Solgas que
+   * apunten a ella. Su ayuda memoria y su kit de materiales (configuración) se van con ella.
+   */
+  async eliminar(id: number, motivo: string, autor: UsuarioSesion) {
+    const alternativa = 'Inactívala para que no se pueda elegir.';
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const actividad = await tx.actividadPrincipal.findUnique({
+          where: { id },
+          include: {
+            _count: {
+              select: {
+                servicios: true,
+                serviciosSolgas: true,
+                partidas: true,
+                kitMateriales: true,
+              },
+            },
+          },
+        });
+        if (!actividad) throw new NotFoundException('No se encontró la actividad');
+        const { _count: usos, ...datos } = actividad;
+        const texto = textoUsos([
+          [usos.servicios, 'servicio', 'servicios'],
+          [usos.serviciosSolgas, 'servicio de Solgas vinculado', 'servicios de Solgas vinculados'],
+        ]);
+        if (texto) noSePuedeEliminar(`la actividad ${actividad.codigo}`, texto, alternativa);
+        await tx.actividadPartida.deleteMany({ where: { actividadId: id } });
+        await tx.kitMaterial.deleteMany({ where: { actividadId: id } });
+        await tx.actividadPrincipal.delete({ where: { id } });
+        await this.bitacora.registrar(
+          {
+            entidad: 'ActividadPrincipal',
+            entidadId: id,
+            accion: 'ELIMINAR',
+            antes: { ...datos, partidas: usos.partidas, kitMateriales: usos.kitMateriales },
+            motivo,
+            usuarioId: autor.id,
+          },
+          tx,
+        );
+        return { id, eliminado: true };
+      });
+    } catch (error) {
+      return traducirErrorDeReferencia(error, 'la actividad', alternativa);
+    }
+  }
+
+  // ───────────── Carga masiva de actividades (REQ-094) ─────────────
+
+  plantillaActividades(): Promise<Buffer> {
+    return crearPlantilla('Actividades', COLUMNAS_ACTIVIDADES, [
+      'ACT-EJEMPLO',
+      'Actividad de ejemplo (reemplazar)',
+      'No',
+    ]);
+  }
+
+  /**
+   * Carga actividades principales desde Excel. Solo crea las que no existen (por código): las
+   * existentes no se tocan. Con `simular` valida sin escribir.
+   */
+  async importarActividades(
+    archivo: ArchivoSubido | undefined,
+    simular: boolean,
+    autor: UsuarioSesion,
+  ): Promise<ResultadoImportacion> {
+    const { filas, errores } = await leerExcel(archivo, COLUMNAS_ACTIVIDADES);
+    const leidas = filas.map((fila) => {
+      const codigo = fila.texto('Código', 30)?.toUpperCase();
+      if (codigo && !/^[A-Z0-9_-]+$/.test(codigo)) {
+        fila.error('Código', 'Solo letras sin tilde, números, guion y guion bajo');
+      }
+      const nombre = fila.texto('Nombre', 120);
+      if (nombre !== undefined && nombre.length < 2) fila.error('Nombre', 'Mínimo 2 caracteres');
+      return { fila, codigo, nombre, usaSerieTanque: fila.siNo('Usa serie del tanque', false) };
+    });
+    marcarRepetidos(leidas, 'Código');
+
+    const codigos = leidas.flatMap((l) => (l.codigo ? [l.codigo] : []));
+    const yaExisten = new Set(
+      (
+        await this.prisma.actividadPrincipal.findMany({
+          where: { codigo: { in: codigos } },
+          select: { codigo: true },
+        })
+      ).map((a) => a.codigo),
+    );
+    const nuevas = leidas.filter((l) => l.codigo && !yaExisten.has(l.codigo));
+    const resultado: ResultadoImportacion = {
+      filas: filas.length,
+      nuevas: nuevas.length,
+      existentes: leidas.filter((l) => l.codigo && yaExisten.has(l.codigo)).length,
+      errores: errores.sort((a, b) => a.fila - b.fila),
+      simulado: simular,
+      cargado: false,
+    };
+    if (simular || errores.length > 0) return resultado;
+
+    await this.prisma.$transaction(
+      async (tx) => {
+        let orden =
+          ((await tx.actividadPrincipal.aggregate({ _max: { orden: true } }))._max.orden ?? -1) + 1;
+        for (const l of nuevas) {
+          const creada = await tx.actividadPrincipal.create({
+            data: {
+              codigo: l.codigo!,
+              nombre: l.nombre!,
+              usaSerieTanque: l.usaSerieTanque ?? false,
+              orden,
+            },
+            select: seleccionActividad,
+          });
+          orden += 1;
+          await this.bitacora.registrar(
+            {
+              entidad: 'ActividadPrincipal',
+              entidadId: creada.id,
+              accion: 'CREAR',
+              despues: creada,
+              motivo: `Importación desde Excel: ${archivo!.originalname}`.slice(0, 300),
+              usuarioId: autor.id,
+            },
+            tx,
+          );
+        }
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+    return { ...resultado, cargado: true };
   }
 
   async cambiarEstado(id: number, activo: boolean, motivo: string, autor: UsuarioSesion) {

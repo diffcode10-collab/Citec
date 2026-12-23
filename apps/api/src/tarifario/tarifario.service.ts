@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
+import { noSePuedeEliminar, textoUsos, traducirErrorDeReferencia } from '../comun/eliminar.js';
 import { UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { TarifaPartidaModel } from '../generated/prisma/models.js';
@@ -249,6 +250,52 @@ export class TarifarioService {
       );
       return despues;
     });
+  }
+
+  /**
+   * Elimina una partida que nunca se usó (REQ-094): sin líneas de valorización, sugerencias,
+   * adicionales ni actividades que la lleven en su ayuda memoria. Sus tarifas se van con ella.
+   */
+  async eliminar(id: number, motivo: string, autor: UsuarioSesion) {
+    const alternativa = 'Inactívala para que no se pueda elegir.';
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const partida = await tx.partida.findUnique({
+          where: { id },
+          include: {
+            tarifas: true,
+            _count: {
+              select: { lineas: true, sugerencias: true, adicionales: true, actividades: true },
+            },
+          },
+        });
+        if (!partida) throw new NotFoundException('No se encontró la partida');
+        const { _count: usos, tarifas, ...datos } = partida;
+        const texto = textoUsos([
+          [usos.lineas, 'línea de valorización', 'líneas de valorización'],
+          [usos.sugerencias, 'sugerencia en valorizaciones', 'sugerencias en valorizaciones'],
+          [usos.adicionales, 'adicional', 'adicionales'],
+          [usos.actividades, 'actividad que la usa', 'actividades que la usan'],
+        ]);
+        if (texto) noSePuedeEliminar(`la partida ${partida.codigo}`, texto, alternativa);
+        await tx.tarifaPartida.deleteMany({ where: { partidaId: id } });
+        await tx.partida.delete({ where: { id } });
+        await this.bitacora.registrar(
+          {
+            entidad: 'Partida',
+            entidadId: id,
+            accion: 'ELIMINAR',
+            antes: { ...datos, tarifas: tarifas.map(presentarVigencia) },
+            motivo,
+            usuarioId: autor.id,
+          },
+          tx,
+        );
+        return { id, eliminado: true };
+      });
+    } catch (error) {
+      return traducirErrorDeReferencia(error, 'la partida', alternativa);
+    }
   }
 
   async editar(id: number, datos: EditarPartida, autor: UsuarioSesion) {

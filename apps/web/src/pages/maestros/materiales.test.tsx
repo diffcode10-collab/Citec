@@ -181,3 +181,69 @@ describe('Materiales: historial de precios y corrección (REQ-062)', () => {
     expect(dialogo.getByLabelText('Motivo de la corrección')).toHaveValue('Fecha mal cargada');
   });
 });
+
+describe('Materiales: carga masiva y eliminación (REQ-094)', () => {
+  it('Administración elimina un material sin uso con motivo; si tiene historia, el diálogo sigue abierto', async () => {
+    const cuerpos: unknown[] = [];
+    let rechazar = true;
+    const usuario = userEvent.setup();
+    abrir(
+      { ...USUARIO_DE_PRUEBA, rol: 'ADMINISTRACION' },
+      {
+        'POST /materiales/7/eliminar': ({ cuerpo }) => {
+          cuerpos.push(cuerpo);
+          return rechazar
+            ? {
+                status: 409,
+                cuerpo: {
+                  statusCode: 409,
+                  message:
+                    'No se puede eliminar el material MAT-001: tiene 2 gastos registrados. Inactívalo para que no se pueda elegir.',
+                },
+              }
+            : { status: 201, cuerpo: { id: 7, eliminado: true } };
+        },
+      },
+    );
+
+    const tabla = within(await screen.findByRole('table', { name: /Materiales/ }));
+    // Administración elimina, pero no edita ni carga (eso es de Gerencia y Coordinación).
+    expect(tabla.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Carga masiva' })).not.toBeInTheDocument();
+    await usuario.click(await tabla.findByRole('button', { name: 'Eliminar el material MAT-001' }));
+
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Eliminar material' }));
+    expect(dialogo.getByText(/Solo se puede si nunca se usó/)).toBeInTheDocument();
+    await usuario.type(dialogo.getByLabelText('Motivo de la eliminación'), 'Creado por error');
+    await usuario.click(dialogo.getByRole('button', { name: 'Eliminar' }));
+    expect(await screen.findByText(/tiene 2 gastos registrados/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Eliminar material' })).toBeInTheDocument();
+
+    rechazar = false;
+    await usuario.click(dialogo.getByRole('button', { name: 'Eliminar' }));
+    expect(await screen.findByText('Material eliminado')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Eliminar material' })).not.toBeInTheDocument(),
+    );
+    expect(cuerpos).toEqual([{ motivo: 'Creado por error' }, { motivo: 'Creado por error' }]);
+  });
+
+  it('un analista no ve «Eliminar»', async () => {
+    abrir();
+    const tabla = within(await screen.findByRole('table', { name: /Materiales/ }));
+    expect(await tabla.findByText('MAT-001')).toBeInTheDocument();
+    expect(tabla.queryByRole('button', { name: /Eliminar/ })).not.toBeInTheDocument();
+  });
+
+  it('Coordinación abre la carga masiva, que ofrece descargar la plantilla', async () => {
+    const usuario = userEvent.setup();
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' });
+
+    await usuario.click(await screen.findByRole('button', { name: 'Carga masiva' }));
+    const dialogo = within(
+      await screen.findByRole('dialog', { name: 'Carga masiva de materiales' }),
+    );
+    expect(dialogo.getByRole('button', { name: /plantilla/i })).toBeInTheDocument();
+    expect(dialogo.getByText(/los que ya existen no se modifican/)).toBeInTheDocument();
+  });
+});

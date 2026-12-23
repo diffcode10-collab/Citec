@@ -13,6 +13,7 @@ import {
 } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { whereEstadoLiquidacion } from '../control-solgas/estado.js';
+import { noSePuedeEliminar, textoUsos, traducirErrorDeReferencia } from '../comun/eliminar.js';
 import { exigirBase, filtroBase, ROLES_ADMIN, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import {
@@ -553,6 +554,67 @@ export class ServiciosService {
       );
       return despues;
     });
+  }
+
+  /**
+   * Elimina un servicio que nunca se trabajó (REQ-094): sin programación, ejecución,
+   * valorización, adicionales, archivos, homologación ni control de Solgas. Lo que tiene historia
+   * se anula. Su historial se va con él y el servicio completo queda en la bitácora.
+   */
+  async eliminar(id: number, motivo: string, autor: UsuarioSesion) {
+    const alternativa = 'Anúlalo con su motivo: queda consultable.';
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const servicio = await tx.servicio.findUnique({
+          where: { id },
+          include: {
+            controlSolgas: { select: { id: true } },
+            _count: {
+              select: {
+                dias: true,
+                versiones: true,
+                adicionales: true,
+                archivos: true,
+                requisitosHomologacion: true,
+                diferencias: true,
+                lecturasOdometro: true,
+                historial: true,
+              },
+            },
+          },
+        });
+        if (!servicio) throw new NotFoundException('No se encontró el servicio');
+        exigirBase(autor, servicio.baseId);
+        const { _count: usos, controlSolgas, ...datos } = servicio;
+        const texto = textoUsos([
+          [usos.dias, 'día programado', 'días programados'],
+          [usos.versiones, 'valorización', 'valorizaciones'],
+          [usos.adicionales, 'adicional', 'adicionales'],
+          [usos.archivos, 'archivo adjunto', 'archivos adjuntos'],
+          [usos.requisitosHomologacion, 'requisito de homologación', 'requisitos de homologación'],
+          [usos.diferencias, 'diferencia registrada', 'diferencias registradas'],
+          [usos.lecturasOdometro, 'lectura de odómetro', 'lecturas de odómetro'],
+          [controlSolgas ? 1 : 0, 'registro en el control de Solgas', 'registros en el control'],
+        ]);
+        if (texto) noSePuedeEliminar(`el servicio ${servicio.codigoActa}`, texto, alternativa);
+        await tx.historialServicio.deleteMany({ where: { servicioId: id } });
+        await tx.servicio.delete({ where: { id } });
+        await this.bitacora.registrar(
+          {
+            entidad: 'Servicio',
+            entidadId: id,
+            accion: 'ELIMINAR',
+            antes: { ...datos, movimientosDeHistorial: usos.historial },
+            motivo,
+            usuarioId: autor.id,
+          },
+          tx,
+        );
+        return { id, eliminado: true };
+      });
+    } catch (error) {
+      return traducirErrorDeReferencia(error, 'el servicio', alternativa);
+    }
   }
 
   // ───────────── Marcas de la importación de Solgas (REQ-050) ─────────────

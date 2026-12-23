@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
   BanIcon,
   CalendarClockIcon,
@@ -12,6 +12,7 @@ import {
   MapPinIcon,
   PencilIcon,
   ShuffleIcon,
+  Trash2Icon,
   XCircleIcon,
 } from 'lucide-react';
 import {
@@ -58,7 +59,7 @@ import { api, ApiError, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBases, useCuadrillas } from '@/lib/datos';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
-import { puedeOperar, puedeVerMontos, ROLES_HOMOLOGACION } from '@/lib/permisos';
+import { puedeEliminar, puedeOperar, puedeVerMontos, ROLES_HOMOLOGACION } from '@/lib/permisos';
 import { HomologacionListaBadge } from '@/components/homologacion-badge';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { DiasDeTrabajo } from './dias-servicio';
@@ -811,6 +812,8 @@ export function PaginaFichaServicio({
 }) {
   const { usuario } = useAuth();
   const operar = puedeOperar(usuario?.rol);
+  const eliminable = puedeEliminar(usuario?.rol);
+  const navigate = useNavigate();
   // REQ-056: el SOMA no ve ejecución (adicionales con montos) ni valorización.
   const verMontos = puedeVerMontos(usuario?.rol);
   const verHomologacion = usuario ? ROLES_HOMOLOGACION.includes(usuario.rol) : false;
@@ -879,12 +882,27 @@ export function PaginaFichaServicio({
           </>
         }
         acciones={
-          operar ? (
-            <BarraAcciones
-              servicio={servicio}
-              onEditar={() => setEditar(true)}
-              onAccion={(tipo) => setAccion({ tipo, servicio: ref })}
-            />
+          operar || eliminable ? (
+            <div className="flex flex-wrap gap-2">
+              {operar ? (
+                <BarraAcciones
+                  servicio={servicio}
+                  onEditar={() => setEditar(true)}
+                  onAccion={(tipo) => setAccion({ tipo, servicio: ref })}
+                />
+              ) : null}
+              {eliminable ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => setAccion({ tipo: 'eliminar', servicio: ref })}
+                >
+                  <Trash2Icon aria-hidden="true" />
+                  Eliminar
+                </Button>
+              ) : null}
+            </div>
           ) : null
         }
         className="mb-3"
@@ -943,7 +961,11 @@ export function PaginaFichaServicio({
       {editar ? (
         <DialogoServicio modo="editar" servicio={servicio} onCerrar={() => setEditar(false)} />
       ) : null}
-      <DialogosAccion accion={accion} onCerrar={() => setAccion(null)} />
+      <DialogosAccion
+        accion={accion}
+        onCerrar={() => setAccion(null)}
+        onEliminado={() => void navigate({ to: '/servicios' })}
+      />
     </>
   );
 }

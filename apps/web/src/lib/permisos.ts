@@ -11,6 +11,14 @@ export function puedeAdministrar(rol: Rol | undefined): boolean {
   return rol !== undefined && ROLES_ADMIN.includes(rol);
 }
 
+/** Roles que eliminan registros sin uso (coincide con ROLES_ELIMINAR de la API, REQ-094). */
+const ROLES_ELIMINAR: readonly Rol[] = ['GERENCIA', 'ADMINISTRACION', 'COORDINACION'];
+
+/** `true` si el rol puede eliminar materiales, actividades, partidas y servicios sin uso. */
+export function puedeEliminar(rol: Rol | undefined): boolean {
+  return rol !== undefined && ROLES_ELIMINAR.includes(rol);
+}
+
 /** `true` si el rol puede registrar y editar la operación (personal, instalaciones…). */
 export function puedeOperar(rol: Rol | undefined): boolean {
   return rol !== undefined && ROLES_OPERACION.includes(rol);
