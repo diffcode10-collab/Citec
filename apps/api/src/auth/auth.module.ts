@@ -21,6 +21,6 @@ import { PermisosService } from './permisos.service.js';
   ],
   controllers: [AuthController, PermisosController],
   providers: [AuthService, PermisosService, { provide: APP_GUARD, useClass: AuthGuard }],
-  exports: [JwtModule, PermisosService],
+  exports: [JwtModule, PermisosService, AuthService],
 })
 export class AuthModule {}

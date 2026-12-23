@@ -141,6 +141,7 @@ const CARGO_POR_ROL: Record<Rol, string> = {
   ALMACEN: 'Almacén',
   ADMINISTRACION: 'Administración',
   SOMA: 'SOMA',
+  CAMPO: 'Líder de cuadrilla',
 };
 
 export const CARGO_REVISOR = 'Ingeniero del cliente';

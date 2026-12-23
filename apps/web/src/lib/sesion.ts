@@ -9,6 +9,7 @@ export const ROLES = [
   'ALMACEN',
   'ADMINISTRACION',
   'SOMA',
+  'CAMPO',
 ] as const;
 
 export type Rol = (typeof ROLES)[number];
@@ -22,7 +23,14 @@ export const NOMBRE_ROL: Record<Rol, string> = {
   ALMACEN: 'Almacén',
   ADMINISTRACION: 'Administración',
   SOMA: 'SOMA',
+  CAMPO: 'Campo (app)',
 };
+
+/**
+ * Roles que usan el sistema web. El rol CAMPO es del líder de cuadrilla: solo entra por la app de
+ * campo (REQ-101), así que no lleva permisos de módulos.
+ */
+export const ROLES_OFICINA: readonly Rol[] = ROLES.filter((rol) => rol !== 'CAMPO');
 
 export interface Usuario {
   id: string;
