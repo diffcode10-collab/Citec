@@ -3,15 +3,20 @@ import {
   avanceSemanal,
   causasDelMes,
   clasificarCumplimiento,
+  conteoPorGrupo,
   corteDelMes,
+  type CuadrillaDelDia,
+  cuadrillasDelMes,
   curvaDelAnio,
   curvaDelMes,
   ejecutadoATiempo,
   enIndicadorCumplimiento,
+  estadoDelMes,
   mesDeReprogramacion,
   porcentaje,
   programadoEnMes,
   resumirCumplimiento,
+  semanaDelAnio,
   semanasDelMes,
   type ServicioCumplimiento,
   vencidoAlCorte,
@@ -36,11 +41,11 @@ const contexto = { mes: '2026-12', hoy: '2026-12-17' };
 describe('indicadores de cumplimiento (REQ-066)', () => {
   it('arma las semanas del mes de lunes a domingo, recortadas al mes', () => {
     expect(semanasDelMes('2026-12')).toEqual([
-      { numero: 1, desde: '2026-12-01', hasta: '2026-12-06' },
-      { numero: 2, desde: '2026-12-07', hasta: '2026-12-13' },
-      { numero: 3, desde: '2026-12-14', hasta: '2026-12-20' },
-      { numero: 4, desde: '2026-12-21', hasta: '2026-12-27' },
-      { numero: 5, desde: '2026-12-28', hasta: '2026-12-31' },
+      { numero: 49, desde: '2026-12-01', hasta: '2026-12-06' },
+      { numero: 50, desde: '2026-12-07', hasta: '2026-12-13' },
+      { numero: 51, desde: '2026-12-14', hasta: '2026-12-20' },
+      { numero: 52, desde: '2026-12-21', hasta: '2026-12-27' },
+      { numero: 53, desde: '2026-12-28', hasta: '2026-12-31' },
     ]);
     // Febrero de 2027 empieza en lunes y termina en domingo: cuatro semanas completas.
     expect(semanasDelMes('2027-02')).toHaveLength(4);
@@ -173,6 +178,7 @@ describe('indicadores de cumplimiento (REQ-066)', () => {
       aTiempo: null,
       pendiente: true,
       vencido: false,
+      delMes: true,
     });
     expect(enIndicadorCumplimiento('PENDIENTES', tercero, true)).toBe(true);
     expect(enIndicadorCumplimiento('EJECUTADOS', tercero, true)).toBe(false);
@@ -231,50 +237,84 @@ describe('indicadores de cumplimiento (REQ-066)', () => {
     expect(() => curvaDelAnio([], { mes: '2026-13', hoy: '2026-12-17' })).toThrow(RangeError);
   });
 
-  it('avance semanal: programado acumulado frente a ejecutado acumulado', () => {
+  it('avance semanal (REQ-109): lo programado en cada semana y cuánto se ejecutó', () => {
     const servicios = [
       culminado('2026-12-03', { diasDelPlan: ['2026-12-02'] }),
+      // Se programó en la S50 y se culminó en la S51: cuenta en la semana en que se programó.
       culminado('2026-12-16', { diasDelPlan: ['2026-12-09', '2026-12-16'] }),
+      servicio({ diasDelPlan: ['2026-12-10'] }),
       servicio({ diasDelPlan: ['2026-12-22'] }),
+      servicio({ estado: 'CANCELADO', diasDelPlan: ['2026-12-22'] }),
     ];
-    expect(avanceSemanal(servicios, contexto)).toEqual([
-      {
-        numero: 1,
-        desde: '2026-12-01',
-        hasta: '2026-12-06',
-        programadoAcumulado: 1,
-        ejecutadoAcumulado: 1,
-      },
-      {
-        numero: 2,
-        desde: '2026-12-07',
-        hasta: '2026-12-13',
-        programadoAcumulado: 2,
-        ejecutadoAcumulado: 1,
-      },
-      {
-        numero: 3,
-        desde: '2026-12-14',
-        hasta: '2026-12-20',
-        programadoAcumulado: 2,
-        ejecutadoAcumulado: 2,
-      },
-      // Semanas que aún no empiezan: lo programado sí, lo ejecutado todavía no.
-      {
-        numero: 4,
-        desde: '2026-12-21',
-        hasta: '2026-12-27',
-        programadoAcumulado: 3,
-        ejecutadoAcumulado: null,
-      },
-      {
-        numero: 5,
-        desde: '2026-12-28',
-        hasta: '2026-12-31',
-        programadoAcumulado: 3,
-        ejecutadoAcumulado: null,
-      },
+    const semanas = avanceSemanal(servicios, contexto);
+    expect(semanas[1]).toEqual({
+      numero: 50,
+      desde: '2026-12-07',
+      hasta: '2026-12-13',
+      programados: 2,
+      ejecutados: 1,
+      cumplimiento: 50,
+    });
+    expect(semanas.map((s) => [s.numero, s.programados, s.ejecutados, s.cumplimiento])).toEqual([
+      [49, 1, 1, 100],
+      [50, 2, 1, 50],
+      [51, 0, 0, null],
+      [52, 1, 0, 0],
+      [53, 0, 0, null],
     ]);
+  });
+
+  it('número de semana del año, también en el cambio de año', () => {
+    expect(semanaDelAnio('2026-01-01')).toBe(1);
+    expect(semanaDelAnio('2026-11-02')).toBe(45);
+    expect(semanaDelAnio('2027-01-03')).toBe(53);
+    expect(semanaDelAnio('2027-01-04')).toBe(1);
+  });
+
+  it('conteo por grupo (REQ-109): cada servicio cuenta una vez en cada uno de sus grupos', () => {
+    const servicios = [
+      { ...culminado('2026-12-03', { diasDelPlan: ['2026-12-02'] }), grupos: ['a', 'b', 'a'] },
+      { ...servicio(), grupos: ['a'] },
+      { ...servicio({ diasDelPlan: ['2026-11-10'] }), grupos: ['a'] },
+      { ...servicio({ estado: 'CANCELADO' }), grupos: ['c'] },
+    ];
+    expect([...conteoPorGrupo(servicios, contexto, (s) => s.grupos)]).toEqual([
+      ['a', { programados: 2, ejecutados: 1 }],
+      ['b', { programados: 1, ejecutados: 1 }],
+    ]);
+  });
+
+  it('estado del mes (REQ-109): con los cancelados y los culminados en otro mes aparte', () => {
+    const estado = (s: ServicioCumplimiento) => estadoDelMes(s, contexto);
+    expect(estado(culminado('2026-12-03'))).toBe('EJECUTADO');
+    expect(estado(culminado('2027-01-04'))).toBe('EJECUTADO_OTRO_MES');
+    expect(estado(servicio({ estado: 'OBSERVADO' }))).toBe('OBSERVADO');
+    expect(estado(servicio({ estado: 'CANCELADO' }))).toBe('CANCELADO');
+    expect(estado(servicio({ diasDelPlan: ['2026-11-10'] }))).toBeNull();
+    const cancelado = clasificarCumplimiento(servicio({ estado: 'CANCELADO' }), contexto);
+    expect(cancelado).toMatchObject({ programado: null, delMes: true });
+    expect(enIndicadorCumplimiento('DEL_MES', cancelado, false)).toBe(true);
+    expect(enIndicadorCumplimiento('PROGRAMADOS', cancelado, false)).toBe(false);
+  });
+
+  it('cuadrillas del mes (REQ-109)', () => {
+    const d = (fecha: string, cuadrilla: CuadrillaDelDia, reprogramado = false) => ({
+      fecha,
+      cuadrilla,
+      reprogramado,
+    });
+    const mes = '2026-12';
+    // Dos cuadrillas en el mes: las dos. Las de otro mes no cuentan.
+    expect(
+      cuadrillasDelMes([d('2026-12-01', 1), d('2026-12-02', 2), d('2026-11-30', 3)], mes),
+    ).toEqual([1, 2]);
+    // El día que se movió dentro del mes deja la cuadrilla nueva; si salió del mes, queda la suya.
+    expect(cuadrillasDelMes([d('2026-12-01', 1, true), d('2026-12-05', 2)], mes)).toEqual([2]);
+    expect(cuadrillasDelMes([d('2026-12-01', 1, true), d('2027-01-05', 2)], mes)).toEqual([1]);
+    expect(
+      cuadrillasDelMes([d('2026-12-01', 'SIN_ASIGNAR'), d('2026-12-02', 'ARMADA')], mes),
+    ).toEqual(['ARMADA']);
+    expect(cuadrillasDelMes([d('2026-12-01', 'SIN_ASIGNAR')], mes)).toEqual(['SIN_ASIGNAR']);
   });
 
   it('reprogramaciones del mes por causa, de mayor a menor', () => {

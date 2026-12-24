@@ -7,6 +7,7 @@ import type {
   EstadoDia,
   EstadoHomologacion,
   EstadoServicio,
+  EstadoDelMes,
   NivelCarga,
   NivelEscalamiento,
   Prioridad,
@@ -538,7 +539,7 @@ export function useListaDeTarjeta(tarjeta: TarjetaPanel | null, filtro: FiltroTa
 // ───────────── Indicadores de cumplimiento (REQ-066) ─────────────
 
 export type IndicadorCumplimiento =
-  'PROGRAMADOS' | 'EJECUTADOS' | 'PENDIENTES' | 'REPROGRAMADOS' | 'VENCIDOS';
+  'PROGRAMADOS' | 'EJECUTADOS' | 'PENDIENTES' | 'REPROGRAMADOS' | 'VENCIDOS' | 'DEL_MES';
 
 export interface ResumenCumplimiento {
   programados: number;
@@ -574,6 +575,40 @@ export interface Cumplimiento {
   /** Curva S: por día del mes y por mes del año. */
   curva: { dias: PuntoCurva[]; meses: PuntoCurva[] };
   porCausa: CausaReprogramacion[];
+  graficos: GraficosDelMes;
+}
+
+interface ConteoDelMes {
+  programados: number;
+  ejecutados: number;
+}
+
+/** Gráficos de «Gestión del mes» (REQ-109). */
+export interface GraficosDelMes {
+  estados: { estado: EstadoDelMes; cantidad: number }[];
+  semanas: (ConteoDelMes & {
+    /** Número de la semana en el año. */
+    numero: number;
+    desde: string;
+    hasta: string;
+    cumplimiento: number | null;
+  })[];
+  actividades: (ConteoDelMes & { id: number; codigo: string; nombre: string })[];
+  cuadrillas: (ConteoDelMes & {
+    /** Id de la cuadrilla, `ARMADA` o `SIN_ASIGNAR`. */
+    clave: string;
+    codigo: string | null;
+    base: { id: number; codigo: string; nombre: string } | null;
+  })[];
+}
+
+/** Parte de un gráfico a la que se limita la lista de un indicador. */
+export interface SegmentoCumplimiento {
+  /** Primer día de la semana dentro del mes. */
+  semana?: string;
+  actividadId?: number;
+  cuadrilla?: string;
+  estadoMes?: EstadoDelMes;
 }
 
 export interface ServicioDeCumplimiento {
@@ -619,12 +654,13 @@ export function useCumplimiento(filtro: FiltroTablero) {
 export function useListaCumplimiento(
   indicador: IndicadorCumplimiento | null,
   filtro: FiltroTablero,
+  segmento: SegmentoCumplimiento = {},
 ) {
   return useQuery({
-    queryKey: ['tablero', 'cumplimiento', indicador, claveFiltro(filtro)],
+    queryKey: ['tablero', 'cumplimiento', indicador, claveFiltro(filtro), segmento],
     queryFn: () =>
       api.get<ListaDeCumplimiento>(`/tablero/cumplimiento/${indicador}`, {
-        query: { ...filtro },
+        query: { ...filtro, ...segmento },
       }),
     enabled: indicador !== null,
   });

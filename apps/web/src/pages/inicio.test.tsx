@@ -182,6 +182,15 @@ const resumenCumplimiento = (datos: Partial<Record<string, unknown>> = {}) => ({
   ...datos,
 });
 
+const semanaFicticia = (
+  numero: number,
+  desde: string,
+  hasta: string,
+  programados: number,
+  ejecutados: number,
+  cumplimiento: number | null,
+) => ({ numero, desde, hasta, programados, ejecutados, cumplimiento });
+
 const CUMPLIMIENTO = {
   mes: '2026-12',
   fecha: '2026-12-17',
@@ -208,6 +217,40 @@ const CUMPLIMIENTO = {
     { motivoId: 3, nombre: 'Clima adverso', categoria: 'EXTERNO', cantidad: 4 },
     { motivoId: 1, nombre: 'Cliente no disponible', categoria: 'CLIENTE_FINAL', cantidad: 2 },
   ],
+  // Gráficos de «Gestión del mes» (REQ-109).
+  graficos: {
+    estados: [
+      { estado: 'EJECUTADO', cantidad: 30 },
+      { estado: 'EJECUTADO_OTRO_MES', cantidad: 0 },
+      { estado: 'PROGRAMADO', cantidad: 8 },
+      { estado: 'PENDIENTE', cantidad: 0 },
+      { estado: 'REPROGRAMADO', cantidad: 2 },
+      { estado: 'OBSERVADO', cantidad: 0 },
+      { estado: 'CANCELADO', cantidad: 1 },
+    ],
+    semanas: [
+      semanaFicticia(49, '2026-12-01', '2026-12-06', 0, 0, null),
+      semanaFicticia(50, '2026-12-07', '2026-12-13', 20, 18, 90),
+      semanaFicticia(51, '2026-12-14', '2026-12-20', 12, 12, 100),
+      semanaFicticia(52, '2026-12-21', '2026-12-27', 8, 0, 0),
+      semanaFicticia(53, '2026-12-28', '2026-12-31', 0, 0, null),
+    ],
+    actividades: [
+      {
+        id: 1,
+        codigo: 'PREV',
+        nombre: 'Mantenimiento preventivo',
+        programados: 40,
+        ejecutados: 30,
+      },
+      { id: 2, codigo: 'ROT', nombre: 'Rotación', programados: 0, ejecutados: 0 },
+    ],
+    cuadrillas: [
+      { clave: '11', codigo: 'C-1', base: NORTE, programados: 25, ejecutados: 20 },
+      { clave: 'ARMADA', codigo: null, base: null, programados: 14, ejecutados: 10 },
+      { clave: 'SIN_ASIGNAR', codigo: null, base: null, programados: 1, ejecutados: 0 },
+    ],
+  },
 };
 
 const LISTA_PROGRAMADOS = {
@@ -257,6 +300,10 @@ function abrir(
     'GET /tablero': { status: 200, cuerpo: tablero },
     'GET /tablero/cumplimiento': { status: 200, cuerpo: cumplimiento },
     'GET /tablero/cumplimiento/PROGRAMADOS': { status: 200, cuerpo: LISTA_PROGRAMADOS },
+    'GET /tablero/cumplimiento/DEL_MES': {
+      status: 200,
+      cuerpo: { ...LISTA_PROGRAMADOS, indicador: 'DEL_MES' },
+    },
     'GET /tablero/cumplimiento/VENCIDOS': {
       status: 200,
       cuerpo: { indicador: 'VENCIDOS', mes: '2026-12', total: 0, servicios: [] },
@@ -491,23 +538,114 @@ describe('Panel de inicio', () => {
     expect(seccion.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('dibuja el gráfico de servicios por estado con el conteo de cada estado', async () => {
+  it('REQ-109: «Gestión del mes» dibuja los seis gráficos en el orden del Planificador', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS);
+    const seccion = within(
+      await screen.findByRole('region', { name: 'Gestión del mes: diciembre de 2026' }),
+    );
+    const figura = (name: string) => within(seccion.getByRole('figure', { name }));
+    expect(seccion.getAllByRole('figure')).toHaveLength(6);
 
-    const figura = await screen.findByRole('figure', { name: 'Servicios por estado' });
-    const grafico = within(figura);
-    const esperado: Array<[string, string]> = [
-      ['Ejecutado', '15'],
-      ['Programado', '11'],
-      ['Pendiente', '7'],
-      ['Reprogramado', '3'],
-      ['Observado', '4'],
-      ['Cancelado', '2'],
+    const porBase = figura('Programados y ejecutados por base');
+    expect(porBase.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Norte: 15 programados',
+      'Norte: 12 ejecutados',
+      'Norte: 10 pendientes',
+      'Lima: 13 programados',
+      'Lima: 9 ejecutados',
+      'Lima: 10 pendientes',
+      'Sur: 12 programados',
+      'Sur: 9 ejecutados',
+      'Sur: 10 pendientes',
+    ]);
+
+    // Estados: con su % del total; «Ejecutado en otro mes» solo cuando hay alguno.
+    const estados = figura('Estado de los servicios del mes');
+    expect(estados.getAllByRole('listitem').map((f) => f.textContent)).toEqual([
+      'Ejecutado3073.2 %',
+      'Programado819.5 %',
+      'Pendiente00 %',
+      'Reprogramado24.9 %',
+      'Observado00 %',
+      'Cancelado12.4 %',
+    ]);
+
+    // Por semana: el % va escrito sobre las barras; sin programados no hay %.
+    const semanas = figura('Avance semanal');
+    expect(semanas.getByText('S50').closest('li')).toHaveTextContent('Cumplimiento: 90 %');
+    expect(semanas.getByText('S50').closest('li')).toHaveTextContent('7 al 13');
+    expect(semanas.getByText('S49').closest('li')).toHaveTextContent('Cumplimiento: —');
+
+    const actividades = figura('Servicios por actividad');
+    expect(actividades.getByText('Rotación').closest('li')).toHaveTextContent(
+      'Sin servicios en el mes',
+    );
+    const cuadrillas = figura('Servicios por cuadrilla');
+    expect(cuadrillas.getByRole('button', { name: 'Norte C-1: 25 programados' })).toBeVisible();
+    expect(cuadrillas.getByRole('button', { name: 'Por asignar: 1 programado' })).toBeVisible();
+
+    // Curva S (REQ-088): por día del mes; los días que no llegan no tienen ejecutado.
+    const curva = within(seccion.getByRole('figure', { name: /curva S/ }));
+    expect(curva.getByRole('button', { name: 'Por día' })).toHaveAttribute('aria-pressed', 'true');
+    let filas = curva.getAllByRole('row');
+    expect(filas).toHaveLength(32);
+    expect(filas[1]).toHaveTextContent('01/12/2026' + '2' + '1');
+    expect(filas[18]).toHaveTextContent('18/12/2026' + '36' + 'Aún no llega');
+    // Por mes: los doce meses del año, acumulados.
+    await userEvent.click(curva.getByRole('button', { name: 'Por mes' }));
+    filas = curva.getAllByRole('row');
+    expect(filas).toHaveLength(13);
+    expect(filas[1]).toHaveTextContent('Enero de 2026' + '30' + '25');
+    expect(filas[12]).toHaveTextContent('Diciembre de 2026' + '360' + '300');
+    expect(curva.getByText(/por mes de 2026/)).toBeInTheDocument();
+  });
+
+  it('REQ-109: cada barra abre la lista de sus servicios', async () => {
+    const simulacion = abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS);
+    const seccion = within(await screen.findByRole('region', { name: /^Gestión del mes: / }));
+    const casos: [RegExp | string, string, string][] = [
+      ['Norte: 15 programados', 'Programados del mes: Norte', `PROGRAMADOS?baseId=${NORTE.id}`],
+      [
+        'Semana 50: 20 programados',
+        'Programados del mes: Semana 50',
+        'PROGRAMADOS?semana=2026-12-07',
+      ],
+      [
+        'Mantenimiento preventivo: 40 programados',
+        'Programados del mes: Mantenimiento preventivo',
+        'PROGRAMADOS?actividadId=1',
+      ],
+      [
+        'Cuadrilla armada: 14 programados',
+        'Programados del mes: Cuadrilla armada',
+        'PROGRAMADOS?cuadrilla=ARMADA',
+      ],
+      [/^Cancelado/, 'Servicios del mes: Cancelado', 'DEL_MES?estadoMes=CANCELADO'],
     ];
-    for (const [etiqueta, conteo] of esperado) {
-      expect(grafico.getByText(etiqueta, { selector: 'span[data-estado]' })).toBeInTheDocument();
-      expect(grafico.getByText(conteo)).toBeInTheDocument();
+    for (const [barra, titulo, url] of casos) {
+      await userEvent.click(seccion.getByRole('button', { name: barra }));
+      const dialogo = within(await screen.findByRole('dialog', { name: titulo }));
+      expect(await dialogo.findByRole('link', { name: 'ACTA-FICT-101' })).toBeVisible();
+      expect(pedidos(simulacion, `/tablero/cumplimiento/${url}`)).toHaveLength(1);
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     }
+  });
+
+  it('REQ-109: sin servicios programados lo dice en lugar de dibujar gráficos vacíos', async () => {
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS, {
+      ...CUMPLIMIENTO,
+      curva: { dias: [], meses: [] },
+      graficos: {
+        ...CUMPLIMIENTO.graficos,
+        estados: CUMPLIMIENTO.graficos.estados.map((e) => ({ ...e, cantidad: 0 })),
+      },
+    });
+    const seccion = within(await screen.findByRole('region', { name: /^Gestión del mes: / }));
+    expect(
+      seccion.getByText(/Aún no hay servicios programados en diciembre de 2026/),
+    ).toBeVisible();
+    expect(seccion.queryByRole('figure')).not.toBeInTheDocument();
   });
 
   it('Gerencia ve el selector de base con «Todas» y las tres bases', async () => {
@@ -558,25 +696,10 @@ describe('Panel de inicio', () => {
     expect(boton(/^Pendientes/)).toHaveTextContent('10');
     expect(boton(/^Reprogramaciones/)).toHaveTextContent('6');
     expect(boton(/^Vencido acumulado/)).toHaveTextContent('7');
-    // Siete indicadores y los dos botones del periodo de la curva S.
-    expect(seccion.getAllByRole('button')).toHaveLength(9);
+    // Siete indicadores.
+    expect(seccion.getAllByRole('button')).toHaveLength(7);
     // Sin mes elegido, el actual.
     expect(seccion.getByText(/mes actual; elige otro arriba/)).toBeInTheDocument();
-
-    // Curva S (REQ-088): por día del mes; los días que no llegan no tienen ejecutado.
-    const curva = within(seccion.getByRole('figure', { name: /curva S/ }));
-    expect(curva.getByRole('button', { name: 'Por día' })).toHaveAttribute('aria-pressed', 'true');
-    let filas = curva.getAllByRole('row');
-    expect(filas).toHaveLength(32);
-    expect(filas[1]).toHaveTextContent('01/12/2026' + '2' + '1');
-    expect(filas[18]).toHaveTextContent('18/12/2026' + '36' + 'Aún no llega');
-    // Por mes: los doce meses del año, acumulados.
-    await userEvent.click(curva.getByRole('button', { name: 'Por mes' }));
-    filas = curva.getAllByRole('row');
-    expect(filas).toHaveLength(13);
-    expect(filas[1]).toHaveTextContent('Enero de 2026' + '30' + '25');
-    expect(filas[12]).toHaveTextContent('Diciembre de 2026' + '360' + '300');
-    expect(curva.getByText(/por mes de 2026/)).toBeInTheDocument();
 
     // Reprogramaciones por causa, de mayor a menor.
     const causas = within(seccion.getByRole('figure', { name: /Reprogramaciones por causa/ }));

@@ -30,13 +30,14 @@ import { diaEnLima, ESTADOS_ABIERTOS, esMes, mesDe, rangoDeMes } from './tablero
  *   pasado.
  */
 
-/** Listas que abre cada indicador. */
+/** Listas que abre cada indicador. `DEL_MES` son los programados más los cancelados (REQ-109). */
 export const INDICADORES_CUMPLIMIENTO = [
   'PROGRAMADOS',
   'EJECUTADOS',
   'PENDIENTES',
   'REPROGRAMADOS',
   'VENCIDOS',
+  'DEL_MES',
 ] as const;
 export type IndicadorCumplimiento = (typeof INDICADORES_CUMPLIMIENTO)[number];
 
@@ -49,8 +50,9 @@ export interface ServicioCumplimiento {
   culminadoEn: Date | string | null;
   /**
    * Fechas de los días del plan que no se anularon (programados, en curso, ejecutados y
-   * reprogramados). Bastan las del mes; la curva del año necesita las de todo el año. `null` si el servicio no tiene días (datos anteriores
-   * a REQ-057): entonces se lee su fecha programada.
+   * reprogramados); en un cancelado, también las que se anularon al cancelarlo. Bastan las del
+   * mes; la curva del año necesita las de todo el año. `null` si el servicio no tiene días (datos
+   * anteriores a REQ-057): entonces se lee su fecha programada.
    */
   diasDelPlan: readonly (Date | string)[] | null;
 }
@@ -89,7 +91,15 @@ export function corteDelMes(mes: string, hoy: string): string {
   return ultimo < hoy ? ultimo : hoy;
 }
 
-/** Semanas del mes (de lunes a domingo, recortadas al mes), numeradas desde 1. */
+/** Número de semana del año (ISO 8601: la semana es la de su jueves). */
+export function semanaDelAnio(fecha: string): number {
+  const indice = (new Date(`${fecha}T00:00:00.000Z`).getUTCDay() + 6) % 7; // lunes = 0
+  const jueves = sumar(fecha, 3 - indice);
+  const inicio = Date.parse(`${jueves.slice(0, 4)}-01-01T00:00:00.000Z`);
+  return Math.floor((Date.parse(`${jueves}T00:00:00.000Z`) - inicio) / DIA_MS / 7) + 1;
+}
+
+/** Semanas del mes (de lunes a domingo, recortadas al mes), con su número en el año. */
 export function semanasDelMes(mes: string): { numero: number; desde: string; hasta: string }[] {
   if (!esMes(mes)) throw new RangeError(`Mes no válido: ${mes}`);
   const { desde: inicio, hasta: siguiente } = rangoDeMes(mes);
@@ -100,15 +110,14 @@ export function semanasDelMes(mes: string): { numero: number; desde: string; has
     const indice = (new Date(`${desde}T00:00:00.000Z`).getUTCDay() + 6) % 7; // lunes = 0
     const domingo = sumar(desde, 6 - indice);
     const hasta = domingo < ultimo ? domingo : ultimo;
-    semanas.push({ numero: semanas.length + 1, desde, hasta });
+    semanas.push({ numero: semanaDelAnio(desde), desde, hasta });
     desde = sumar(hasta, 1);
   }
   return semanas;
 }
 
-/** Primer día del plan del servicio dentro del mes; `null` si no se programó en él. */
-export function programadoEnMes(servicio: ServicioCumplimiento, mes: string): string | null {
-  if (servicio.estado === 'CANCELADO') return null;
+/** Primer día del plan en el mes, también de los cancelados. */
+function primerDiaEnMes(servicio: ServicioCumplimiento, mes: string): string | null {
   const fechas =
     servicio.diasDelPlan === null
       ? servicio.fechaProgramada
@@ -117,6 +126,11 @@ export function programadoEnMes(servicio: ServicioCumplimiento, mes: string): st
       : servicio.diasDelPlan.map(dia);
   const delMes = fechas.filter((f) => mesDe(f) === mes).sort();
   return delMes[0] ?? null;
+}
+
+/** Primer día del plan del servicio dentro del mes; `null` si no se programó en él. */
+export function programadoEnMes(servicio: ServicioCumplimiento, mes: string): string | null {
+  return servicio.estado === 'CANCELADO' ? null : primerDiaEnMes(servicio, mes);
 }
 
 /** Día (Lima) en que se culminó, si está ejecutado. */
@@ -158,6 +172,8 @@ export interface ClasificacionCumplimiento {
   aTiempo: boolean | null;
   pendiente: boolean;
   vencido: boolean;
+  /** Estuvo en el plan del mes, aunque después se cancelara (REQ-109). */
+  delMes: boolean;
 }
 
 export function clasificarCumplimiento(
@@ -174,6 +190,7 @@ export function clasificarCumplimiento(
     aTiempo: ejecutado === null ? null : ejecutadoATiempo(servicio),
     pendiente: programado !== null && ejecutado === null,
     vencido: vencidoAlCorte(servicio, corteDelMes(mes, hoy), hoy),
+    delMes: primerDiaEnMes(servicio, mes) !== null,
   };
 }
 
@@ -228,32 +245,116 @@ export function resumirCumplimiento(
   };
 }
 
-export interface SemanaAvance {
+/** Programados del mes y, de ellos, los ejecutados. */
+export interface ConteoDelMes {
+  programados: number;
+  ejecutados: number;
+}
+
+export interface SemanaAvance extends ConteoDelMes {
+  /** Número de la semana en el año (ISO), como en el Planificador: «S49». */
   numero: number;
   desde: string;
   hasta: string;
-  /** Programados del mes con su primer día hasta el fin de la semana. */
-  programadoAcumulado: number;
-  /** Ejecutados del mes hasta el fin de la semana; `null` en las semanas que aún no empiezan. */
-  ejecutadoAcumulado: number | null;
+  /** % de ejecutados ÷ programados de la semana; `null` sin programados. */
+  cumplimiento: number | null;
 }
 
-/** Avance semanal del mes: programado acumulado frente a ejecutado acumulado. */
+/**
+ * Avance semanal del mes (REQ-109): lo programado en cada semana (por su primer día del plan en
+ * el mes) y cuánto de eso se ejecutó en el mes. No es acumulado; para eso está la curva S.
+ */
 export function avanceSemanal(
   servicios: readonly ServicioCumplimiento[],
   contexto: ContextoCumplimiento,
 ): SemanaAvance[] {
   const clasificados = servicios.map((s) => clasificarCumplimiento(s, contexto));
-  return semanasDelMes(contexto.mes).map((semana) => ({
-    ...semana,
-    programadoAcumulado: clasificados.filter(
-      (c) => c.programado !== null && c.programado <= semana.hasta,
-    ).length,
-    ejecutadoAcumulado:
-      semana.desde > contexto.hoy
-        ? null
-        : clasificados.filter((c) => c.ejecutado !== null && c.ejecutado <= semana.hasta).length,
-  }));
+  return semanasDelMes(contexto.mes).map((semana) => {
+    const deLaSemana = clasificados.filter(
+      (c) => c.programado !== null && c.programado >= semana.desde && c.programado <= semana.hasta,
+    );
+    const programados = deLaSemana.length;
+    const ejecutados = deLaSemana.filter((c) => c.ejecutado !== null).length;
+    return {
+      ...semana,
+      programados,
+      ejecutados,
+      cumplimiento: porcentaje(ejecutados, programados),
+    };
+  });
+}
+
+/**
+ * Programados y ejecutados del mes por grupo (REQ-109: actividad, cuadrilla…). `clavesDe` dice en
+ * qué grupos cuenta un servicio; si devuelve varios, cuenta una vez en cada uno.
+ */
+export function conteoPorGrupo<S extends ServicioCumplimiento, C>(
+  servicios: readonly S[],
+  contexto: ContextoCumplimiento,
+  clavesDe: (servicio: S) => readonly C[],
+): Map<C, ConteoDelMes> {
+  const grupos = new Map<C, ConteoDelMes>();
+  for (const servicio of servicios) {
+    const c = clasificarCumplimiento(servicio, contexto);
+    if (c.programado === null) continue;
+    for (const clave of new Set(clavesDe(servicio))) {
+      const grupo = grupos.get(clave) ?? { programados: 0, ejecutados: 0 };
+      grupo.programados += 1;
+      if (c.ejecutado !== null) grupo.ejecutados += 1;
+      grupos.set(clave, grupo);
+    }
+  }
+  return grupos;
+}
+
+/**
+ * Estados del gráfico «Estado de los servicios del mes» (REQ-109). `EJECUTADO` son los ejecutados
+ * del mes, igual que en los demás gráficos; los que se programaron en el mes y se culminaron en
+ * otro van aparte, para que la suma cuadre.
+ */
+export const ESTADOS_DEL_MES = [
+  'EJECUTADO',
+  'EJECUTADO_OTRO_MES',
+  'PROGRAMADO',
+  'PENDIENTE',
+  'REPROGRAMADO',
+  'OBSERVADO',
+  'CANCELADO',
+] as const;
+export type EstadoDelMes = (typeof ESTADOS_DEL_MES)[number];
+
+/** Estado de un servicio del plan del mes (con los cancelados); `null` si no estuvo en él. */
+export function estadoDelMes(
+  servicio: ServicioCumplimiento,
+  contexto: ContextoCumplimiento,
+): EstadoDelMes | null {
+  if (primerDiaEnMes(servicio, contexto.mes) === null) return null;
+  if (servicio.estado !== 'EJECUTADO') return servicio.estado;
+  return clasificarCumplimiento(servicio, contexto).ejecutado !== null
+    ? 'EJECUTADO'
+    : 'EJECUTADO_OTRO_MES';
+}
+
+/** Cuadrilla de un día: la del maestro (su id), una armada (REQ-087) o ninguna todavía. */
+export type CuadrillaDelDia = number | 'ARMADA' | 'SIN_ASIGNAR';
+
+export interface DiaDeCuadrilla {
+  fecha: Date | string;
+  cuadrilla: CuadrillaDelDia;
+  /** El día se movió a otra fecha: su cuadrilla solo cuenta si no queda otro día en el mes. */
+  reprogramado: boolean;
+}
+
+/**
+ * Cuadrillas con que se programó un servicio en el mes (REQ-109). Con días de dos cuadrillas,
+ * cuenta en las dos; «por asignar» solo si ningún día del mes tiene cuadrilla.
+ */
+export function cuadrillasDelMes(dias: readonly DiaDeCuadrilla[], mes: string): CuadrillaDelDia[] {
+  const delMes = dias.filter((d) => mesDe(dia(d.fecha)) === mes);
+  const vigentes = delMes.filter((d) => !d.reprogramado);
+  const cuentan = vigentes.length > 0 ? vigentes : delMes;
+  const asignadas = new Set(cuentan.map((d) => d.cuadrilla).filter((c) => c !== 'SIN_ASIGNAR'));
+  return asignadas.size > 0 ? [...asignadas] : ['SIN_ASIGNAR'];
 }
 
 /** Un punto de la curva S: lo acumulado hasta ese día (o hasta el fin de ese mes). */
@@ -356,5 +457,7 @@ export function enIndicadorCumplimiento(
       return reprogramadoEnMes;
     case 'VENCIDOS':
       return clasificacion.vencido;
+    case 'DEL_MES':
+      return clasificacion.delMes;
   }
 }
