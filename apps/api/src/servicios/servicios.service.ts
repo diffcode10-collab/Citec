@@ -26,7 +26,7 @@ import { DatosSolgasService } from '../instalaciones/datos-solgas.service.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
 import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
-import { anularDiasPendientes } from '../programacion/resumen.js';
+import { anularDiasPendientes, MOTIVO_SERVICIO_CANCELADO } from '../programacion/resumen.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import {
   Anular,
@@ -455,7 +455,7 @@ export class ServiciosService {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraCambio(tx, id, autor, 'cancelar');
       await this.exigirMotivo(tx, datos.motivoId, 'MOTIVO_CANCELACION');
-      await anularDiasPendientes(tx, id, 'Servicio cancelado');
+      await anularDiasPendientes(tx, id, MOTIVO_SERVICIO_CANCELADO);
       const despues = await tx.servicio.update({
         where: { id },
         data: { estado: 'CANCELADO' },

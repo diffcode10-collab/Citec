@@ -11,6 +11,7 @@ import {
   enTarjeta,
   ESTADOS_DIA_VIGENTES,
   ESTADOS_SERVICIO,
+  ESTADOS_DEL_MES,
   type EstadoServicio,
   esMes,
   INDICADORES_CUMPLIMIENTO,
@@ -58,6 +59,17 @@ const filtroTablero = z.object({
   mes: z.string().refine(esMes, 'El mes debe tener la forma AAAA-MM').optional(),
 });
 type FiltroTablero = z.infer<typeof filtroTablero>;
+
+/** Parte de un gráfico de «Gestión del mes» (REQ-109) a la que se limita la lista. */
+const filtroLista = filtroTablero.extend({
+  semana: z.iso.date().optional(),
+  actividadId: z.coerce.number().int().positive().optional(),
+  cuadrilla: z
+    .union([z.enum(['ARMADA', 'SIN_ASIGNAR']), z.coerce.number().int().positive()])
+    .optional(),
+  estadoMes: z.enum(ESTADOS_DEL_MES).optional(),
+});
+type FiltroLista = z.infer<typeof filtroLista>;
 
 /** Lo que el panel necesita de cada servicio para tarjetas, indicadores y tendencia. */
 const seleccionPanel = {
@@ -308,8 +320,8 @@ export class TableroController {
 
   /**
    * Indicadores de cumplimiento del mes (REQ-066): programados, ejecutados, % de cumplimiento,
-   * % a tiempo, pendientes, reprogramaciones y vencido acumulado, por base y en total; avance
-   * semanal y reprogramaciones por causa. `mes` es el de la programación (sin él, el actual).
+   * % a tiempo, pendientes, reprogramaciones y vencido acumulado, por base y en total; curva S,
+   * reprogramaciones por causa y los gráficos de «Gestión del mes» (REQ-109). `mes` es el de la programación (sin él, el actual).
    */
   @Get('cumplimiento')
   resumenCumplimiento(
@@ -323,10 +335,10 @@ export class TableroController {
   @Get('cumplimiento/:indicador')
   listaDeCumplimiento(
     @Param('indicador', new ZodPipe(parametroIndicador)) indicador: IndicadorCumplimiento,
-    @Query(new ZodPipe(filtroTablero)) filtro: FiltroTablero,
+    @Query(new ZodPipe(filtroLista)) { baseId, loteId, mes, ...segmento }: FiltroLista,
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
-    return this.cumplimiento.lista(indicador, filtro, usuario);
+    return this.cumplimiento.lista(indicador, { baseId, loteId, mes }, usuario, segmento);
   }
 
   @Get('tarjetas/:tarjeta')
