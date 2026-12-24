@@ -59,9 +59,12 @@ Future<Posicion?> _ubicar() async {
   }
   try {
     final p = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
+      // Con el GPS del teléfono, sin los servicios de Google: así Android no interrumpe cada
+      // acción con su diálogo de «precisión de la ubicación».
+      locationSettings: AndroidSettings(
         accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 6),
+        timeLimit: const Duration(seconds: 6),
+        forceLocationManager: true,
       ),
     );
     return (latitud: p.latitude, longitud: p.longitude);
