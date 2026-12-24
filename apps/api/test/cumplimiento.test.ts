@@ -59,6 +59,13 @@ describe('Indicadores de cumplimiento del panel (REQ-066)', { timeout: 60_000 },
     });
   }
 
+  async function crearActividad() {
+    const actividad = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Actividad ficticia' },
+    });
+    return actividad.id;
+  }
+
   /** Servicio con sus días (fecha y estado) creado directo en la BD. */
   async function crearServicio(
     baseId: number,
@@ -70,20 +77,24 @@ describe('Indicadores de cumplimiento del panel (REQ-066)', { timeout: 60_000 },
       dias?: [string, EstadoDia][];
       anulado?: boolean;
       loteId?: number;
+      actividadId?: number;
+      cuadrillaId?: number;
+      /** Cuadrilla de cada día, en el orden de `dias`. */
+      cuadrillas?: (number | 'ARMADA' | null)[];
+      motivoDias?: string;
     },
   ) {
     const instalacion = await prisma.instalacion.create({
       data: { numero: unico('INS'), razonSocial: 'Cliente ficticio S.A.C.', baseId },
     });
-    const actividad = await prisma.actividadPrincipal.create({
-      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Actividad ficticia' },
-    });
+    const actividadId = opciones.actividadId ?? (await crearActividad());
     const dias = opciones.dias ?? [];
     const servicio = await prisma.servicio.create({
       data: {
         instalacionId: instalacion.id,
         baseId,
-        actividadId: actividad.id,
+        actividadId,
+        cuadrillaId: opciones.cuadrillaId ?? null,
         loteId: opciones.loteId ?? null,
         codigoActa: unico('ACTA').toUpperCase(),
         fechaAsignacion: fecha('2026-09-01'),
@@ -110,6 +121,12 @@ describe('Indicadores de cumplimiento del panel (REQ-066)', { timeout: 60_000 },
             numero: indice + 1,
             fecha: fecha(dia),
             estado,
+            armada: opciones.cuadrillas?.[indice] === 'ARMADA',
+            cuadrillaId:
+              typeof opciones.cuadrillas?.[indice] === 'number'
+                ? (opciones.cuadrillas[indice] as number)
+                : null,
+            motivoAnulacion: estado === 'ANULADO' ? (opciones.motivoDias ?? 'Prueba') : null,
           })),
         },
       },
@@ -304,6 +321,107 @@ describe('Indicadores de cumplimiento del panel (REQ-066)', { timeout: 60_000 },
     expect(ids(await lista('VENCIDOS'))).toEqual(orden(s.c, s.e, s.i));
 
     await get(`/tablero/cumplimiento/OTRO?baseId=${baseId}&mes=${MES}`).expect(400);
+  });
+
+  it('gráficos de gestión del mes (REQ-109): semanas, estados, actividades y cuadrillas', async () => {
+    const baseId = await crearBase();
+    const [c1, c2] = await Promise.all(
+      ['C-10', 'C-2'].map((codigo) => prisma.cuadrilla.create({ data: { codigo, baseId } })),
+    );
+    const preventivo = await crearActividad();
+    const rotacion = await crearActividad();
+    const s = {
+      // Dos días con cuadrillas distintas: cuenta en las dos.
+      dos: await crearServicio(baseId, {
+        estado: 'EJECUTADO',
+        actividadId: preventivo,
+        culminadoEn: '2026-10-13T22:00:00.000Z',
+        dias: [
+          ['2026-10-06', 'EJECUTADO'],
+          ['2026-10-13', 'EJECUTADO'],
+        ],
+        cuadrillas: [c1!.id, c2!.id],
+      }),
+      // Culminado en noviembre: programado de octubre, ejecutado en otro mes.
+      otroMes: await crearServicio(baseId, {
+        estado: 'EJECUTADO',
+        actividadId: preventivo,
+        culminadoEn: '2026-11-03T15:00:00.000Z',
+        dias: [['2026-10-30', 'EJECUTADO']],
+        cuadrillas: ['ARMADA'],
+      }),
+      // Día sin cuadrilla propia: la del servicio.
+      heredada: await crearServicio(baseId, {
+        estado: 'PROGRAMADO',
+        actividadId: rotacion,
+        cuadrillaId: c1!.id,
+        dias: [['2026-10-07', 'PROGRAMADO']],
+      }),
+      sin: await crearServicio(baseId, {
+        estado: 'PROGRAMADO',
+        actividadId: rotacion,
+        dias: [['2026-10-08', 'PROGRAMADO']],
+      }),
+      cancelado: await crearServicio(baseId, {
+        estado: 'CANCELADO',
+        actividadId: rotacion,
+        dias: [['2026-10-20', 'ANULADO']],
+        motivoDias: 'Servicio cancelado',
+      }),
+    };
+    // Se le quitó la programación antes de cancelarlo: no estuvo en el plan.
+    await crearServicio(baseId, { estado: 'CANCELADO', dias: [['2026-10-21', 'ANULADO']] });
+
+    const ruta = `baseId=${baseId}&mes=${MES}`;
+    const { body } = await get(`/tablero/cumplimiento?${ruta}`).expect(200);
+    const g = body.graficos;
+    expect(body.total).toMatchObject({ programados: 4, ejecutados: 1 });
+    expect(
+      g.semanas.map((w: { numero: number; programados: number; ejecutados: number }) => [
+        w.numero,
+        w.programados,
+        w.ejecutados,
+      ]),
+    ).toEqual([
+      [40, 0, 0],
+      [41, 3, 1],
+      [42, 0, 0],
+      [43, 0, 0],
+      [44, 1, 0],
+    ]);
+    expect(g.estados.filter((e: { cantidad: number }) => e.cantidad > 0)).toEqual([
+      { estado: 'EJECUTADO', cantidad: 1 },
+      { estado: 'EJECUTADO_OTRO_MES', cantidad: 1 },
+      { estado: 'PROGRAMADO', cantidad: 2 },
+      { estado: 'CANCELADO', cantidad: 1 },
+    ]);
+    const actividad = (id: number) => g.actividades.find((a: { id: number }) => a.id === id);
+    expect(actividad(preventivo)).toMatchObject({ programados: 2, ejecutados: 1 });
+    expect(actividad(rotacion)).toMatchObject({ programados: 2, ejecutados: 0 });
+    // C-2 antes que C-10; al final, la armada y las que faltan asignar.
+    expect(g.cuadrillas).toMatchObject([
+      { clave: String(c2!.id), codigo: 'C-2', base: { id: baseId }, programados: 1, ejecutados: 1 },
+      { clave: String(c1!.id), codigo: 'C-10', programados: 2, ejecutados: 1 },
+      { clave: 'ARMADA', codigo: null, base: null, programados: 1, ejecutados: 0 },
+      { clave: 'SIN_ASIGNAR', codigo: null, base: null, programados: 1, ejecutados: 0 },
+    ]);
+
+    // Cada parte del gráfico abre justo sus servicios.
+    const lista = async (indicador: string, segmento: string) => {
+      const r = await get(`/tablero/cumplimiento/${indicador}?${ruta}&${segmento}`).expect(200);
+      return r.body.servicios
+        .map((x: { id: number }) => x.id)
+        .sort((a: number, b: number) => a - b);
+    };
+    expect(await lista('PROGRAMADOS', 'semana=2026-10-05')).toEqual([s.dos, s.heredada, s.sin]);
+    expect(await lista('EJECUTADOS', `actividadId=${preventivo}`)).toEqual([s.dos]);
+    expect(await lista('PROGRAMADOS', `cuadrilla=${c1!.id}`)).toEqual([s.dos, s.heredada]);
+    expect(await lista('PROGRAMADOS', 'cuadrilla=ARMADA')).toEqual([s.otroMes]);
+    expect(await lista('PROGRAMADOS', 'cuadrilla=SIN_ASIGNAR')).toEqual([s.sin]);
+    expect(await lista('DEL_MES', 'estadoMes=CANCELADO')).toEqual([s.cancelado]);
+    expect(await lista('DEL_MES', 'estadoMes=EJECUTADO_OTRO_MES')).toEqual([s.otroMes]);
+    await get(`/tablero/cumplimiento/PROGRAMADOS?${ruta}&semana=2026-10-06`).expect(400);
+    await get(`/tablero/cumplimiento/PROGRAMADOS?${ruta}&cuadrilla=OTRA`).expect(400);
   });
 
   it('respeta el lote, el mes actual por defecto y las bases del usuario', async () => {

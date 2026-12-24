@@ -61,6 +61,9 @@ export async function sincronizarResumen(tx: Tx, servicioId: number) {
   });
 }
 
+/** Motivo con que se anulan los días al cancelar el servicio (REQ-109 los reconoce por él). */
+export const MOTIVO_SERVICIO_CANCELADO = 'Servicio cancelado';
+
 /**
  * Anula los días que aún no terminan (programados o en curso) y su personal, con el motivo. Se
  * usa al quitar o reemplazar la programación y al cancelar o anular el servicio. Nada se borra.

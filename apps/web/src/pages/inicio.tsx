@@ -10,13 +10,7 @@ import {
   TriangleAlertIcon,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
-import {
-  EstadoBadge,
-  ORDEN_ESTADOS,
-  PRESENTACION_ESTADO,
-  SinFechaLimiteBadge,
-  VencidoBadge,
-} from '@/components/estado-badge';
+import { EstadoBadge, SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import {
   Dialog,
@@ -49,6 +43,7 @@ import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import { ReportesPorAtender } from './inicio-campo';
 import { CumplimientoDelMes } from './inicio-cumplimiento';
+import { GestionDelMes } from './inicio-gestion';
 import { HorasTrabajadas } from './inicio-horas';
 import { LiquidacionPendiente } from './inicio-liquidacion';
 import {
@@ -357,69 +352,6 @@ function ListaDeTarjeta({
   );
 }
 
-// ───────────── Gráfico de servicios por estado (barras accesibles) ─────────────
-
-/**
- * Barras horizontales construidas con CSS. La tabla es la representación accesible:
- * cada fila lleva el estado (texto + ícono, nunca solo color) y su conteo; la barra
- * coloreada queda oculta a la tecnología de asistencia porque solo refuerza el dato.
- */
-function GraficoPorEstado({ porEstado }: { porEstado: Tablero['porEstado'] }) {
-  const tituloId = useId();
-  const max = useMemo(
-    () => Math.max(1, ...ORDEN_ESTADOS.map((estado) => porEstado[estado] ?? 0)),
-    [porEstado],
-  );
-  return (
-    <figure
-      aria-labelledby={tituloId}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground"
-    >
-      <figcaption id={tituloId} className="text-sm font-semibold">
-        Servicios por estado
-      </figcaption>
-      <table className="w-full border-collapse">
-        <caption className="sr-only">Cantidad de servicios por estado del período elegido.</caption>
-        <thead className="sr-only">
-          <tr>
-            <th scope="col">Estado</th>
-            <th scope="col">Servicios</th>
-          </tr>
-        </thead>
-        <tbody>
-          {ORDEN_ESTADOS.map((estado) => {
-            const cantidad = porEstado[estado] ?? 0;
-            const ancho = cantidad === 0 ? 0 : Math.round((cantidad / max) * 100);
-            return (
-              <tr key={estado}>
-                <th scope="row" className="py-1 pr-3 text-left align-middle font-normal">
-                  <EstadoBadge estado={estado} />
-                </th>
-                <td className="py-1 align-middle">
-                  <div className="flex items-center gap-2">
-                    <div
-                      aria-hidden="true"
-                      className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
-                    >
-                      <div
-                        className={cn('h-full rounded-full', PRESENTACION_ESTADO[estado].clases)}
-                        style={{ inlineSize: `${ancho}%` }}
-                      />
-                    </div>
-                    <span className="cifras w-7 shrink-0 text-right text-sm font-medium tabular-nums">
-                      {cantidad}
-                    </span>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </figure>
-  );
-}
-
 // ───────────── Lista corta de alertas ─────────────
 
 function ChipSemaforo({ semaforo }: { semaforo: Alerta['semaforo'] }) {
@@ -622,6 +554,8 @@ export function PaginaInicio() {
         <div className="flex flex-col gap-5">
           <ReportesPorAtender />
           <TarjetasDelDia tablero={tablero.data} onAbrir={setTarjetaAbierta} />
+          <GestionDelMes filtro={filtro} textoLote={textoLote} />
+          <CumplimientoDelMes filtro={filtro} textoLote={textoLote} />
           <IndicadoresProduccion
             total={tablero.data.produccion.total}
             periodo={textoFiltro}
@@ -630,7 +564,6 @@ export function PaginaInicio() {
           {tablero.data.liquidacion ? (
             <LiquidacionPendiente liquidacion={tablero.data.liquidacion} />
           ) : null}
-          <CumplimientoDelMes filtro={filtro} textoLote={textoLote} />
           <div className="grid gap-4 lg:grid-cols-2">
             <ProduccionPorBase
               produccion={tablero.data.produccion}
@@ -640,14 +573,11 @@ export function PaginaInicio() {
             <TendenciaValorizacion tendencia={tablero.data.tendencia} />
           </div>
           <HorasTrabajadas horas={tablero.data.horas} periodo={textoFiltro} />
-          <div className="grid gap-4 lg:grid-cols-2">
-            <GraficoPorEstado porEstado={tablero.data.porEstado} />
-            <PanelAlertas
-              alertas={alertas.data ?? []}
-              cargando={alertas.isLoading}
-              error={alertas.isError ? alertas.error : null}
-            />
-          </div>
+          <PanelAlertas
+            alertas={alertas.data ?? []}
+            cargando={alertas.isLoading}
+            error={alertas.isError ? alertas.error : null}
+          />
         </div>
       )}
 
