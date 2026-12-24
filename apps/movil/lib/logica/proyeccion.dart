@@ -1,0 +1,144 @@
+import '../modelos.dart';
+
+/// Lo que la pantalla muestra = lo último que bajó del servidor + lo que el líder hizo y aún no se
+/// envía. Estas funciones son puras: no tocan la base ni la red, así se prueban solas.
+
+/// Devuelve el día tal como queda después de la operación.
+DiaServicio aplicarOperacion(DiaServicio dia, Operacion op) {
+  if (op.diaId != dia.id) return dia;
+  switch (op.tipo) {
+    case TipoOperacion.iniciar:
+      if (dia.estado != EstadoDia.programado) return dia;
+      return dia.con(estado: EstadoDia.enCurso, inicioReal: op.ocurridoEn, sinBloqueo: true);
+    case TipoOperacion.cerrarDia:
+      if (dia.estado != EstadoDia.enCurso) return dia;
+      return dia.con(
+        estado: EstadoDia.ejecutado,
+        finReal: op.ocurridoEn,
+        realizado: op.datos['realizado'] as String?,
+      );
+    case TipoOperacion.gasto:
+      if (dia.gastos.any((g) => g.operacionId == op.id)) return dia;
+      final concepto = (op.datos['concepto'] ?? '') as String;
+      final detalle = op.datos['detalle'] as String?;
+      return dia.con(
+        gastos: [
+          ...dia.gastos,
+          GastoCampo(
+            operacionId: op.id,
+            descripcion: detalle == null || detalle.isEmpty ? concepto : '$concepto: $detalle',
+            monto: (op.datos['monto'] ?? '0.00') as String,
+            moneda: (op.datos['moneda'] ?? 'PEN') as String,
+          ),
+        ],
+      );
+    default:
+      return dia;
+  }
+}
+
+/// Aplica en orden las operaciones pendientes sobre los días del servidor.
+///
+/// Además levanta el bloqueo «primero cierra el día anterior» cuando ese día ya quedó cerrado en el
+/// teléfono: el servidor lo confirma al sincronizar.
+List<DiaServicio> proyectar(List<DiaServicio> dias, List<Operacion> operaciones) {
+  final porId = {for (final d in dias) d.id: d};
+  for (final op in operaciones.where((o) => o.pendiente)) {
+    final dia = porId[op.diaId];
+    if (dia != null) porId[op.diaId] = aplicarOperacion(dia, op);
+  }
+  return [
+    for (final original in dias)
+      _sinBloqueoResuelto(porId[original.id]!, porId.values),
+  ];
+}
+
+DiaServicio _sinBloqueoResuelto(DiaServicio dia, Iterable<DiaServicio> todos) {
+  if (dia.bloqueoCodigo != 'DIA_ANTERIOR') return dia;
+  final anterior = todos
+      .where((d) => d.servicioId == dia.servicioId && d.numero == dia.numero - 1)
+      .firstOrNull;
+  return anterior != null && anterior.estado == EstadoDia.ejecutado
+      ? dia.con(sinBloqueo: true)
+      : dia;
+}
+
+/// Por qué el líder no puede iniciar el día (`null` si puede).
+String? motivoNoIniciar(DiaServicio dia, List<DiaServicio> todos) {
+  if (dia.estado != EstadoDia.programado) return 'El día ya fue iniciado.';
+  if (dia.bloqueo != null) return dia.bloqueo;
+  final enCurso = todos
+      .where((d) =>
+          d.servicioId == dia.servicioId && d.id != dia.id && d.estado == EstadoDia.enCurso)
+      .firstOrNull;
+  if (enCurso != null) return 'Primero cierra el día ${enCurso.numero} de este servicio.';
+  return null;
+}
+
+/// Los días agrupados para la pantalla principal.
+class Agenda {
+  const Agenda({required this.hoy, required this.proximos, required this.anteriores});
+
+  final List<DiaServicio> hoy;
+  final List<DiaServicio> proximos;
+  final List<DiaServicio> anteriores;
+
+  bool get vacia => hoy.isEmpty && proximos.isEmpty && anteriores.isEmpty;
+}
+
+/// Separa los días en hoy, próximos y anteriores. Lo que sigue en curso de un día anterior se
+/// muestra en «hoy»: es lo que el líder tiene que cerrar.
+Agenda armarAgenda(List<DiaServicio> dias, String hoy) {
+  final deHoy = <DiaServicio>[];
+  final proximos = <DiaServicio>[];
+  final anteriores = <DiaServicio>[];
+  for (final dia in dias) {
+    final orden = dia.fecha.compareTo(hoy);
+    if (orden == 0 || (orden < 0 && dia.estado == EstadoDia.enCurso)) {
+      deHoy.add(dia);
+    } else if (orden > 0) {
+      proximos.add(dia);
+    } else {
+      anteriores.add(dia);
+    }
+  }
+  int porHorario(DiaServicio a, DiaServicio b) {
+    final fecha = a.fecha.compareTo(b.fecha);
+    return fecha != 0 ? fecha : (a.horaInicio ?? '').compareTo(b.horaInicio ?? '');
+  }
+
+  deHoy.sort(porHorario);
+  proximos.sort(porHorario);
+  anteriores.sort((a, b) => porHorario(b, a));
+  return Agenda(hoy: deHoy, proximos: proximos, anteriores: anteriores);
+}
+
+/// Valida un monto escrito por el líder y lo devuelve con dos decimales («45.50»), o `null`.
+String? normalizarMonto(String texto) {
+  final limpio = texto.trim().replaceAll(',', '.');
+  if (!RegExp(r'^\d{1,7}(\.\d{1,2})?$').hasMatch(limpio)) return null;
+  final partes = limpio.split('.');
+  final entero = int.parse(partes[0]);
+  final decimales = (partes.length > 1 ? partes[1] : '').padRight(2, '0');
+  if (entero == 0 && int.parse(decimales) == 0) return null;
+  return '$entero.$decimales';
+}
+
+/// Total de los gastos por moneda, sin decimales binarios: suma en céntimos enteros.
+/// Devuelve, por ejemplo, `S/ 43.50` o `S/ 43.50 + US\$ 10.00`; `null` si no hay gastos.
+String? totalGastos(List<GastoCampo> gastos) {
+  final centimos = <String, int>{};
+  for (final gasto in gastos) {
+    final partes = gasto.monto.split('.');
+    final entero = int.tryParse(partes[0]) ?? 0;
+    final decimal = partes.length > 1 ? int.tryParse(partes[1].padRight(2, '0').substring(0, 2)) ?? 0 : 0;
+    centimos.update(gasto.moneda, (v) => v + entero * 100 + decimal, ifAbsent: () => entero * 100 + decimal);
+  }
+  if (centimos.isEmpty) return null;
+  String texto(String moneda, int total) =>
+      '${moneda == 'USD' ? 'US\$' : 'S/'} ${total ~/ 100}.${(total % 100).toString().padLeft(2, '0')}';
+  return [
+    if (centimos.containsKey('PEN')) texto('PEN', centimos['PEN']!),
+    if (centimos.containsKey('USD')) texto('USD', centimos['USD']!),
+  ].join(' + ');
+}

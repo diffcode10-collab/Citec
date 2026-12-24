@@ -1,0 +1,5 @@
+package pe.com.citec.citec_campo
+
+import io.flutter.embedding.android.FlutterActivity
+
+class MainActivity : FlutterActivity()
