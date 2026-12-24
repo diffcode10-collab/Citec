@@ -191,6 +191,7 @@ Pedido del cliente del 24/12/2026: ver en el inicio los gráficos del Dashboard 
 - Cada barra y cada estado abre la lista de sus servicios.
 - **Color:** Programado azul y Ejecutado verde en todos (el Excel usa ámbar en las barras y verde en la dona).
 - La dona reemplaza a «Servicios por estado», que contaba por mes de asignación. La curva S pasó de «Cumplimiento» a este bloque.
+- Debajo de la dona, «Sin programar» muestra los pendientes sin fecha y cuántos vencieron. La fila «Pendiente» solo sale si hay alguno con fecha en el mes.
 - El % de cumplimiento de la semana va escrito sobre las barras, sin segundo eje.
 - Las actividades son las del maestro; el Excel tiene además «Inspección y jabonosa», «Inspección post servicio» y «EA (por definir)».
 - `GET /tablero/cumplimiento` devuelve `graficos`; la lista acepta `semana`, `actividadId`, `cuadrilla` y `estadoMes`. Sin migraciones.

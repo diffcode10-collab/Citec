@@ -539,7 +539,13 @@ export function useListaDeTarjeta(tarjeta: TarjetaPanel | null, filtro: FiltroTa
 // ───────────── Indicadores de cumplimiento (REQ-066) ─────────────
 
 export type IndicadorCumplimiento =
-  'PROGRAMADOS' | 'EJECUTADOS' | 'PENDIENTES' | 'REPROGRAMADOS' | 'VENCIDOS' | 'DEL_MES';
+  | 'PROGRAMADOS'
+  | 'EJECUTADOS'
+  | 'PENDIENTES'
+  | 'REPROGRAMADOS'
+  | 'VENCIDOS'
+  | 'DEL_MES'
+  | 'SIN_PROGRAMAR';
 
 export interface ResumenCumplimiento {
   programados: number;
@@ -586,6 +592,8 @@ interface ConteoDelMes {
 /** Gráficos de «Gestión del mes» (REQ-109). */
 export interface GraficosDelMes {
   estados: { estado: EstadoDelMes; cantidad: number }[];
+  /** Pendientes sin fecha programada, hoy y de cualquier mes. */
+  sinProgramar: { total: number; vencidos: number };
   semanas: (ConteoDelMes & {
     /** Número de la semana en el año. */
     numero: number;

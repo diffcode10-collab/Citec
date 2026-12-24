@@ -369,6 +369,9 @@ describe('Indicadores de cumplimiento del panel (REQ-066)', { timeout: 60_000 },
         motivoDias: 'Servicio cancelado',
       }),
     };
+    // Pendientes sin fecha: no salen en los gráficos del mes; van aparte, con los vencidos.
+    const vencido = await crearServicio(baseId, { estado: 'PENDIENTE', fechaLimite: '2026-04-30' });
+    const sinFecha = await crearServicio(baseId, { estado: 'PENDIENTE', fechaLimite: null });
     // Se le quitó la programación antes de cancelarlo: no estuvo en el plan.
     await crearServicio(baseId, { estado: 'CANCELADO', dias: [['2026-10-21', 'ANULADO']] });
 
@@ -395,6 +398,7 @@ describe('Indicadores de cumplimiento del panel (REQ-066)', { timeout: 60_000 },
       { estado: 'PROGRAMADO', cantidad: 2 },
       { estado: 'CANCELADO', cantidad: 1 },
     ]);
+    expect(g.sinProgramar).toEqual({ total: 2, vencidos: 1 });
     const actividad = (id: number) => g.actividades.find((a: { id: number }) => a.id === id);
     expect(actividad(preventivo)).toMatchObject({ programados: 2, ejecutados: 1 });
     expect(actividad(rotacion)).toMatchObject({ programados: 2, ejecutados: 0 });
@@ -420,6 +424,9 @@ describe('Indicadores de cumplimiento del panel (REQ-066)', { timeout: 60_000 },
     expect(await lista('PROGRAMADOS', 'cuadrilla=SIN_ASIGNAR')).toEqual([s.sin]);
     expect(await lista('DEL_MES', 'estadoMes=CANCELADO')).toEqual([s.cancelado]);
     expect(await lista('DEL_MES', 'estadoMes=EJECUTADO_OTRO_MES')).toEqual([s.otroMes]);
+    const enEspera = await get(`/tablero/cumplimiento/SIN_PROGRAMAR?${ruta}`).expect(200);
+    // Por fecha límite: primero los vencidos y al final los que no la tienen.
+    expect(enEspera.body.servicios.map((x: { id: number }) => x.id)).toEqual([vencido, sinFecha]);
     await get(`/tablero/cumplimiento/PROGRAMADOS?${ruta}&semana=2026-10-06`).expect(400);
     await get(`/tablero/cumplimiento/PROGRAMADOS?${ruta}&cuadrilla=OTRA`).expect(400);
   });
