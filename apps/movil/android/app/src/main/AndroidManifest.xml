@@ -4,6 +4,9 @@
     <!-- Ubicación al iniciar, cerrar o registrar un gasto. Es un dato de apoyo: sin permiso, la app funciona igual. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <!-- Fotos del servicio: solo se toman con la cámara de la app, no se eligen de la galería. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="CITEC Campo"
         android:allowBackup="false"

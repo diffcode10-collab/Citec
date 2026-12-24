@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../modelos.dart';
 
@@ -47,6 +48,8 @@ class CredencialesEnMemoria implements Credenciales {
   Future<void> borrarTodo() async => _valores.clear();
 }
 
+typedef _Archivo = ({Map<String, String> campos, List<int> bytes});
+
 /// Datos de la persona que inició sesión.
 class UsuarioCampo {
   const UsuarioCampo({required this.nombre, required this.debeCambiarClave});
@@ -72,6 +75,7 @@ class ApiCampo {
   static const _acceso = 'acceso';
   static const _refresco = 'refresco';
   static const _espera = Duration(seconds: 25);
+  static const _esperaFoto = Duration(seconds: 90);
 
   Future<bool> haySesion() async => (await credenciales.leer(_refresco)) != null;
 
@@ -118,14 +122,27 @@ class ApiCampo {
     ];
   }
 
-  Future<http.Response> _conSesion(String metodo, String ruta, {Object? cuerpo}) async {
+  /// Sube una foto con sus datos. Lanza [FileSystemException] si el archivo ya no está.
+  Future<ResultadoOperacion> subirFoto(FotoLocal foto) async {
+    final archivo = (campos: foto.aEnvio(), bytes: await File(foto.ruta).readAsBytes());
+    return ResultadoOperacion.deJson(
+      _cuerpo(await _conSesion('POST', '/campo/fotos', archivo: archivo)),
+    );
+  }
+
+  Future<http.Response> _conSesion(
+    String metodo,
+    String ruta, {
+    Object? cuerpo,
+    _Archivo? archivo,
+  }) async {
     var token = await credenciales.leer(_acceso);
     if (token != null) {
-      final r = await _enviar(metodo, ruta, cuerpo: cuerpo, token: token);
+      final r = await _enviar(metodo, ruta, cuerpo: cuerpo, archivo: archivo, token: token);
       if (r.statusCode != 401) return r;
     }
     token = await _renovar();
-    final r = await _enviar(metodo, ruta, cuerpo: cuerpo, token: token);
+    final r = await _enviar(metodo, ruta, cuerpo: cuerpo, archivo: archivo, token: token);
     if (r.statusCode == 401) throw const SesionVencida();
     return r;
   }
@@ -147,18 +164,36 @@ class ApiCampo {
     String metodo,
     String ruta, {
     Object? cuerpo,
+    _Archivo? archivo,
     String? token,
   }) async {
-    final peticion = http.Request(metodo, Uri.parse('$base$ruta'))
-      ..headers['accept'] = 'application/json';
-    if (token != null) peticion.headers['authorization'] = 'Bearer $token';
-    if (cuerpo != null) {
-      peticion.headers['content-type'] = 'application/json';
-      peticion.body = jsonEncode(cuerpo);
+    final url = Uri.parse('$base$ruta');
+    final http.BaseRequest peticion;
+    if (archivo != null) {
+      peticion = http.MultipartRequest(metodo, url)
+        ..fields.addAll(archivo.campos)
+        // El servidor comprueba que extensión, tipo y contenido coincidan: hay que declarar el JPG.
+        ..files.add(http.MultipartFile.fromBytes(
+          'archivo',
+          archivo.bytes,
+          filename: 'foto.jpg',
+          contentType: MediaType('image', 'jpeg'),
+        ));
+    } else {
+      final simple = http.Request(metodo, url);
+      if (cuerpo != null) {
+        simple.headers['content-type'] = 'application/json';
+        simple.body = jsonEncode(cuerpo);
+      }
+      peticion = simple;
     }
+    peticion.headers['accept'] = 'application/json';
+    if (token != null) peticion.headers['authorization'] = 'Bearer $token';
+    // Una foto con poca señal tarda más que un registro de texto.
+    final espera = archivo == null ? _espera : _esperaFoto;
     try {
-      final respuesta = await _http.send(peticion).timeout(_espera);
-      final completa = await http.Response.fromStream(respuesta).timeout(_espera);
+      final respuesta = await _http.send(peticion).timeout(espera);
+      final completa = await http.Response.fromStream(respuesta).timeout(espera);
       // 502–504: el servidor está caído o reiniciando; para la app es lo mismo que no tener señal.
       if (completa.statusCode >= 502 && completa.statusCode <= 504) throw const SinConexion();
       return completa;

@@ -21,7 +21,25 @@ interface DiaCampo {
   instalacion: { numero: string; razonSocial: string; latitud: number | null };
   personal: { nombre: string; esLider: boolean }[];
   gastos: { operacionId: string; descripcion: string; monto: string; moneda: string }[];
+  fotos: {
+    clave: string;
+    plantillaItemId: number;
+    tanqueId: number | null;
+    descripcion: string;
+    modo: string;
+    fotosMinimas: number;
+    obligatorio: boolean;
+    fotos: number;
+    antes: number;
+    despues: number;
+    verificado: boolean;
+  }[];
 }
+
+/** JPG mínimo: basta la firma para que el servidor lo acepte como foto. */
+const JPG = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0xff, 0xd9,
+]);
 
 const DIA_MS = 86_400_000;
 
@@ -179,7 +197,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
   const haceMinutos = (minutos: number) => new Date(Date.now() - minutos * 60_000).toISOString();
 
   function operacion(
-    tipo: 'INICIAR' | 'CERRAR_DIA' | 'GASTO',
+    tipo: 'INICIAR' | 'CERRAR_DIA' | 'GASTO' | 'VIDEO',
     servicioId: number,
     diaId: number,
     ocurridoEn: string,
@@ -470,5 +488,148 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       .send({ rol: 'ALMACEN' })
       .expect(200);
     expect(editado.body.persona).toBeNull();
+  });
+
+  // ───────────── REQ-103: fotos del servicio ─────────────
+
+  /** Le pone a la actividad del servicio una plantilla: foto, antes y después, y video. */
+  async function conPlantilla(servicioId: number) {
+    const plantilla = await prisma.plantillaInforme.create({
+      data: {
+        nombre: unico('Plantilla'),
+        titulo: 'INFORME DEMO',
+        items: {
+          create: [
+            { orden: 1, descripcion: 'Fachada de la instalación', modo: 'FOTO', fotosMinimas: 1 },
+            { orden: 2, descripcion: 'Válvula de llenado', modo: 'ANTES_DESPUES', fotosMinimas: 2 },
+            { orden: 3, descripcion: 'Video de pruebas', modo: 'VIDEO', fotosMinimas: 0 },
+          ],
+        },
+      },
+      include: { items: { orderBy: { orden: 'asc' } } },
+    });
+    const servicio = await prisma.servicio.findUniqueOrThrow({ where: { id: servicioId } });
+    await prisma.actividadPrincipal.update({
+      where: { id: servicio.actividadId },
+      data: { plantillaInformeId: plantilla.id },
+    });
+    const [fachada, valvula, video] = plantilla.items;
+    return { fachada: fachada!.id, valvula: valvula!.id, video: video!.id };
+  }
+
+  function subirFoto(
+    lider: Lider,
+    campos: Record<string, string | number>,
+    archivo: Buffer = JPG,
+    nombre = 'foto.jpg',
+  ) {
+    const envio = http().post('/api/campo/fotos').set(lider.auth);
+    for (const [clave, valor] of Object.entries(campos)) envio.field(clave, String(valor));
+    return envio.attach('archivo', archivo, nombre);
+  }
+
+  it('descarga la lista de fotos de la plantilla y recibe las fotos sin duplicarlas', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1 } = await servicioDe(lider);
+    const items = await conPlantilla(servicioId);
+
+    const antes = (await diasDe(lider)).find((d) => d.id === dia1)!;
+    expect(antes.fotos.map((f) => [f.descripcion, f.modo, f.fotosMinimas, f.fotos])).toEqual([
+      ['Fachada de la instalación', 'FOTO', 1, 0],
+      ['Válvula de llenado', 'ANTES_DESPUES', 2, 0],
+      ['Video de pruebas', 'VIDEO', 0, 0],
+    ]);
+
+    const foto = {
+      id: randomUUID(),
+      servicioId,
+      diaId: dia1,
+      plantillaItemId: items.fachada,
+      ocurridoEn: haceMinutos(20),
+      latitud: -12.05,
+      longitud: -77.04,
+    };
+    // Sin iniciar el día todavía no se aceptan fotos.
+    const temprana = await subirFoto(lider, { ...foto, id: randomUUID() }).expect(200);
+    expect(temprana.body).toMatchObject({ estado: 'RECHAZADA' });
+
+    await enviar(lider, [operacion('INICIAR', servicioId, dia1, haceMinutos(60))]).expect(200);
+    const subida = await subirFoto(lider, foto).expect(200);
+    expect(subida.body).toEqual({ id: foto.id, estado: 'APLICADA', error: null });
+    const otraVez = await subirFoto(lider, foto).expect(200);
+    expect(otraVez.body).toEqual(subida.body);
+    await subirFoto(lider, {
+      id: randomUUID(),
+      servicioId,
+      diaId: dia1,
+      plantillaItemId: items.valvula,
+      momento: 'ANTES',
+      ocurridoEn: haceMinutos(15),
+    }).expect(200);
+
+    const adjuntos = await prisma.expedienteAdjunto.findMany({
+      where: { expediente: { servicioId } },
+      orderBy: { id: 'asc' },
+      include: { grupo: true },
+    });
+    expect(adjuntos).toHaveLength(2);
+    expect(adjuntos[0]).toMatchObject({ clase: 'FOTO', operacionCampoId: foto.id, titulo: null });
+    expect(adjuntos[0]!.latitud?.toString()).toBe('-12.05');
+    expect(adjuntos[0]!.grupo).toMatchObject({ plantillaItemId: items.fachada, orden: 1 });
+    expect(adjuntos[1]).toMatchObject({ titulo: 'Antes' });
+
+    const despues = (await diasDe(lider)).find((d) => d.id === dia1)!;
+    expect(despues.fotos.map((f) => [f.fotos, f.antes, f.despues])).toEqual([
+      [1, 0, 0],
+      [1, 1, 0],
+      [0, 0, 0],
+    ]);
+  });
+
+  it('rechaza lo que no es una foto JPG o no está en la lista, y marca el video', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1 } = await servicioDe(lider);
+    const items = await conPlantilla(servicioId);
+    await enviar(lider, [operacion('INICIAR', servicioId, dia1, haceMinutos(60))]).expect(200);
+    const base = { servicioId, diaId: dia1, ocurridoEn: haceMinutos(5) };
+
+    const noEsFoto = await subirFoto(
+      lider,
+      { ...base, id: randomUUID(), plantillaItemId: items.fachada },
+      Buffer.from('%PDF-1.4'),
+      'foto.jpg',
+    ).expect(200);
+    expect(noEsFoto.body.estado).toBe('RECHAZADA');
+    const ajena = await subirFoto(lider, {
+      ...base,
+      id: randomUUID(),
+      plantillaItemId: items.fachada + 100_000,
+    }).expect(200);
+    expect(ajena.body).toMatchObject({ estado: 'RECHAZADA' });
+    const esVideo = await subirFoto(lider, {
+      ...base,
+      id: randomUUID(),
+      plantillaItemId: items.video,
+    }).expect(200);
+    expect(esVideo.body.estado).toBe('RECHAZADA');
+    expect(await prisma.expedienteAdjunto.count({ where: { expediente: { servicioId } } })).toBe(0);
+
+    const marca = operacion('VIDEO', servicioId, dia1, haceMinutos(4), {
+      plantillaItemId: items.video,
+      verificado: true,
+    });
+    const envio = await enviar(lider, [marca]).expect(200);
+    expect(envio.body.resultados).toEqual([{ id: marca.id, estado: 'APLICADA', error: null }]);
+    const dia = (await diasDe(lider)).find((d) => d.id === dia1)!;
+    expect(dia.fotos.find((f) => f.modo === 'VIDEO')).toMatchObject({ verificado: true });
+
+    // Otro líder no puede subir fotos a un servicio ajeno.
+    const otro = await crearLider();
+    const intrusa = await subirFoto(otro, {
+      ...base,
+      id: randomUUID(),
+      plantillaItemId: items.fachada,
+    }).expect(200);
+    expect(intrusa.body).toMatchObject({ estado: 'RECHAZADA' });
   });
 });

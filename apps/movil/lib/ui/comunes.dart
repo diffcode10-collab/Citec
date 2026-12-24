@@ -149,7 +149,7 @@ class FranjaSync extends StatelessWidget {
   Widget build(BuildContext context) {
     final estado = Alcance.de(context);
     final porEnviar = estado.porEnviar;
-    final rechazadas = estado.rechazadas.length;
+    final rechazadas = estado.sinAceptar;
     final registros = porEnviar == 1 ? '1 registro guardado' : '$porEnviar registros guardados';
 
     final (String fuerte, String resto, IconData icono, Color fondo, Color color) = () {

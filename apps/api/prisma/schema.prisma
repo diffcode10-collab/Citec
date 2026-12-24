@@ -1537,6 +1537,12 @@ model ExpedienteAdjunto {
   tipo         String?   @db.VarChar(30) // anexos: ENTREGA_OPERATIVA | PSSR | OTRO
   titulo       String?   @db.VarChar(160)
   orden        Int       @default(0)
+  /// Operación de la app de campo que subió la foto (REQ-103). Es único: reenviada, no se duplica.
+  operacionCampoId String?   @unique @db.Uuid
+  /// Cuándo y dónde se tomó, según el teléfono (fotos de la app de campo).
+  tomadaEn     DateTime?
+  latitud      Decimal?  @db.Decimal(9, 6)
+  longitud     Decimal?  @db.Decimal(9, 6)
   retiradoEn   DateTime?
   creadoEn     DateTime  @default(now())
 
@@ -1694,7 +1700,7 @@ model PlantillaInformeItem {
 model OperacionCampo {
   id         String   @id @db.Uuid
   usuarioId  Int
-  /// INICIAR, CERRAR_DIA o GASTO
+  /// INICIAR, CERRAR_DIA, GASTO, FOTO, VIDEO…
   tipo       String   @db.VarChar(30)
   servicioId Int
   diaId      Int?

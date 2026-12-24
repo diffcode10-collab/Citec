@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:citec_campo/datos/almacen.dart';
 import 'package:citec_campo/datos/api.dart';
@@ -21,6 +22,13 @@ class ServidorFalso {
   /// Resultado por id de operación; lo que no está aquí se aplica.
   final resultados = <String, Map<String, dynamic>>{};
   final recibidas = <List<String>>[];
+
+  /// Ids de las fotos recibidas, en orden (con repeticiones si el teléfono reenvía).
+  final fotos = <String>[];
+  bool fotoSeCorta = false;
+
+  /// Tipo declarado de cada archivo recibido: el servidor real rechaza lo que no sea JPG.
+  final tiposDeFoto = <String?>[];
   int renovaciones = 0;
 
   http.Client get cliente => MockClient((peticion) async {
@@ -52,6 +60,14 @@ class ServidorFalso {
             'conceptosGasto': ['Alimentación', 'Peaje'],
             'dias': dias,
           });
+        }
+        if (ruta.endsWith('/campo/fotos')) {
+          if (fotoSeCorta) throw http.ClientException('se cortó la señal');
+          final cuerpo = latin1.decode(peticion.bodyBytes);
+          tiposDeFoto.add(RegExp(r'content-type: ([a-z/]+)').firstMatch(cuerpo)?.group(1));
+          final id = RegExp(r'name="id"\r\n\r\n([0-9a-f-]+)').firstMatch(cuerpo)!.group(1)!;
+          fotos.add(id);
+          return json(resultados[id] ?? {'id': id, 'estado': 'APLICADA', 'error': null});
         }
         if (ruta.endsWith('/campo/operaciones')) {
           final ops = (jsonDecode(peticion.body) as Map)['operaciones'] as List;
@@ -215,5 +231,131 @@ void main() {
     servidor.sinSenal = true;
     final resultado = await Sincronizador(almacen: almacen, api: api).sincronizar();
     expect(resultado, ResultadoSync.sinConexion);
+  });
+
+  group('fotos del servicio', () {
+    late Directory carpeta;
+
+    setUp(() async {
+      carpeta = await Directory.systemTemp.createTemp('citec_fotos');
+      servidor.dias = [
+        _json(diaDePrueba(estado: EstadoDia.enCurso, fotos: casillerosDePrueba())),
+      ];
+      await estado.sincronizar();
+    });
+
+    tearDown(() async {
+      try {
+        await carpeta.delete(recursive: true);
+      } on FileSystemException {
+        // En Windows el antivirus puede retener un instante un archivo recién leído.
+      }
+    });
+
+    // Subir una foto lee un archivo de verdad: `pumpEventQueue` no espera esa lectura.
+    Future<void> quieto() async {
+      await pumpEventQueue();
+      while (estado.sincronizando) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    Future<void> sincronizado() async {
+      await quieto();
+      await estado.sincronizar();
+      await quieto();
+    }
+
+    Future<String> archivo(String nombre) async {
+      final ruta = '${carpeta.path}/$nombre';
+      await File(ruta).writeAsBytes([0xff, 0xd8, 0xff, 0xd9]);
+      return ruta;
+    }
+
+    test('la foto queda en el teléfono sin señal y se sube sola al volver', () async {
+      servidor.sinSenal = true;
+      final dia = estado.agenda.hoy.single;
+      final ruta = await archivo('a.jpg');
+      await estado.registrarFoto(
+        dia,
+        dia.casilleros.first,
+        ruta: ruta,
+        bytes: 4,
+        tomadaEn: ahora,
+        posicion: (latitud: -12.05, longitud: -77.04, precision: 6),
+      );
+      await quieto();
+
+      expect(estado.porEnviar, 1);
+      expect(estado.dia(dia.id)!.casilleros.first.completo, isTrue);
+      expect(servidor.fotos, isEmpty);
+
+      servidor.sinSenal = false;
+      await sincronizado();
+      expect(servidor.fotos, hasLength(1));
+      expect(servidor.tiposDeFoto, ['image/jpeg']);
+      expect(estado.porEnviar, 0);
+      expect(File(ruta).existsSync(), isFalse, reason: 'la copia local se borra al confirmarse');
+    });
+
+    test('si la señal se corta a mitad, las fotos que llegaron no se repiten', () async {
+      servidor.sinSenal = true;
+      final dia = estado.agenda.hoy.single;
+      for (final nombre in ['a.jpg', 'b.jpg']) {
+        await estado.registrarFoto(
+          estado.dia(dia.id)!,
+          dia.casilleros.first,
+          ruta: await archivo(nombre),
+          bytes: 4,
+          tomadaEn: ahora,
+        );
+      }
+      await quieto();
+      servidor
+        ..sinSenal = false
+        ..fotoSeCorta = true;
+      await sincronizado();
+      expect(estado.sinConexion, isTrue);
+      expect(estado.porEnviar, 2);
+
+      servidor.fotoSeCorta = false;
+      await sincronizado();
+      expect(servidor.fotos.toSet(), hasLength(2));
+      expect(servidor.fotos, hasLength(2));
+      expect(estado.porEnviar, 0);
+    });
+
+    test('una foto rechazada queda a la vista con su motivo y se puede quitar', () async {
+      servidor.sinSenal = true;
+      final dia = estado.agenda.hoy.single;
+      final ruta = await archivo('c.jpg');
+      await estado.registrarFoto(dia, dia.casilleros.first, ruta: ruta, bytes: 4, tomadaEn: ahora);
+      await quieto();
+      final id = estado.fotos.single.id;
+      servidor
+        ..sinSenal = false
+        ..resultados[id] = {'id': id, 'estado': 'RECHAZADA', 'error': 'El servicio está anulado'};
+      await sincronizado();
+
+      expect(estado.fotos.single.rechazada, isTrue);
+      expect(estado.sinAceptar, 1);
+      expect(estado.fotos.single.error, 'El servicio está anulado');
+      expect(estado.dia(dia.id)!.casilleros.first.completo, isFalse);
+      await estado.descartarFoto(estado.fotos.single);
+      expect(estado.fotos, isEmpty);
+      expect(File(ruta).existsSync(), isFalse);
+    });
+
+    test('el video solo se marca y viaja como un registro más', () async {
+      final dia = estado.agenda.hoy.single;
+      final video = dia.casilleros.firstWhere((c) => c.esVideo);
+      servidor.sinSenal = true;
+      await estado.marcarVideo(dia, video, grabado: true);
+      await quieto();
+      expect(estado.dia(dia.id)!.casilleros.firstWhere((c) => c.esVideo).verificado, isTrue);
+      servidor.sinSenal = false;
+      await sincronizado();
+      expect(servidor.recibidas.last, hasLength(1));
+    });
   });
 }

@@ -20,14 +20,17 @@ export const cambioClaveCampo = z.object({
 });
 export type CambioClaveCampo = z.infer<typeof cambioClaveCampo>;
 
-/** Operaciones que la app de campo envía (REQ-101). */
-export const TIPOS_OPERACION = ['INICIAR', 'CERRAR_DIA', 'GASTO'] as const;
-export type TipoOperacion = (typeof TIPOS_OPERACION)[number];
+/** Operaciones que la app de campo envía como JSON (REQ-101, REQ-103). */
+export const TIPOS_OPERACION = ['INICIAR', 'CERRAR_DIA', 'GASTO', 'VIDEO'] as const;
+/** Todas las operaciones: la foto llega aparte, con su archivo (`POST /campo/fotos`). */
+export type TipoOperacion = (typeof TIPOS_OPERACION)[number] | 'FOTO';
 
 export const NOMBRE_OPERACION: Record<TipoOperacion, string> = {
   INICIAR: 'Iniciar el día',
   CERRAR_DIA: 'Cerrar el día',
   GASTO: 'Registrar un gasto',
+  VIDEO: 'Marcar un video',
+  FOTO: 'Subir una foto',
 };
 
 const id = z.number('Indica un id').int().positive();
@@ -50,7 +53,8 @@ export const operacion = z.object({
   longitud: z.number().min(-180).max(180).nullish(),
   datos: z.record(z.string(), z.unknown()).default({}),
 });
-export type Operacion = z.infer<typeof operacion>;
+/** Operación ya validada, venga del envío JSON o de la subida de una foto. */
+export type Operacion = Omit<z.infer<typeof operacion>, 'tipo'> & { tipo: TipoOperacion };
 
 export const envioOperaciones = z.object({
   operaciones: z
@@ -73,3 +77,39 @@ export const datosGasto = z.object({
   monto: dinero().refine((v) => v.gt(0), 'El monto debe ser mayor que cero'),
   moneda: moneda.default('PEN'),
 });
+
+const casillero = {
+  plantillaItemId: id,
+  tanqueId: id.nullish().transform((v) => v ?? null),
+};
+
+/** Foto de un casillero de la plantilla de informe (REQ-103). El archivo viaja aparte. */
+export const datosFoto = z.object({
+  ...casillero,
+  momento: z
+    .enum(['ANTES', 'DESPUES'])
+    .nullish()
+    .transform((v) => v ?? null),
+});
+
+/** El video no se sube: el líder solo marca que lo grabó. */
+export const datosVideo = z.object({ ...casillero, verificado: z.boolean().default(true) });
+
+/** Un campo de formulario vacío equivale a «no enviado». */
+const opcional = (valor: unknown) => (valor === '' || valor === undefined ? undefined : valor);
+
+/** Campos del formulario `multipart` de `POST /campo/fotos` (llegan como texto). */
+export const envioFoto = z.object({
+  id: z.uuid('El identificador de la foto debe ser un UUID'),
+  servicioId: z.coerce.number().int().positive(),
+  diaId: z.coerce.number().int().positive(),
+  plantillaItemId: z.coerce.number().int().positive(),
+  tanqueId: z.preprocess(opcional, z.coerce.number().int().positive().optional()),
+  momento: z.preprocess(opcional, z.enum(['ANTES', 'DESPUES']).optional()),
+  ocurridoEn: z.iso
+    .datetime({ offset: true, error: 'La fecha y hora debe ser ISO 8601 con zona horaria' })
+    .transform((v) => new Date(v)),
+  latitud: z.preprocess(opcional, z.coerce.number().min(-90).max(90).optional()),
+  longitud: z.preprocess(opcional, z.coerce.number().min(-180).max(180).optional()),
+});
+export type EnvioFoto = z.infer<typeof envioFoto>;

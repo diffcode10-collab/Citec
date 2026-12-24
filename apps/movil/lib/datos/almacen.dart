@@ -21,6 +21,15 @@ abstract interface class Almacen {
 
   Future<void> quitarOperacion(String id);
 
+  /// Fotos por subir (o rechazadas), en el orden en que se tomaron.
+  Future<List<FotoLocal>> fotos();
+
+  Future<void> agregarFoto(FotoLocal foto);
+
+  Future<void> marcarFotoRechazada(String id, String error);
+
+  Future<void> quitarFoto(String id);
+
   Future<String?> dato(String clave);
 
   Future<void> ponerDato(String clave, String valor);
@@ -32,6 +41,7 @@ abstract interface class Almacen {
 class AlmacenEnMemoria implements Almacen {
   final _dias = <int, DiaServicio>{};
   final _operaciones = <Operacion>[];
+  final _fotos = <FotoLocal>[];
   final _datos = <String, String>{};
 
   @override
@@ -65,6 +75,21 @@ class AlmacenEnMemoria implements Almacen {
   Future<void> quitarOperacion(String id) async => _operaciones.removeWhere((o) => o.id == id);
 
   @override
+  Future<List<FotoLocal>> fotos() async => List.of(_fotos);
+
+  @override
+  Future<void> agregarFoto(FotoLocal foto) async => _fotos.add(foto);
+
+  @override
+  Future<void> marcarFotoRechazada(String id, String error) async {
+    final i = _fotos.indexWhere((f) => f.id == id);
+    if (i >= 0) _fotos[i] = _fotos[i].con(estado: EstadoOperacion.rechazada, error: error);
+  }
+
+  @override
+  Future<void> quitarFoto(String id) async => _fotos.removeWhere((f) => f.id == id);
+
+  @override
   Future<String?> dato(String clave) async => _datos[clave];
 
   @override
@@ -74,6 +99,7 @@ class AlmacenEnMemoria implements Almacen {
   Future<void> vaciar() async {
     _dias.clear();
     _operaciones.clear();
+    _fotos.clear();
     _datos.clear();
   }
 }
