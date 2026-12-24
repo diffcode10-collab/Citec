@@ -3,6 +3,7 @@ import 'dart:io';
 import '../datos/almacen.dart';
 import '../datos/api.dart';
 import '../modelos.dart';
+import 'avisos.dart';
 import 'proyeccion.dart';
 
 /// Cómo terminó un intento de sincronizar.
@@ -26,6 +27,11 @@ abstract final class Dato {
   static const hoy = 'hoy';
   static const conceptosGasto = 'conceptosGasto';
   static const persona = 'persona';
+
+  /// Última fecha que cubría la descarga anterior.
+  static const hasta = 'hasta';
+  static const avisos = 'avisos';
+  static const apariencia = 'apariencia';
 }
 
 /// Sincroniza el teléfono con el servidor: primero sube la cola, después las fotos y al final
@@ -150,10 +156,32 @@ class Sincronizador {
 
   Future<void> _bajar() async {
     final descarga = await api.servicios();
+    await _avisar(descarga);
     await almacen.reemplazarDias(descarga.dias);
     await almacen.ponerDato(Dato.hoy, descarga.hoy);
     await almacen.ponerDato(Dato.conceptosGasto, descarga.conceptosGasto.join('\n'));
     await almacen.ponerDato(Dato.persona, descarga.persona);
     await almacen.ponerDato(Dato.sincronizadoEn, _ahora().toUtc().toIso8601String());
+    if (descarga.hasta != null) await almacen.ponerDato(Dato.hasta, descarga.hasta!);
+  }
+
+  /// Guarda como avisos lo que cambió respecto de la descarga anterior. La primera descarga no
+  /// avisa nada, y un día que solo entró en la ventana de fechas no cuenta como nuevo.
+  Future<void> _avisar(Descarga descarga) async {
+    final hastaPrevio = await almacen.dato(Dato.hasta);
+    if (await almacen.dato(Dato.sincronizadoEn) == null || hastaPrevio == null) return;
+    final nuevos = avisosDeCambios(
+      await almacen.dias(),
+      descarga.dias,
+      hoy: descarga.hoy,
+      cuando: _ahora(),
+    ).where((a) {
+      if (a.tipo != AvisoCampo.nuevo) return true;
+      final dia = descarga.dias.firstWhere((d) => d.id == a.diaId);
+      return dia.fecha.compareTo(hastaPrevio) <= 0;
+    }).toList();
+    if (nuevos.isEmpty) return;
+    final guardados = avisosDeTexto(await almacen.dato(Dato.avisos));
+    await almacen.ponerDato(Dato.avisos, avisosATexto([...nuevos, ...guardados]));
   }
 }

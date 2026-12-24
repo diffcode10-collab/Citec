@@ -160,7 +160,7 @@ class PantallaDetalle extends StatelessWidget {
                   Text(
                     noCulminar,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 13.5, color: Marca.textoSuave),
+                    style: TextStyle(fontSize: 13.5, color: Marca.textoSuave),
                   ),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: Marca.exito),
@@ -292,7 +292,7 @@ List<Widget> _datosInstalacion(BuildContext context, DiaServicio dia) => [
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
         child: Text(
           'Acta ${dia.codigoActa}',
-          style: const TextStyle(fontSize: 13, color: Marca.textoTenue),
+          style: TextStyle(fontSize: 13, color: Marca.textoTenue),
         ),
       ),
     ];
@@ -385,7 +385,7 @@ class _RelojState extends State<_Reloj> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(
           inicio == null ? 'En curso' : 'En curso desde las ${horaDe(inicio)}',
-          style: const TextStyle(fontSize: 13, color: Marca.azulMedio),
+          style: TextStyle(fontSize: 13, color: Marca.sobreBarra),
         ),
         Text(
           inicio == null ? '—' : duracion(DateTime.now().difference(inicio)),
@@ -401,7 +401,7 @@ class _RelojState extends State<_Reloj> {
         if (widget.dia.horaFin != null)
           Text(
             'Programado hasta las ${widget.dia.horaFin}',
-            style: const TextStyle(fontSize: 13.5, color: Marca.azulBorde),
+            style: TextStyle(fontSize: 13.5, color: Marca.sobreBarra),
           ),
       ]),
     );
@@ -425,7 +425,7 @@ class PantallaGastos extends StatelessWidget {
         Expanded(
           child: ListView(padding: EdgeInsets.zero, children: [
             if (gastos.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(32, 56, 32, 0),
                 child: Text(
                   'Todavía no registras gastos en este servicio.',
@@ -454,15 +454,15 @@ class PantallaGastos extends StatelessWidget {
                 color: Marca.fondo,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 child: Row(children: [
-                  const Expanded(
+                  Expanded(
                     child: Text('Total', style: TextStyle(fontSize: 14.5, color: Marca.textoSuave)),
                   ),
                   Text(
                     totalGastos(gastos)!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
-                      color: Marca.azulNoche,
+                      color: Marca.texto,
                       fontFeatures: cifras,
                     ),
                   ),
@@ -590,8 +590,8 @@ class _PantallaGastoState extends State<PantallaGasto> {
               hijo: DropdownButtonFormField<String>(
                 initialValue: _concepto,
                 isExpanded: true,
-                style: const TextStyle(fontSize: 16, color: Marca.texto),
-                hint: const Text(
+                style: TextStyle(fontSize: 16, color: Marca.texto),
+                hint: Text(
                   'Elige uno',
                   style: TextStyle(fontSize: 16, color: Marca.textoTenue),
                 ),
@@ -638,7 +638,7 @@ class _PantallaGastoState extends State<PantallaGasto> {
                     minimumSize: const Size(52, 52),
                     selectedBackgroundColor: Marca.azulClaro,
                     selectedForegroundColor: Marca.azul,
-                    side: const BorderSide(color: Marca.bordeCampo),
+                    side: BorderSide(color: Marca.bordeCampo),
                   ),
                   segments: const [
                     ButtonSegment(value: 'PEN', label: Text('S/')),
@@ -662,7 +662,7 @@ class _PantallaGastoState extends State<PantallaGasto> {
                     minimumSize: const Size(52, 52),
                     selectedBackgroundColor: Marca.azulClaro,
                     selectedForegroundColor: Marca.azul,
-                    side: const BorderSide(color: Marca.bordeCampo),
+                    side: BorderSide(color: Marca.bordeCampo),
                   ),
                   segments: const [
                     ButtonSegment(value: 'LIDER', label: Text('Yo lo pagué')),

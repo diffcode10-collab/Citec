@@ -75,7 +75,7 @@ class Cabecera extends StatelessWidget {
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
         child: Material(
-          color: Marca.azul,
+          color: Marca.barra,
           child: SafeArea(
             bottom: false,
             child: Padding(
@@ -129,7 +129,7 @@ class Cabecera extends StatelessWidget {
                     padding: EdgeInsets.only(left: conLogo ? 0 : 48, right: 12, top: 2),
                     child: Text(
                       apoyo!,
-                      style: const TextStyle(fontSize: 13.5, color: Marca.azulClaro, height: 1.3),
+                      style: TextStyle(fontSize: 13.5, color: Marca.sobreBarra, height: 1.3),
                     ),
                   ),
               ]),
@@ -244,27 +244,34 @@ class Etiqueta extends StatelessWidget {
   const Etiqueta({
     super.key,
     required this.texto,
-    required this.fondo,
-    required this.color,
+    required Color this._fondo,
+    required Color this._color,
     this.icono,
-  });
+  })  : _tono = 0;
 
   const Etiqueta.aviso(this.texto, {super.key, this.icono})
-      : fondo = Marca.ambarSuave,
-        color = Marca.ambarTexto;
+      : _fondo = null,
+        _color = null,
+        _tono = 0;
 
   const Etiqueta.error(this.texto, {super.key, this.icono})
-      : fondo = Marca.errorSuave,
-        color = Marca.error;
+      : _fondo = null,
+        _color = null,
+        _tono = 1;
 
   const Etiqueta.gris(this.texto, {super.key, this.icono})
-      : fondo = Marca.gris,
-        color = Marca.textoSuave;
+      : _fondo = null,
+        _color = null,
+        _tono = 2;
 
   final String texto;
   final IconData? icono;
-  final Color fondo;
-  final Color color;
+  final Color? _fondo;
+  final Color? _color;
+  final int _tono;
+
+  Color get fondo => _fondo ?? [Marca.ambarSuave, Marca.errorSuave, Marca.gris][_tono];
+  Color get color => _color ?? [Marca.ambarTexto, Marca.error, Marca.textoSuave][_tono];
 
   @override
   Widget build(BuildContext context) => Container(
@@ -295,14 +302,14 @@ class ChipEstado extends StatelessWidget {
   @override
   Widget build(BuildContext context) => switch (estado) {
         EstadoDia.enCurso =>
-          const Etiqueta(texto: 'En curso', fondo: Marca.azul, color: Colors.white),
-        EstadoDia.ejecutado => const Etiqueta(
+          Etiqueta(texto: 'En curso', fondo: Marca.azul, color: Marca.sobre),
+        EstadoDia.ejecutado => Etiqueta(
             texto: 'Culminado',
             icono: Icons.check_rounded,
             fondo: Marca.exitoSuave,
             color: Marca.exito,
           ),
-        _ => const Etiqueta(texto: 'Programado', fondo: Marca.azulSuave, color: Marca.azul),
+        _ => Etiqueta(texto: 'Programado', fondo: Marca.azulSuave, color: Marca.azul),
       };
 }
 
@@ -313,26 +320,24 @@ class Aviso extends StatelessWidget {
     required this.texto,
     this.titulo,
     this.icono = Icons.warning_amber_rounded,
-    this.fondo = Marca.ambarSuave,
-    this.color = Marca.ambarTexto,
     this.accion,
-  });
+  }) : _tono = 0;
 
   const Aviso.error({super.key, required this.texto, this.titulo, this.accion})
       : icono = Icons.error_outline_rounded,
-        fondo = Marca.errorSuave,
-        color = Marca.error;
+        _tono = 1;
 
   const Aviso.info({super.key, required this.texto, this.titulo, this.accion})
       : icono = Icons.info_outline_rounded,
-        fondo = Marca.azulSuave,
-        color = Marca.azulOscuro;
+        _tono = 2;
 
   final String texto;
   final String? titulo;
   final IconData icono;
-  final Color fondo;
-  final Color color;
+  final int _tono;
+
+  Color get fondo => [Marca.ambarSuave, Marca.errorSuave, Marca.azulSuave][_tono];
+  Color get color => [Marca.ambarTexto, Marca.error, Marca.azulOscuro][_tono];
   final Widget? accion;
 
   @override
@@ -375,7 +380,7 @@ class Seccion extends StatelessWidget {
           header: true,
           child: Text(
             titulo,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.2,
@@ -388,27 +393,40 @@ class Seccion extends StatelessWidget {
 
 /// Círculo con ícono que encabeza una [Linea].
 class Redondo extends StatelessWidget {
-  const Redondo(this.icono, {super.key, this.fondo = Marca.azulSuave, this.color = Marca.azul});
+  const Redondo(this.icono, {super.key, this._fondo, this._color})
+      : _tono = 0;
 
   const Redondo.ok(this.icono, {super.key})
-      : fondo = Marca.exitoSuave,
-        color = Marca.exito;
+      : _fondo = null,
+        _color = null,
+        _tono = 1;
 
   const Redondo.aviso(this.icono, {super.key})
-      : fondo = Marca.ambarSuave,
-        color = Marca.ambarTexto;
+      : _fondo = null,
+        _color = null,
+        _tono = 2;
 
   const Redondo.error(this.icono, {super.key})
-      : fondo = Marca.errorSuave,
-        color = Marca.error;
+      : _fondo = null,
+        _color = null,
+        _tono = 3;
 
   const Redondo.gris(this.icono, {super.key})
-      : fondo = Marca.gris,
-        color = Marca.textoTenue;
+      : _fondo = null,
+        _color = null,
+        _tono = 4;
 
   final IconData icono;
-  final Color fondo;
-  final Color color;
+  final Color? _fondo;
+  final Color? _color;
+  final int _tono;
+
+  Color get fondo =>
+      _fondo ??
+      [Marca.azulSuave, Marca.exitoSuave, Marca.ambarSuave, Marca.errorSuave, Marca.gris][_tono];
+
+  Color get color =>
+      _color ?? [Marca.azul, Marca.exito, Marca.ambarTexto, Marca.error, Marca.textoTenue][_tono];
 
   @override
   Widget build(BuildContext context) => Container(
@@ -445,7 +463,7 @@ class Linea extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 60),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
-            border: conBorde ? const Border(bottom: BorderSide(color: Marca.gris)) : null,
+            border: conBorde ? Border(bottom: BorderSide(color: Marca.gris)) : null,
           ),
           child: Row(children: [
             if (inicio != null) ...[inicio!, const SizedBox(width: 12)],
@@ -453,7 +471,7 @@ class Linea extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(
                   titulo,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15.5,
                     fontWeight: FontWeight.w600,
                     height: 1.3,
@@ -466,7 +484,7 @@ class Linea extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       detalle!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13.5,
                         height: 1.35,
                         color: Marca.textoSuave,
@@ -478,7 +496,7 @@ class Linea extends StatelessWidget {
             ),
             if (fin != null) ...[const SizedBox(width: 12), fin!],
             if (fin == null && alTocar != null)
-              const Icon(Icons.chevron_right_rounded, color: Marca.bordeCampo),
+              Icon(Icons.chevron_right_rounded, color: Marca.bordeCampo),
           ]),
         ),
       );
@@ -495,11 +513,11 @@ class Dato extends StatelessWidget {
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(etiqueta, style: const TextStyle(fontSize: 13, color: Marca.textoTenue)),
+          Text(etiqueta, style: TextStyle(fontSize: 13, color: Marca.textoTenue)),
           const SizedBox(height: 2),
           Text(
             valor,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15.5,
               fontWeight: FontWeight.w500,
               height: 1.3,
@@ -543,14 +561,14 @@ class Campo extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(
             etiqueta,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Marca.texto),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Marca.texto),
           ),
           const SizedBox(height: 6),
           hijo,
           if (ayuda != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text(ayuda!, style: const TextStyle(fontSize: 13, color: Marca.textoTenue)),
+              child: Text(ayuda!, style: TextStyle(fontSize: 13, color: Marca.textoTenue)),
             ),
         ]),
       );
@@ -564,8 +582,8 @@ class PieFijo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
+        decoration: BoxDecoration(
+          color: Marca.superficie,
           border: Border(top: BorderSide(color: Marca.gris)),
         ),
         child: SafeArea(

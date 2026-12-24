@@ -89,11 +89,15 @@ class AppCampo extends StatefulWidget {
 class _AppCampoState extends State<AppCampo> with WidgetsBindingObserver {
   StreamSubscription<List<ConnectivityResult>>? _red;
   Timer? _reloj;
+  Brightness _brillo = Brightness.light;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.estado.addListener(_aplicarApariencia);
+    _brillo = _brilloPedido();
+    Marca.usar(_brillo);
     _red = Connectivity().onConnectivityChanged.listen((redes) {
       if (redes.any((r) => r != ConnectivityResult.none)) widget.estado.sincronizar();
     });
@@ -103,10 +107,37 @@ class _AppCampoState extends State<AppCampo> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.estado.removeListener(_aplicarApariencia);
     _red?.cancel();
     _reloj?.cancel();
     super.dispose();
   }
+
+  Brightness _brilloPedido() => switch (widget.estado.apariencia) {
+        'CLARO' => Brightness.light,
+        'OSCURO' => Brightness.dark,
+        _ => WidgetsBinding.instance.platformDispatcher.platformBrightness,
+      };
+
+  /// Cambia de paleta y vuelve a dibujar todo: los colores se leen de [Marca], así que también
+  /// se redibujan las partes de la pantalla que no dependen del tema.
+  void _aplicarApariencia() {
+    final brillo = _brilloPedido();
+    if (brillo == _brillo || !mounted) return;
+    setState(() {
+      _brillo = brillo;
+      Marca.usar(brillo);
+    });
+    void redibujar(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(redibujar);
+    }
+
+    context.visitChildElements(redibujar);
+  }
+
+  @override
+  void didChangePlatformBrightness() => _aplicarApariencia();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -119,7 +150,7 @@ class _AppCampoState extends State<AppCampo> with WidgetsBindingObserver {
         child: MaterialApp(
           title: 'CITEC Campo',
           debugShowCheckedModeBanner: false,
-          theme: temaCitec(),
+          theme: temaCitec(_brillo),
           locale: const Locale('es', 'PE'),
           supportedLocales: const [Locale('es', 'PE'), Locale('es')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -133,8 +164,8 @@ class _Raiz extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (Alcance.de(context).fase) {
-        Fase.cargando => const Scaffold(
-            backgroundColor: Colors.white,
+        Fase.cargando => Scaffold(
+            backgroundColor: Marca.superficie,
             body: Center(child: CircularProgressIndicator()),
           ),
         Fase.sinSesion => const PantallaIngreso(),
