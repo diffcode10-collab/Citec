@@ -228,6 +228,7 @@ const CUMPLIMIENTO = {
       { estado: 'OBSERVADO', cantidad: 0 },
       { estado: 'CANCELADO', cantidad: 1 },
     ],
+    sinProgramar: { total: 19, vencidos: 7 },
     semanas: [
       semanaFicticia(49, '2026-12-01', '2026-12-06', 0, 0, null),
       semanaFicticia(50, '2026-12-07', '2026-12-13', 20, 18, 90),
@@ -300,6 +301,10 @@ function abrir(
     'GET /tablero': { status: 200, cuerpo: tablero },
     'GET /tablero/cumplimiento': { status: 200, cuerpo: cumplimiento },
     'GET /tablero/cumplimiento/PROGRAMADOS': { status: 200, cuerpo: LISTA_PROGRAMADOS },
+    'GET /tablero/cumplimiento/SIN_PROGRAMAR': {
+      status: 200,
+      cuerpo: { ...LISTA_PROGRAMADOS, indicador: 'SIN_PROGRAMAR' },
+    },
     'GET /tablero/cumplimiento/DEL_MES': {
       status: 200,
       cuerpo: { ...LISTA_PROGRAMADOS, indicador: 'DEL_MES' },
@@ -559,16 +564,20 @@ describe('Panel de inicio', () => {
       'Sur: 10 pendientes',
     ]);
 
-    // Estados: con su % del total; «Ejecutado en otro mes» solo cuando hay alguno.
+    // Estados: con su % del total; «Pendiente» y «Ejecutado en otro mes», solo cuando hay alguno.
     const estados = figura('Estado de los servicios del mes');
     expect(estados.getAllByRole('listitem').map((f) => f.textContent)).toEqual([
       'Ejecutado3073.2 %',
       'Programado819.5 %',
-      'Pendiente00 %',
       'Reprogramado24.9 %',
       'Observado00 %',
       'Cancelado12.4 %',
     ]);
+
+    // Los pendientes sin fecha van aparte, con los vencidos.
+    expect(estados.getByRole('button', { name: /^Sin programar/ })).toHaveTextContent(
+      /19 servicios\s*7 vencidos/,
+    );
 
     // Por semana: el % va escrito sobre las barras; sin programados no hay %.
     const semanas = figura('Avance semanal');
@@ -621,6 +630,7 @@ describe('Panel de inicio', () => {
         'PROGRAMADOS?cuadrilla=ARMADA',
       ],
       [/^Cancelado/, 'Servicios del mes: Cancelado', 'DEL_MES?estadoMes=CANCELADO'],
+      [/^Sin programar/, 'Pendientes sin programar', 'SIN_PROGRAMAR'],
     ];
     for (const [barra, titulo, url] of casos) {
       await userEvent.click(seccion.getByRole('button', { name: barra }));
@@ -646,6 +656,8 @@ describe('Panel de inicio', () => {
       seccion.getByText(/Aún no hay servicios programados en diciembre de 2026/),
     ).toBeVisible();
     expect(seccion.queryByRole('figure')).not.toBeInTheDocument();
+    // Los que esperan fecha se ven igual: son los que hay que programar.
+    expect(seccion.getByRole('button', { name: /^Sin programar/ })).toBeVisible();
   });
 
   it('Gerencia ve el selector de base con «Todas» y las tres bases', async () => {

@@ -1528,6 +1528,7 @@
         "Los gráficos respetan los filtros de lote, mes y base",
         "Los ejecutados suman lo mismo en todos los gráficos, salvo por cuadrilla cuando un servicio tiene dos",
         "Cada barra y cada estado abre la lista de sus servicios",
+        "Los pendientes sin fecha programada se ven aparte, con los vencidos",
         "Sin servicios programados en el mes, el inicio lo indica"
       ]
     }

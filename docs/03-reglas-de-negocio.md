@@ -253,6 +253,7 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
   - **Gestión del mes (REQ-109):** los seis gráficos del Dashboard del Planificador, con las definiciones de arriba. Diferencias con el Excel: allí un ejecutado cuenta sin mirar el mes de su ejecución y los cancelados cuentan como programados.
     - **Avance semanal:** cada servicio cuenta en la semana (de lunes a domingo, con su número del año) de su primer día del plan en el mes. **% de la semana** = de esos, los ejecutados en el mes.
     - **Estado:** los programados del mes más los cancelados que tenían días en él al cancelarse. «Ejecutado» son los ejecutados del mes; los culminados en otro mes van aparte.
+    - **Sin programar:** los pendientes sin fecha programada, a hoy y de cualquier mes, con los vencidos. Van aparte, debajo de la dona, porque no son de ningún mes: al darles fecha pasan a «Programado».
     - **Por cuadrilla:** la cuadrilla de los días del mes. Con dos cuadrillas, el servicio cuenta en ambas. Si un día se reprogramó, cuenta la cuadrilla del día nuevo. «Cuadrilla armada» (REQ-087) y «Por asignar» van aparte.
   - Cada indicador abre la lista de sus servicios (los porcentajes, la de los servicios con que se calculan).
 

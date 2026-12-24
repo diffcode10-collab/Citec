@@ -30,7 +30,9 @@ import { diaEnLima, ESTADOS_ABIERTOS, esMes, mesDe, rangoDeMes } from './tablero
  *   pasado.
  */
 
-/** Listas que abre cada indicador. `DEL_MES` son los programados más los cancelados (REQ-109). */
+/**
+ * Listas que abre cada indicador. `DEL_MES` son los programados más los cancelados y
+ * `SIN_PROGRAMAR`, los pendientes que aún no tienen fecha (REQ-109). */
 export const INDICADORES_CUMPLIMIENTO = [
   'PROGRAMADOS',
   'EJECUTADOS',
@@ -38,6 +40,7 @@ export const INDICADORES_CUMPLIMIENTO = [
   'REPROGRAMADOS',
   'VENCIDOS',
   'DEL_MES',
+  'SIN_PROGRAMAR',
 ] as const;
 export type IndicadorCumplimiento = (typeof INDICADORES_CUMPLIMIENTO)[number];
 
@@ -174,7 +177,12 @@ export interface ClasificacionCumplimiento {
   vencido: boolean;
   /** Estuvo en el plan del mes, aunque después se cancelara (REQ-109). */
   delMes: boolean;
+  /** Pendiente sin fecha programada, hoy y de cualquier mes (REQ-109). */
+  sinProgramar: boolean;
 }
+
+const estaSinProgramar = (servicio: ServicioCumplimiento) =>
+  servicio.estado === 'PENDIENTE' && servicio.fechaProgramada === null;
 
 export function clasificarCumplimiento(
   servicio: ServicioCumplimiento,
@@ -191,6 +199,7 @@ export function clasificarCumplimiento(
     pendiente: programado !== null && ejecutado === null,
     vencido: vencidoAlCorte(servicio, corteDelMes(mes, hoy), hoy),
     delMes: primerDiaEnMes(servicio, mes) !== null,
+    sinProgramar: estaSinProgramar(servicio),
   };
 }
 
@@ -335,6 +344,21 @@ export function estadoDelMes(
     : 'EJECUTADO_OTRO_MES';
 }
 
+/**
+ * Pendientes que aún no tienen fecha programada, hoy y de cualquier mes, y cuántos ya vencieron
+ * (REQ-109). Los gráficos del mes no los cuentan: un servicio con fecha pasa a «Programado».
+ */
+export function pendientesSinProgramar(
+  servicios: readonly ServicioCumplimiento[],
+  hoy: string,
+): { total: number; vencidos: number } {
+  const sinProgramar = servicios.filter(estaSinProgramar);
+  return {
+    total: sinProgramar.length,
+    vencidos: sinProgramar.filter((s) => vencidoAlCorte(s, hoy, hoy)).length,
+  };
+}
+
 /** Cuadrilla de un día: la del maestro (su id), una armada (REQ-087) o ninguna todavía. */
 export type CuadrillaDelDia = number | 'ARMADA' | 'SIN_ASIGNAR';
 
@@ -459,5 +483,7 @@ export function enIndicadorCumplimiento(
       return clasificacion.vencido;
     case 'DEL_MES':
       return clasificacion.delMes;
+    case 'SIN_PROGRAMAR':
+      return clasificacion.sinProgramar;
   }
 }
