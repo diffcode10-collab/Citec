@@ -182,6 +182,20 @@ Pedido de Gerencia del 22/12/2026. Está en `dev`; no se revisó todavía con us
 - Al pasar por la gráfica se ve el programado, el ejecutado y lo que falta por ejecutar. La tabla oculta da los mismos datos al lector de pantalla.
 - Las fórmulas están en `packages/shared` (`curvaDelMes` y `curvaDelAnio`, en `cumplimiento.ts`). `GET /tablero/cumplimiento` devuelve `curva.dias` y `curva.meses`, y ya no devuelve `semanas`.
 
+## Gráficos de gestión del mes (REQ-109)
+
+Pedido del cliente del 24/12/2026: ver en el inicio los gráficos del Dashboard de su Planificador. Está en `dev`; no se revisó todavía con usuarios.
+
+- El bloque «Gestión del mes» va debajo de las tarjetas del día, con los seis gráficos en el orden del Excel: por base, estado (dona), avance semanal, curva S, por actividad y por cuadrilla.
+- Usa los filtros de lote, mes y base. Sin mes elegido, el actual. El mes es el de la programación.
+- Cada barra y cada estado abre la lista de sus servicios.
+- **Color:** Programado azul y Ejecutado verde en todos (el Excel usa ámbar en las barras y verde en la dona).
+- La dona reemplaza a «Servicios por estado», que contaba por mes de asignación. La curva S pasó de «Cumplimiento» a este bloque.
+- Debajo de la dona, «Sin programar» muestra los pendientes sin fecha y cuántos vencieron. La fila «Pendiente» solo sale si hay alguno con fecha en el mes.
+- El % de cumplimiento de la semana va escrito sobre las barras, sin segundo eje.
+- Las actividades son las del maestro; el Excel tiene además «Inspección y jabonosa», «Inspección post servicio» y «EA (por definir)».
+- `GET /tablero/cumplimiento` devuelve `graficos`; la lista acepta `semana`, `actividadId`, `cuadrilla` y `estadoMes`. Sin migraciones.
+
 ## Gantt de seguimiento (REQ-089)
 
 Pedido de Gerencia del 22/12/2026. En `test` desde el 22/12/2026; no se revisó todavía con usuarios.

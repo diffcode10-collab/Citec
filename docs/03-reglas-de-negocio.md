@@ -250,6 +250,11 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
   - **Reprogramaciones:** las del historial cuya **fecha movida** cae en el mes (sin ella, la fecha en que se registró). **Por causa**, de mayor a menor.
   - **Vencido acumulado:** servicios de cualquier mes con la fecha límite pasada y sin culminar al **corte**: hoy en el mes actual (igual que la tarjeta del día) o el último día de un mes pasado.
   - **Curva S (REQ-088):** programado acumulado (por el primer día del plan en el mes) frente a ejecutado acumulado (por el día de culminación). **Por día** del mes, o **por mes** del año (suma de los programados y ejecutados de cada mes, de enero a diciembre). Los días y meses que aún no llegan no tienen ejecutado.
+  - **Gestión del mes (REQ-109):** los seis gráficos del Dashboard del Planificador, con las definiciones de arriba. Diferencias con el Excel: allí un ejecutado cuenta sin mirar el mes de su ejecución y los cancelados cuentan como programados.
+    - **Avance semanal:** cada servicio cuenta en la semana (de lunes a domingo, con su número del año) de su primer día del plan en el mes. **% de la semana** = de esos, los ejecutados en el mes.
+    - **Estado:** los programados del mes más los cancelados que tenían días en él al cancelarse. «Ejecutado» son los ejecutados del mes; los culminados en otro mes van aparte.
+    - **Sin programar:** los pendientes sin fecha programada, a hoy y de cualquier mes, con los vencidos. Van aparte, debajo de la dona, porque no son de ningún mes: al darles fecha pasan a «Programado».
+    - **Por cuadrilla:** la cuadrilla de los días del mes. Con dos cuadrillas, el servicio cuenta en ambas. Si un día se reprogramó, cuenta la cuadrilla del día nuevo. «Cuadrilla armada» (REQ-087) y «Por asignar» van aparte.
   - Cada indicador abre la lista de sus servicios (los porcentajes, la de los servicios con que se calculan).
 
 ## 7. Plazos contractuales con Solgas (Contrato 351)

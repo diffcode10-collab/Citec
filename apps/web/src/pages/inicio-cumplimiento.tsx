@@ -19,16 +19,16 @@ import {
   type FiltroTablero,
   type IndicadorCumplimiento,
   type ResumenCumplimiento,
+  type SegmentoCumplimiento,
 } from '@/lib/datos';
 import { formatearFecha, formatearFechaHora, formatearPorcentaje } from '@/lib/formato';
 import { cn } from '@/lib/utils';
-import { CurvaS } from './inicio-curva-s';
 import { nombreMes } from './inicio-produccion';
 
 /**
  * Indicadores de cumplimiento del panel de inicio (REQ-066, fuera del contrato): lo programado
- * en el mes frente a lo ejecutado, a tiempo, pendiente, reprogramado y vencido, con la curva S
- * (REQ-088) y las reprogramaciones por causa. Las cifras llegan calculadas del servidor (las
+ * en el mes frente a lo ejecutado, a tiempo, pendiente, reprogramado y vencido, con las
+ * reprogramaciones por causa. La curva S está en «Gestión del mes» (REQ-109). Las cifras llegan calculadas del servidor (las
  * fórmulas están en `@citec/shared`, `cumplimiento.ts`).
  */
 
@@ -116,6 +116,8 @@ const TITULO_LISTA: Record<IndicadorCumplimiento, string> = {
   PENDIENTES: 'Pendientes del mes',
   REPROGRAMADOS: 'Reprogramados en el mes',
   VENCIDOS: 'Vencido acumulado',
+  DEL_MES: 'Servicios del mes',
+  SIN_PROGRAMAR: 'Pendientes sin programar',
 };
 
 const VACIA: Record<IndicadorCumplimiento, string> = {
@@ -124,6 +126,8 @@ const VACIA: Record<IndicadorCumplimiento, string> = {
   PENDIENTES: 'No quedan servicios programados sin ejecutar en el mes.',
   REPROGRAMADOS: 'No hay reprogramaciones en el mes.',
   VENCIDOS: 'No hay servicios vencidos al corte.',
+  DEL_MES: 'No hay servicios en el mes con este filtro.',
+  SIN_PROGRAMAR: 'No hay servicios pendientes de programar.',
 };
 
 // ───────────── Indicadores (botones que abren la lista) ─────────────
@@ -319,27 +323,32 @@ function CumplimientoPorBase({ cumplimiento }: { cumplimiento: Cumplimiento }) {
 
 const CLASE_ENCABEZADO = 'border-b px-3 py-2 text-left font-medium whitespace-nowrap';
 
-interface Abierta {
+export interface ListaAbierta {
   indicador: IndicadorCumplimiento;
   ayuda: string | undefined;
+  /** Parte de un gráfico (REQ-109) y su nombre: «Norte C-1», «Semana 49». */
+  segmento?: SegmentoCumplimiento;
+  nombre?: string;
 }
 
-function ListaCumplimiento({
+export function ListaCumplimiento({
   abierta,
   filtro,
   descripcion,
   onCerrar,
 }: {
-  abierta: Abierta | null;
+  abierta: ListaAbierta | null;
   filtro: FiltroTablero;
   descripcion: string;
   onCerrar: () => void;
 }) {
   const indicador = abierta?.indicador ?? null;
-  const lista = useListaCumplimiento(indicador, filtro);
+  const lista = useListaCumplimiento(indicador, filtro, abierta?.segmento);
   const tablaId = useId();
   const datos = lista.data;
-  const titulo = indicador ? TITULO_LISTA[indicador] : 'Servicios';
+  const titulo = indicador
+    ? `${TITULO_LISTA[indicador]}${abierta?.nombre ? `: ${abierta.nombre}` : ''}`
+    : 'Servicios';
   return (
     <Dialog open={abierta !== null} onOpenChange={(abrir) => (abrir ? undefined : onCerrar())}>
       <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-6xl">
@@ -494,7 +503,7 @@ export function CumplimientoDelMes({
 }) {
   const tituloId = useId();
   const cumplimiento = useCumplimiento(filtro);
-  const [abierta, setAbierta] = useState<Abierta | null>(null);
+  const [abierta, setAbierta] = useState<ListaAbierta | null>(null);
   const datos = cumplimiento.data;
   const descripcion = datos
     ? `${nombreMes(datos.mes)} · ${textoLote}${filtro.mes ? '' : ' · mes actual'}`
@@ -529,11 +538,10 @@ export function CumplimientoDelMes({
             cumplimiento={datos}
             onAbrir={(indicador, ayuda) => setAbierta({ indicador, ayuda })}
           />
-          <div className="grid gap-4 lg:grid-cols-2">
-            <CurvaS curva={datos.curva} mes={datos.mes} hoy={datos.fecha} />
+          <div className={cn('grid gap-4', datos.porBase.length > 1 && 'lg:grid-cols-2')}>
+            {datos.porBase.length > 1 ? <CumplimientoPorBase cumplimiento={datos} /> : null}
             <CausasDelMes cumplimiento={datos} />
           </div>
-          {datos.porBase.length > 1 ? <CumplimientoPorBase cumplimiento={datos} /> : null}
         </>
       )}
       <ListaCumplimiento
