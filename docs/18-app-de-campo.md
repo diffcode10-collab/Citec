@@ -50,6 +50,8 @@ Operaciones:
 | `VIDEO` | `plantillaItemId`, `tanqueId`, `verificado` | Marca que el video del casillero se grabó (REQ-103). El video no se sube. |
 | `TRABAJO` | `lineaId`, `realizado` | Marca (o desmarca) una partida cotizada como hecha (REQ-104). Solo informa. |
 | `ADICIONAL` | `descripcion`, `cantidad` | Propone un adicional para que la oficina lo registre o lo descarte (REQ-104). |
+| `INCIDENTE` | `descripcion` | Reporta un incidente (REQ-105). |
+| `NO_EJECUTADO`, `REPROGRAMAR` | `motivo` | Cierra el día sin ejecutarlo y lo devuelve a la oficina (REQ-105). |
 
 Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del teléfono) y, si hay, `latitud` y `longitud`. Quedan guardadas en `operacion_campo`.
 
@@ -74,6 +76,14 @@ Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del
 - La app muestra cada adicional como «pendiente de autorizar», «autorizado» o «no autorizado» con el motivo, y avisa cuando la oficina responde.
 - La oficina usa `GET /servicios/:id/reportes-campo` y `POST /reportes-campo/:id/descartar`. El registro del adicional lleva `reporteCampoId`.
 
+### Incidentes y días sin ejecutar (REQ-105)
+
+- **Incidente:** `INCIDENTE` lleva la descripción y, si la hay, una foto (`destino=REPORTE`). Queda en el historial del servicio y en «Novedades de campo», con el plazo de 12 horas del informe escrito que pide el contrato con Solgas (docs/03, §7). Lo atiende la oficina o el SOMA, con una nota.
+- **No ejecutado / Hay que reprogramar:** `NO_EJECUTADO` y `REPROGRAMAR` piden el motivo. El día vuelve a «Programado», sin hora de inicio (la hora en que empezó queda en el historial), y **la oficina decide**: lo reprograma o lo anula con las reglas de siempre. No cuenta como reprogramación hasta que la oficina la registra. Si el líder al final puede trabajar, vuelve a iniciar el día y lo informado queda atendido.
+- Con estos dos resultados no se exigen las fotos obligatorias.
+- **Dónde lo ve la oficina:** en Inicio, «Reportes de campo por atender» junta incidentes, días sin ejecutar y adicionales de sus bases (primero los incidentes). El SOMA, que entra por Homologación, ve ahí los incidentes y los atiende.
+- `GET /reportes-campo/pendientes` y `POST /reportes-campo/:id/atender` (con `nota`). El aviso es dentro del sistema: no se envía correo.
+
 ## La app (`apps/movil`, REQ-102)
 
 Primera entrega: ingreso, «Hoy», «Semana», el servicio (iniciar, gastos y culminar) y «Envíos», todo también sin señal.
@@ -84,8 +94,9 @@ El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app
 - **Fotos del servicio (REQ-103):** el servicio en curso muestra «Fotos del servicio — 8 de 13 · faltan 5 obligatorias». La lista numera lo que pide el formato de CITEC; «antes» y «después» van juntos y el video solo se marca. Las fotos **solo se toman con la cámara de la app**: la pantalla muestra la fecha, la hora, las coordenadas con su precisión y la distancia a la instalación, y ese sello queda grabado al pie de la imagen (reducida a 1600 px para que suba con poca señal). Después de cada foto pasa sola a la siguiente. Las fotos se guardan en el teléfono y se suben de una en una después de los registros; «Envíos» muestra cuántas faltan y cuánto pesan. «Culminar servicio» se habilita cuando están las obligatorias (se exige en el último día del servicio).
 - **Gasto (REQ-105):** además del concepto y el monto, «¿Quién pagó?» (Yo lo pagué / Me depositaron) y la foto del comprobante, tomada con la cámara de la app. El comprobante sube después de su gasto.
 - **Trabajos realizados (REQ-104):** la lista de lo cotizado, que se marca tocando la fila, y los adicionales informados con su estado. «Informar un adicional» pide qué se hizo, la cantidad y la foto de sustento (obligatoria).
+- **Incidentes (REQ-105):** la lista de lo reportado y «Reportar un incidente», con foto opcional.
+- **Cerrar servicio (REQ-105):** primero el resultado (Ejecutado, No ejecutado, Hay que reprogramar) y luego el resumen. «Ejecutado» exige las fotos obligatorias; los otros dos, el motivo.
 - **Orden de envío:** primero los registros y después las fotos; una foto no sube mientras quede en cola algún registro de su día.
-- **De la maqueta, lo que espera al servidor:** incidentes y los resultados «No ejecutado» y «Reprogramar». Hoy el cierre solo registra «Ejecutado».
 - **Avisos (REQ-106):** en cada descarga la app compara lo nuevo con lo que tenía y avisa los servicios nuevos, los cambios de fecha u hora y los que salieron de la lista. Solo mira lo que falta hacer. El servidor informa hasta qué fecha llega la descarga (`hasta`) para no avisar como nuevo un servicio que solo entró en la ventana de 14 días. Se guardan los últimos 40 en el teléfono.
 - **Apariencia (REQ-106):** Automático (la del teléfono), Claro u Oscuro. La elección se conserva al cerrar sesión. Las dos paletas están en `lib/tema.dart`.
 - **Estado de envío siempre visible:** franja «Todo enviado · actualizado 7:44», «Sin señal. N registros guardados en el teléfono», «Enviando…» o «N registros no se aceptaron». Cada servicio muestra además lo suyo, y «Envíos» lleva el conteo en la barra inferior.
@@ -104,5 +115,4 @@ Pendiente antes de entregar el APK a CITEC: la **llave de firma** (la genera y c
 
 ## Lo que sigue
 
-1. Incidentes y cierre como «No ejecutado» o «Hay que reprogramar» (REQ-105).
-2. Notificaciones inmediatas (Firebase), solo si CITEC las necesita.
+1. Notificaciones inmediatas (Firebase), solo si CITEC las necesita.

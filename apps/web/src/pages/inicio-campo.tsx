@@ -1,9 +1,12 @@
 import { Link } from '@tanstack/react-router';
-import { useId } from 'react';
-import { TITULO_REPORTE, useReportesPendientes } from '@/lib/ejecucion';
+import { CheckIcon } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { TITULO_REPORTE, useReportesPendientes, type ReporteCampo } from '@/lib/ejecucion';
 import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
-import { PlazoInforme } from './servicios/detalle/ejecucion/novedades-campo';
+import { BotonDescargar } from './servicios/detalle/ejecucion/comun';
+import { DialogoAtender, PlazoInforme } from './servicios/detalle/ejecucion/novedades-campo';
 
 /** Cuántos reportes se listan en el panel. */
 const MAXIMO = 5;
@@ -63,6 +66,67 @@ export function ReportesPorAtender() {
           Se muestran los {MAXIMO} primeros; al atenderlos aparecen los demás.
         </p>
       ) : null}
+    </section>
+  );
+}
+
+/**
+ * Incidentes por atender en Homologación, que es el inicio del SOMA (REQ-105). El SOMA no entra a
+ * la ejecución del servicio (lleva montos): los atiende desde aquí.
+ */
+export function IncidentesPorAtender() {
+  const tituloId = useId();
+  const [aAtender, setAAtender] = useState<ReporteCampo | null>(null);
+  const incidentes = (useReportesPendientes().data ?? []).filter((r) => r.tipo === 'INCIDENTE');
+  // El diálogo sigue montado al atender el último, para que se cierre con normalidad.
+  if (incidentes.length === 0 && aAtender === null) return null;
+  return (
+    <section
+      aria-labelledby={tituloId}
+      className="mb-4 flex flex-col gap-2 rounded-lg border bg-card p-4 text-card-foreground"
+    >
+      <h2 id={tituloId} className="text-sm font-semibold">
+        Incidentes de campo por atender ({incidentes.length})
+      </h2>
+      <ul className="flex flex-col divide-y divide-border">
+        {incidentes.map((incidente) => {
+          const textoId = `incidente-${incidente.id}`;
+          return (
+            <li
+              key={incidente.id}
+              className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-2 text-sm"
+            >
+              <div className="flex min-w-0 flex-1 basis-72 flex-col gap-0.5">
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-medium">{incidente.servicio.instalacion.razonSocial}</span>
+                  {incidente.limiteInforme ? (
+                    <PlazoInforme limite={incidente.limiteInforme} />
+                  ) : null}
+                </p>
+                <p id={textoId}>{incidente.descripcion}</p>
+                <p className="text-xs text-muted-foreground">
+                  Acta {incidente.servicio.codigoActa} · {incidente.creadoPor.nombre} ·{' '}
+                  {formatearFechaHora(incidente.ocurridoEn)}
+                </p>
+              </div>
+              {incidente.archivo ? (
+                <BotonDescargar archivo={incidente.archivo} texto="Ver foto" />
+              ) : null}
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                aria-describedby={textoId}
+                onClick={() => setAAtender(incidente)}
+              >
+                <CheckIcon aria-hidden="true" />
+                Marcar atendido
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      <DialogoAtender reporte={aAtender} onCerrar={() => setAAtender(null)} />
     </section>
   );
 }

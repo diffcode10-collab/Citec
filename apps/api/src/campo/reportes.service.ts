@@ -1,8 +1,13 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import { ArchivosService } from '../archivos/archivos.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
-import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
+import { ROLES_OPERACION, exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 
@@ -405,6 +410,9 @@ export class ReportesCampoService {
             ? 'Registra el adicional o descártalo con su motivo'
             : 'Este reporte no se descarta: anota qué se hizo',
         );
+      }
+      if (reporte.tipo !== 'INCIDENTE' && !ROLES_OPERACION.includes(autor.rol)) {
+        throw new ForbiddenException('Solo la oficina de operaciones atiende este reporte');
       }
       const { count } = await tx.reporteCampo.updateMany({
         where: { id, estado: 'PENDIENTE' },

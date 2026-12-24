@@ -33,6 +33,42 @@ export function PlazoInforme({ limite }: { limite: string }) {
   );
 }
 
+/** Pide qué se hizo y marca el reporte como atendido. */
+export function DialogoAtender({
+  reporte,
+  onCerrar,
+}: {
+  reporte: ReporteCampo | null;
+  onCerrar: () => void;
+}) {
+  const queryClient = useQueryClient();
+
+  async function confirmar(nota: string) {
+    if (!reporte) return;
+    try {
+      await atenderReporteCampo(reporte.id, nota);
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+      throw error;
+    }
+    toast.success('Marcado como atendido');
+    await refrescarServicio(queryClient, reporte.servicioId);
+  }
+
+  return (
+    <MotivoDialog
+      abierto={reporte !== null}
+      onAbiertoChange={(abierto) => (abierto ? undefined : onCerrar())}
+      titulo="Marcar como atendido"
+      descripcion={reporte ? `«${reporte.descripcion}»` : undefined}
+      etiqueta="Qué se hizo"
+      textoConfirmar="Marcar atendido"
+      destructivo={false}
+      onConfirmar={confirmar}
+    />
+  );
+}
+
 /**
  * Incidentes y días que el líder no pudo ejecutar (REQ-105). Los adicionales van en su propio
  * bloque. Sin novedades no se muestra nada.
@@ -44,29 +80,16 @@ export function NovedadesDeCampo({
   servicioId: number;
   puedeAtender: boolean;
 }) {
-  const queryClient = useQueryClient();
   const [aAtender, setAAtender] = useState<ReporteCampo | null>(null);
   const novedades = (useReportesCampo(servicioId).data?.reportes ?? []).filter(
     (r) => r.tipo !== 'ADICIONAL',
   );
   if (novedades.length === 0) return null;
 
-  async function confirmar(nota: string) {
-    if (!aAtender) return;
-    try {
-      await atenderReporteCampo(aAtender.id, nota);
-    } catch (error) {
-      toast.error(mensajeDeError(error));
-      throw error;
-    }
-    toast.success('Marcado como atendido');
-    await refrescarServicio(queryClient, servicioId);
-  }
-
   return (
     <Seccion
       titulo="Novedades de campo"
-      descripcion="Lo que el líder informó desde la app. Un día sin ejecutar se resuelve al reprogramarlo o anularlo en «Programación»."
+      descripcion="Lo que el líder informó desde la app. Un día sin ejecutar se resuelve al reprogramarlo o anularlo."
     >
       <ul className="flex flex-col divide-y rounded-md border">
         {novedades.map((novedad) => (
@@ -77,16 +100,7 @@ export function NovedadesDeCampo({
           />
         ))}
       </ul>
-      <MotivoDialog
-        abierto={aAtender !== null}
-        onAbiertoChange={(abierto) => (abierto ? undefined : setAAtender(null))}
-        titulo="Marcar como atendido"
-        descripcion={aAtender ? `«${aAtender.descripcion}»` : undefined}
-        etiqueta="Qué se hizo"
-        textoConfirmar="Marcar atendido"
-        destructivo={false}
-        onConfirmar={confirmar}
-      />
+      <DialogoAtender reporte={aAtender} onCerrar={() => setAAtender(null)} />
     </Seccion>
   );
 }

@@ -968,7 +968,9 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       409,
     );
     await post(`/reportes-campo/${reporte.id}/atender`, analista, {}).expect(400);
-    const atendido = await post(`/reportes-campo/${reporte.id}/atender`, analista, {
+    // Lo atiende la oficina o el SOMA de la base.
+    const soma = await crearUsuarioConToken(app, prisma, 'SOMA', [bases.CTL]);
+    const atendido = await post(`/reportes-campo/${reporte.id}/atender`, soma, {
       nota: 'Informe enviado',
     }).expect(201);
     expect(atendido.body).toMatchObject({ estado: 'ATENDIDO', respuesta: 'Informe enviado' });
@@ -1008,7 +1010,11 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       estado: 'PROGRAMADO',
       sinEjecutar: { resultado: 'REPROGRAMAR', motivo: 'El cliente no dio acceso' },
     });
-    expect(await pendientesDe(servicioId)).toMatchObject([{ tipo: 'REPROGRAMAR' }]);
+    const [pedido] = await pendientesDe(servicioId);
+    expect(pedido).toMatchObject({ tipo: 'REPROGRAMAR' });
+    // La programación no es del SOMA: solo atiende incidentes.
+    const soma = await crearUsuarioConToken(app, prisma, 'SOMA', [bases.CTL]);
+    await post(`/reportes-campo/${pedido!.id}/atender`, soma, { nota: 'Visto' }).expect(403);
 
     // La oficina mueve el día con la regla de siempre y el aviso deja de estar pendiente.
     const motivo = await prisma.catalogoItem.create({

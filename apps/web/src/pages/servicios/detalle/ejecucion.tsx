@@ -46,10 +46,7 @@ export function PestanaEjecucion({ servicioId }: { servicioId: number }) {
   return (
     <div className="flex flex-col gap-6">
       <InicioCulminacion servicio={servicio} operar={operar} />
-      <NovedadesDeCampo
-        servicioId={servicio.id}
-        puedeAtender={(operar || usuario?.rol === 'SOMA') && !anulado}
-      />
+      <NovedadesDeCampo servicioId={servicio.id} puedeAtender={operar && !anulado} />
       <TrabajosDeCampo servicioId={servicio.id} />
       {verMontos ? <RegistroDiario servicio={servicio} operar={operar} /> : null}
       <Documentos servicioId={servicio.id} operar={operar} anulado={anulado} />
