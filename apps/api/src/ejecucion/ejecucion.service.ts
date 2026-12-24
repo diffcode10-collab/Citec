@@ -140,6 +140,58 @@ export class EjecucionService {
   }
 
   /**
+   * El líder informó desde campo que el día no se ejecutó o que hay que reprogramarlo (REQ-105): el
+   * día vuelve a PROGRAMADO, sin inicio, para que la oficina lo reprograme o lo anule con las
+   * reglas de siempre. La hora en que se inició queda en el historial y en la bitácora.
+   */
+  async devolverDiaEnTx(
+    tx: Tx,
+    datos: { servicioId: number; diaId: number; motivo: string },
+    autor: UsuarioSesion,
+  ) {
+    const { servicioId, diaId } = datos;
+    const dia = await tx.servicioDia.findFirstOrThrow({
+      where: { id: diaId, servicioId },
+      select: { numero: true, estado: true, inicioReal: true },
+    });
+    const { count } = await tx.servicioDia.updateMany({
+      where: { id: diaId, estado: 'EN_CURSO' },
+      data: { estado: 'PROGRAMADO', inicioReal: null },
+    });
+    if (count === 0) {
+      throw new ConflictException(
+        dia.estado === 'PROGRAMADO'
+          ? `El día ${dia.numero} no tiene registrado su inicio`
+          : `El día ${dia.numero} está ${dia.estado.toLowerCase()}: no se puede cambiar su resultado`,
+      );
+    }
+    // Si era el único día empezado, el servicio tampoco empezó.
+    const primero = await tx.servicioDia.findFirst({
+      where: { servicioId, inicioReal: { not: null } },
+      orderBy: { inicioReal: 'asc' },
+      select: { inicioReal: true },
+    });
+    await tx.servicio.update({
+      where: { id: servicioId },
+      data: { inicioReal: primero?.inicioReal ?? null },
+    });
+    await sincronizarResumen(tx, servicioId);
+    await this.bitacora.registrar(
+      {
+        entidad: 'ServicioDia',
+        entidadId: diaId,
+        accion: 'NO_EJECUTADO',
+        antes: { estado: 'EN_CURSO', inicioReal: dia.inicioReal },
+        despues: { estado: 'PROGRAMADO', inicioReal: null },
+        motivo: datos.motivo,
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    return { numero: dia.numero, inicioReal: dia.inicioReal };
+  }
+
+  /**
    * Cierra el día en curso (o, si ninguno empezó, el primer día por trabajar) con lo realizado y
    * las horas ejecutadas (REQ-058). Si ya no quedan días por trabajar, el servicio se culmina:
    * pasa a EJECUTADO, guarda quién y cuándo y **el reloj de valorización empieza al cerrar el

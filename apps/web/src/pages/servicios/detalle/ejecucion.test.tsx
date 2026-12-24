@@ -300,6 +300,7 @@ describe('Pestaña Ejecución', () => {
               ocurridoEn: '2026-03-15T15:00:00.000Z',
               atendidoEn: null,
               archivo: foto,
+              limiteInforme: null,
               creadoPor: { id: 8, nombre: 'Líder Demo' },
               atendidoPor: null,
             },
@@ -352,6 +353,64 @@ describe('Pestaña Ejecución', () => {
     await usuario.type(descarte.getByLabelText('Motivo'), 'Ya estaba cotizado');
     await usuario.click(descarte.getByRole('button', { name: 'Descartar' }));
     await vi.waitFor(() => expect(cuerpos[1]).toEqual({ motivo: 'Ya estaba cotizado' }));
+  });
+
+  it('muestra las novedades de campo y las marca como atendidas (REQ-105)', async () => {
+    const cuerpos: unknown[] = [];
+    const base = {
+      servicioId: 10,
+      cantidad: null,
+      ocurridoEn: '2026-03-15T15:00:00.000Z',
+      archivo: null,
+      creadoPor: { id: 8, nombre: 'Líder Demo' },
+    };
+    abrir({
+      'GET /servicios/10/reportes-campo': {
+        status: 200,
+        cuerpo: {
+          trabajos: [],
+          reportes: [
+            {
+              ...base,
+              id: 41,
+              tipo: 'INCIDENTE',
+              descripcion: 'Fuga ficticia controlada',
+              estado: 'PENDIENTE',
+              respuesta: null,
+              atendidoEn: null,
+              atendidoPor: null,
+              limiteInforme: '2099-03-16T03:00:00.000Z',
+            },
+            {
+              ...base,
+              id: 40,
+              tipo: 'REPROGRAMAR',
+              descripcion: 'El cliente no dio acceso',
+              estado: 'ATENDIDO',
+              respuesta: null,
+              atendidoEn: null,
+              atendidoPor: null,
+              limiteInforme: null,
+            },
+          ],
+        },
+      },
+      'POST /reportes-campo/41/atender': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const novedades = within(await screen.findByRole('region', { name: 'Novedades de campo' }));
+    expect(novedades.getByText(/Informe escrito hasta el/)).toBeInTheDocument();
+    expect(novedades.getByText('Pide reprogramar')).toBeInTheDocument();
+    // Lo ya atendido no se vuelve a atender.
+    await usuario.click(novedades.getByRole('button', { name: 'Marcar atendido' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Marcar como atendido' }));
+    await usuario.type(dialogo.getByLabelText('Qué se hizo'), 'Informe enviado');
+    await usuario.click(dialogo.getByRole('button', { name: 'Marcar atendido' }));
+    await vi.waitFor(() => expect(cuerpos).toEqual([{ nota: 'Informe enviado' }]));
   });
 
   it('un adicional sin sustento no se envía (regla R2)', async () => {

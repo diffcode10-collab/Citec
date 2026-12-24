@@ -26,9 +26,12 @@ import {
   UsuarioSesion,
 } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { Rol } from '../generated/prisma/enums.js';
 import { EjecucionModule } from '../ejecucion/ejecucion.module.js';
 import { CampoService } from './campo.service.js';
 import {
+  AtenderReporte,
+  atenderReporte,
   CambioClaveCampo,
   cambioClaveCampo,
   CredencialesCampo,
@@ -125,7 +128,7 @@ export class CampoController {
   }
 }
 
-/** Lo que la oficina ve y resuelve de lo que el líder informó desde la app (REQ-104). */
+/** Lo que la oficina ve y resuelve de lo que el líder informó desde la app (REQ-104, REQ-105). */
 @Controller()
 export class ReportesCampoController {
   constructor(private readonly reportes: ReportesCampoService) {}
@@ -134,6 +137,22 @@ export class ReportesCampoController {
   @Get('servicios/:id/reportes-campo')
   delServicio(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
     return this.reportes.delServicio(id, usuario);
+  }
+
+  /** Lo que espera a la oficina en las bases del usuario, para el panel de Inicio (REQ-105). */
+  @Get('reportes-campo/pendientes')
+  pendientes(@UsuarioActual() usuario: UsuarioSesion) {
+    return this.reportes.pendientes(usuario);
+  }
+
+  @Post('reportes-campo/:id/atender')
+  @Roles(...ROLES_OPERACION, Rol.SOMA)
+  atender(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(atenderReporte)) datos: AtenderReporte,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.reportes.atender(id, datos.nota, autor);
   }
 
   @Post('reportes-campo/:id/descartar')

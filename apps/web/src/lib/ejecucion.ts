@@ -413,11 +413,11 @@ export interface TrabajoCampo {
   marcadoPor: string | null;
 }
 
-/** Lo que el líder informó desde la app para que la oficina lo resuelva (REQ-104). */
+/** Lo que el líder informó desde la app para que la oficina lo resuelva (REQ-104, REQ-105). */
 export interface ReporteCampo {
   id: number;
   servicioId: number;
-  tipo: 'ADICIONAL';
+  tipo: 'ADICIONAL' | 'INCIDENTE' | 'NO_EJECUTADO' | 'REPROGRAMAR';
   descripcion: string;
   /** Decimal como texto. */
   cantidad: string | null;
@@ -426,6 +426,8 @@ export interface ReporteCampo {
   ocurridoEn: string;
   atendidoEn: string | null;
   archivo: ArchivoResumen | null;
+  /** Incidentes: hasta cuándo se debe enviar el informe escrito (contrato con Solgas). */
+  limiteInforme: string | null;
   creadoPor: { id: number; nombre: string };
   atendidoPor: { id: number; nombre: string } | null;
 }
@@ -440,6 +442,30 @@ export function useReportesCampo(servicioId: number) {
     queryKey: ['servicio', servicioId, 'reportes-campo'],
     queryFn: () => api.get<ReportesCampo>(`/servicios/${servicioId}/reportes-campo`),
   });
+}
+
+/** Reporte por atender, con el servicio al que pertenece. */
+export interface ReportePendiente extends ReporteCampo {
+  servicio: { id: number; codigoActa: string; instalacion: { razonSocial: string } };
+}
+
+/** Todo lo que el líder informó y la oficina aún no resuelve, en las bases del usuario. */
+export function useReportesPendientes() {
+  return useQuery({
+    queryKey: ['reportes-campo', 'pendientes'],
+    queryFn: () => api.get<ReportePendiente[]>('/reportes-campo/pendientes'),
+  });
+}
+
+export const TITULO_REPORTE: Record<ReporteCampo['tipo'], string> = {
+  ADICIONAL: 'Adicional',
+  INCIDENTE: 'Incidente',
+  NO_EJECUTADO: 'No ejecutado',
+  REPROGRAMAR: 'Pide reprogramar',
+};
+
+export function atenderReporteCampo(id: number, nota: string) {
+  return api.post<ReporteCampo>(`/reportes-campo/${id}/atender`, { nota });
 }
 
 export function descartarReporteCampo(id: number, motivo: string) {
@@ -504,6 +530,7 @@ export async function refrescarServicio(queryClient: QueryClient, servicioId: nu
     queryClient.invalidateQueries({ queryKey: ['servicios'] }),
     queryClient.invalidateQueries({ queryKey: ['programacion'] }),
     queryClient.invalidateQueries({ queryKey: ['alertas'] }),
+    queryClient.invalidateQueries({ queryKey: ['reportes-campo'] }),
     queryClient.invalidateQueries({ queryKey: ['tablero'] }),
     queryClient.invalidateQueries({ queryKey: ['requerimiento-materiales'] }),
     // REQ-058: al cerrar un día o registrar un gasto cambia la valorización.

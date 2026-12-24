@@ -20,7 +20,7 @@ export const cambioClaveCampo = z.object({
 });
 export type CambioClaveCampo = z.infer<typeof cambioClaveCampo>;
 
-/** Operaciones que la app de campo envía como JSON (REQ-101, REQ-103, REQ-104). */
+/** Operaciones que la app de campo envía como JSON (REQ-101, REQ-103 a REQ-105). */
 export const TIPOS_OPERACION = [
   'INICIAR',
   'CERRAR_DIA',
@@ -28,6 +28,9 @@ export const TIPOS_OPERACION = [
   'VIDEO',
   'TRABAJO',
   'ADICIONAL',
+  'INCIDENTE',
+  'NO_EJECUTADO',
+  'REPROGRAMAR',
 ] as const;
 /** Todas las operaciones: la foto llega aparte, con su archivo (`POST /campo/fotos`). */
 export type TipoOperacion = (typeof TIPOS_OPERACION)[number] | 'FOTO';
@@ -39,6 +42,9 @@ export const NOMBRE_OPERACION: Record<TipoOperacion, string> = {
   VIDEO: 'Marcar un video',
   TRABAJO: 'Marcar un trabajo realizado',
   ADICIONAL: 'Informar un adicional',
+  INCIDENTE: 'Reportar un incidente',
+  NO_EJECUTADO: 'Cerrar como no ejecutado',
+  REPROGRAMAR: 'Pedir que se reprograme',
   FOTO: 'Subir una foto',
 };
 
@@ -122,6 +128,30 @@ export const datosAdicional = z.object({
     .max(400, 'Máximo 400 caracteres'),
   cantidad: cantidad().refine((v) => v.gt(0), 'La cantidad debe ser mayor que cero'),
 });
+
+/** Incidente en la instalación, con foto opcional (REQ-105). */
+export const datosIncidente = z.object({
+  descripcion: z
+    .string('Describe el incidente')
+    .trim()
+    .min(3, 'Describe el incidente')
+    .max(1000, 'Máximo 1000 caracteres'),
+});
+
+/** Por qué el día no se ejecutó o hay que reprogramarlo (REQ-105). */
+export const datosSinEjecutar = z.object({
+  motivo: z
+    .string('Indica el motivo')
+    .trim()
+    .min(3, 'Indica el motivo')
+    .max(1000, 'Máximo 1000 caracteres'),
+});
+
+/** La oficina anota qué hizo con lo que el líder informó. */
+export const atenderReporte = z.object({
+  nota: z.string('Indica qué se hizo').trim().min(3, 'Indica qué se hizo').max(500),
+});
+export type AtenderReporte = z.infer<typeof atenderReporte>;
 
 /** La oficina descarta lo que el líder informó, con su motivo. */
 export const descartarReporte = z.object({

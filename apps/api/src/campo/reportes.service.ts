@@ -2,9 +2,9 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import { ArchivosService } from '../archivos/archivos.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
-import { exigirBase, UsuarioSesion } from '../comun/sesion.js';
+import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, Tx } from '../prisma/prisma.service.js';
 
 /** Partida cotizada con la marca del líder (`null` si aún no la marcó). Sin montos. */
 export interface TrabajoCotizado {
@@ -28,10 +28,26 @@ export interface AdicionalDeCampo {
   respuesta: string | null;
 }
 
-export type TipoReporte = 'ADICIONAL';
+/** Incidente reportado por el líder, como lo ve en la app. */
+export interface IncidenteDeCampo {
+  operacionId: string;
+  descripcion: string;
+  ocurridoEn: Date;
+}
 
-const NOMBRE_REPORTE: Record<TipoReporte, string> = {
-  ADICIONAL: 'adicional',
+export type TipoReporte = 'ADICIONAL' | 'INCIDENTE' | 'NO_EJECUTADO' | 'REPROGRAMAR';
+
+/** Horas para enviar a Solgas el informe escrito de un incidente (Contrato 351, docs/03 §7). */
+export const HORAS_INFORME_INCIDENTE = 12;
+
+/** El día quedó sin ejecutar: el reporte espera mientras el día siga programado. */
+const SIN_EJECUTAR = ['NO_EJECUTADO', 'REPROGRAMAR'];
+
+const FRASE_REPORTE: Record<TipoReporte, string> = {
+  ADICIONAL: 'el líder informó un adicional',
+  INCIDENTE: 'el líder reportó un incidente',
+  NO_EJECUTADO: 'el líder informó que el día no se ejecutó',
+  REPROGRAMAR: 'el líder pidió reprogramar el día',
 };
 
 const persona = { select: { id: true, nombre: true } } as const;
@@ -47,7 +63,7 @@ const seleccionReporte = {
   ocurridoEn: true,
   creadoEn: true,
   atendidoEn: true,
-  dia: { select: { id: true, numero: true, fecha: true } },
+  dia: { select: { id: true, numero: true, fecha: true, estado: true } },
   archivo: {
     select: { id: true, nombreOriginal: true, mime: true, tamanoBytes: true, anuladoEn: true },
   },
@@ -66,6 +82,24 @@ const seleccionReporte = {
 
 type ReporteLeido = Prisma.ReporteCampoGetPayload<{ select: typeof seleccionReporte }>;
 
+function presentar<T extends ReporteLeido>(reporte: T) {
+  // Si la oficina ya movió o anuló el día (o el líder lo volvió a iniciar), no queda qué resolver.
+  const resuelto =
+    reporte.estado === 'PENDIENTE' &&
+    SIN_EJECUTAR.includes(reporte.tipo) &&
+    reporte.dia.estado !== 'PROGRAMADO';
+  return {
+    ...reporte,
+    estado: resuelto ? 'ATENDIDO' : reporte.estado,
+    // La foto anulada ya no sirve de sustento.
+    archivo: reporte.archivo?.anuladoEn ? null : reporte.archivo,
+    limiteInforme:
+      reporte.tipo === 'INCIDENTE'
+        ? new Date(reporte.ocurridoEn.getTime() + HORAS_INFORME_INCIDENTE * 3_600_000)
+        : null,
+  };
+}
+
 /** Un adicional sigue pendiente hasta que la oficina lo autoriza, lo rechaza o lo descarta. */
 function estadoAdicional(
   reporte: Pick<ReporteLeido, 'estado' | 'respuesta' | 'adicional'>,
@@ -81,8 +115,8 @@ function estadoAdicional(
 }
 
 /**
- * Lo que el líder informa desde la app sin cambiar los datos de la oficina (REQ-104): qué partidas
- * cotizadas se hicieron y qué adicionales aparecieron. La oficina decide con las reglas de la web.
+ * Lo que el líder informa desde la app (REQ-104, REQ-105): qué partidas cotizadas se hicieron, qué
+ * adicionales e incidentes hubo y qué días no se pudieron ejecutar. La oficina decide con las reglas de la web.
  */
 @Injectable()
 export class ReportesCampoService {
@@ -130,27 +164,41 @@ export class ReportesCampoService {
     return porServicio;
   }
 
-  /** Los adicionales que este líder informó en cada servicio, con lo que decidió la oficina. */
-  async adicionalesParaApp(
+  /** Adicionales (con lo que decidió la oficina) e incidentes que este líder informó. */
+  async informadosPor(
     servicioIds: number[],
     usuarioId: number,
-  ): Promise<Map<number, AdicionalDeCampo[]>> {
+  ): Promise<Map<number, { adicionales: AdicionalDeCampo[]; incidentes: IncidenteDeCampo[] }>> {
     const reportes = await this.prisma.reporteCampo.findMany({
-      where: { servicioId: { in: servicioIds }, creadoPorId: usuarioId, tipo: 'ADICIONAL' },
+      where: {
+        servicioId: { in: servicioIds },
+        creadoPorId: usuarioId,
+        tipo: { in: ['ADICIONAL', 'INCIDENTE'] },
+      },
       orderBy: { id: 'asc' },
       select: { ...seleccionReporte, operacionCampoId: true },
     });
-    const porServicio = new Map<number, AdicionalDeCampo[]>();
+    const porServicio = new Map<
+      number,
+      { adicionales: AdicionalDeCampo[]; incidentes: IncidenteDeCampo[] }
+    >();
     for (const reporte of reportes) {
-      const lista = porServicio.get(reporte.servicioId) ?? [];
-      lista.push({
+      const suyos = porServicio.get(reporte.servicioId) ?? { adicionales: [], incidentes: [] };
+      const comun = {
         operacionId: reporte.operacionCampoId,
         descripcion: reporte.descripcion,
-        cantidad: (reporte.cantidad ?? new Prisma.Decimal(1)).toString(),
-        conFoto: reporte.archivo !== null,
-        ...estadoAdicional(reporte),
-      });
-      porServicio.set(reporte.servicioId, lista);
+      };
+      if (reporte.tipo === 'INCIDENTE') {
+        suyos.incidentes.push({ ...comun, ocurridoEn: reporte.ocurridoEn });
+      } else {
+        suyos.adicionales.push({
+          ...comun,
+          cantidad: (reporte.cantidad ?? new Prisma.Decimal(1)).toString(),
+          conFoto: reporte.archivo !== null,
+          ...estadoAdicional(reporte),
+        });
+      }
+      porServicio.set(reporte.servicioId, suyos);
     }
     return porServicio;
   }
@@ -172,12 +220,29 @@ export class ReportesCampoService {
     ]);
     return {
       trabajos: trabajos.get(servicioId) ?? [],
-      reportes: reportes.map((r) => ({
-        ...r,
-        // La foto anulada ya no sirve de sustento.
-        archivo: r.archivo?.anuladoEn ? null : r.archivo,
-      })),
+      reportes: reportes.map(presentar),
     };
+  }
+
+  /** Lo que espera a la oficina: primero los incidentes (tienen plazo) y luego lo más antiguo. */
+  async pendientes(usuario: UsuarioSesion) {
+    const reportes = await this.prisma.reporteCampo.findMany({
+      where: {
+        estado: 'PENDIENTE',
+        servicio: { AND: [filtroBase(usuario), { anuladoEn: null }] },
+        OR: [{ tipo: { notIn: SIN_EJECUTAR } }, { dia: { estado: 'PROGRAMADO' } }],
+      },
+      orderBy: [{ ocurridoEn: 'asc' }, { id: 'asc' }],
+      select: {
+        ...seleccionReporte,
+        servicio: {
+          select: { id: true, codigoActa: true, instalacion: { select: { razonSocial: true } } },
+        },
+      },
+    });
+    return reportes
+      .map(presentar)
+      .sort((a, b) => Number(b.tipo === 'INCIDENTE') - Number(a.tipo === 'INCIDENTE'));
   }
 
   // ───────────── Lo que envía la app ─────────────
@@ -227,6 +292,8 @@ export class ReportesCampoService {
       momento: Date;
     },
     usuario: UsuarioSesion,
+    /** Lo que el reporte cambia en el servicio, en la misma transacción. */
+    aplicar?: (tx: Tx) => Promise<{ inicioReal: Date | null }>,
   ): Promise<Prisma.InputJsonObject> {
     const existente = await this.prisma.reporteCampo.findUnique({
       where: { operacionCampoId: datos.operacionId },
@@ -240,6 +307,8 @@ export class ReportesCampoService {
       });
       if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
       if (servicio.estado === 'CANCELADO') throw new ConflictException('El servicio fue cancelado');
+      const cambio = await aplicar?.(tx);
+      const detalle = cambio?.inicioReal ? { inicioReal: cambio.inicioReal.toISOString() } : {};
       const creado = await tx.reporteCampo.create({
         data: {
           operacionCampoId: datos.operacionId,
@@ -257,8 +326,8 @@ export class ReportesCampoService {
         data: {
           servicioId: datos.servicioId,
           tipo: 'CAMPO',
-          comentario: `App de campo: el líder informó un ${NOMBRE_REPORTE[datos.tipo]}. ${datos.descripcion}`,
-          despues: { reporteId: creado.id, tipo: datos.tipo },
+          comentario: `App de campo: ${FRASE_REPORTE[datos.tipo]}. ${datos.descripcion}`,
+          despues: { reporteId: creado.id, tipo: datos.tipo, ...detalle },
           usuarioId: usuario.id,
         },
       });
@@ -294,19 +363,54 @@ export class ReportesCampoService {
 
   // ───────────── Lo que decide la oficina ─────────────
 
-  async descartar(id: number, motivo: string, autor: UsuarioSesion) {
+  /** El líder volvió a iniciar el día: lo que informó antes ya no espera a la oficina. */
+  async cerrarPorReinicio(diaId: number, usuario: UsuarioSesion) {
+    await this.prisma.reporteCampo.updateMany({
+      where: { servicioDiaId: diaId, estado: 'PENDIENTE', tipo: { in: SIN_EJECUTAR } },
+      data: {
+        estado: 'ATENDIDO',
+        respuesta: 'El líder volvió a iniciar el día',
+        atendidoPorId: usuario.id,
+        atendidoEn: new Date(),
+      },
+    });
+  }
+
+  /** Incidentes y días sin ejecutar: la oficina anota qué hizo. */
+  atender(id: number, nota: string, autor: UsuarioSesion) {
+    return this.resolver(id, 'ATENDIDO', nota, autor);
+  }
+
+  /** Adicional que no procede, con el motivo que verá el líder. */
+  descartar(id: number, motivo: string, autor: UsuarioSesion) {
+    return this.resolver(id, 'DESCARTADO', motivo, autor);
+  }
+
+  private async resolver(
+    id: number,
+    estado: 'ATENDIDO' | 'DESCARTADO',
+    respuesta: string,
+    autor: UsuarioSesion,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const reporte = await tx.reporteCampo.findUnique({
         where: { id },
-        select: { estado: true, servicio: { select: { baseId: true } } },
+        select: { tipo: true, servicio: { select: { baseId: true } } },
       });
       if (!reporte) throw new NotFoundException('No se encontró el reporte de campo');
       exigirBase(autor, reporte.servicio.baseId);
+      if ((reporte.tipo === 'ADICIONAL') !== (estado === 'DESCARTADO')) {
+        throw new ConflictException(
+          reporte.tipo === 'ADICIONAL'
+            ? 'Registra el adicional o descártalo con su motivo'
+            : 'Este reporte no se descarta: anota qué se hizo',
+        );
+      }
       const { count } = await tx.reporteCampo.updateMany({
         where: { id, estado: 'PENDIENTE' },
         data: {
-          estado: 'DESCARTADO',
-          respuesta: motivo,
+          estado,
+          respuesta,
           atendidoPorId: autor.id,
           atendidoEn: new Date(),
         },
@@ -316,15 +420,17 @@ export class ReportesCampoService {
         {
           entidad: 'ReporteCampo',
           entidadId: id,
-          accion: 'DESCARTAR',
+          accion: estado === 'DESCARTADO' ? 'DESCARTAR' : 'ATENDER',
           antes: { estado: 'PENDIENTE' },
-          despues: { estado: 'DESCARTADO' },
-          motivo,
+          despues: { estado },
+          motivo: respuesta,
           usuarioId: autor.id,
         },
         tx,
       );
-      return tx.reporteCampo.findUniqueOrThrow({ where: { id }, select: seleccionReporte });
+      return presentar(
+        await tx.reporteCampo.findUniqueOrThrow({ where: { id }, select: seleccionReporte }),
+      );
     });
   }
 }
