@@ -81,6 +81,8 @@ interface ArchivoRef {
 export interface Gasto {
   id: number;
   deServicio: boolean;
+  /** Lo registró el líder desde la app de campo. */
+  desdeCampo?: boolean;
   fecha: string;
   creadoEn: string;
   registradoPor: string | null;
@@ -507,7 +509,14 @@ function FormularioGasto({
               </Dato>
             </>
           ) : null}
-          <Dato etiqueta="Registrado por">{gasto.registradoPor}</Dato>
+          <Dato etiqueta="Registrado por">
+            {gasto.registradoPor}
+            {gasto.desdeCampo ? (
+              <Badge variant="secondary" className="ml-2">
+                Desde campo
+              </Badge>
+            ) : null}
+          </Dato>
         </dl>
         {gasto.deServicio ? (
           <p className="mt-3 text-xs text-muted-foreground">

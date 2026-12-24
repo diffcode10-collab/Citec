@@ -632,4 +632,66 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     }).expect(200);
     expect(intrusa.body).toMatchObject({ estado: 'RECHAZADA' });
   });
+
+  // ───────────── REQ-105: gasto con pagador y comprobante ─────────────
+
+  it('el gasto de campo llega a Gastos con su responsable, quién pagó y el comprobante', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1 } = await servicioDe(lider);
+    const gasto = operacion('GASTO', servicioId, dia1, haceMinutos(30), {
+      concepto: 'Peaje',
+      monto: '12.50',
+      pagador: 'LIDER',
+    });
+    const envio = await enviar(lider, [
+      operacion('INICIAR', servicioId, dia1, haceMinutos(60)),
+      gasto,
+    ]).expect(200);
+    expect(envio.body.resultados.map((r: { estado: string }) => r.estado)).toEqual([
+      'APLICADA',
+      'APLICADA',
+    ]);
+
+    const comprobante = {
+      id: randomUUID(),
+      servicioId,
+      diaId: dia1,
+      destino: 'GASTO',
+      referencia: gasto.id,
+      ocurridoEn: haceMinutos(29),
+    };
+    const subida = await subirFoto(lider, comprobante).expect(200);
+    expect(subida.body).toEqual({ id: comprobante.id, estado: 'APLICADA', error: null });
+    // Un reenvío con otro id (la app reintenta tras un corte) no cambia el comprobante.
+    await subirFoto(lider, { ...comprobante, id: randomUUID() }).expect(200);
+
+    const registrado = await prisma.gastoDia.findUniqueOrThrow({
+      where: { operacionCampoId: gasto.id },
+      include: { rendicion: true, archivo: true },
+    });
+    expect(registrado.archivo).toMatchObject({ servicioId, mime: 'image/jpeg' });
+    expect(registrado.rendicion).toMatchObject({
+      modalidad: 'REEMBOLSO',
+      responsableId: lider.personaId,
+    });
+    expect(await prisma.archivo.count({ where: { servicioId } })).toBe(1);
+
+    const lista = await http()
+      .get('/api/gastos')
+      .query({ q: registrado.descripcion, origen: 'servicio' })
+      .set(coordinacion.auth)
+      .expect(200);
+    const fila = (lista.body.datos as { id: number; desdeCampo: boolean }[]).find(
+      (g) => g.id === registrado.rendicion!.id,
+    );
+    expect(fila).toMatchObject({ desdeCampo: true });
+
+    // Un comprobante sin su gasto se rechaza con el motivo.
+    const huerfano = await subirFoto(lider, {
+      ...comprobante,
+      id: randomUUID(),
+      referencia: randomUUID(),
+    }).expect(200);
+    expect(huerfano.body).toMatchObject({ estado: 'RECHAZADA' });
+  });
 });

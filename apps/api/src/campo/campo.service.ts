@@ -15,6 +15,7 @@ import {
 import type { ZodType } from 'zod';
 import { ExpedienteService } from '../acta-liquidacion/expediente.service.js';
 import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
+import { ArchivosService } from '../archivos/archivos.service.js';
 import type { UsuarioSesion } from '../comun/sesion.js';
 import { EjecucionService, tienePreliminar } from '../ejecucion/ejecucion.service.js';
 import { registrarGasto } from '../ejecucion/esquemas.js';
@@ -28,6 +29,7 @@ import {
   datosCierre,
   datosFoto,
   datosGasto,
+  MODALIDAD_DE_PAGADOR,
   datosVideo,
   EnvioFoto,
   NOMBRE_OPERACION,
@@ -184,6 +186,7 @@ export class CampoService {
     private readonly ejecucion: EjecucionService,
     private readonly registro: RegistroDiarioService,
     private readonly expediente: ExpedienteService,
+    private readonly archivos: ArchivosService,
   ) {}
 
   // ───────────── Bajada: lo programado ─────────────
@@ -395,7 +398,9 @@ export class CampoService {
       latitud: datos.latitud ?? null,
       longitud: datos.longitud ?? null,
       datos: {
-        plantillaItemId: datos.plantillaItemId,
+        destino: datos.destino,
+        referencia: datos.referencia ?? null,
+        plantillaItemId: datos.plantillaItemId ?? null,
         tanqueId: datos.tanqueId ?? null,
         momento: datos.momento ?? null,
       },
@@ -590,6 +595,9 @@ export class CampoService {
       return { diaEstado: 'EJECUTADO', servicioEstado: cierre.estado };
     }
 
+    if (operacion.tipo === 'FOTO' && operacion.datos['destino'] === 'GASTO') {
+      return this.comprobanteDeGasto(operacion, dia.id, servicioId, archivo, autor);
+    }
     if (operacion.tipo === 'FOTO' || operacion.tipo === 'VIDEO') {
       if (dia.estado === 'PROGRAMADO') {
         throw new ConflictException(`El día ${dia.numero} no tiene registrado su inicio`);
@@ -636,7 +644,73 @@ export class CampoService {
       autor,
       operacion.id,
     );
+    await this.anotarPagador(creado.gasto.id, datos.pagador ?? null, personaId, usuario);
     return { gastoId: creado.gasto.id };
+  }
+
+  /**
+   * Deja en el módulo Gastos quién responde por el gasto (el líder) y cómo se rinde: si lo pagó
+   * él, es un reembolso; si CITEC le depositó, un adelanto. La analista completa el resto.
+   */
+  private async anotarPagador(
+    gastoDiaId: number,
+    pagador: keyof typeof MODALIDAD_DE_PAGADOR | null,
+    personaId: number,
+    usuario: UsuarioSesion,
+  ) {
+    const gasto = await this.prisma.gastoDia.findUniqueOrThrow({
+      where: { id: gastoDiaId },
+      select: {
+        moneda: true,
+        creadoEn: true,
+        dia: { select: { fecha: true, servicio: { select: { baseId: true } } } },
+      },
+    });
+    const modalidad = pagador ? MODALIDAD_DE_PAGADOR[pagador] : null;
+    await this.prisma.rendicionGasto.upsert({
+      where: { gastoDiaId },
+      update: {},
+      create: {
+        gastoDiaId,
+        fecha: gasto.dia.fecha,
+        baseId: gasto.dia.servicio.baseId,
+        responsableId: personaId,
+        moneda: gasto.moneda,
+        modalidad,
+        creadoPorId: usuario.id,
+        creadoEn: gasto.creadoEn,
+      },
+    });
+  }
+
+  /**
+   * Foto del comprobante de un gasto registrado desde la app. Llega después del gasto (las fotos
+   * suben al final) y queda como su sustento, en los archivos del servicio.
+   */
+  private async comprobanteDeGasto(
+    operacion: Operacion,
+    diaId: number,
+    servicioId: number,
+    archivo: ArchivoRecibido | undefined,
+    autor: UsuarioSesion,
+  ): Promise<Prisma.InputJsonObject> {
+    const referencia = operacion.datos['referencia'];
+    const gasto =
+      typeof referencia === 'string'
+        ? await this.prisma.gastoDia.findUnique({
+            where: { operacionCampoId: referencia },
+            select: { id: true, servicioDiaId: true, archivoId: true, anuladoEn: true },
+          })
+        : null;
+    if (!gasto || gasto.servicioDiaId !== diaId) {
+      throw new ConflictException('El gasto de este comprobante no llegó al sistema');
+    }
+    if (gasto.anuladoEn) throw new ConflictException('El gasto de este comprobante fue anulado');
+    // Reenvío tras un corte: el gasto ya tiene su comprobante.
+    if (gasto.archivoId) return { gastoId: gasto.id, archivoId: gasto.archivoId };
+    const subido = await this.archivos.subir(servicioId, archivo, undefined, autor);
+    await this.prisma.gastoDia.update({ where: { id: gasto.id }, data: { archivoId: subido.id } });
+    return { gastoId: gasto.id, archivoId: subido.id };
   }
 
   /** Lo que no se aplicó queda en el historial del servicio, para que el analista lo revise. */

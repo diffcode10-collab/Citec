@@ -346,6 +346,61 @@ void main() {
       expect(File(ruta).existsSync(), isFalse);
     });
 
+    test('el comprobante sube después del gasto y apunta a él', () async {
+      servidor.sinSenal = true;
+      final dia = estado.agenda.hoy.single;
+      await estado.registrarGasto(
+        dia,
+        concepto: 'Peaje',
+        monto: '12.50',
+        pagador: 'LIDER',
+        comprobante: (
+          ruta: await archivo('boleta.jpg'),
+          bytes: 4,
+          tomadaEn: ahora,
+          latitud: null,
+          longitud: null,
+        ),
+      );
+      await quieto();
+      final gasto = estado.operaciones.single;
+      expect(gasto.datos['pagador'], 'LIDER');
+      expect(estado.fotos.single.referencia, gasto.id);
+      expect(estado.fotos.single.aEnvio(), containsPair('destino', 'GASTO'));
+      expect(estado.fotos.single.aEnvio().containsKey('plantillaItemId'), isFalse);
+      // El comprobante no cuenta como foto de la lista del servicio.
+      expect(estado.dia(dia.id)!.casilleros.every((c) => c.fotos == 0), isTrue);
+
+      servidor.sinSenal = false;
+      await sincronizado();
+      expect(servidor.recibidas.last, [gasto.id]);
+      expect(servidor.fotos, hasLength(1));
+      expect(estado.porEnviar, 0);
+    });
+
+    test('un comprobante no sube mientras su gasto siga en la cola', () async {
+      final dia = estado.agenda.hoy.single;
+      final gasto = operacionDePrueba('00000000-0000-4000-8000-000000000001', TipoOperacion.gasto,
+          datos: {'concepto': 'Peaje', 'monto': '5.00'});
+      await almacen.agregarFoto(FotoLocal(
+        id: '00000000-0000-4000-8000-000000000002',
+        servicioId: dia.servicioId,
+        diaId: dia.id,
+        plantillaItemId: 0,
+        tanqueId: null,
+        ruta: await archivo('boleta.jpg'),
+        tomadaEn: ahora,
+        bytes: 4,
+        destino: FotoLocal.gasto,
+        referencia: gasto.id,
+      ));
+      // El gasto fue rechazado: el comprobante no se envía y queda a la vista.
+      await almacen.agregarOperacion(gasto.con(estado: EstadoOperacion.rechazada, error: 'x'));
+      await sincronizado();
+      expect(servidor.fotos, isEmpty);
+      expect(estado.fotos.single.rechazada, isTrue);
+    });
+
     test('el video solo se marca y viaja como un registro más', () async {
       final dia = estado.agenda.hoy.single;
       final video = dia.casilleros.firstWhere((c) => c.esVideo);

@@ -101,6 +101,16 @@ class Sincronizador {
   Future<void> _subirFotos() async {
     final pendientes = (await almacen.fotos()).where((f) => f.pendiente).toList();
     for (final foto in pendientes) {
+      // Una foto espera a los registros de su día: si alguno sigue en cola (se hizo mientras esta
+      // sincronización ya corría), el servidor aún no sabe del inicio o del gasto. Sube en la
+      // siguiente vuelta.
+      final cola = await almacen.operaciones();
+      if (cola.any((o) => o.pendiente && o.diaId == foto.diaId)) continue;
+      if (foto.esComprobante && cola.any((o) => o.id == foto.referencia)) {
+        // El gasto fue rechazado: el comprobante no tiene a dónde ir.
+        await almacen.marcarFotoRechazada(foto.id, 'El gasto de este comprobante no se aceptó.');
+        continue;
+      }
       ResultadoOperacion resultado;
       try {
         resultado = await api.subirFoto(foto);

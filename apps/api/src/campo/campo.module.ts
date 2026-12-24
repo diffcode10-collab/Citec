@@ -13,6 +13,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ActaLiquidacionModule } from '../acta-liquidacion/acta-liquidacion.module.js';
 import { MAX_BYTES_FOTO } from '../acta-liquidacion/expediente.service.js';
 import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
+import { ArchivosModule } from '../archivos/archivos.module.js';
 import { AuthService } from '../auth/auth.service.js';
 import { Campo, Publico, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
@@ -113,7 +114,7 @@ export class CampoController {
 }
 
 @Module({
-  imports: [EjecucionModule, ActaLiquidacionModule],
+  imports: [EjecucionModule, ActaLiquidacionModule, ArchivosModule],
   controllers: [CampoController],
   providers: [CampoService],
 })

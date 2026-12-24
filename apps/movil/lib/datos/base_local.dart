@@ -16,9 +16,14 @@ class BaseLocal implements Almacen {
     final ruta = p.join(await getDatabasesPath(), 'citec_campo.db');
     final db = await openDatabase(
       ruta,
-      version: 2,
+      version: 3,
       onUpgrade: (db, anterior, _) async {
-        if (anterior < 2) await db.execute(_tablaFoto);
+        if (anterior < 2) {
+          await db.execute(_tablaFoto);
+        } else if (anterior < 3) {
+          await db.execute("ALTER TABLE foto ADD COLUMN destino TEXT NOT NULL DEFAULT 'CASILLERO'");
+          await db.execute('ALTER TABLE foto ADD COLUMN referencia TEXT');
+        }
       },
       onCreate: (db, _) async {
         await db.execute(_tablaFoto);
@@ -58,7 +63,9 @@ class BaseLocal implements Almacen {
       latitud REAL,
       longitud REAL,
       estado TEXT NOT NULL,
-      error TEXT
+      error TEXT,
+      destino TEXT NOT NULL DEFAULT 'CASILLERO',
+      referencia TEXT
     )''';
 
   @override
@@ -80,6 +87,8 @@ class BaseLocal implements Almacen {
           longitud: f['longitud'] as double?,
           estado: f['estado'] as String,
           error: f['error'] as String?,
+          destino: f['destino'] as String,
+          referencia: f['referencia'] as String?,
         ),
     ];
   }
@@ -99,6 +108,8 @@ class BaseLocal implements Almacen {
         'longitud': f.longitud,
         'estado': f.estado,
         'error': f.error,
+        'destino': f.destino,
+        'referencia': f.referencia,
       });
 
   @override

@@ -54,7 +54,7 @@ DiaServicio _aplicarVideo(DiaServicio dia, Operacion op) {
 
 /// Suma una foto tomada con la app a su casillero. Vale para todos los días del servicio.
 DiaServicio aplicarFoto(DiaServicio dia, FotoLocal foto) {
-  if (foto.servicioId != dia.servicioId) return dia;
+  if (foto.servicioId != dia.servicioId || foto.esComprobante) return dia;
   final casilleros = dia.casilleros;
   final i = casilleros.indexWhere(foto.esDe);
   if (i < 0) return dia;
@@ -156,7 +156,8 @@ Agenda armarAgenda(List<DiaServicio> dias, String hoy) {
 
 /// Valida un monto escrito por el líder y lo devuelve con dos decimales («45.50»), o `null`.
 String? normalizarMonto(String texto) {
-  final limpio = texto.trim().replaceAll(',', '.');
+  // «15.» (el punto quedó suelto al escribir) vale como 15.
+  final limpio = texto.trim().replaceAll(',', '.').replaceFirst(RegExp(r'\.$'), '');
   if (!RegExp(r'^\d{1,7}(\.\d{1,2})?$').hasMatch(limpio)) return null;
   final partes = limpio.split('.');
   final entero = int.parse(partes[0]);

@@ -80,8 +80,9 @@ class VistaEnvios extends StatelessWidget {
 List<Widget> _fotos(BuildContext context, List<FotoLocal> fotos, DiaServicio? dia) {
   final porEnviar = fotos.where((f) => f.pendiente).toList();
   final peso = porEnviar.fold(0, (suma, f) => suma + f.bytes);
-  String nombre(FotoLocal foto) =>
-      dia?.casilleros.where(foto.esDe).firstOrNull?.descripcion ?? 'Foto del servicio';
+  String nombre(FotoLocal foto) => foto.esComprobante
+      ? 'Comprobante de gasto'
+      : dia?.casilleros.where(foto.esDe).firstOrNull?.descripcion ?? 'Foto del servicio';
   return [
     if (porEnviar.isNotEmpty)
       Linea(

@@ -191,20 +191,52 @@ class EstadoApp extends ChangeNotifier {
         datos: {'realizado': ?_limpio(realizado)},
       );
 
-  /// [monto] ya validado con `normalizarMonto` («45.50»).
+  /// [monto] ya validado con `normalizarMonto` («45.50»). [pagador] es `LIDER` (lo pagó él y
+  /// CITEC se lo repone) o `DEPOSITO` (CITEC le depositó). El [comprobante] sube después del
+  /// gasto y queda como su sustento.
   Future<void> registrarGasto(
     DiaServicio dia, {
     required String concepto,
     String? detalle,
     required String monto,
     String moneda = 'PEN',
-  }) =>
-      _registrar(dia, TipoOperacion.gasto, datos: {
+    String? pagador,
+    FotoTomada? comprobante,
+  }) async {
+    final id = _uuid.v4();
+    await _registrar(
+      dia,
+      TipoOperacion.gasto,
+      id: id,
+      datos: {
         'concepto': concepto.trim(),
         'detalle': ?_limpio(detalle),
         'monto': monto,
         'moneda': moneda,
-      });
+        'pagador': ?pagador,
+      },
+      enviar: comprobante == null,
+    );
+    if (comprobante != null) {
+      await almacen.agregarFoto(FotoLocal(
+        id: _uuid.v4(),
+        servicioId: dia.servicioId,
+        diaId: dia.id,
+        plantillaItemId: 0,
+        tanqueId: null,
+        ruta: comprobante.ruta,
+        tomadaEn: comprobante.tomadaEn,
+        bytes: comprobante.bytes,
+        latitud: comprobante.latitud,
+        longitud: comprobante.longitud,
+        destino: FotoLocal.gasto,
+        referencia: id,
+      ));
+      await _leer();
+      notifyListeners();
+      unawaited(sincronizar());
+    }
+  }
 
   /// Posición actual del teléfono, o `null` si no se pudo obtener.
   Future<Posicion?> ubicar() async {
@@ -278,7 +310,9 @@ class EstadoApp extends ChangeNotifier {
   Future<void> _registrar(
     DiaServicio dia,
     String tipo, {
+    String? id,
     Map<String, dynamic> datos = const {},
+    bool enviar = true,
   }) async {
     final momento = _ahora();
     Posicion? posicion;
@@ -288,7 +322,7 @@ class EstadoApp extends ChangeNotifier {
       // El GPS es un dato de apoyo: sin él la acción se registra igual.
     }
     await almacen.agregarOperacion(Operacion(
-      id: _uuid.v4(),
+      id: id ?? _uuid.v4(),
       tipo: tipo,
       servicioId: dia.servicioId,
       diaId: dia.id,
@@ -299,7 +333,7 @@ class EstadoApp extends ChangeNotifier {
     ));
     await _leer();
     notifyListeners();
-    unawaited(sincronizar());
+    if (enviar) unawaited(sincronizar());
   }
 
   static String? _limpio(String? texto) {

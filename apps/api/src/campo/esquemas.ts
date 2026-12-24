@@ -67,6 +67,10 @@ export type EnvioOperaciones = z.infer<typeof envioOperaciones>;
 /** Cierre del día desde la app: lo mismo que en la web, sin la hora (es `ocurridoEn`). */
 export const datosCierre = culminar.omit({ fechaHora: true });
 
+/** Quién pagó un gasto de campo, y la modalidad de rendición que le corresponde. */
+export const PAGADORES = ['LIDER', 'DEPOSITO'] as const;
+export const MODALIDAD_DE_PAGADOR = { LIDER: 'REEMBOLSO', DEPOSITO: 'ADELANTO' } as const;
+
 /**
  * Gasto desde la app: el líder indica en qué gastó y cuánto (un «otro» del registro diario). Los
  * repuestos y las horas-hombre los sigue registrando el analista en la web.
@@ -76,6 +80,8 @@ export const datosGasto = z.object({
   detalle: z.string().trim().max(170, 'Máximo 170 caracteres').nullish(),
   monto: dinero().refine((v) => v.gt(0), 'El monto debe ser mayor que cero'),
   moneda: moneda.default('PEN'),
+  /** Quién puso el dinero (REQ-105): el líder (CITEC se lo repone) o un depósito de CITEC. */
+  pagador: z.enum(PAGADORES).nullish(),
 });
 
 const casillero = {
@@ -103,7 +109,11 @@ export const envioFoto = z.object({
   id: z.uuid('El identificador de la foto debe ser un UUID'),
   servicioId: z.coerce.number().int().positive(),
   diaId: z.coerce.number().int().positive(),
-  plantillaItemId: z.coerce.number().int().positive(),
+  /** A qué pertenece la foto: a un casillero de la lista o al comprobante de un gasto. */
+  destino: z.preprocess(opcional, z.enum(['CASILLERO', 'GASTO']).default('CASILLERO')),
+  /** Para `GASTO`: el id de la operación que registró el gasto. */
+  referencia: z.preprocess(opcional, z.uuid().optional()),
+  plantillaItemId: z.preprocess(opcional, z.coerce.number().int().positive().optional()),
   tanqueId: z.preprocess(opcional, z.coerce.number().int().positive().optional()),
   momento: z.preprocess(opcional, z.enum(['ANTES', 'DESPUES']).optional()),
   ocurridoEn: z.iso

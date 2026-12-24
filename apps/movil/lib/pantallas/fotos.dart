@@ -179,11 +179,19 @@ class _Numero extends StatelessWidget {
 
 /// Cámara de la app para un casillero. Muestra el sello que se grabará en la foto (fecha, hora,
 /// GPS) y la distancia a la instalación. Después de cada foto pasa al siguiente casillero.
+///
+/// Con [PantallaCamara.suelta] toma una sola foto que no es de la lista (el comprobante de un
+/// gasto) y la devuelve al cerrar, sin registrarla.
 class PantallaCamara extends StatefulWidget {
-  const PantallaCamara({super.key, required this.diaId, required this.clave});
+  const PantallaCamara({super.key, required this.diaId, required String this.clave})
+      : titulo = null;
+
+  const PantallaCamara.suelta({super.key, required this.diaId, required String this.titulo})
+      : clave = null;
 
   final int diaId;
-  final String clave;
+  final String? clave;
+  final String? titulo;
 
   @override
   State<PantallaCamara> createState() => _PantallaCamaraState();
@@ -195,7 +203,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
   bool _guardando = false;
   bool _guardada = false;
 
-  late String _clave = widget.clave;
+  late String? _clave = widget.clave;
   String? _momento;
 
   Posicion? _posicion;
@@ -271,10 +279,11 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
     if (mounted && posicion != null) setState(() => _posicion = posicion);
   }
 
-  Future<void> _tomar(DiaServicio dia, Casillero casillero, String? momento) async {
+  Future<void> _tomar(DiaServicio dia, Casillero? casillero, String? momento) async {
     final camara = _camara;
     if (camara == null || _guardando) return;
     final estado = Alcance.leer(context);
+    final navegador = Navigator.of(context);
     setState(() => _guardando = true);
     try {
       final toma = await camara.takePicture();
@@ -305,6 +314,16 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
         await File(toma.path).delete();
       } on FileSystemException {
         // El temporal de la cámara lo limpia Android.
+      }
+      if (casillero == null) {
+        navegador.pop<FotoTomada>((
+          ruta: ruta,
+          bytes: sellada.length,
+          tomadaEn: cuando,
+          latitud: posicion?.latitud,
+          longitud: posicion?.longitud,
+        ));
+        return;
       }
       await estado.registrarFoto(
         dia,
@@ -343,18 +362,24 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
     final estado = Alcance.de(context);
     final dia = estado.dia(widget.diaId);
     final casilleros = dia?.casilleros ?? const <Casillero>[];
+    final suelta = widget.titulo != null;
     final indice = casilleros.indexWhere((c) => c.clave == _clave);
-    if (dia == null || indice < 0) {
+    if (dia == null || (!suelta && indice < 0)) {
       return const Scaffold(body: Column(children: [Cabecera(titulo: 'Fotos del servicio')]));
     }
-    final casillero = casilleros[indice];
-    final momento = casillero.esAntesDespues ? (_momento ?? casillero.momentoQueFalta) : null;
+    final casillero = suelta ? null : casilleros[indice];
+    final momento =
+        casillero != null && casillero.esAntesDespues ? (_momento ?? casillero.momentoQueFalta) : null;
     final camara = _camara;
 
     final String apoyo = switch (momento) {
       Momento.antes => 'Foto de antes',
       Momento.despues => 'Foto de después',
-      _ => casillero.obligatorio ? 'Foto obligatoria' : 'Foto opcional',
+      _ => casillero == null
+          ? dia.cliente
+          : casillero.obligatorio
+              ? 'Foto obligatoria'
+              : 'Foto opcional',
     };
 
     final posicion = _posicion;
@@ -441,7 +466,9 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                         padding: const EdgeInsets.only(top: 6),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(
-                            '${indice + 1}. ${casillero.descripcion}',
+                            casillero == null
+                                ? widget.titulo!
+                                : '${indice + 1}. ${casillero.descripcion}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -454,7 +481,9 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '$apoyo · ${indice + 1} de ${casilleros.length}',
+                            casillero == null
+                                ? apoyo
+                                : '$apoyo · ${indice + 1} de ${casilleros.length}',
                             style: const TextStyle(
                               fontSize: 14,
                               color: Colors.white,
@@ -501,7 +530,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                             ),
                         ]),
                       ),
-                      if (distancia != null)
+                      if (distancia != null && casillero != null)
                         Etiqueta(
                           texto: textoDistancia(distancia),
                           icono: Icons.place_outlined,
@@ -510,7 +539,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                         ),
                     ]),
                     const SizedBox(height: 16),
-                    if (casillero.esAntesDespues) ...[
+                    if (casillero != null && casillero.esAntesDespues) ...[
                       SegmentedButton<String>(
                         showSelectedIcon: false,
                         style: SegmentedButton.styleFrom(

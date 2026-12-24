@@ -181,7 +181,21 @@ class FotoLocal {
     this.longitud,
     this.estado = EstadoOperacion.pendiente,
     this.error,
+    this.destino = casillero,
+    this.referencia,
   });
+
+  /// Destinos de una foto: un casillero de la lista del servicio o el comprobante de un gasto.
+  static const casillero = 'CASILLERO';
+  static const gasto = 'GASTO';
+
+  /// A qué pertenece la foto.
+  final String destino;
+
+  /// Para un comprobante: el id de la operación que registró el gasto.
+  final String? referencia;
+
+  bool get esComprobante => destino == gasto;
 
   /// UUID generado en el teléfono: el servidor no guarda dos veces la misma foto.
   final String id;
@@ -202,14 +216,17 @@ class FotoLocal {
   bool get rechazada => estado == EstadoOperacion.rechazada;
 
   bool esDe(Casillero casillero) =>
-      plantillaItemId == casillero.plantillaItemId && tanqueId == casillero.tanqueId;
+      !esComprobante &&
+      plantillaItemId == casillero.plantillaItemId &&
+      tanqueId == casillero.tanqueId;
 
   /// Campos del formulario que espera `POST /campo/fotos` (el archivo va aparte).
   Map<String, String> aEnvio() => {
         'id': id,
         'servicioId': '$servicioId',
         'diaId': '$diaId',
-        'plantillaItemId': '$plantillaItemId',
+        if (esComprobante) ...{'destino': destino, 'referencia': ?referencia},
+        if (!esComprobante) 'plantillaItemId': '$plantillaItemId',
         if (tanqueId != null) 'tanqueId': '$tanqueId',
         'momento': ?momento,
         'ocurridoEn': tomadaEn.toUtc().toIso8601String(),
@@ -231,8 +248,19 @@ class FotoLocal {
         longitud: longitud,
         estado: estado ?? this.estado,
         error: error ?? this.error,
+        destino: destino,
+        referencia: referencia,
       );
 }
+
+/// Foto recién tomada con la cámara de la app, ya sellada y guardada en el teléfono.
+typedef FotoTomada = ({
+  String ruta,
+  int bytes,
+  DateTime tomadaEn,
+  double? latitud,
+  double? longitud,
+});
 
 class Integrante {
   const Integrante({required this.nombre, required this.esLider, this.telefono});
