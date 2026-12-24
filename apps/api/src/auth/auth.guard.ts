@@ -10,13 +10,20 @@ import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { Rol } from '../generated/prisma/enums.js';
 import type { ModuloRestringido } from '@citec/shared';
-import { CLAVE_MODULO, CLAVE_PUBLICO, CLAVE_ROLES, UsuarioSesion } from '../comun/sesion.js';
+import {
+  CLAVE_CAMPO,
+  CLAVE_MODULO,
+  CLAVE_PUBLICO,
+  CLAVE_ROLES,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { PermisosService } from './permisos.service.js';
 
 /**
  * Guard global: exige token de acceso salvo en rutas `@Publico()` y,
  * si la ruta o el controlador declara `@Roles(...)`, exige uno de esos roles. Con `@Modulo(...)`
- * exige además el permiso del rol sobre ese módulo restringido (REQ-096).
+ * exige además el permiso del rol sobre ese módulo restringido (REQ-096). El rol CAMPO solo pasa
+ * a las rutas marcadas con `@Campo()` (REQ-101).
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -36,12 +43,30 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Inicia sesión para continuar');
 
     try {
-      const { sub, usuario, nombre, rol, baseIds, bases } = await this.jwt.verifyAsync<
+      const { sub, usuario, nombre, rol, baseIds, bases, personaId } = await this.jwt.verifyAsync<
         Omit<UsuarioSesion, 'id'> & { sub: number }
       >(token);
-      peticion.usuario = { id: sub, usuario, nombre, rol, baseIds, bases };
+      peticion.usuario = {
+        id: sub,
+        usuario,
+        nombre,
+        rol,
+        baseIds,
+        bases,
+        personaId: personaId ?? null,
+      };
     } catch {
       throw new UnauthorizedException('La sesión expiró');
+    }
+
+    // REQ-101: el líder de cuadrilla solo usa las rutas de la app de campo, y solo él las usa.
+    const deCampo = this.reflector.getAllAndOverride<boolean>(CLAVE_CAMPO, destinos) === true;
+    if (deCampo !== (peticion.usuario.rol === Rol.CAMPO)) {
+      throw new ForbiddenException(
+        deCampo
+          ? 'Esta función es de la app de campo'
+          : 'Tu usuario es de la app de campo: no tiene acceso al sistema web',
+      );
     }
 
     const roles = this.reflector.getAllAndOverride<Rol[] | undefined>(CLAVE_ROLES, destinos);

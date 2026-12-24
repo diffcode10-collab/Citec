@@ -169,6 +169,7 @@ export const ETIQUETA_HISTORIAL: Record<string, string> = {
   ANULACION: 'Anulación',
   IMPORTACION: 'Actualización desde Solgas',
   HOMOLOGACION: 'Homologación',
+  CAMPO: 'App de campo',
 };
 
 // ───────────── Reglas de presentación ─────────────

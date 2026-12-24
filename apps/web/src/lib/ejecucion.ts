@@ -401,6 +401,77 @@ export function useHorasValorizacion() {
  * Claves bajo `['servicio', id]`: al invalidar la ficha del servicio se refrescan también
  * sus documentos y adicionales.
  */
+/** Partida cotizada con la marca que puso el líder en la app (`null`: sin marcar). */
+export interface TrabajoCampo {
+  lineaId: number;
+  descripcion: string;
+  /** Decimal como texto. */
+  cantidad: string;
+  unidad: string | null;
+  realizado: boolean | null;
+  marcadoEn: string | null;
+  marcadoPor: string | null;
+}
+
+/** Lo que el líder informó desde la app para que la oficina lo resuelva (REQ-104, REQ-105). */
+export interface ReporteCampo {
+  id: number;
+  servicioId: number;
+  tipo: 'ADICIONAL' | 'INCIDENTE' | 'NO_EJECUTADO' | 'REPROGRAMAR';
+  descripcion: string;
+  /** Decimal como texto. */
+  cantidad: string | null;
+  estado: 'PENDIENTE' | 'ATENDIDO' | 'DESCARTADO';
+  respuesta: string | null;
+  ocurridoEn: string;
+  atendidoEn: string | null;
+  archivo: ArchivoResumen | null;
+  /** Incidentes: hasta cuándo se debe enviar el informe escrito (contrato con Solgas). */
+  limiteInforme: string | null;
+  creadoPor: { id: number; nombre: string };
+  atendidoPor: { id: number; nombre: string } | null;
+}
+
+export interface ReportesCampo {
+  trabajos: TrabajoCampo[];
+  reportes: ReporteCampo[];
+}
+
+export function useReportesCampo(servicioId: number) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'reportes-campo'],
+    queryFn: () => api.get<ReportesCampo>(`/servicios/${servicioId}/reportes-campo`),
+  });
+}
+
+/** Reporte por atender, con el servicio al que pertenece. */
+export interface ReportePendiente extends ReporteCampo {
+  servicio: { id: number; codigoActa: string; instalacion: { razonSocial: string } };
+}
+
+/** Todo lo que el líder informó y la oficina aún no resuelve, en las bases del usuario. */
+export function useReportesPendientes() {
+  return useQuery({
+    queryKey: ['reportes-campo', 'pendientes'],
+    queryFn: () => api.get<ReportePendiente[]>('/reportes-campo/pendientes'),
+  });
+}
+
+export const TITULO_REPORTE: Record<ReporteCampo['tipo'], string> = {
+  ADICIONAL: 'Adicional',
+  INCIDENTE: 'Incidente',
+  NO_EJECUTADO: 'No ejecutado',
+  REPROGRAMAR: 'Pide reprogramar',
+};
+
+export function atenderReporteCampo(id: number, nota: string) {
+  return api.post<ReporteCampo>(`/reportes-campo/${id}/atender`, { nota });
+}
+
+export function descartarReporteCampo(id: number, motivo: string) {
+  return api.post<ReporteCampo>(`/reportes-campo/${id}/descartar`, { motivo });
+}
+
 export const claveArchivos = (servicioId: number, incluirAnulados: boolean) =>
   ['servicio', servicioId, 'archivos', { incluirAnulados }] as const;
 
@@ -459,6 +530,7 @@ export async function refrescarServicio(queryClient: QueryClient, servicioId: nu
     queryClient.invalidateQueries({ queryKey: ['servicios'] }),
     queryClient.invalidateQueries({ queryKey: ['programacion'] }),
     queryClient.invalidateQueries({ queryKey: ['alertas'] }),
+    queryClient.invalidateQueries({ queryKey: ['reportes-campo'] }),
     queryClient.invalidateQueries({ queryKey: ['tablero'] }),
     queryClient.invalidateQueries({ queryKey: ['requerimiento-materiales'] }),
     // REQ-058: al cerrar un día o registrar un gasto cambia la valorización.
@@ -524,6 +596,8 @@ export interface DatosAdicional {
   motivoId: number;
   requiereAutorizacion: boolean;
   sustentoArchivoId: number;
+  /** Propuesta del líder de la que sale el adicional (REQ-104). */
+  reporteCampoId?: number;
 }
 
 export function crearAdicional(servicioId: number, datos: DatosAdicional) {

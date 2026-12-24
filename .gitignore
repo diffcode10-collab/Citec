@@ -45,3 +45,6 @@ coverage/
 
 # Datos locales (adjuntos, respaldos)
 data/
+
+# Herramientas locales (SDK de Flutter y su caché): no se versionan
+.herramientas/

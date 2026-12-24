@@ -1535,6 +1535,126 @@
         "Las conclusiones propuestas salen de la plantilla cuando las tiene",
         "El informe usa el título de la plantilla"
       ]
+    },
+    {
+      "codigo": "REQ-101",
+      "nombre": "API de campo: sesión del líder, servicios asignados y operaciones",
+      "descripcion": "Fase 3. Base del servidor para la app de campo: rol de campo con usuario enlazado a su ficha de personal, sesión larga para trabajar sin señal, descarga de los servicios donde la persona es líder y recepción de operaciones (iniciar el día, cerrar el día y registrar gastos) que se aplican una sola vez aunque el teléfono las reenvíe. Reutiliza las reglas del registro diario y de la ejecución.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "Un usuario con rol de campo se enlaza a una persona del maestro y solo entra por la app",
+        "La sesión de la app dura 30 días y se renueva sin perderse si se corta la señal",
+        "La app descarga los días de servicio donde la persona es líder, con instalación, tanques, contactos y personal",
+        "Iniciar el día, cerrar el día y registrar un gasto llegan como operaciones con identificador único",
+        "Una operación reenviada no se aplica dos veces",
+        "Una operación rechazada queda registrada con su motivo",
+        "El gasto registrado desde la app queda marcado como registrado desde campo",
+        "El líder no puede operar servicios que no tiene asignados"
+      ]
+    },
+    {
+      "codigo": "REQ-102",
+      "nombre": "App de campo: base en Flutter, sesión y «Hoy» sin señal",
+      "descripcion": "Fase 3. Aplicación Android en Flutter para el líder de cuadrilla, entregada como APK. Trabaja contra una base local y una cola de envío: muestra los servicios programados, el detalle de la instalación y el botón para abrir el mapa, y permite iniciar el día, registrar gastos y cerrar el día sin señal; sincroniza al recuperar la conexión. Con la paleta y el logo de CITEC.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "El líder inicia sesión una vez y puede trabajar varios días sin señal",
+        "«Hoy» lista sus servicios con horario, instalación y estado",
+        "El detalle muestra instalación, tanques, contactos y personal, y abre la app de mapas",
+        "Iniciar el día, registrar gastos y cerrar el día funcionan sin señal",
+        "Lo pendiente de enviar se ve en la app y se envía solo al recuperar la señal",
+        "Una operación rechazada por el servidor se muestra con su motivo",
+        "Se genera un APK instalable en Android 10 o superior"
+      ]
+    },
+    {
+      "codigo": "REQ-103",
+      "nombre": "App de campo: fotos del servicio con fecha, hora y GPS",
+      "descripcion": "Fase 3. El líder toma en la app las fotos que pide la plantilla de informe de la actividad. Cada foto lleva impresos la fecha, la hora y las coordenadas, se guarda en el teléfono y se sube sola al recuperar la señal. Llegan a los casilleros del expediente del acta. Los videos solo se marcan.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La lista de fotos sale de la plantilla de informe de la actividad, por tanque cuando corresponde",
+        "Solo se aceptan fotos tomadas con la cámara de la app, con fecha, hora y coordenadas impresas",
+        "Las fotos se guardan sin señal y se suben solas; una foto reenviada no se duplica",
+        "Las fotos aparecen en el casillero correspondiente del expediente en la web",
+        "Un casillero de video se marca como verificado, sin subir el video",
+        "«Culminar» se activa al completar las fotos obligatorias"
+      ]
+    },
+    {
+      "codigo": "REQ-104",
+      "nombre": "App de campo: trabajos realizados y adicionales",
+      "descripcion": "Fase 3. El líder marca en la app las partidas de la cotización que sí se hicieron y propone adicionales con foto de sustento. El adicional queda pendiente de autorizar en la web.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La app lista las partidas cotizadas del servicio con su cantidad",
+        "El líder marca lo realizado y la web lo muestra en la ejecución del servicio",
+        "Un adicional pide descripción, cantidad y foto de sustento, y queda pendiente de autorizar",
+        "Todo funciona sin señal y se envía al recuperarla"
+      ]
+    },
+    {
+      "codigo": "REQ-105",
+      "nombre": "App de campo: gasto con pagador y comprobante, incidentes y resultado del cierre",
+      "descripcion": "Fase 3. El gasto registrado en la app indica quién pagó y lleva la foto del comprobante. El líder puede registrar incidentes y cerrar el día como ejecutado, no ejecutado o por reprogramar, con su motivo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "El gasto indica «Yo lo pagué» o «Me depositaron» y adjunta la foto del comprobante",
+        "El gasto llega al registro diario y al módulo Gastos marcado «desde campo»",
+        "El líder registra un incidente con descripción y foto opcional, visible en el historial del servicio",
+        "El cierre permite «No ejecutado» y «Hay que reprogramar» con motivo; la reprogramación la decide la oficina"
+      ]
+    },
+    {
+      "codigo": "REQ-106",
+      "nombre": "App de campo: avisos, ajustes y modo oscuro",
+      "descripcion": "Fase 3. Lista de avisos dentro de la app (servicio nuevo, cambio de horario, cancelación, adicional autorizado), pantalla de ajustes y apariencia clara, oscura o automática.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La campana de «Hoy» abre los avisos y muestra cuántos hay sin leer",
+        "Los avisos se generan al programar, cambiar o cancelar un servicio del líder",
+        "La apariencia se elige entre automática, clara y oscura",
+        "Ajustes muestra la persona, la versión y el cierre de sesión"
+      ]
+    },
+    {
+      "codigo": "REQ-107",
+      "nombre": "App de campo: notificaciones del teléfono y envío con la app cerrada",
+      "descripcion": "Fase 3. El teléfono avisa con la app cerrada cuando la web asigna o cambia un servicio, y lo pendiente se envía en segundo plano al recuperar la señal.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "Lo pendiente se envía con la app cerrada cuando vuelve la señal",
+        "El teléfono muestra una notificación al asignarse o cambiar un servicio",
+        "Al tocar la notificación se abre el servicio",
+        "El líder elige qué avisos recibir"
+      ]
+    },
+    {
+      "codigo": "REQ-108",
+      "nombre": "App de campo: entrega del APK firmado y verificación en CI",
+      "descripcion": "Fase 3. El CI analiza y prueba la app en cada PR. El APK de entrega se firma con la llave de CITEC, que se custodia fuera del repositorio.",
+      "prioridad": "media",
+      "categoria": "infraestructura",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "El CI ejecuta el análisis y las pruebas de la app",
+        "El APK de entrega se firma con una llave que no está en el repositorio",
+        "El APK de entrega solo acepta HTTPS y apunta a la API definitiva"
+      ]
     }
   ]
 }

@@ -1,0 +1,174 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Module,
+  Param,
+  ParseIntPipe,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ActaLiquidacionModule } from '../acta-liquidacion/acta-liquidacion.module.js';
+import { MAX_BYTES_FOTO } from '../acta-liquidacion/expediente.service.js';
+import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
+import { ArchivosModule } from '../archivos/archivos.module.js';
+import { AuthService } from '../auth/auth.service.js';
+import {
+  Campo,
+  Publico,
+  Roles,
+  ROLES_OPERACION,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
+import { ZodPipe } from '../comun/zod.pipe.js';
+import { Rol } from '../generated/prisma/enums.js';
+import { EjecucionModule } from '../ejecucion/ejecucion.module.js';
+import { CampoService } from './campo.service.js';
+import {
+  AtenderReporte,
+  atenderReporte,
+  CambioClaveCampo,
+  cambioClaveCampo,
+  CredencialesCampo,
+  credencialesCampo,
+  DescartarReporte,
+  descartarReporte,
+  EnvioFoto,
+  envioFoto,
+  EnvioOperaciones,
+  envioOperaciones,
+  TokenCampo,
+  tokenCampo,
+} from './esquemas.js';
+import { ReportesCampoService } from './reportes.service.js';
+
+/**
+ * Rutas de la app de campo (REQ-101). La sesión no usa cookies: el teléfono guarda el token de
+ * refresco y lo envía en el cuerpo. Solo entra el rol CAMPO (lo exige `AuthGuard` con `@Campo()`).
+ */
+@Controller('campo')
+@Campo()
+export class CampoController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly campo: CampoService,
+  ) {}
+
+  @Publico()
+  @Post('login')
+  @HttpCode(200)
+  login(
+    @Body(new ZodPipe(credencialesCampo)) datos: CredencialesCampo,
+    @Headers('user-agent') agente?: string,
+  ) {
+    return this.auth.iniciarSesion(datos.usuario, datos.clave, agente, 'campo');
+  }
+
+  @Publico()
+  @Post('renovar')
+  @HttpCode(200)
+  renovar(@Body(new ZodPipe(tokenCampo)) datos: TokenCampo) {
+    return this.auth.renovarCampo(datos.refreshToken);
+  }
+
+  @Publico()
+  @Post('salir')
+  @HttpCode(204)
+  async salir(@Body(new ZodPipe(tokenCampo)) datos: TokenCampo) {
+    await this.auth.cerrarSesion(datos.refreshToken);
+  }
+
+  @Post('cambiar-clave')
+  @HttpCode(204)
+  async cambiarClave(
+    @Body(new ZodPipe(cambioClaveCampo)) datos: CambioClaveCampo,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    await this.auth.cambiarClave(
+      usuario.id,
+      datos.claveActual,
+      datos.claveNueva,
+      datos.refreshToken,
+    );
+  }
+
+  /** Lo programado para el líder, con todo lo necesario para trabajar sin señal. */
+  @Get('servicios')
+  servicios(@UsuarioActual() usuario: UsuarioSesion) {
+    return this.campo.servicios(usuario);
+  }
+
+  /** Lo que el líder hizo en campo. Siempre responde 200 con el resultado de cada operación. */
+  @Post('operaciones')
+  @HttpCode(200)
+  async operaciones(
+    @Body(new ZodPipe(envioOperaciones)) datos: EnvioOperaciones,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return { resultados: await this.campo.aplicar(datos.operaciones, usuario) };
+  }
+
+  /** Una foto del checklist, con su archivo (`multipart/form-data`, campo `archivo`). */
+  @Post('fotos')
+  @HttpCode(200)
+  @UseInterceptors(
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_FOTO, files: 1, fields: 12 } }),
+  )
+  foto(
+    @Body(new ZodPipe(envioFoto)) datos: EnvioFoto,
+    @UploadedFile() archivo: ArchivoRecibido | undefined,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.campo.subirFoto(datos, archivo, usuario);
+  }
+}
+
+/** Lo que la oficina ve y resuelve de lo que el líder informó desde la app (REQ-104, REQ-105). */
+@Controller()
+export class ReportesCampoController {
+  constructor(private readonly reportes: ReportesCampoService) {}
+
+  /** Partidas cotizadas con la marca del líder y sus reportes. No lleva montos. */
+  @Get('servicios/:id/reportes-campo')
+  delServicio(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.reportes.delServicio(id, usuario);
+  }
+
+  /** Lo que espera a la oficina en las bases del usuario, para el panel de Inicio (REQ-105). */
+  @Get('reportes-campo/pendientes')
+  pendientes(@UsuarioActual() usuario: UsuarioSesion) {
+    return this.reportes.pendientes(usuario);
+  }
+
+  @Post('reportes-campo/:id/atender')
+  @Roles(...ROLES_OPERACION, Rol.SOMA)
+  atender(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(atenderReporte)) datos: AtenderReporte,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.reportes.atender(id, datos.nota, autor);
+  }
+
+  @Post('reportes-campo/:id/descartar')
+  @Roles(...ROLES_OPERACION)
+  descartar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(descartarReporte)) datos: DescartarReporte,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.reportes.descartar(id, datos.motivo, autor);
+  }
+}
+
+@Module({
+  imports: [EjecucionModule, ActaLiquidacionModule, ArchivosModule],
+  controllers: [CampoController, ReportesCampoController],
+  providers: [CampoService, ReportesCampoService],
+})
+export class CampoModule {}

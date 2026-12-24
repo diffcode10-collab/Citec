@@ -26,6 +26,7 @@ enum Rol {
   ALMACEN
   ADMINISTRACION
   SOMA // seguridad, salud ocupacional y medio ambiente: gestiona la homologación (REQ-056)
+  CAMPO // líder de cuadrilla: solo entra por la app de campo (REQ-101)
 }
 
 enum Moneda {
@@ -90,6 +91,7 @@ enum TipoHistorial {
   ANULACION
   IMPORTACION // datos de Solgas actualizados por un lote (REQ-050)
   HOMOLOGACION // requisitos, estado y comentarios de la homologación (REQ-056)
+  CAMPO // operación de la app de campo que no se pudo aplicar (REQ-101)
 }
 
 enum EstadoValorizacion {
@@ -194,7 +196,14 @@ model Usuario {
   ultimoAcceso     DateTime?
   creadoEn         DateTime  @default(now())
   actualizadoEn    DateTime  @updatedAt
+  /// Ficha de personal del usuario de campo (REQ-101): dice qué servicios son suyos.
+  personaId        Int?      @unique
 
+  persona              Persona?                @relation(fields: [personaId], references: [id])
+  operacionesCampo     OperacionCampo[]
+  trabajosCampo        TrabajoCampo[]
+  reportesCampo        ReporteCampo[]          @relation("ReporteCampoAutor")
+  reportesAtendidos    ReporteCampo[]          @relation("ReporteCampoAtendidoPor")
   bases                UsuarioBase[]
   sesiones             Sesion[]
   bitacora             Bitacora[]
@@ -412,6 +421,7 @@ model Persona {
   perfilManoObra   PerfilManoObra?  @relation(fields: [perfilManoObraId], references: [id])
   gastosDia        GastoDia[]
   rendicionesGasto RendicionGasto[]
+  usuario          Usuario?
 
   @@index([baseId])
   @@map("persona")
@@ -860,6 +870,8 @@ model Servicio {
   diferencias            Diferencia[]
   requisitosHomologacion RequisitoHomologacion[]
   dias                   ServicioDia[]
+  trabajosCampo          TrabajoCampo[]
+  reportesCampo          ReporteCampo[]
   /// Datos de cobro de Solgas y envío del acta de liquidación (REQ-068).
   controlSolgas          ControlSolgas?
   controlAdministrativo  ControlAdministrativo?
@@ -924,6 +936,8 @@ model ServicioDia {
   personal       AsignacionPersonal[]
   /// Lo gastado en el día (REQ-058).
   gastos         GastoDia[]
+  trabajosCampo  TrabajoCampo[]
+  reportesCampo  ReporteCampo[]
 
   @@index([servicioId])
   @@index([fecha])
@@ -964,28 +978,31 @@ model AsignacionPersonal {
 /// día se incorpora como línea REGISTRO_DIARIO a la versión abierta de la valorización. No se
 /// borra: se anula con motivo y su línea queda como no realizada.
 model GastoDia {
-  id              Int          @id @default(autoincrement())
-  servicioDiaId   Int
-  tipo            TipoGastoDia
+  id               Int          @id @default(autoincrement())
+  servicioDiaId    Int
+  tipo             TipoGastoDia
   /// Sección de la ficha a la que va (se deriva del tipo).
-  seccion         SeccionLinea
-  personaId       Int?
-  perfilId        Int?
-  materialId      Int?
-  tipoOtroId      Int?
-  descripcion     String       @db.VarChar(300)
-  unidad          String?      @db.VarChar(20)
-  cantidad        Decimal      @db.Decimal(12, 4)
-  moneda          Moneda       @default(PEN)
+  seccion          SeccionLinea
+  personaId        Int?
+  perfilId         Int?
+  materialId       Int?
+  tipoOtroId       Int?
+  descripcion      String       @db.VarChar(300)
+  unidad           String?      @db.VarChar(20)
+  cantidad         Decimal      @db.Decimal(12, 4)
+  moneda           Moneda       @default(PEN)
   /// Costo para CITEC congelado al registrar (en `moneda`).
-  costoUnitario   Decimal      @db.Decimal(14, 4)
-  cobrable        Boolean      @default(true)
+  costoUnitario    Decimal      @db.Decimal(14, 4)
+  cobrable         Boolean      @default(true)
   /// Archivo de sustento (boleta, guía, foto…) del módulo de archivos del servicio.
-  archivoId       Int?
-  creadoPorId     Int?
-  creadoEn        DateTime     @default(now())
-  anuladoEn       DateTime?
-  motivoAnulacion String?
+  archivoId        Int?
+  /// Operación de la app de campo que lo creó (REQ-101). Con valor: lo registró el líder, no el
+  /// analista. Es único: la misma operación reenviada no crea otro gasto.
+  operacionCampoId String?      @unique @db.Uuid
+  creadoPorId      Int?
+  creadoEn         DateTime     @default(now())
+  anuladoEn        DateTime?
+  motivoAnulacion  String?
 
   dia       ServicioDia         @relation(fields: [servicioDiaId], references: [id])
   persona   Persona?            @relation(fields: [personaId], references: [id])
@@ -1128,12 +1145,13 @@ model LineaValorizacion {
   costoUsd   Decimal @default(0) @db.Decimal(14, 4)
   ingresoUsd Decimal @default(0) @db.Decimal(14, 4)
 
-  version  VersionValorizacion @relation(fields: [versionId], references: [id])
-  partida  Partida?            @relation(fields: [partidaId], references: [id])
-  material Material?           @relation(fields: [materialId], references: [id])
-  perfil   PerfilManoObra?     @relation(fields: [perfilId], references: [id])
-  tipoOtro CatalogoItem?       @relation(fields: [tipoOtroId], references: [id])
-  gastoDia GastoDia?           @relation(fields: [gastoDiaId], references: [id])
+  version      VersionValorizacion @relation(fields: [versionId], references: [id])
+  partida      Partida?            @relation(fields: [partidaId], references: [id])
+  material     Material?           @relation(fields: [materialId], references: [id])
+  perfil       PerfilManoObra?     @relation(fields: [perfilId], references: [id])
+  tipoOtro     CatalogoItem?       @relation(fields: [tipoOtroId], references: [id])
+  gastoDia     GastoDia?           @relation(fields: [gastoDiaId], references: [id])
+  trabajoCampo TrabajoCampo?
 
   @@index([versionId])
   @@index([gastoDiaId])
@@ -1163,6 +1181,7 @@ model Adicional {
   motivo       CatalogoItem? @relation(fields: [motivoId], references: [id])
   sustento     Archivo?      @relation("AdicionalSustento", fields: [sustentoId], references: [id])
   autorizacion Archivo?      @relation("AdicionalAutorizacion", fields: [autorizacionId], references: [id])
+  reporteCampo ReporteCampo?
 
   @@index([servicioId])
   @@map("adicional")
@@ -1258,6 +1277,7 @@ model Archivo {
   adicionalAutorizacion Adicional?             @relation("AdicionalAutorizacion")
   requisitoHomologacion RequisitoHomologacion? @relation("RequisitoSustento")
   gastosDia             GastoDia[]             @relation("GastoDiaSustento")
+  reporteCampo          ReporteCampo?
   vehiculoSoat          Vehiculo?              @relation("VehiculoSoat")
   vehiculoRevision      Vehiculo?              @relation("VehiculoRevisionTecnica")
   firmanteFirma         Firmante?              @relation("FirmanteFirma")
@@ -1519,16 +1539,22 @@ model ExpedienteGrupoFoto {
 
 /// Foto del informe (con grupo) o anexo escaneado (acta de entrega operativa, PSSR u otro).
 model ExpedienteAdjunto {
-  id           Int       @id @default(autoincrement())
-  expedienteId Int
-  archivoId    Int       @unique
-  clase        String    @db.VarChar(10) // FOTO | ANEXO
-  grupoId      Int?
-  tipo         String?   @db.VarChar(30) // anexos: ENTREGA_OPERATIVA | PSSR | OTRO
-  titulo       String?   @db.VarChar(160)
-  orden        Int       @default(0)
-  retiradoEn   DateTime?
-  creadoEn     DateTime  @default(now())
+  id               Int       @id @default(autoincrement())
+  expedienteId     Int
+  archivoId        Int       @unique
+  clase            String    @db.VarChar(10) // FOTO | ANEXO
+  grupoId          Int?
+  tipo             String?   @db.VarChar(30) // anexos: ENTREGA_OPERATIVA | PSSR | OTRO
+  titulo           String?   @db.VarChar(160)
+  orden            Int       @default(0)
+  /// Operación de la app de campo que subió la foto (REQ-103). Es único: reenviada, no se duplica.
+  operacionCampoId String?   @unique @db.Uuid
+  /// Cuándo y dónde se tomó, según el teléfono (fotos de la app de campo).
+  tomadaEn         DateTime?
+  latitud          Decimal?  @db.Decimal(9, 6)
+  longitud         Decimal?  @db.Decimal(9, 6)
+  retiradoEn       DateTime?
+  creadoEn         DateTime  @default(now())
 
   expediente ExpedienteActa       @relation(fields: [expedienteId], references: [id])
   archivo    Archivo              @relation(fields: [archivoId], references: [id])
@@ -1677,4 +1703,93 @@ model PlantillaInformeItem {
 
   @@index([plantillaId])
   @@map("plantilla_informe_item")
+}
+
+/// Operación enviada por la app de campo (REQ-101). El `id` lo genera el teléfono: si la reenvía
+/// porque se cortó la señal, no se aplica dos veces. Las rechazadas quedan con su motivo.
+model OperacionCampo {
+  id         String   @id @db.Uuid
+  usuarioId  Int
+  /// INICIAR, CERRAR_DIA, GASTO, FOTO, VIDEO…
+  tipo       String   @db.VarChar(30)
+  servicioId Int
+  diaId      Int?
+  /// APLICADA o RECHAZADA
+  estado     String   @db.VarChar(12)
+  /// Motivo del rechazo, para mostrarlo en la app y al analista.
+  error      String?
+  /// Hora del teléfono cuando el líder hizo la acción.
+  ocurridoEn DateTime
+  latitud    Decimal? @db.Decimal(9, 6)
+  longitud   Decimal? @db.Decimal(9, 6)
+  datos      Json
+  resultado  Json?
+  recibidoEn DateTime @default(now())
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id])
+
+  @@index([servicioId])
+  @@index([usuarioId, recibidoEn])
+  @@map("operacion_campo")
+}
+
+/// Partida cotizada que el líder marcó desde la app (REQ-104). La línea es la de la
+/// prevalorización cerrada: esto informa, no cambia la valorización.
+model TrabajoCampo {
+  id            Int      @id @default(autoincrement())
+  servicioId    Int
+  lineaId       Int      @unique
+  /// Día en que se marcó por última vez.
+  servicioDiaId Int
+  realizado     Boolean
+  marcadoPorId  Int
+  /// Hora del teléfono.
+  marcadoEn     DateTime
+
+  servicio   Servicio          @relation(fields: [servicioId], references: [id])
+  linea      LineaValorizacion @relation(fields: [lineaId], references: [id])
+  dia        ServicioDia       @relation(fields: [servicioDiaId], references: [id])
+  marcadoPor Usuario           @relation(fields: [marcadoPorId], references: [id])
+
+  @@index([servicioId])
+  @@map("trabajo_campo")
+}
+
+/// Lo que el líder informa desde la app para que la oficina lo resuelva (REQ-104). El adicional es
+/// una propuesta sin monto: la oficina registra el adicional con sus reglas (R2) o lo descarta.
+model ReporteCampo {
+  id               Int       @id @default(autoincrement())
+  /// Operación de la app que lo creó: un reenvío no lo duplica.
+  operacionCampoId String    @unique @db.Uuid
+  servicioId       Int
+  servicioDiaId    Int
+  /// ADICIONAL, INCIDENTE, NO_EJECUTADO o REPROGRAMAR (REQ-105)
+  tipo             String    @db.VarChar(20)
+  descripcion      String    @db.VarChar(1000)
+  cantidad         Decimal?  @db.Decimal(12, 4)
+  /// Foto tomada con la app; llega después del reporte.
+  archivoId        Int?      @unique
+  /// PENDIENTE, ATENDIDO o DESCARTADO
+  estado           String    @default("PENDIENTE") @db.VarChar(12)
+  /// Lo que la oficina respondió (obligatorio al descartar).
+  respuesta        String?   @db.VarChar(500)
+  /// Adicional que se registró a partir de la propuesta.
+  adicionalId      Int?      @unique
+  creadoPorId      Int
+  /// Hora del teléfono.
+  ocurridoEn       DateTime
+  creadoEn         DateTime  @default(now())
+  atendidoPorId    Int?
+  atendidoEn       DateTime?
+
+  servicio    Servicio    @relation(fields: [servicioId], references: [id])
+  dia         ServicioDia @relation(fields: [servicioDiaId], references: [id])
+  archivo     Archivo?    @relation(fields: [archivoId], references: [id])
+  adicional   Adicional?  @relation(fields: [adicionalId], references: [id])
+  creadoPor   Usuario     @relation("ReporteCampoAutor", fields: [creadoPorId], references: [id])
+  atendidoPor Usuario?    @relation("ReporteCampoAtendidoPor", fields: [atendidoPorId], references: [id])
+
+  @@index([servicioId])
+  @@index([estado])
+  @@map("reporte_campo")
 }

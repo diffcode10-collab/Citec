@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
@@ -84,6 +84,7 @@ function abrir(usuario: Record<string, unknown>, ruta: string, extra: Manejadore
     'GET /bases': { status: 200, cuerpo: BASES },
     'GET /homologacion': { status: 200, cuerpo: LISTA },
     'GET /homologacion/20': { status: 200, cuerpo: DETALLE },
+    'GET /reportes-campo/pendientes': { status: 200, cuerpo: [] },
     ...extra,
   });
   const router = crearRouter({ history: createMemoryHistory({ initialEntries: [ruta] }) });
@@ -104,6 +105,52 @@ describe('Módulo de Homologación (REQ-056)', () => {
     expect(within(pendiente).getByText('1 de 2')).toBeInTheDocument();
     const concluido = tabla.getByText('ACTA-HOM-0002').closest('tr')!;
     expect(within(concluido).getByText('Homologación lista')).toBeInTheDocument();
+  });
+
+  it('el SOMA atiende desde aquí los incidentes de campo (REQ-105)', async () => {
+    const cuerpos: unknown[] = [];
+    const reporte = {
+      servicioId: 10,
+      descripcion: 'Fuga ficticia controlada',
+      cantidad: null,
+      estado: 'PENDIENTE',
+      respuesta: null,
+      ocurridoEn: '2026-03-15T15:00:00.000Z',
+      atendidoEn: null,
+      archivo: null,
+      limiteInforme: '2099-03-16T03:00:00.000Z',
+      creadoPor: { id: 8, nombre: 'Líder Demo' },
+      atendidoPor: null,
+      servicio: {
+        id: 10,
+        codigoActa: 'ACTA-1',
+        instalacion: { razonSocial: 'Cliente Ficticio S.A.' },
+      },
+    };
+    abrir(SOMA, '/homologacion', {
+      'GET /reportes-campo/pendientes': {
+        status: 200,
+        cuerpo: [
+          { ...reporte, id: 5, tipo: 'INCIDENTE' },
+          { ...reporte, id: 6, tipo: 'ADICIONAL', descripcion: 'Manguera ficticia' },
+        ],
+      },
+      'POST /reportes-campo/5/atender': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const usuario = userEvent.setup();
+    const panel = within(
+      await screen.findByRole('region', { name: 'Incidentes de campo por atender (1)' }),
+    );
+    // Los adicionales los ve la oficina, no el SOMA.
+    expect(panel.queryByText('Manguera ficticia')).not.toBeInTheDocument();
+    await usuario.click(panel.getByRole('button', { name: 'Marcar atendido' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Marcar como atendido' }));
+    await usuario.type(dialogo.getByLabelText('Qué se hizo'), 'Informe enviado');
+    await usuario.click(dialogo.getByRole('button', { name: 'Marcar atendido' }));
+    await waitFor(() => expect(cuerpos).toEqual([{ nota: 'Informe enviado' }]));
   });
 
   it('filtra por estado', async () => {

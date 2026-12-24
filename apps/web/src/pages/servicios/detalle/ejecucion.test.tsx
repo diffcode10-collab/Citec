@@ -88,6 +88,7 @@ function abrir(extra: Manejadores = {}) {
     'GET /servicios/10/archivos': { status: 200, cuerpo: [] },
     'GET /servicios/10/adicionales': { status: 200, cuerpo: [] },
     'GET /servicios/10/registro-diario': { status: 200, cuerpo: [] },
+    'GET /servicios/10/reportes-campo': { status: 200, cuerpo: { trabajos: [], reportes: [] } },
     'GET /cuadrillas': { status: 200, cuerpo: [] },
     'GET /parametros': {
       status: 200,
@@ -248,6 +249,168 @@ describe('Pestaña Ejecución', () => {
 
     expect(await dialogo.findByText(/el máximo es 20 MB/)).toBeInTheDocument();
     expect(llamadas(simulacion, 'POST', '/servicios/10/archivos')).toHaveLength(0);
+  });
+
+  it('muestra lo marcado en campo y registra el adicional que informó el líder (REQ-104)', async () => {
+    const cuerpos: unknown[] = [];
+    const foto = {
+      id: 501,
+      nombreOriginal: 'foto.jpg',
+      mime: 'image/jpeg',
+      tamanoBytes: 1024,
+      anuladoEn: null,
+    };
+    abrir({
+      'GET /servicios/10/archivos': {
+        status: 200,
+        cuerpo: [{ ...foto, tipoDocumento: null, creadoEn: '2026-03-15T15:00:00.000Z' }],
+      },
+      'GET /servicios/10/reportes-campo': {
+        status: 200,
+        cuerpo: {
+          trabajos: [
+            {
+              lineaId: 1,
+              descripcion: 'Cambio de válvula demo',
+              cantidad: '2',
+              unidad: 'UND',
+              realizado: true,
+              marcadoEn: '2026-03-15T15:00:00.000Z',
+              marcadoPor: 'Líder Demo',
+            },
+            {
+              lineaId: 2,
+              descripcion: 'Pintado demo',
+              cantidad: '1',
+              unidad: 'UND',
+              realizado: null,
+              marcadoEn: null,
+              marcadoPor: null,
+            },
+          ],
+          reportes: [
+            {
+              id: 33,
+              servicioId: 10,
+              tipo: 'ADICIONAL',
+              descripcion: 'Manguera ficticia',
+              cantidad: '3',
+              estado: 'PENDIENTE',
+              respuesta: null,
+              ocurridoEn: '2026-03-15T15:00:00.000Z',
+              atendidoEn: null,
+              archivo: foto,
+              limiteInforme: null,
+              creadoPor: { id: 8, nombre: 'Líder Demo' },
+              atendidoPor: null,
+            },
+          ],
+        },
+      },
+      'POST /servicios/10/adicionales': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: ADICIONAL_PENDIENTE };
+      },
+      'POST /reportes-campo/33/descartar': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const marcados = within(
+      await screen.findByRole('region', { name: 'Trabajos marcados en campo' }),
+    );
+    expect(marcados.getByText(/marcó 1 de 2 partidas/)).toBeInTheDocument();
+    expect(marcados.getByText('Hecho')).toBeInTheDocument();
+    expect(marcados.getByText('Sin marcar')).toBeInTheDocument();
+
+    const propuestas = within(
+      screen.getByRole('region', { name: 'Informados desde campo, por atender' }),
+    );
+    await usuario.click(propuestas.getByRole('button', { name: 'Registrar' }));
+    const dialogo = within(
+      await screen.findByRole('dialog', { name: 'Registrar adicional informado en campo' }),
+    );
+    expect(dialogo.getByLabelText('Descripción')).toHaveValue('Manguera ficticia');
+    expect(dialogo.getByLabelText('Cantidad')).toHaveValue('3');
+    await usuario.type(dialogo.getByLabelText('Monto total USD'), '90');
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Pedido del cliente' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar adicional' }));
+    await vi.waitFor(() => expect(cuerpos).toHaveLength(1));
+    expect(cuerpos[0]).toMatchObject({
+      sustentoArchivoId: 501,
+      reporteCampoId: 33,
+      requiereAutorizacion: true,
+      montoUsd: '90',
+    });
+
+    await usuario.click(await propuestas.findByRole('button', { name: 'Descartar' }));
+    const descarte = within(
+      await screen.findByRole('dialog', { name: 'Descartar adicional informado' }),
+    );
+    await usuario.type(descarte.getByLabelText('Motivo'), 'Ya estaba cotizado');
+    await usuario.click(descarte.getByRole('button', { name: 'Descartar' }));
+    await vi.waitFor(() => expect(cuerpos[1]).toEqual({ motivo: 'Ya estaba cotizado' }));
+  });
+
+  it('muestra las novedades de campo y las marca como atendidas (REQ-105)', async () => {
+    const cuerpos: unknown[] = [];
+    const base = {
+      servicioId: 10,
+      cantidad: null,
+      ocurridoEn: '2026-03-15T15:00:00.000Z',
+      archivo: null,
+      creadoPor: { id: 8, nombre: 'Líder Demo' },
+    };
+    abrir({
+      'GET /servicios/10/reportes-campo': {
+        status: 200,
+        cuerpo: {
+          trabajos: [],
+          reportes: [
+            {
+              ...base,
+              id: 41,
+              tipo: 'INCIDENTE',
+              descripcion: 'Fuga ficticia controlada',
+              estado: 'PENDIENTE',
+              respuesta: null,
+              atendidoEn: null,
+              atendidoPor: null,
+              limiteInforme: '2099-03-16T03:00:00.000Z',
+            },
+            {
+              ...base,
+              id: 40,
+              tipo: 'REPROGRAMAR',
+              descripcion: 'El cliente no dio acceso',
+              estado: 'ATENDIDO',
+              respuesta: null,
+              atendidoEn: null,
+              atendidoPor: null,
+              limiteInforme: null,
+            },
+          ],
+        },
+      },
+      'POST /reportes-campo/41/atender': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const novedades = within(await screen.findByRole('region', { name: 'Novedades de campo' }));
+    expect(novedades.getByText(/Informe escrito hasta el/)).toBeInTheDocument();
+    expect(novedades.getByText('Pide reprogramar')).toBeInTheDocument();
+    // Lo ya atendido no se vuelve a atender.
+    await usuario.click(novedades.getByRole('button', { name: 'Marcar atendido' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Marcar como atendido' }));
+    await usuario.type(dialogo.getByLabelText('Qué se hizo'), 'Informe enviado');
+    await usuario.click(dialogo.getByRole('button', { name: 'Marcar atendido' }));
+    await vi.waitFor(() => expect(cuerpos).toEqual([{ nota: 'Informe enviado' }]));
   });
 
   it('un adicional sin sustento no se envía (regla R2)', async () => {

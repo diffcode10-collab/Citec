@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Module, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
-import { ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import argon2 from 'argon2';
 import { z } from 'zod';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
@@ -21,6 +21,8 @@ const crearUsuario = z.object({
   correo: z.email().max(160).nullish(),
   rol: z.enum(Rol),
   baseIds: z.array(z.number().int().positive()).default([]),
+  /** REQ-101: ficha de personal del usuario de campo (obligatoria para el rol CAMPO). */
+  personaId: z.number().int().positive().nullish(),
   clave,
 });
 
@@ -41,6 +43,7 @@ const seleccion = {
   bloqueadoHasta: true,
   ultimoAcceso: true,
   creadoEn: true,
+  persona: { select: { id: true, nombres: true, apellidos: true } },
   bases: { select: { base: { select: { id: true, codigo: true, nombre: true } } } },
 } as const;
 
@@ -68,9 +71,33 @@ export class UsuariosService {
     return filas.map(aplanar);
   }
 
+  /**
+   * REQ-101: el rol CAMPO exige una ficha de personal activa que no tenga ya otro usuario; los
+   * demás roles no llevan ficha. Devuelve el `personaId` que corresponde guardar.
+   */
+  private async personaDelRol(rol: Rol, personaId: number | null, usuarioId?: number) {
+    if (rol !== Rol.CAMPO) return null;
+    if (!personaId) {
+      const mensaje = 'Elige a la persona del maestro de personal que usará la app de campo';
+      throw new BadRequestException({ message: mensaje, errores: { personaId: [mensaje] } });
+    }
+    const persona = await this.prisma.persona.findFirst({
+      where: { id: personaId, activo: true },
+      select: { usuario: { select: { id: true, usuario: true } } },
+    });
+    if (!persona) throw new BadRequestException('La persona no existe o está inactiva');
+    if (persona.usuario && persona.usuario.id !== usuarioId) {
+      throw new ConflictException(
+        `Esa persona ya tiene el usuario «${persona.usuario.usuario}» para la app de campo`,
+      );
+    }
+    return personaId;
+  }
+
   async crear(datos: z.infer<typeof crearUsuario>, autor: UsuarioSesion) {
     const existe = await this.prisma.usuario.findUnique({ where: { usuario: datos.usuario } });
     if (existe) throw new ConflictException('Ya existe un usuario con ese nombre de acceso');
+    const personaId = await this.personaDelRol(datos.rol, datos.personaId ?? null);
 
     return this.prisma.$transaction(async (tx) => {
       const creado = await tx.usuario.create({
@@ -79,6 +106,7 @@ export class UsuariosService {
           nombre: datos.nombre,
           correo: datos.correo ?? null,
           rol: datos.rol,
+          personaId,
           claveHash: await argon2.hash(datos.clave),
           debeCambiarClave: true,
           bases: { create: datos.baseIds.map((baseId) => ({ baseId })) },
@@ -100,6 +128,15 @@ export class UsuariosService {
   }
 
   async editar(id: number, datos: z.infer<typeof editarUsuario>, autor: UsuarioSesion) {
+    const actual = await this.prisma.usuario.findUniqueOrThrow({
+      where: { id },
+      select: { rol: true, personaId: true },
+    });
+    const personaId = await this.personaDelRol(
+      datos.rol ?? actual.rol,
+      datos.personaId === undefined ? actual.personaId : datos.personaId,
+      id,
+    );
     return this.prisma.$transaction(async (tx) => {
       const antes = await tx.usuario.findUniqueOrThrow({ where: { id }, select: seleccion });
       const { baseIds, ...campos } = datos;
@@ -107,6 +144,7 @@ export class UsuariosService {
         where: { id },
         data: {
           ...campos,
+          personaId,
           ...(baseIds && {
             bases: { deleteMany: {}, create: baseIds.map((baseId) => ({ baseId })) },
           }),

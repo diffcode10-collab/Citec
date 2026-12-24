@@ -78,6 +78,8 @@ export const crearAdicional = z.object({
     .number('Regla R2: adjunta el archivo de sustento del adicional')
     .int()
     .positive(),
+  /** Propuesta del líder (app de campo) de la que sale el adicional (REQ-104). */
+  reporteCampoId: id.nullish(),
 });
 export type CrearAdicional = z.infer<typeof crearAdicional>;
 

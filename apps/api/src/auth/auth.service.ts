@@ -14,6 +14,11 @@ import { PrismaService } from '../prisma/prisma.service.js';
 export const MAX_INTENTOS = 5;
 export const MINUTOS_BLOQUEO = 15;
 export const DIAS_SESION = 7;
+/** La app de campo trabaja días sin señal: su sesión dura más y no rota (REQ-101). */
+export const DIAS_SESION_CAMPO = 30;
+
+/** Por dónde entra el usuario: el sistema web o la app de campo. */
+export type Canal = 'web' | 'campo';
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -27,7 +32,7 @@ export class AuthService {
     private readonly bitacora: BitacoraService,
   ) {}
 
-  async iniciarSesion(usuario: string, clave: string, agente?: string) {
+  async iniciarSesion(usuario: string, clave: string, agente?: string, canal: Canal = 'web') {
     const registro = await this.prisma.usuario.findUnique({
       where: { usuario: usuario.trim().toLowerCase() },
       include: incluirBases,
@@ -64,6 +69,9 @@ export class AuthService {
       throw invalido;
     }
 
+    // Después de validar la clave, para no revelar qué usuarios existen.
+    this.exigirCanal(registro.rol, canal);
+
     await this.prisma.usuario.update({
       where: { id: registro.id },
       data: { intentosFallidos: 0, bloqueadoHasta: null, ultimoAcceso: new Date() },
@@ -72,7 +80,11 @@ export class AuthService {
     const sesion = this.aSesion(registro);
     return {
       accessToken: await this.firmar(sesion),
-      refreshToken: await this.crearSesion(registro.id, agente),
+      refreshToken: await this.crearSesion(
+        registro.id,
+        agente,
+        canal === 'campo' ? DIAS_SESION_CAMPO : DIAS_SESION,
+      ),
       usuario: this.aRespuesta(sesion, registro.debeCambiarClave),
     };
   }
@@ -89,7 +101,8 @@ export class AuthService {
       !sesionBd ||
       sesionBd.revocadaEn ||
       sesionBd.expiraEn < new Date() ||
-      !sesionBd.usuario.activo
+      !sesionBd.usuario.activo ||
+      sesionBd.usuario.rol === 'CAMPO'
     ) {
       throw new UnauthorizedException('Sesión no válida');
     }
@@ -105,6 +118,47 @@ export class AuthService {
       refreshToken: await this.crearSesion(sesionBd.usuarioId, agente),
       usuario: this.aRespuesta(sesion, sesionBd.usuario.debeCambiarClave),
     };
+  }
+
+  /**
+   * Renueva la sesión de la app de campo (REQ-101). A diferencia de la web, el token de refresco
+   * **no rota**: si la respuesta se pierde por falta de señal, el teléfono sigue teniendo un token
+   * válido. Cada renovación corre el vencimiento otros `DIAS_SESION_CAMPO` días.
+   */
+  async renovarCampo(refreshToken: string) {
+    const sesionBd = await this.prisma.sesion.findUnique({
+      where: { tokenHash: hashToken(refreshToken) },
+      include: { usuario: { include: incluirBases } },
+    });
+    if (
+      !sesionBd ||
+      sesionBd.revocadaEn ||
+      sesionBd.expiraEn < new Date() ||
+      !sesionBd.usuario.activo ||
+      sesionBd.usuario.rol !== 'CAMPO'
+    ) {
+      throw new UnauthorizedException('Sesión no válida');
+    }
+    await this.prisma.sesion.update({
+      where: { id: sesionBd.id },
+      data: { expiraEn: new Date(Date.now() + DIAS_SESION_CAMPO * 86_400_000) },
+    });
+    const sesion = this.aSesion(sesionBd.usuario);
+    return {
+      accessToken: await this.firmar(sesion),
+      usuario: this.aRespuesta(sesion, sesionBd.usuario.debeCambiarClave),
+    };
+  }
+
+  private exigirCanal(rol: UsuarioSesion['rol'], canal: Canal) {
+    if (canal === 'web' && rol === 'CAMPO') {
+      throw new ForbiddenException(
+        'Tu usuario es de la app de campo: ingresa desde la aplicación del teléfono',
+      );
+    }
+    if (canal === 'campo' && rol !== 'CAMPO') {
+      throw new ForbiddenException('La app de campo es solo para los líderes de cuadrilla');
+    }
   }
 
   async cerrarSesion(refreshToken: string | undefined) {
@@ -159,13 +213,13 @@ export class AuthService {
     return this.jwt.signAsync({ sub: id, ...resto });
   }
 
-  private async crearSesion(usuarioId: number, agente?: string) {
+  private async crearSesion(usuarioId: number, agente?: string, dias = DIAS_SESION) {
     const token = randomBytes(48).toString('base64url');
     await this.prisma.sesion.create({
       data: {
         usuarioId,
         tokenHash: hashToken(token),
-        expiraEn: new Date(Date.now() + DIAS_SESION * 86_400_000),
+        expiraEn: new Date(Date.now() + dias * 86_400_000),
         agente: agente?.slice(0, 300),
       },
     });
@@ -177,6 +231,7 @@ export class AuthService {
     usuario: string;
     nombre: string;
     rol: UsuarioSesion['rol'];
+    personaId: number | null;
     bases: { base: { id: number; codigo: string } }[];
   }): UsuarioSesion {
     return {
@@ -186,6 +241,7 @@ export class AuthService {
       rol: registro.rol,
       baseIds: registro.bases.map((b) => b.base.id),
       bases: registro.bases.map((b) => b.base.codigo),
+      ...(registro.personaId !== null && { personaId: registro.personaId }),
     };
   }
 

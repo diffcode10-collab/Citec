@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { BanIcon, CheckIcon, PlusIcon, ReceiptTextIcon, XIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -47,6 +47,7 @@ import {
   anularAdicional,
   autorizarAdicional,
   crearAdicional,
+  descartarReporteCampo,
   esDecimalPositivo,
   formatearCantidad,
   formatearMonto,
@@ -55,7 +56,9 @@ import {
   useAdicionales,
   useArchivosServicio,
   usePartidasActivas,
+  useReportesCampo,
   type Adicional,
+  type ReporteCampo,
 } from '@/lib/ejecucion';
 import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
@@ -144,9 +147,12 @@ type ValoresNuevo = z.infer<typeof esquemaNuevo>;
 
 function DialogoNuevoAdicional({
   servicioId,
+  propuesta,
   onCerrar,
 }: {
   servicioId: number;
+  /** Lo que el líder informó desde campo: llena el formulario y queda atendido al guardar. */
+  propuesta?: ReporteCampo;
   onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -158,12 +164,15 @@ function DialogoNuevoAdicional({
     resolver: zodResolver(esquemaNuevo),
     defaultValues: {
       partidaId: SIN_PARTIDA,
-      descripcion: '',
-      cantidad: '1',
+      descripcion: propuesta?.descripcion ?? '',
+      cantidad: propuesta?.cantidad ?? '1',
       montoUsd: '',
       motivoId: '',
-      requiereAutorizacion: false,
-      sustento: ADJUNTO_VACIO,
+      // Lo que nace en campo aún no lo conoce el cliente: se propone pedir su autorización.
+      requiereAutorizacion: propuesta !== undefined,
+      sustento: propuesta?.archivo
+        ? { ...ADJUNTO_VACIO, modo: 'existente', archivoId: String(propuesta.archivo.id) }
+        : ADJUNTO_VACIO,
     },
   });
   const enviando = form.formState.isSubmitting;
@@ -210,6 +219,7 @@ function DialogoNuevoAdicional({
         motivoId: Number(valores.motivoId),
         requiereAutorizacion: valores.requiereAutorizacion,
         sustentoArchivoId: sustento.id,
+        reporteCampoId: propuesta?.id,
       });
       toast.success(
         valores.requiereAutorizacion
@@ -231,7 +241,9 @@ function DialogoNuevoAdicional({
     <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Nuevo adicional</DialogTitle>
+          <DialogTitle>
+            {propuesta ? 'Registrar adicional informado en campo' : 'Nuevo adicional'}
+          </DialogTitle>
           <DialogDescription>
             Trabajo fuera del alcance prevalorizado. Todo adicional lleva su sustento (regla R2).
           </DialogDescription>
@@ -574,6 +586,74 @@ function DialogoRechazar({ adicional, onCerrar }: { adicional: Adicional; onCerr
   );
 }
 
+// ───────────── Informados desde campo (REQ-104) ─────────────
+
+/** Lo que el líder propuso y la oficina aún no resuelve. */
+function PropuestasDeCampo({
+  propuestas,
+  operar,
+  onRegistrar,
+  onDescartar,
+}: {
+  propuestas: ReporteCampo[];
+  operar: boolean;
+  onRegistrar: (propuesta: ReporteCampo) => void;
+  onDescartar: (propuesta: ReporteCampo) => void;
+}) {
+  const tituloId = useId();
+  return (
+    <section
+      aria-labelledby={tituloId}
+      className="flex flex-col gap-2 rounded-md bg-advertencia-fondo px-3 py-3"
+    >
+      <h3 id={tituloId} className="text-sm font-semibold text-advertencia">
+        Informados desde campo, por atender
+      </h3>
+      <ul className="flex flex-col divide-y divide-border">
+        {propuestas.map((propuesta) => (
+          <li key={propuesta.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2">
+            <div className="min-w-0 flex-1 basis-64 text-sm">
+              <p id={`propuesta-${propuesta.id}`}>{propuesta.descripcion}</p>
+              <p className="text-xs text-muted-foreground">
+                Cantidad {formatearCantidad(propuesta.cantidad ?? '1')} ·{' '}
+                {propuesta.creadoPor.nombre} · {formatearFechaHora(propuesta.ocurridoEn)}
+              </p>
+            </div>
+            {propuesta.archivo ? (
+              <BotonDescargar archivo={propuesta.archivo} texto="Ver foto" />
+            ) : (
+              <span className="text-xs text-muted-foreground">La foto aún no llega</span>
+            )}
+            {operar ? (
+              <div className="flex gap-1">
+                <Button
+                  type="button"
+                  size="xs"
+                  aria-describedby={`propuesta-${propuesta.id}`}
+                  onClick={() => onRegistrar(propuesta)}
+                >
+                  <PlusIcon aria-hidden="true" />
+                  Registrar
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  aria-describedby={`propuesta-${propuesta.id}`}
+                  onClick={() => onDescartar(propuesta)}
+                >
+                  <XIcon aria-hidden="true" />
+                  Descartar
+                </Button>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // ───────────── Bloque ─────────────
 
 type Accion = { tipo: 'autorizar' | 'rechazar' | 'anular'; adicional: Adicional };
@@ -603,6 +683,11 @@ export function Adicionales({
   const queryClient = useQueryClient();
   const [verAnulados, setVerAnulados] = useState(false);
   const [nuevo, setNuevo] = useState(false);
+  const [aRegistrar, setARegistrar] = useState<ReporteCampo | null>(null);
+  const [aDescartar, setADescartar] = useState<ReporteCampo | null>(null);
+  const propuestas = (useReportesCampo(servicioId).data?.reportes ?? []).filter(
+    (r) => r.tipo === 'ADICIONAL' && r.estado === 'PENDIENTE',
+  );
   const [accion, setAccion] = useState<Accion | null>(null);
   const consulta = useAdicionales(servicioId, verAnulados);
   const adicionales = consulta.data ?? [];
@@ -616,6 +701,18 @@ export function Adicionales({
       throw error;
     }
     toast.success('Adicional anulado');
+    await refrescarServicio(queryClient, servicioId);
+  }
+
+  async function confirmarDescarte(motivo: string) {
+    if (!aDescartar) return;
+    try {
+      await descartarReporteCampo(aDescartar.id, motivo);
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+      throw error;
+    }
+    toast.success('Descartado. El líder verá el motivo en su app.');
     await refrescarServicio(queryClient, servicioId);
   }
 
@@ -635,6 +732,14 @@ export function Adicionales({
         </>
       }
     >
+      {propuestas.length > 0 ? (
+        <PropuestasDeCampo
+          propuestas={propuestas}
+          operar={operar && !anulado}
+          onRegistrar={setARegistrar}
+          onDescartar={setADescartar}
+        />
+      ) : null}
       {consulta.isError ? (
         <ErrorRaiz>{mensajeDeError(consulta.error)}</ErrorRaiz>
       ) : consulta.isLoading ? (
@@ -768,6 +873,25 @@ export function Adicionales({
       {nuevo ? (
         <DialogoNuevoAdicional servicioId={servicioId} onCerrar={() => setNuevo(false)} />
       ) : null}
+      {aRegistrar ? (
+        <DialogoNuevoAdicional
+          key={aRegistrar.id}
+          servicioId={servicioId}
+          propuesta={aRegistrar}
+          onCerrar={() => setARegistrar(null)}
+        />
+      ) : null}
+      <MotivoDialog
+        abierto={aDescartar !== null}
+        onAbiertoChange={(abierto) => (abierto ? undefined : setADescartar(null))}
+        titulo="Descartar adicional informado"
+        descripcion={
+          aDescartar ? `«${aDescartar.descripcion}». El líder verá el motivo en su app.` : undefined
+        }
+        etiqueta="Motivo"
+        textoConfirmar="Descartar"
+        onConfirmar={confirmarDescarte}
+      />
       {accion?.tipo === 'autorizar' ? (
         <DialogoAutorizar
           key={accion.adicional.id}
