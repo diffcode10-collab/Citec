@@ -55,7 +55,7 @@ class _PantallaIngresoState extends State<PantallaIngreso> {
   Widget build(BuildContext context) {
     final texto = Theme.of(context).textTheme;
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Marca.superficie,
       appBar: const PreferredSize(
         preferredSize: Size.fromHeight(4),
         child: SafeArea(child: ColoredBox(color: Marca.ambar, child: SizedBox(height: 4, width: double.infinity))),
@@ -202,7 +202,7 @@ class _PantallaCambioClaveState extends State<PantallaCambioClave> {
     InputDecoration campo(String etiqueta, [String? ayuda]) =>
         InputDecoration(labelText: etiqueta, helperText: ayuda);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Marca.superficie,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 40, 24, 32),

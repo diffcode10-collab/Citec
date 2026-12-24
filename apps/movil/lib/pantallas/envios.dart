@@ -34,7 +34,7 @@ class VistaEnvios extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 24),
             children: [
               if (porDia.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.fromLTRB(32, 56, 32, 8),
                   child: Column(children: [
                     Icon(Icons.cloud_done_outlined, size: 48, color: Marca.exito),

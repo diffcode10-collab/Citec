@@ -123,7 +123,7 @@ class _FilaCasillero extends StatelessWidget {
                   fit: BoxFit.cover,
                   cacheWidth: 132,
                   errorBuilder: (_, _, _) =>
-                      const Icon(Icons.photo_camera_outlined, color: Marca.azul),
+                      Icon(Icons.photo_camera_outlined, color: Marca.azul),
                 ),
               )
             : Icon(
@@ -164,7 +164,7 @@ class _Numero extends StatelessWidget {
           color: listo ? Marca.exitoSuave : (opcional ? Marca.gris : Marca.azulSuave),
         ),
         child: listo
-            ? const Icon(Icons.check_rounded, size: 20, color: Marca.exito)
+            ? Icon(Icons.check_rounded, size: 20, color: Marca.exito)
             : Text(
                 '$numero',
                 style: TextStyle(
@@ -546,7 +546,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                           backgroundColor: Colors.black45,
                           foregroundColor: Colors.white,
                           selectedBackgroundColor: Colors.white,
-                          selectedForegroundColor: Marca.azulNoche,
+                          selectedForegroundColor: Paleta.clara.azulNoche,
                           side: const BorderSide(color: Colors.white70),
                         ),
                         segments: const [
@@ -562,7 +562,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                       height: 84,
                       child: Stack(alignment: Alignment.center, children: [
                         if (_guardada)
-                          const Align(
+                          Align(
                             alignment: Alignment.centerLeft,
                             child: Etiqueta(
                               texto: 'Guardada',
@@ -592,11 +592,11 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                                   color: camara == null ? Colors.white38 : Colors.white,
                                 ),
                                 child: _guardando
-                                    ? const Padding(
+                                    ? Padding(
                                         padding: EdgeInsets.all(18),
                                         child: CircularProgressIndicator(
                                           strokeWidth: 3,
-                                          color: Marca.azul,
+                                          color: Paleta.clara.azul,
                                         ),
                                       )
                                     : null,

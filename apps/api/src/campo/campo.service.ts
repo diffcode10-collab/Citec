@@ -252,6 +252,9 @@ export class CampoService {
     return {
       sincronizadoEn: new Date().toISOString(),
       hoy: hoyEnLima(),
+      // Hasta qué fecha llega la descarga: la app distingue así un servicio recién programado
+      // de uno que solo entró en la ventana al pasar los días.
+      hasta: hasta.toISOString().slice(0, 10),
       persona: { id: persona.id, nombre: `${persona.nombres} ${persona.apellidos}` },
       conceptosGasto: [...CONCEPTOS_GASTO_SUGERIDOS],
       dias: dias.map((dia) =>

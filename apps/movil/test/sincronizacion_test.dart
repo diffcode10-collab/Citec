@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:citec_campo/logica/avisos.dart';
 import 'package:citec_campo/datos/almacen.dart';
 import 'package:citec_campo/datos/api.dart';
 import 'package:citec_campo/estado.dart';
@@ -56,6 +57,7 @@ class ServidorFalso {
         if (ruta.endsWith('/campo/servicios')) {
           return json({
             'hoy': '2026-12-23',
+            'hasta': '2027-01-06',
             'persona': {'id': 1, 'nombre': 'Lucía Demo'},
             'conceptosGasto': ['Alimentación', 'Peaje'],
             'dias': dias,
@@ -231,6 +233,30 @@ void main() {
     servidor.sinSenal = true;
     final resultado = await Sincronizador(almacen: almacen, api: api).sincronizar();
     expect(resultado, ResultadoSync.sinConexion);
+  });
+
+  test('la primera descarga no avisa; después avisa lo nuevo y lo que cambió de hora', () async {
+    expect(estado.avisos, isEmpty);
+    servidor.dias = [
+      _json(diaDePrueba(horaInicio: '11:00')),
+      _json(diaDePrueba(id: 7, fecha: '2026-12-24')),
+      // Entró en la ventana de fechas al pasar los días: no es un servicio nuevo.
+      _json(diaDePrueba(id: 8, fecha: '2027-01-07')),
+    ];
+    await estado.sincronizar();
+    expect(estado.avisos.map((a) => a.tipo), [AvisoCampo.cambio, AvisoCampo.nuevo]);
+    expect(estado.avisosSinLeer, 2);
+
+    await estado.marcarAvisosLeidos();
+    expect(estado.avisosSinLeer, 0);
+    await estado.sincronizar();
+    expect(estado.avisos, hasLength(2));
+  });
+
+  test('la apariencia elegida sobrevive al cierre de sesión', () async {
+    await estado.ponerApariencia('OSCURO');
+    await estado.salir();
+    expect(await almacen.dato(Dato.apariencia), 'OSCURO');
   });
 
   group('fotos del servicio', () {

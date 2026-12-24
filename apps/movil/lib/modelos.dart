@@ -498,6 +498,7 @@ class Descarga {
     required this.conceptosGasto,
     required this.hoy,
     required this.persona,
+    this.hasta,
   });
 
   final List<DiaServicio> dias;
@@ -507,12 +508,16 @@ class Descarga {
   final String hoy;
   final String persona;
 
+  /// Última fecha que cubre la descarga, `AAAA-MM-DD`.
+  final String? hasta;
+
   factory Descarga.deJson(Map<String, dynamic> j) => Descarga(
         dias: [
           for (final d in j['dias'] as List) DiaServicio(d as Map<String, dynamic>),
         ],
         conceptosGasto: [for (final c in (j['conceptosGasto'] ?? const []) as List) c as String],
         hoy: j['hoy'] as String,
+        hasta: j['hasta'] as String?,
         persona: ((j['persona'] as Map<String, dynamic>?)?['nombre'] ?? '') as String,
       );
 }

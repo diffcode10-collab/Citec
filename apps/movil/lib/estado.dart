@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import 'datos/almacen.dart';
 import 'datos/api.dart';
+import 'logica/avisos.dart';
 import 'logica/proyeccion.dart';
 import 'logica/sincronizador.dart';
 import 'modelos.dart';
@@ -41,6 +42,10 @@ class EstadoApp extends ChangeNotifier {
   List<Operacion> operaciones = const [];
   List<FotoLocal> fotos = const [];
   List<String> conceptosGasto = const [];
+  List<AvisoCampo> avisos = const [];
+
+  /// Apariencia elegida en Ajustes: `AUTO` (la del teléfono), `CLARO` u `OSCURO`.
+  String apariencia = 'AUTO';
   DateTime? sincronizadoEn;
   bool sincronizando = false;
 
@@ -67,6 +72,8 @@ class EstadoApp extends ChangeNotifier {
   int get sinAceptar => rechazadas.length + fotos.where((f) => f.rechazada).length;
 
   /// Hay algo guardado en el teléfono (por enviar o rechazado sin revisar).
+  int get avisosSinLeer => avisos.where((a) => !a.leido).length;
+
   bool get hayPendientes => operaciones.isNotEmpty || fotos.isNotEmpty;
 
   List<FotoLocal> fotosDe(int servicioId) =>
@@ -85,6 +92,7 @@ class EstadoApp extends ChangeNotifier {
   /// Al abrir la app: si hay sesión guardada se entra directo con los datos del teléfono, haya o
   /// no señal.
   Future<void> abrir() async {
+    apariencia = await almacen.dato(Dato.apariencia) ?? apariencia;
     if (await api.haySesion()) {
       await _leer();
       fase = Fase.lista;
@@ -126,12 +134,15 @@ class EstadoApp extends ChangeNotifier {
   Future<void> salir() async {
     await api.salir();
     await almacen.vaciar();
+    // La apariencia es del teléfono, no de la sesión.
+    await almacen.ponerDato(Dato.apariencia, apariencia);
     for (final foto in fotos) {
       await _borrarArchivo(foto.ruta);
     }
     dias = const [];
     operaciones = const [];
     fotos = const [];
+    avisos = const [];
     sincronizadoEn = null;
     sinConexion = false;
     fase = Fase.sinSesion;
@@ -177,8 +188,24 @@ class EstadoApp extends ChangeNotifier {
     persona = await almacen.dato(Dato.persona) ?? persona;
     final conceptos = await almacen.dato(Dato.conceptosGasto);
     conceptosGasto = conceptos == null || conceptos.isEmpty ? const [] : conceptos.split('\n');
+    avisos = avisosDeTexto(await almacen.dato(Dato.avisos));
     final ultima = await almacen.dato(Dato.sincronizadoEn);
     sincronizadoEn = ultima == null ? null : DateTime.tryParse(ultima)?.toLocal();
+  }
+
+  // ───────────── Avisos y ajustes ─────────────
+
+  Future<void> marcarAvisosLeidos() async {
+    if (avisosSinLeer == 0) return;
+    avisos = [for (final a in avisos) a.comoLeido()];
+    await almacen.ponerDato(Dato.avisos, avisosATexto(avisos));
+    notifyListeners();
+  }
+
+  Future<void> ponerApariencia(String valor) async {
+    apariencia = valor;
+    notifyListeners();
+    await almacen.ponerDato(Dato.apariencia, valor);
   }
 
   // ───────────── Acciones del líder ─────────────

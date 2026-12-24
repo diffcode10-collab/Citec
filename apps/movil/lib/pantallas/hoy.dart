@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../modelos.dart';
 import '../tema.dart';
 import '../ui/comunes.dart';
+import 'avisos.dart';
 import 'cuenta.dart';
 import 'detalle.dart';
 import 'envios.dart';
@@ -31,7 +32,7 @@ class _PantallaInicioState extends State<PantallaInicio> {
         _ => const VistaEnvios(),
       },
       bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(border: Border(top: BorderSide(color: Marca.borde))),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: Marca.borde))),
         child: NavigationBar(
           selectedIndex: _pestana,
           onDestinationSelected: (i) => setState(() => _pestana = i),
@@ -54,14 +55,37 @@ class _PantallaInicioState extends State<PantallaInicio> {
   }
 }
 
+class _BotonAvisos extends StatelessWidget {
+  const _BotonAvisos();
+
+  @override
+  Widget build(BuildContext context) {
+    final sinLeer = Alcance.de(context).avisosSinLeer;
+    return IconButton(
+      tooltip: sinLeer == 0 ? 'Avisos' : 'Avisos: $sinLeer sin leer',
+      color: Colors.white,
+      icon: Badge(
+        isLabelVisible: sinLeer > 0,
+        backgroundColor: Marca.ambar,
+        textColor: Paleta.clara.azulNoche,
+        label: Text('$sinLeer'),
+        child: const Icon(Icons.notifications_none_rounded),
+      ),
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const PantallaAvisos()),
+      ),
+    );
+  }
+}
+
 class _BotonCuenta extends StatelessWidget {
   const _BotonCuenta();
 
   @override
   Widget build(BuildContext context) => IconButton(
-        tooltip: 'Mi cuenta',
+        tooltip: 'Ajustes',
         color: Colors.white,
-        icon: const Icon(Icons.person_outline_rounded),
+        icon: const Icon(Icons.settings_outlined),
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const PantallaCuenta()),
         ),
@@ -90,7 +114,7 @@ class _Hoy extends StatelessWidget {
         titulo: 'Hoy',
         conLogo: true,
         apoyo: [fechaLarga(estado.hoy), ?cuadrilla].join(' · '),
-        acciones: const [_BotonCuenta()],
+        acciones: const [_BotonAvisos(), _BotonCuenta()],
       ),
       FranjaSync(alTocar: alVerEnvios),
       Expanded(
@@ -199,24 +223,24 @@ class FilaServicio extends StatelessWidget {
       ),
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Marca.gris))),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Marca.gris))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(
             width: 54,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
                 dia.horaInicio ?? '—',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w600,
-                  color: Marca.azulNoche,
+                  color: Marca.texto,
                   fontFeatures: cifras,
                 ),
               ),
               if (dia.horaFin != null)
                 Text(
                   dia.horaFin!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
                     color: Marca.textoTenue,
@@ -228,7 +252,7 @@ class FilaServicio extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     '${fecha.day}/${fecha.month}',
-                    style: const TextStyle(fontSize: 12.5, color: Marca.textoTenue),
+                    style: TextStyle(fontSize: 12.5, color: Marca.textoTenue),
                   ),
                 ),
             ]),
@@ -256,7 +280,7 @@ class FilaServicio extends StatelessWidget {
                         ? '1 tanque de ${galones(tanques.first.capacidadGal)} gal'
                         : '${tanques.length} tanques',
                 ].join('\n'),
-                style: const TextStyle(fontSize: 14, height: 1.4, color: Marca.textoSuave),
+                style: TextStyle(fontSize: 14, height: 1.4, color: Marca.textoSuave),
               ),
               const SizedBox(height: 9),
               Wrap(spacing: 8, runSpacing: 6, children: [
@@ -275,7 +299,7 @@ class FilaServicio extends StatelessWidget {
               ]),
             ]),
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 2),
             child: Icon(Icons.chevron_right_rounded, color: Marca.bordeCampo),
           ),
@@ -295,14 +319,14 @@ class _Vacio extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(32, 56, 32, 24),
         child: Column(children: [
-          const Icon(Icons.event_available_outlined, size: 48, color: Marca.azulMedio),
+          Icon(Icons.event_available_outlined, size: 48, color: Marca.azulMedio),
           const SizedBox(height: 14),
           Text(titulo, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
           const SizedBox(height: 6),
           Text(
             texto,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15, height: 1.45, color: Marca.textoSuave),
+            style: TextStyle(fontSize: 15, height: 1.45, color: Marca.textoSuave),
           ),
         ]),
       );

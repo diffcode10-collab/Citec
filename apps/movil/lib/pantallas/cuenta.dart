@@ -4,7 +4,10 @@ import '../tema.dart';
 import '../ui/comunes.dart';
 import 'ingreso.dart';
 
-/// Mi cuenta: quién usa la app y el cierre de sesión.
+/// Versión que se muestra en Ajustes. Va junto con `version` de `pubspec.yaml`.
+const versionApp = '1.0.0';
+
+/// Ajustes: quién usa la app, la apariencia y el cierre de sesión.
 class PantallaCuenta extends StatelessWidget {
   const PantallaCuenta({super.key});
 
@@ -18,10 +21,11 @@ class PantallaCuenta extends StatelessWidget {
         .map((p) => p[0].toUpperCase())
         .join();
     final pendientes = estado.porEnviar;
+    final cuadrilla = estado.agenda.hoy.map((d) => d.cuadrilla).nonNulls.firstOrNull;
 
     return Scaffold(
       body: Column(children: [
-        const Cabecera(titulo: 'Mi cuenta'),
+        const Cabecera(titulo: 'Ajustes'),
         Expanded(
           child: ListView(padding: EdgeInsets.zero, children: [
             Padding(
@@ -31,10 +35,10 @@ class PantallaCuenta extends StatelessWidget {
                   width: 52,
                   height: 52,
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(color: Marca.azulSuave, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: Marca.azulSuave, shape: BoxShape.circle),
                   child: Text(
                     iniciales,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
                       color: Marca.azul,
@@ -48,16 +52,51 @@ class PantallaCuenta extends StatelessWidget {
                       estado.persona,
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                     ),
-                    const Text(
-                      'Líder de cuadrilla',
+                    Text(
+                      ['Líder de cuadrilla', ?cuadrilla].join(' · '),
                       style: TextStyle(fontSize: 14, color: Marca.textoSuave),
                     ),
                   ]),
                 ),
               ]),
             ),
+            const Seccion('Apariencia'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: SegmentedButton<String>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  minimumSize: const Size(52, 52),
+                  selectedBackgroundColor: Marca.azulClaro,
+                  selectedForegroundColor: Marca.azul,
+                  side: BorderSide(color: Marca.bordeCampo),
+                ),
+                segments: const [
+                  ButtonSegment(value: 'AUTO', label: Text('Automático')),
+                  ButtonSegment(value: 'CLARO', label: Text('Claro')),
+                  ButtonSegment(value: 'OSCURO', label: Text('Oscuro')),
+                ],
+                selected: {estado.apariencia},
+                onSelectionChanged: (valor) => estado.ponerApariencia(valor.first),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                'Automático sigue la apariencia de tu teléfono.',
+                style: TextStyle(fontSize: 13, color: Marca.textoTenue),
+              ),
+            ),
             const Seccion('Envíos'),
             const FranjaSync(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+              child: Text(
+                'Versión $versionApp · ${pendientes > 0 ? '$pendientes por enviar' : 'Todo enviado'}',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Marca.textoTenue),
+              ),
+            ),
           ]),
         ),
         PieFijo(hijos: [
@@ -71,7 +110,7 @@ class PantallaCuenta extends StatelessWidget {
                 ? 'Para cerrar sesión primero deben enviarse tus registros pendientes.'
                 : 'Para volver a entrar necesitarás señal.',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, color: Marca.textoTenue),
+            style: TextStyle(fontSize: 13, color: Marca.textoTenue),
           ),
         ]),
       ]),
