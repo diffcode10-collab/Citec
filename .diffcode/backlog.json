@@ -1655,6 +1655,21 @@
         "El APK de entrega se firma con una llave que no está en el repositorio",
         "El APK de entrega solo acepta HTTPS y apunta a la API definitiva"
       ]
+    },
+    {
+      "codigo": "REQ-109",
+      "nombre": "Panel de inicio: gráficos de gestión del mes",
+      "descripcion": "Pedido del cliente del 24/12/2026: los seis gráficos del Dashboard de su Planificador en el inicio. Por base, estado de los servicios, avance semanal, curva S, por actividad y por cuadrilla, con los servicios programados en el mes.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Panel de inicio",
+      "criterios_aceptacion": [
+        "El inicio muestra los seis gráficos en el orden del Planificador",
+        "Los gráficos respetan los filtros de lote, mes y base",
+        "Los ejecutados suman lo mismo en todos los gráficos, salvo por cuadrilla cuando un servicio tiene dos",
+        "Cada barra y cada estado abre la lista de sus servicios",
+        "Sin servicios programados en el mes, el inicio lo indica"
+      ]
     }
   ]
 }

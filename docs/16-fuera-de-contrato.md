@@ -55,6 +55,12 @@ Del mismo pedido quedan por clasificar (sección 3): REQ-077 (historial de otros
 
 El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando se desarrolle.
 
+### Gráficos del panel (pedido del 24/12/2026)
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-109 Gráficos de gestión del mes en el inicio | Amplía los indicadores de cumplimiento (REQ-066), que ya van a la adenda, con los gráficos del Planificador del cliente. Implementado en `dev` el 24/12/2026 |
+
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 
 CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escrito (cláusula 19.4). Si no se firma un intercambio sin costo, van a la adenda.

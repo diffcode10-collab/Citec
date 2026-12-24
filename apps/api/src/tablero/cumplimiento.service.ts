@@ -1,21 +1,31 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  avanceSemanal,
   causasDelMes,
   clasificarCumplimiento,
+  conteoPorGrupo,
   corteDelMes,
+  type CuadrillaDelDia,
+  cuadrillasDelMes,
   curvaDelAnio,
   curvaDelMes,
+  type DiaDeCuadrilla,
   enIndicadorCumplimiento,
+  type EstadoDelMes,
+  estadoDelMes,
+  ESTADOS_DEL_MES,
   type IndicadorCumplimiento,
   mesDe,
   mesDeReprogramacion,
   type ReprogramacionCumplimiento,
   resumirCumplimiento,
+  semanasDelMes,
   type ServicioCumplimiento,
 } from '@citec/shared';
 import { esGlobal, exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MOTIVO_SERVICIO_CANCELADO } from '../programacion/resumen.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 
 /** Tope de servicios que devuelve la lista de un indicador (como las tarjetas). */
@@ -26,6 +36,15 @@ export interface FiltroCumplimiento {
   loteId?: number;
   /** Mes de los indicadores `AAAA-MM`; sin él, el actual. */
   mes?: string;
+}
+
+/** Parte de un gráfico (REQ-109) a la que se limita la lista de un indicador. */
+export interface SegmentoCumplimiento {
+  /** Primer día de la semana dentro del mes, `AAAA-MM-DD`. */
+  semana?: string;
+  actividadId?: number;
+  cuadrilla?: CuadrillaDelDia;
+  estadoMes?: EstadoDelMes;
 }
 
 const fecha = (dia: string) => new Date(`${dia}T00:00:00.000Z`);
@@ -39,6 +58,8 @@ const texto = (json: Prisma.JsonValue | null, clave: string): string | null => {
   return typeof valor === 'string' && valor !== '' ? valor : null;
 };
 
+type Ambito = Awaited<ReturnType<CumplimientoService['ambito']>>;
+
 /**
  * Indicadores de cumplimiento del panel (REQ-066, fuera del contrato). Las fórmulas viven en
  * `@citec/shared` (`cumplimiento.ts`); aquí se leen los servicios del ámbito del panel (bases del
@@ -48,7 +69,7 @@ const texto = (json: Prisma.JsonValue | null, clave: string): string | null => {
 export class CumplimientoService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async ambito(filtro: FiltroCumplimiento, usuario: UsuarioSesion) {
+  async ambito(filtro: FiltroCumplimiento, usuario: UsuarioSesion) {
     if (filtro.baseId !== undefined) exigirBase(usuario, filtro.baseId);
     if (filtro.loteId !== undefined) {
       const lote = await this.prisma.loteImportacion.findUnique({
@@ -77,10 +98,24 @@ export class CumplimientoService {
         fechaLimite: true,
         fechaProgramada: true,
         culminadoEn: true,
+        actividadId: true,
+        cuadrillaId: true,
+        cuadrillaArmada: true,
         _count: { select: { dias: true } },
         dias: {
-          where: { fecha: rango, estado: { in: [...DIAS_DEL_PLAN] } },
-          select: { fecha: true },
+          where: {
+            fecha: rango,
+            OR: [
+              { estado: { in: [...DIAS_DEL_PLAN] } },
+              // De un cancelado, los días que tenía al cancelarlo (REQ-109).
+              {
+                estado: 'ANULADO',
+                motivoAnulacion: MOTIVO_SERVICIO_CANCELADO,
+                servicio: { estado: 'CANCELADO' },
+              },
+            ],
+          },
+          select: { fecha: true, estado: true, cuadrillaId: true, armada: true },
         },
         historial: {
           where: { tipo: 'REPROGRAMACION' },
@@ -114,17 +149,98 @@ export class CumplimientoService {
             }
           : null,
       }));
-      return { id: fila.id, baseId: fila.baseId, servicio, reprogramaciones };
+      // La cuadrilla del día o, si no la tiene (datos anteriores a REQ-080), la del servicio.
+      const delServicio: CuadrillaDelDia =
+        fila.cuadrillaId ?? (fila.cuadrillaArmada ? 'ARMADA' : 'SIN_ASIGNAR');
+      const diasDeCuadrilla: DiaDeCuadrilla[] =
+        fila._count.dias > 0
+          ? fila.dias.map((d) => ({
+              fecha: d.fecha,
+              cuadrilla: d.cuadrillaId ?? (d.armada ? 'ARMADA' : delServicio),
+              reprogramado: d.estado === 'REPROGRAMADO',
+            }))
+          : fila.fechaProgramada
+            ? [{ fecha: fila.fechaProgramada, cuadrilla: delServicio, reprogramado: false }]
+            : [];
+      return {
+        id: fila.id,
+        baseId: fila.baseId,
+        actividadId: fila.actividadId,
+        cuadrillas: cuadrillasDelMes(diasDeCuadrilla, mes),
+        servicio,
+        reprogramaciones,
+      };
     });
     return { hoy, mes, servicios };
   }
 
   /**
-   * Indicadores del mes (sin él, el actual): totales y por base, curva S y
+   * Gráficos de «Gestión del mes» (REQ-109), los del Dashboard del Planificador: estados, avance
+   * por semana, actividades (todas las activas) y cuadrillas (solo las que tuvieron servicios).
+   */
+  private async graficos({ hoy, mes, servicios }: Ambito) {
+    const contexto = { mes, hoy };
+    const planos = servicios.map(({ servicio, actividadId, cuadrillas }) => ({
+      ...servicio,
+      actividadId,
+      cuadrillas,
+    }));
+    const porEstado = new Map<EstadoDelMes, number>();
+    for (const servicio of planos) {
+      const estado = estadoDelMes(servicio, contexto);
+      if (estado) porEstado.set(estado, (porEstado.get(estado) ?? 0) + 1);
+    }
+    const porActividad = conteoPorGrupo(planos, contexto, (s) => [s.actividadId]);
+    const porCuadrilla = conteoPorGrupo(planos, contexto, (s) => s.cuadrillas);
+    const [actividades, cuadrillas] = await Promise.all([
+      this.prisma.actividadPrincipal.findMany({
+        where: { OR: [{ activo: true }, { id: { in: [...porActividad.keys()] } }] },
+        select: { id: true, codigo: true, nombre: true },
+        orderBy: [{ orden: 'asc' }, { nombre: 'asc' }],
+      }),
+      this.prisma.cuadrilla.findMany({
+        where: { id: { in: [...porCuadrilla.keys()].filter((c) => typeof c === 'number') } },
+        select: {
+          id: true,
+          codigo: true,
+          base: { select: { id: true, codigo: true, nombre: true } },
+        },
+      }),
+    ]);
+    cuadrillas.sort(
+      (a, b) =>
+        a.base.codigo.localeCompare(b.base.codigo) ||
+        a.codigo.localeCompare(b.codigo, 'es', { numeric: true }),
+    );
+    return {
+      estados: ESTADOS_DEL_MES.map((estado) => ({ estado, cantidad: porEstado.get(estado) ?? 0 })),
+      semanas: avanceSemanal(planos, contexto),
+      actividades: actividades
+        .map((a) => ({ ...a, ...(porActividad.get(a.id) ?? { programados: 0, ejecutados: 0 }) }))
+        // De más a menos programados; en empate queda el orden del maestro.
+        .sort((a, b) => b.programados - a.programados),
+      cuadrillas: [
+        ...cuadrillas.map((c) => ({
+          clave: String(c.id),
+          codigo: c.codigo,
+          base: c.base,
+          ...porCuadrilla.get(c.id)!,
+        })),
+        ...(['ARMADA', 'SIN_ASIGNAR'] as const).flatMap((clave) => {
+          const conteo = porCuadrilla.get(clave);
+          return conteo ? [{ clave, codigo: null, base: null, ...conteo }] : [];
+        }),
+      ],
+    };
+  }
+
+  /**
+   * Indicadores del mes (sin él, el actual): totales y por base, curva S, gráficos del mes y
    * reprogramaciones por causa. Respetan las bases del usuario, la base y el lote.
    */
   async resumen(filtro: FiltroCumplimiento, usuario: UsuarioSesion) {
-    const { hoy, mes, servicios } = await this.ambito(filtro, usuario);
+    const ambito = await this.ambito(filtro, usuario);
+    const { hoy, mes, servicios } = ambito;
     const contexto = { mes, hoy };
     const bases = await this.prisma.base.findMany({
       where: {
@@ -162,14 +278,19 @@ export class CumplimientoService {
         ),
       },
       porCausa: causasDelMes(reprogramaciones, mes),
+      graficos: await this.graficos(ambito),
     };
   }
 
-  /** Servicios de un indicador, con el mismo filtro que el resumen. */
+  /**
+   * Servicios de un indicador, con el mismo filtro que el resumen. `segmento` lo limita a una
+   * parte de un gráfico (REQ-109): una semana, una actividad, una cuadrilla o un estado.
+   */
   async lista(
     indicador: IndicadorCumplimiento,
     filtro: FiltroCumplimiento,
     usuario: UsuarioSesion,
+    segmento: SegmentoCumplimiento = {},
   ) {
     const { hoy, mes, servicios } = await this.ambito(filtro, usuario);
     const contexto = { mes, hoy };
@@ -177,8 +298,24 @@ export class CumplimientoService {
       number,
       ReturnType<typeof clasificarCumplimiento> & { reprogramacionesDelMes: number }
     >();
+    const semana = segmento.semana
+      ? semanasDelMes(mes).find((s) => s.desde === segmento.semana)
+      : undefined;
+    if (segmento.semana && !semana) {
+      throw new BadRequestException('La semana no corresponde al mes');
+    }
     for (const s of servicios) {
+      if (segmento.actividadId !== undefined && s.actividadId !== segmento.actividadId) continue;
+      if (segmento.cuadrilla !== undefined && !s.cuadrillas.includes(segmento.cuadrilla)) continue;
+      if (segmento.estadoMes && estadoDelMes(s.servicio, contexto) !== segmento.estadoMes) continue;
       const clasificacion = clasificarCumplimiento(s.servicio, contexto);
+      if (
+        semana &&
+        (clasificacion.programado === null ||
+          clasificacion.programado < semana.desde ||
+          clasificacion.programado > semana.hasta)
+      )
+        continue;
       const reprogramacionesDelMes = s.reprogramaciones.filter(
         (r) => mesDeReprogramacion(r) === mes,
       ).length;
