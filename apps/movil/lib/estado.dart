@@ -46,6 +46,10 @@ class EstadoApp extends ChangeNotifier {
 
   /// Apariencia elegida en Ajustes: `AUTO` (la del teléfono), `CLARO` u `OSCURO`.
   String apariencia = 'AUTO';
+
+  /// Notificaciones del teléfono, según Ajustes.
+  bool notificarCambios = true;
+  bool notificarManana = true;
   DateTime? sincronizadoEn;
   bool sincronizando = false;
 
@@ -93,6 +97,8 @@ class EstadoApp extends ChangeNotifier {
   /// no señal.
   Future<void> abrir() async {
     apariencia = await almacen.dato(Dato.apariencia) ?? apariencia;
+    notificarCambios = await almacen.dato(Dato.notificarCambios) != 'NO';
+    notificarManana = await almacen.dato(Dato.notificarManana) != 'NO';
     if (await api.haySesion()) {
       await _leer();
       fase = Fase.lista;
@@ -134,8 +140,10 @@ class EstadoApp extends ChangeNotifier {
   Future<void> salir() async {
     await api.salir();
     await almacen.vaciar();
-    // La apariencia es del teléfono, no de la sesión.
+    // Los ajustes son del teléfono, no de la sesión.
     await almacen.ponerDato(Dato.apariencia, apariencia);
+    await almacen.ponerDato(Dato.notificarCambios, notificarCambios ? 'SI' : 'NO');
+    await almacen.ponerDato(Dato.notificarManana, notificarManana ? 'SI' : 'NO');
     for (final foto in fotos) {
       await _borrarArchivo(foto.ruta);
     }
@@ -155,6 +163,7 @@ class EstadoApp extends ChangeNotifier {
   /// repite al terminar (para no dejar sin enviar lo que se registró mientras tanto).
   Future<void> sincronizar() async {
     if (fase != Fase.lista) return;
+    if (_enUso) await _marcarUso();
     if (sincronizando) {
       _otraVez = true;
       return;
@@ -193,6 +202,17 @@ class EstadoApp extends ChangeNotifier {
     sincronizadoEn = ultima == null ? null : DateTime.tryParse(ultima)?.toLocal();
   }
 
+  bool _enUso = false;
+
+  /// La app pasó a primer plano o salió de él: la tarea de fondo solo trabaja si no está en uso.
+  Future<void> ponerEnUso(bool valor) async {
+    _enUso = valor;
+    await _marcarUso();
+  }
+
+  Future<void> _marcarUso() =>
+      almacen.ponerDato(Dato.enUso, _enUso ? _ahora().toUtc().toIso8601String() : '');
+
   // ───────────── Avisos y ajustes ─────────────
 
   Future<void> marcarAvisosLeidos() async {
@@ -200,6 +220,18 @@ class EstadoApp extends ChangeNotifier {
     avisos = [for (final a in avisos) a.comoLeido()];
     await almacen.ponerDato(Dato.avisos, avisosATexto(avisos));
     notifyListeners();
+  }
+
+  Future<void> ponerNotificarCambios(bool valor) async {
+    notificarCambios = valor;
+    notifyListeners();
+    await almacen.ponerDato(Dato.notificarCambios, valor ? 'SI' : 'NO');
+  }
+
+  Future<void> ponerNotificarManana(bool valor) async {
+    notificarManana = valor;
+    notifyListeners();
+    await almacen.ponerDato(Dato.notificarManana, valor ? 'SI' : 'NO');
   }
 
   Future<void> ponerApariencia(String valor) async {

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,15 +9,14 @@ import 'package:material_ui/material_ui.dart';
 import 'datos/api.dart';
 import 'datos/base_local.dart';
 import 'estado.dart';
+import 'pantallas/detalle.dart';
 import 'pantallas/hoy.dart';
 import 'pantallas/ingreso.dart';
+import 'servicios/conexion.dart';
+import 'servicios/fondo.dart';
+import 'servicios/notificaciones.dart';
 import 'tema.dart';
 import 'ui/comunes.dart';
-
-/// Dirección de la API. Se fija al compilar:
-/// `flutter build apk --dart-define=API_URL=https://ejemplo.pe/api`.
-/// Sin definir apunta a la API local vista desde el emulador de Android.
-const apiUrl = String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:3310/api');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,25 +25,13 @@ Future<void> main() async {
 
   final estado = EstadoApp(
     almacen: await BaseLocal.abrir(),
-    api: ApiCampo(base: apiUrl, credenciales: _CredencialesSeguras()),
+    api: ApiCampo(base: apiUrl, credenciales: CredencialesSeguras()),
     ubicar: _ubicar,
   );
+  await estado.ponerEnUso(true);
+  await Fondo.iniciar();
   runApp(AppCampo(estado: estado));
   unawaited(estado.abrir());
-}
-
-/// Tokens de la sesión en el almacenamiento cifrado de Android (Keystore).
-class _CredencialesSeguras implements Credenciales {
-  static const _almacen = FlutterSecureStorage();
-
-  @override
-  Future<String?> leer(String clave) => _almacen.read(key: clave);
-
-  @override
-  Future<void> guardar(String clave, String valor) => _almacen.write(key: clave, value: valor);
-
-  @override
-  Future<void> borrarTodo() => _almacen.deleteAll();
 }
 
 /// Posición del teléfono para acompañar la acción. Es un dato de apoyo: si no hay permiso o el
@@ -90,12 +76,19 @@ class _AppCampoState extends State<AppCampo> with WidgetsBindingObserver {
   StreamSubscription<List<ConnectivityResult>>? _red;
   Timer? _reloj;
   Brightness _brillo = Brightness.light;
+  final _navegador = GlobalKey<NavigatorState>();
+  Fase? _fase;
+
+  /// Día al que lleva la notificación que se tocó, mientras la app termina de abrir.
+  int? _diaPedido;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.estado.addListener(_aplicarApariencia);
+    widget.estado.addListener(_seguirSesion);
+    unawaited(_prepararNotificaciones());
     _brillo = _brilloPedido();
     Marca.usar(_brillo);
     _red = Connectivity().onConnectivityChanged.listen((redes) {
@@ -108,9 +101,54 @@ class _AppCampoState extends State<AppCampo> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.estado.removeListener(_aplicarApariencia);
+    widget.estado.removeListener(_seguirSesion);
     _red?.cancel();
     _reloj?.cancel();
     super.dispose();
+  }
+
+  Future<void> _alSalir() async {
+    await widget.estado.ponerEnUso(false);
+    if (widget.estado.porEnviar > 0) await Fondo.enviarCuandoHayaSenal();
+  }
+
+  Future<void> _prepararNotificaciones() async {
+    await Notificaciones.iniciar(alTocar: _abrirDia);
+    _abrirDia(await Notificaciones.diaDeArranque());
+  }
+
+  void _abrirDia(int? diaId) {
+    if (diaId == null) return;
+    _diaPedido = diaId;
+    _irAlDiaPedido();
+  }
+
+  void _irAlDiaPedido() {
+    final diaId = _diaPedido;
+    final navegador = _navegador.currentState;
+    if (diaId == null || navegador == null || widget.estado.fase != Fase.lista) return;
+    _diaPedido = null;
+    navegador
+      ..popUntil((ruta) => ruta.isFirst)
+      ..push(MaterialPageRoute<void>(builder: (_) => PantallaDetalle(diaId: diaId)));
+  }
+
+  /// La revisión con la app cerrada vive lo que dura la sesión.
+  void _seguirSesion() {
+    final fase = widget.estado.fase;
+    if (fase == _fase) return;
+    _fase = fase;
+    if (fase == Fase.lista) {
+      unawaited(Fondo.revisarCadaTanto());
+      // Con la lista ya dibujada: así el permiso se pide sobre la app y no sobre una pantalla vacía.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _irAlDiaPedido();
+        unawaited(Notificaciones.pedirPermiso());
+      });
+    } else if (fase == Fase.sinSesion) {
+      unawaited(Fondo.detener());
+      unawaited(Notificaciones.quitarTodas());
+    }
   }
 
   Brightness _brilloPedido() => switch (widget.estado.apariencia) {
@@ -141,13 +179,21 @@ class _AppCampoState extends State<AppCampo> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.estado.sincronizar();
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(widget.estado.ponerEnUso(true));
+        unawaited(widget.estado.sincronizar());
+      case AppLifecycleState.paused:
+        unawaited(_alSalir());
+      default:
+    }
   }
 
   @override
   Widget build(BuildContext context) => Alcance(
         estado: widget.estado,
         child: MaterialApp(
+          navigatorKey: _navegador,
           title: 'CITEC Campo',
           debugShowCheckedModeBanner: false,
           theme: temaCitec(_brillo),

@@ -17,10 +17,13 @@ val hayLlave = llave.getProperty("storeFile") != null
 
 android {
     namespace = "pe.com.citec.citec_campo"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications pide compilar con 37; no cambia en qué teléfonos se instala.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // Lo exige flutter_local_notifications.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -61,6 +64,10 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {

@@ -12,11 +12,20 @@ class BaseLocal implements Almacen {
 
   final Database _db;
 
-  static Future<BaseLocal> abrir() async {
+  /// Con [aparte] abre su propia conexión: la usa la tarea de fondo, que puede coincidir con la
+  /// app abierta y no debe cerrarle la suya.
+  static Future<BaseLocal> abrir({bool aparte = false}) async {
     final ruta = p.join(await getDatabasesPath(), 'citec_campo.db');
     final db = await openDatabase(
       ruta,
       version: 3,
+      singleInstance: !aparte,
+      onConfigure: (db) async {
+        // La tarea de fondo usa otra conexión: con WAL se lee mientras la otra escribe, y si las
+        // dos escriben, una espera en vez de fallar.
+        await db.rawQuery('PRAGMA journal_mode=WAL');
+        await db.rawQuery('PRAGMA busy_timeout=15000');
+      },
       onUpgrade: (db, anterior, _) async {
         if (anterior < 2) {
           await db.execute(_tablaFoto);
@@ -47,6 +56,8 @@ class BaseLocal implements Almacen {
     );
     return BaseLocal._(db);
   }
+
+  Future<void> cerrar() => _db.close();
 
   static const _tablaFoto = '''
     CREATE TABLE foto (

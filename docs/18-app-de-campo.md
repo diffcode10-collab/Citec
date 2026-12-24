@@ -69,7 +69,7 @@ Primera entrega: ingreso, «Hoy», «Semana», el servicio (iniciar, gastos y cu
 
 El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app», 13 pantallas): barra azul con el isotipo, franja de envío a todo el ancho, filas con la hora en una columna, barra inferior Hoy / Semana / Envíos, reloj del servicio en curso y acción principal fija abajo.
 
-- **Pantallas:** ingreso (y cambio de la contraseña temporal); «Hoy» (lo de hoy y lo del siguiente día con trabajo); «Semana» (próximos días por fecha y días anteriores); el servicio, que cambia con su estado: programado (datos, «Cómo llegar», tanques, contacto e «Iniciar servicio»), en curso (reloj, gastos, datos de la instalación y «Culminar servicio») y culminado (resumen); «Registrar gasto»; «Cerrar servicio»; «Envíos» (lo pendiente y lo no aceptado, por servicio), «Avisos» y «Ajustes» (apariencia y cierre de sesión).
+- **Pantallas:** ingreso (y cambio de la contraseña temporal); «Hoy» (lo de hoy y lo del siguiente día con trabajo); «Semana» (próximos días por fecha y días anteriores); el servicio, que cambia con su estado: programado (datos, «Cómo llegar», tanques, contacto e «Iniciar servicio»), en curso (reloj, gastos, datos de la instalación y «Culminar servicio») y culminado (resumen); «Registrar gasto»; «Cerrar servicio»; «Envíos» (lo pendiente y lo no aceptado, por servicio), «Avisos» y «Ajustes» (apariencia, notificaciones y cierre de sesión).
 - **Fotos del servicio (REQ-103):** el servicio en curso muestra «Fotos del servicio — 8 de 13 · faltan 5 obligatorias». La lista numera lo que pide el formato de CITEC; «antes» y «después» van juntos y el video solo se marca. Las fotos **solo se toman con la cámara de la app**: la pantalla muestra la fecha, la hora, las coordenadas con su precisión y la distancia a la instalación, y ese sello queda grabado al pie de la imagen (reducida a 1600 px para que suba con poca señal). Después de cada foto pasa sola a la siguiente. Las fotos se guardan en el teléfono y se suben de una en una después de los registros; «Envíos» muestra cuántas faltan y cuánto pesan. «Culminar servicio» se habilita cuando están las obligatorias (se exige en el último día del servicio).
 - **Gasto (REQ-105):** además del concepto y el monto, «¿Quién pagó?» (Yo lo pagué / Me depositaron) y la foto del comprobante, tomada con la cámara de la app. El comprobante sube después de su gasto.
 - **Orden de envío:** primero los registros y después las fotos; una foto no sube mientras quede en cola algún registro de su día.
@@ -78,7 +78,9 @@ El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app
 - **Apariencia (REQ-106):** Automático (la del teléfono), Claro u Oscuro. La elección se conserva al cerrar sesión. Las dos paletas están en `lib/tema.dart`.
 - **Estado de envío siempre visible:** franja «Todo enviado · actualizado 7:44», «Sin señal. N registros guardados en el teléfono», «Enviando…» o «N registros no se aceptaron». Cada servicio muestra además lo suyo, y «Envíos» lleva el conteo en la barra inferior.
 - **Lo que se ve es lo descargado más lo pendiente:** al iniciar el día sin señal, la pantalla ya lo muestra «En curso». Si luego el servidor lo rechaza, vuelve a su estado real y aparece el motivo.
-- **Cuándo sincroniza:** al abrir, al volver a la app, al recuperar la señal, después de cada acción, cada dos minutos y al deslizar hacia abajo. Con la app cerrada no envía (queda para una entrega posterior).
+- **Cuándo sincroniza:** al abrir, al volver a la app, al recuperar la señal, después de cada acción, cada dos minutos y al deslizar hacia abajo. 
+- **Con la app cerrada (REQ-107):** si quedó algo por enviar, Android lo envía en cuanto vuelve la señal. Además, una revisión periódica (cada 15 minutos como mínimo; más espaciada si el teléfono ahorra batería) descarga la programación y muestra una notificación por cada cambio. Desde las 17:00 recuerda una vez «Mañana tienes N servicios», también sin señal. Al tocar la notificación se abre el servicio, y cada tipo se apaga en Ajustes. Con la app abierta, la tarea de fondo no trabaja.
+- **Sin Firebase:** las notificaciones las arma la app con lo que descarga, así que no son instantáneas y dependen de que el fabricante del teléfono no bloquee el trabajo en segundo plano. Para avisos inmediatos haría falta Firebase.
 - **Sesión:** los tokens van en el almacenamiento cifrado de Android. No se puede cerrar sesión con registros por enviar, para no perderlos.
 - **Ubicación:** acompaña cada acción si el teléfono la da en pocos segundos. Sin permiso o sin GPS, la acción se registra igual.
 - **Montos:** viajan como texto con dos decimales. El único cálculo de la app es el total de gastos que se muestra, sumado en céntimos enteros (nunca con decimales binarios).
@@ -91,5 +93,4 @@ Pendiente antes de entregar el APK a CITEC: la **llave de firma** (la genera y c
 ## Lo que sigue
 
 1. Partidas realizadas, adicionales con foto de sustento e incidentes.
-2. Envío en segundo plano con la app cerrada.
-3. Notificaciones del teléfono.
+2. Notificaciones inmediatas (Firebase), solo si CITEC las necesita.

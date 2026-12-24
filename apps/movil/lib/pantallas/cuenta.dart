@@ -87,6 +87,21 @@ class PantallaCuenta extends StatelessWidget {
                 style: TextStyle(fontSize: 13, color: Marca.textoTenue),
               ),
             ),
+            const Seccion('Notificaciones'),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: const Text('Cambios en mi programación'),
+              subtitle: const Text('Servicio nuevo, cambio de hora o retirado'),
+              value: estado.notificarCambios,
+              onChanged: estado.ponerNotificarCambios,
+            ),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: const Text('Lo de mañana'),
+              subtitle: const Text('Un recordatorio por la tarde'),
+              value: estado.notificarManana,
+              onChanged: estado.ponerNotificarManana,
+            ),
             const Seccion('Envíos'),
             const FranjaSync(),
             Padding(
