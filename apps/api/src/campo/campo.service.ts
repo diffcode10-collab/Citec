@@ -27,6 +27,7 @@ import { DIAS_PENDIENTES } from '../programacion/resumen.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import {
   type AdicionalDeCampo,
+  type IncidenteDeCampo,
   ReportesCampoService,
   type TrabajoCotizado,
 } from './reportes.service.js';
@@ -35,6 +36,8 @@ import {
   datosCierre,
   datosFoto,
   datosGasto,
+  datosIncidente,
+  datosSinEjecutar,
   MODALIDAD_DE_PAGADOR,
   datosTrabajo,
   datosVideo,
@@ -87,6 +90,12 @@ const seleccionDia = {
       costoUnitario: true,
       moneda: true,
     },
+  },
+  reportesCampo: {
+    where: { tipo: { in: ['NO_EJECUTADO', 'REPROGRAMAR'] }, estado: 'PENDIENTE' },
+    orderBy: { id: 'desc' },
+    take: 1,
+    select: { tipo: true, descripcion: true },
   },
   servicio: {
     select: {
@@ -232,7 +241,7 @@ export class CampoService {
     ]);
 
     const servicioIds = [...new Set(dias.map((d) => d.servicio.id))];
-    const [pendientes, conPreliminar, totales, trabajos, adicionales] = await Promise.all([
+    const [pendientes, conPreliminar, totales, trabajos, informados] = await Promise.all([
       this.prisma.servicioDia.findMany({
         where: { servicioId: { in: servicioIds }, estado: { in: DIAS_PENDIENTES } },
         orderBy: [...orden],
@@ -252,7 +261,7 @@ export class CampoService {
         _count: { _all: true },
       }),
       this.reportes.trabajosDe(servicioIds),
-      this.reportes.adicionalesParaApp(servicioIds, usuario.id),
+      this.reportes.informadosPor(servicioIds, usuario.id),
     ]);
     const siguiente = new Map<number, { id: number; numero: number }>();
     for (const p of pendientes) if (!siguiente.has(p.servicioId)) siguiente.set(p.servicioId, p);
@@ -272,7 +281,8 @@ export class CampoService {
           total: totalDias.get(dia.servicio.id) ?? 1,
           bloqueo: this.bloqueoDe(dia, siguiente.get(dia.servicio.id), listos),
           trabajos: trabajos.get(dia.servicio.id) ?? [],
-          adicionales: adicionales.get(dia.servicio.id) ?? [],
+          adicionales: informados.get(dia.servicio.id)?.adicionales ?? [],
+          incidentes: informados.get(dia.servicio.id)?.incidentes ?? [],
         }),
       ),
     };
@@ -310,9 +320,11 @@ export class CampoService {
       bloqueo: Bloqueo | null;
       trabajos: TrabajoCotizado[];
       adicionales: AdicionalDeCampo[];
+      incidentes: IncidenteDeCampo[];
     },
   ) {
-    const { servicio, personal, gastos, cuadrilla, vehiculo, ...resto } = dia;
+    const { servicio, personal, gastos, cuadrilla, vehiculo, reportesCampo, ...resto } = dia;
+    const sinEjecutar = dia.estado === 'PROGRAMADO' ? reportesCampo[0] : undefined;
     const { instalacion, tanqueId, actividad, condicionHoraria, base, ...delServicio } = servicio;
     // El expediente solo sirve para contar las fotos: no viaja al teléfono.
     const datosServicio: Partial<typeof delServicio> = { ...delServicio };
@@ -343,6 +355,11 @@ export class CampoService {
         realizado: t.realizado ?? false,
       })),
       adicionales: extra.adicionales,
+      incidentes: extra.incidentes,
+      // Lo que el líder informó al no poder ejecutar el día; lo resuelve la oficina (REQ-105).
+      sinEjecutar: sinEjecutar
+        ? { resultado: sinEjecutar.tipo, motivo: sinEjecutar.descripcion }
+        : null,
       gastos: gastos.map((g) => ({
         id: g.id,
         operacionId: g.operacionCampoId,
@@ -604,6 +621,7 @@ export class CampoService {
         );
       }
       await this.ejecucion.iniciar(servicioId, { fechaHora: momento }, autor);
+      await this.reportes.cerrarPorReinicio(dia.id, usuario);
       return { diaEstado: 'EN_CURSO' };
     }
 
@@ -635,6 +653,36 @@ export class CampoService {
         { referencia: operacion.datos['referencia'], servicioId, diaId: dia.id },
         archivo,
         autor,
+      );
+    }
+    if (operacion.tipo === 'NO_EJECUTADO' || operacion.tipo === 'REPROGRAMAR') {
+      const { motivo } = this.validar(datosSinEjecutar, operacion.datos);
+      return this.reportes.crear(
+        {
+          tipo: operacion.tipo,
+          operacionId: operacion.id,
+          servicioId,
+          diaId: dia.id,
+          descripcion: motivo,
+          momento,
+        },
+        usuario,
+        (tx) => this.ejecucion.devolverDiaEnTx(tx, { servicioId, diaId: dia.id, motivo }, autor),
+      );
+    }
+    if (operacion.tipo === 'INCIDENTE') {
+      this.exigirIniciado(dia);
+      const incidente = this.validar(datosIncidente, operacion.datos);
+      return this.reportes.crear(
+        {
+          ...incidente,
+          tipo: 'INCIDENTE',
+          operacionId: operacion.id,
+          servicioId,
+          diaId: dia.id,
+          momento,
+        },
+        usuario,
       );
     }
     if (operacion.tipo === 'TRABAJO' || operacion.tipo === 'ADICIONAL') {

@@ -25,7 +25,9 @@ import {
 import { mensajeDeError } from '@/lib/api';
 import { useBases } from '@/lib/datos';
 import { useHomologaciones } from '@/lib/homologacion';
+import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
+import { IncidentesPorAtender } from '@/pages/inicio-campo';
 import {
   ETIQUETA_HOMOLOGACION,
   HomologacionCelda,
@@ -42,6 +44,7 @@ const COLUMNAS = 6;
  * avance de los requisitos. Lo ven el SOMA, Gerencia, Coordinación, el supervisor y el analista.
  */
 export function PaginaHomologacion() {
+  const { usuario } = useAuth();
   const bases = useBases();
   const [q, setQ] = useState('');
   const [busqueda, setBusqueda] = useState('');
@@ -72,6 +75,8 @@ export function PaginaHomologacion() {
         titulo="Homologación"
         descripcion="Servicios que requieren homologación: el analista registra los requisitos y el SOMA lleva cada uno hasta concluir. No se programan hasta que la homologación esté concluida."
       />
+
+      {usuario?.rol === 'SOMA' ? <IncidentesPorAtender /> : null}
 
       <form
         className="mb-4 flex flex-wrap items-end gap-3"

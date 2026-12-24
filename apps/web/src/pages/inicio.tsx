@@ -47,6 +47,7 @@ import {
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
 import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
+import { ReportesPorAtender } from './inicio-campo';
 import { CumplimientoDelMes } from './inicio-cumplimiento';
 import { HorasTrabajadas } from './inicio-horas';
 import { LiquidacionPendiente } from './inicio-liquidacion';
@@ -619,6 +620,7 @@ export function PaginaInicio() {
         </div>
       ) : (
         <div className="flex flex-col gap-5">
+          <ReportesPorAtender />
           <TarjetasDelDia tablero={tablero.data} onAbrir={setTarjetaAbierta} />
           <IndicadoresProduccion
             total={tablero.data.produccion.total}

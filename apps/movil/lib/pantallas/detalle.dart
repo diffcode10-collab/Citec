@@ -9,6 +9,7 @@ import '../modelos.dart';
 import '../tema.dart';
 import '../ui/comunes.dart';
 import 'fotos.dart';
+import 'incidentes.dart';
 import 'trabajos.dart';
 
 /// Un día de servicio. Cambia con su estado: programado (cómo llegar y entrar), en curso
@@ -105,6 +106,17 @@ class PantallaDetalle extends StatelessWidget {
       ),
     );
 
+    final lineaIncidentes = Linea(
+      inicio: dia.incidentes.isEmpty
+          ? const Redondo.gris(Icons.warning_amber_rounded)
+          : const Redondo.aviso(Icons.warning_amber_rounded),
+      titulo: 'Incidentes',
+      detalle: resumenIncidentes(dia),
+      alTocar: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => PantallaIncidentes(diaId: dia.id)),
+      ),
+    );
+
     return Scaffold(
       body: Column(children: [
         Cabecera(titulo: dia.cliente, apoyo: apoyo),
@@ -115,6 +127,18 @@ class PantallaDetalle extends StatelessWidget {
             children: switch (dia.estado) {
               EstadoDia.programado => [
                   ...rechazos,
+                  if (dia.sinEjecutar case final informe?)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                      child: Aviso(
+                        icono: Icons.event_repeat_outlined,
+                        titulo: informe.porReprogramar
+                            ? 'Pediste que se reprograme.'
+                            : 'Informaste que no se ejecutó.',
+                        texto: '${informe.motivo}\nLa oficina decidirá la nueva fecha. '
+                            'Si al final se puede trabajar, vuelve a iniciarlo.',
+                      ),
+                    ),
                   if (motivo != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
@@ -127,6 +151,7 @@ class PantallaDetalle extends StatelessWidget {
                   ?lineaFotos,
                   lineaTrabajos,
                   lineaGastos,
+                  lineaIncidentes,
                   Linea(
                     inicio: const Redondo.gris(Icons.propane_tank_outlined),
                     titulo: 'Datos de la instalación',
@@ -153,6 +178,7 @@ class PantallaDetalle extends StatelessWidget {
                   ?lineaFotos,
                   lineaTrabajos,
                   lineaGastos,
+                  lineaIncidentes,
                   ..._datosInstalacion(context, dia),
                 ],
             },
@@ -175,15 +201,12 @@ class PantallaDetalle extends StatelessWidget {
                   ),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: Marca.exito),
-                  onPressed: noCulminar != null
-                      ? null
-                      : () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => PantallaCierre(diaId: dia.id),
-                            ),
-                          ),
+                  // Se puede entrar aunque falten fotos: el día también se cierra sin ejecutar.
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => PantallaCierre(diaId: dia.id)),
+                  ),
                   icon: const Icon(Icons.check_rounded),
-                  label: Text(accionDia('Culminar', dia)),
+                  label: Text(accionDia('Cerrar', dia)),
                 ),
               ],
             _ => [
@@ -694,7 +717,7 @@ class _PantallaGastoState extends State<PantallaGasto> with FotoDeFormulario {
   }
 }
 
-/// Cierre: un resumen para revisar y las observaciones para el analista.
+/// Cierre: el resultado del día, un resumen para revisar y las observaciones para el analista.
 class PantallaCierre extends StatefulWidget {
   const PantallaCierre({super.key, required this.diaId});
 
@@ -705,13 +728,37 @@ class PantallaCierre extends StatefulWidget {
 }
 
 class _PantallaCierreState extends State<PantallaCierre> {
+  static const _ejecutado = TipoOperacion.cerrarDia;
+
   final _realizado = TextEditingController();
+  final _motivo = TextEditingController();
+  String _resultado = _ejecutado;
+  String? _error;
   bool _guardando = false;
 
   @override
   void dispose() {
     _realizado.dispose();
+    _motivo.dispose();
     super.dispose();
+  }
+
+  Future<void> _informar(DiaServicio dia) async {
+    if (_motivo.text.trim().length < 3) {
+      const mensaje = 'Escribe el motivo.';
+      setState(() => _error = mensaje);
+      avisar(context, mensaje);
+      return;
+    }
+    setState(() => _guardando = true);
+    final navegador = Navigator.of(context);
+    final mensajero = ScaffoldMessenger.of(context);
+    await Alcance.leer(context)
+        .informarSinEjecutar(dia, resultado: _resultado, motivo: _motivo.text);
+    navegador.pop();
+    mensajero
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Guardado. La oficina decidirá qué sigue.')));
   }
 
   Future<void> _culminar(DiaServicio dia) async {
@@ -734,6 +781,8 @@ class _PantallaCierreState extends State<PantallaCierre> {
       return const Scaffold(body: Column(children: [Cabecera(titulo: 'Cerrar servicio')]));
     }
     final ultimo = dia.numero >= dia.total;
+    final seEjecuto = _resultado == _ejecutado;
+    final noCulminar = seEjecuto ? motivoNoCulminar(dia) : null;
     return Scaffold(
       body: Column(children: [
         Cabecera(
@@ -742,10 +791,51 @@ class _PantallaCierreState extends State<PantallaCierre> {
         ),
         Expanded(
           child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+            const Seccion('Resultado'),
+            RadioGroup<String>(
+              groupValue: _resultado,
+              onChanged: (valor) => setState(() {
+                _resultado = valor ?? _ejecutado;
+                _error = null;
+              }),
+              child: const Column(children: [
+                _Resultado(valor: _ejecutado, titulo: 'Ejecutado'),
+                _Resultado(
+                  valor: TipoOperacion.noEjecutado,
+                  titulo: 'No ejecutado',
+                  detalle: 'Se llegó, pero no se hizo el trabajo',
+                ),
+                _Resultado(
+                  valor: TipoOperacion.reprogramar,
+                  titulo: 'Hay que reprogramar',
+                  detalle: 'La oficina decide la nueva fecha',
+                ),
+              ]),
+            ),
+            if (!seEjecuto)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Campo(
+                  etiqueta: 'Motivo',
+                  hijo: TextField(
+                    controller: _motivo,
+                    minLines: 2,
+                    maxLines: 5,
+                    maxLength: 1000,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: 'Por ejemplo: el cliente no dio acceso',
+                      counterText: '',
+                      errorText: _error,
+                    ),
+                    onChanged: (_) => _error == null ? null : setState(() => _error = null),
+                  ),
+                ),
+              ),
             const Seccion('Resumen'),
             DosDatos(
               Dato('Inicio', dia.inicioReal == null ? '—' : horaDe(dia.inicioReal!)),
-              Dato('Culminación', horaDe(DateTime.now())),
+              Dato('Cierre', horaDe(DateTime.now())),
             ),
             DosDatos(
               Dato('Gastos', totalGastos(dia.gastos) ?? 'Ninguno'),
@@ -756,33 +846,41 @@ class _PantallaCierreState extends State<PantallaCierre> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                 child: Dato('Fotos', resumenFotos(dia)!),
               ),
+            if (dia.incidentes.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                child: Dato('Incidentes', resumenIncidentes(dia)),
+              ),
             if (dia.trabajos.isNotEmpty || dia.adicionales.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                 child: Dato('Trabajos', resumenTrabajos(dia)),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-              child: Campo(
-                etiqueta: '¿Qué se hizo? (opcional)',
-                ayuda: 'Le sirve a tu analista para el informe.',
-                hijo: TextField(
-                  controller: _realizado,
-                  minLines: 3,
-                  maxLines: 6,
-                  maxLength: 2000,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    hintText: 'Algo que el analista deba saber',
-                    counterText: '',
+            if (seEjecuto)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: Campo(
+                  etiqueta: '¿Qué se hizo? (opcional)',
+                  ayuda: 'Le sirve a tu analista para el informe.',
+                  hijo: TextField(
+                    controller: _realizado,
+                    minLines: 3,
+                    maxLines: 6,
+                    maxLength: 2000,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      hintText: 'Algo que el analista deba saber',
+                      counterText: '',
+                    ),
                   ),
                 ),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Aviso.info(
-                texto: ultimo
+                texto: !seEjecuto
+                    ? 'El día vuelve a la oficina con tu motivo y la hora en que lo iniciaste.'
+                    : ultimo
                     ? 'Al culminar, el servicio queda ejecutado. No se puede deshacer desde la app.'
                     : 'Quedan días por trabajar en este servicio. '
                         'El cierre no se puede deshacer desde la app.',
@@ -791,14 +889,49 @@ class _PantallaCierreState extends State<PantallaCierre> {
           ]),
         ),
         PieFijo(hijos: [
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: Marca.exito),
-            onPressed: _guardando ? null : () => _culminar(dia),
-            icon: const Icon(Icons.check_rounded),
-            label: Text(accionDia('Culminar', dia)),
-          ),
+          if (noCulminar != null)
+            Text(
+              noCulminar,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, color: Marca.textoSuave),
+            ),
+          if (seEjecuto)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: Marca.exito),
+              onPressed: _guardando || noCulminar != null ? null : () => _culminar(dia),
+              icon: const Icon(Icons.check_rounded),
+              label: Text(accionDia('Culminar', dia)),
+            )
+          else
+            FilledButton(
+              onPressed: _guardando ? null : () => _informar(dia),
+              child: const Text('Informar a la oficina'),
+            ),
         ]),
       ]),
     );
   }
+}
+
+/// Una opción del resultado. Toda la fila responde al toque.
+class _Resultado extends StatelessWidget {
+  const _Resultado({required this.valor, required this.titulo, this.detalle});
+
+  final String valor;
+  final String titulo;
+  final String? detalle;
+
+  @override
+  Widget build(BuildContext context) => RadioListTile<String>(
+        value: valor,
+        activeColor: Marca.azul,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        title: Text(
+          titulo,
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Marca.texto),
+        ),
+        subtitle: detalle == null
+            ? null
+            : Text(detalle!, style: TextStyle(fontSize: 14, color: Marca.textoSuave)),
+      );
 }

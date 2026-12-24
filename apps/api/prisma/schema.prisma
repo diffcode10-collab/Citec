@@ -1763,7 +1763,7 @@ model ReporteCampo {
   operacionCampoId String    @unique @db.Uuid
   servicioId       Int
   servicioDiaId    Int
-  /// ADICIONAL
+  /// ADICIONAL, INCIDENTE, NO_EJECUTADO o REPROGRAMAR (REQ-105)
   tipo             String    @db.VarChar(20)
   descripcion      String    @db.VarChar(1000)
   cantidad         Decimal?  @db.Decimal(12, 4)

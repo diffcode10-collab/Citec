@@ -137,6 +137,28 @@ void main() {
     expect(desmarcado.first.trabajos.every((t) => !t.realizado), isTrue);
   });
 
+  test('cerrar sin ejecutar devuelve el día a programado, y se puede volver a iniciar', () {
+    final dias = [diaDePrueba(estado: EstadoDia.enCurso, fotos: casillerosDePrueba())];
+    final ops = [
+      operacionDePrueba('i', TipoOperacion.incidente, datos: {'descripcion': 'Fuga demo'}),
+      operacionDePrueba('r', TipoOperacion.reprogramar, datos: {'motivo': 'Sin acceso'}),
+    ];
+    final vista = proyectar(dias, ops).single;
+    expect(vista.estado, EstadoDia.programado);
+    expect(vista.inicioReal, isNull);
+    expect(vista.sinEjecutar?.motivo, 'Sin acceso');
+    expect(vista.sinEjecutar?.porReprogramar, isTrue);
+    expect(resumenIncidentes(vista), '1 reportado');
+    expect(motivoNoIniciar(vista, [vista]), isNull);
+
+    final otraVez = proyectar(dias, [...ops, operacionDePrueba('s', TipoOperacion.iniciar)]).single;
+    expect(otraVez.estado, EstadoDia.enCurso);
+    expect(otraVez.sinEjecutar, isNull);
+    // Un día que no está en curso no cambia.
+    final cerrado = [diaDePrueba(estado: EstadoDia.ejecutado)];
+    expect(proyectar(cerrado, [ops.last]).single.estado, EstadoDia.ejecutado);
+  });
+
   test('normalizarCantidad quita los ceros de más y rechaza cero', () {
     expect(normalizarCantidad('3'), '3');
     expect(normalizarCantidad('10'), '10');

@@ -92,6 +92,8 @@ class EstadoApp extends ChangeNotifier {
 
   bool adicionalPorEnviar(AdicionalCampo adicional) => _porEnviar(adicional.operacionId);
 
+  bool incidentePorEnviar(IncidenteCampo incidente) => _porEnviar(incidente.operacionId);
+
   /// El registro o su foto siguen en el teléfono.
   bool _porEnviar(String operacionId) =>
       operaciones.any((o) => o.pendiente && o.id == operacionId) ||
@@ -307,6 +309,29 @@ class EstadoApp extends ChangeNotifier {
         foto: foto,
         destino: FotoLocal.reporte,
       );
+
+  /// Reporta un incidente, con foto si la hay.
+  Future<void> reportarIncidente(
+    DiaServicio dia, {
+    required String descripcion,
+    FotoTomada? foto,
+  }) =>
+      _registrarConFoto(
+        dia,
+        TipoOperacion.incidente,
+        datos: {'descripcion': descripcion.trim()},
+        foto: foto,
+        destino: FotoLocal.reporte,
+      );
+
+  /// Cierra el día sin haberlo ejecutado. [resultado] es [TipoOperacion.noEjecutado] o
+  /// [TipoOperacion.reprogramar]: la oficina decide la nueva fecha o la anulación.
+  Future<void> informarSinEjecutar(
+    DiaServicio dia, {
+    required String resultado,
+    required String motivo,
+  }) =>
+      _registrar(dia, resultado, datos: {'motivo': motivo.trim()});
 
   /// Guarda un registro y, si tiene, la foto que lo sustenta (sube después de él).
   Future<void> _registrarConFoto(

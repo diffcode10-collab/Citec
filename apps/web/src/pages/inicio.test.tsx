@@ -251,6 +251,7 @@ function abrir(
     ...CUMPLIMIENTO,
     porBase: CUMPLIMIENTO.porBase.filter((f) => tablero.bases.some((b) => b.id === f.base.id)),
   },
+  reportes: unknown[] = [],
 ) {
   const simulacion = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
@@ -267,6 +268,7 @@ function abrir(
       cuerpo: { tarjeta: 'EJECUTADOS_HOY', total: 0, servicios: [] },
     },
     'GET /alertas': { status: 200, cuerpo: [] },
+    'GET /reportes-campo/pendientes': { status: 200, cuerpo: reportes },
   });
   const router = crearRouter({ history: createMemoryHistory({ initialEntries: ['/'] }) });
   render(<App router={router} queryClient={crearQueryClient()} />);
@@ -362,6 +364,40 @@ describe('Panel de inicio', () => {
     const [urlLista] = pedidos(simulacion, '/tablero/tarjetas/VENCIDOS');
     expect(urlLista).toContain('loteId=7');
     expect(urlLista).toContain(`mes=${mesActual}`);
+  });
+
+  it('lista lo que los líderes informaron desde la app (REQ-105)', async () => {
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS, undefined, [
+      {
+        id: 5,
+        servicioId: 10,
+        tipo: 'INCIDENTE',
+        descripcion: 'Fuga ficticia controlada',
+        cantidad: null,
+        estado: 'PENDIENTE',
+        respuesta: null,
+        ocurridoEn: '2026-03-15T15:00:00.000Z',
+        atendidoEn: null,
+        archivo: null,
+        limiteInforme: '2026-03-16T03:00:00.000Z',
+        creadoPor: { id: 8, nombre: 'Líder Demo' },
+        atendidoPor: null,
+        servicio: {
+          id: 10,
+          codigoActa: 'ACTA-1',
+          instalacion: { razonSocial: 'Cliente Ficticio S.A.' },
+        },
+      },
+    ]);
+    const panel = within(
+      await screen.findByRole('region', { name: 'Reportes de campo por atender (1)' }),
+    );
+    expect(panel.getByText('Incidente')).toBeInTheDocument();
+    expect(panel.getByText(/Informe escrito vencido/)).toBeInTheDocument();
+    expect(panel.getByRole('link', { name: 'Cliente Ficticio S.A.' })).toHaveAttribute(
+      'href',
+      '/servicios/10?pestana=ejecucion',
+    );
   });
 
   it('muestra actas cargadas, prevalorizado, ejecutado y valorizado en cantidad y USD', async () => {
