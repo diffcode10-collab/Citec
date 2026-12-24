@@ -48,6 +48,8 @@ Operaciones:
 | `GASTO` | `concepto`, `detalle`, `monto`, `moneda`, `pagador` (`LIDER` o `DEPOSITO`) | Gasto «otro» del registro diario (`RegistroDiarioService.registrarGasto`). En el módulo Gastos queda con el líder como responsable y la modalidad según quién pagó: reembolso si lo pagó él, adelanto si CITEC le depositó (REQ-105). |
 
 | `VIDEO` | `plantillaItemId`, `tanqueId`, `verificado` | Marca que el video del casillero se grabó (REQ-103). El video no se sube. |
+| `TRABAJO` | `lineaId`, `realizado` | Marca (o desmarca) una partida cotizada como hecha (REQ-104). Solo informa. |
+| `ADICIONAL` | `descripcion`, `cantidad` | Propone un adicional para que la oficina lo registre o lo descarte (REQ-104). |
 
 Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del teléfono) y, si hay, `latitud` y `longitud`. Quedan guardadas en `operacion_campo`.
 
@@ -63,6 +65,15 @@ Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del
 
 `POST /campo/fotos` con `destino=GASTO` y `referencia=<id de la operación GASTO>` deja la foto como sustento del gasto, en los archivos del servicio. Llega después del gasto; si el gasto no existe o fue anulado, se rechaza con ese motivo. En la web, el gasto aparece en el módulo Gastos con la etiqueta «Desde campo».
 
+### Trabajos realizados y adicionales (REQ-104)
+
+- **Partidas cotizadas:** `GET /campo/servicios` envía en `trabajos` las partidas del contrato (B.3) de la prevalorización cerrada, con cantidad y unidad y **sin montos**. La marca del líder se guarda aparte (`trabajo_campo`) y la web la muestra en la pestaña «Ejecución» del servicio, en «Trabajos marcados en campo». No cambia la valorización: eso lo sigue decidiendo el analista.
+- **Adicionales:** lo que el líder informa es una **propuesta sin monto** (`reporte_campo`), con su foto (`POST /campo/fotos` con `destino=REPORTE` y `referencia=<id de la operación ADICIONAL>`). En la web aparece dentro de «Adicionales», en «Informados desde campo, por atender»:
+  - **Registrar** abre el formulario de siempre ya lleno, con la foto como sustento (regla R2). La oficina pone el motivo y el monto, y decide si pide la autorización del cliente. La propuesta queda atendida.
+  - **Descartar** pide un motivo, que el líder ve en su app.
+- La app muestra cada adicional como «pendiente de autorizar», «autorizado» o «no autorizado» con el motivo, y avisa cuando la oficina responde.
+- La oficina usa `GET /servicios/:id/reportes-campo` y `POST /reportes-campo/:id/descartar`. El registro del adicional lleva `reporteCampoId`.
+
 ## La app (`apps/movil`, REQ-102)
 
 Primera entrega: ingreso, «Hoy», «Semana», el servicio (iniciar, gastos y culminar) y «Envíos», todo también sin señal.
@@ -72,8 +83,9 @@ El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app
 - **Pantallas:** ingreso (y cambio de la contraseña temporal); «Hoy» (lo de hoy y lo del siguiente día con trabajo); «Semana» (próximos días por fecha y días anteriores); el servicio, que cambia con su estado: programado (datos, «Cómo llegar», tanques, contacto e «Iniciar servicio»), en curso (reloj, gastos, datos de la instalación y «Culminar servicio») y culminado (resumen); «Registrar gasto»; «Cerrar servicio»; «Envíos» (lo pendiente y lo no aceptado, por servicio), «Avisos» y «Ajustes» (apariencia, notificaciones y cierre de sesión).
 - **Fotos del servicio (REQ-103):** el servicio en curso muestra «Fotos del servicio — 8 de 13 · faltan 5 obligatorias». La lista numera lo que pide el formato de CITEC; «antes» y «después» van juntos y el video solo se marca. Las fotos **solo se toman con la cámara de la app**: la pantalla muestra la fecha, la hora, las coordenadas con su precisión y la distancia a la instalación, y ese sello queda grabado al pie de la imagen (reducida a 1600 px para que suba con poca señal). Después de cada foto pasa sola a la siguiente. Las fotos se guardan en el teléfono y se suben de una en una después de los registros; «Envíos» muestra cuántas faltan y cuánto pesan. «Culminar servicio» se habilita cuando están las obligatorias (se exige en el último día del servicio).
 - **Gasto (REQ-105):** además del concepto y el monto, «¿Quién pagó?» (Yo lo pagué / Me depositaron) y la foto del comprobante, tomada con la cámara de la app. El comprobante sube después de su gasto.
+- **Trabajos realizados (REQ-104):** la lista de lo cotizado, que se marca tocando la fila, y los adicionales informados con su estado. «Informar un adicional» pide qué se hizo, la cantidad y la foto de sustento (obligatoria).
 - **Orden de envío:** primero los registros y después las fotos; una foto no sube mientras quede en cola algún registro de su día.
-- **De la maqueta, lo que espera al servidor:** trabajos realizados, incidentes, los resultados «No ejecutado» y «Reprogramar». Hoy el cierre solo registra «Ejecutado».
+- **De la maqueta, lo que espera al servidor:** incidentes y los resultados «No ejecutado» y «Reprogramar». Hoy el cierre solo registra «Ejecutado».
 - **Avisos (REQ-106):** en cada descarga la app compara lo nuevo con lo que tenía y avisa los servicios nuevos, los cambios de fecha u hora y los que salieron de la lista. Solo mira lo que falta hacer. El servidor informa hasta qué fecha llega la descarga (`hasta`) para no avisar como nuevo un servicio que solo entró en la ventana de 14 días. Se guardan los últimos 40 en el teléfono.
 - **Apariencia (REQ-106):** Automático (la del teléfono), Claro u Oscuro. La elección se conserva al cerrar sesión. Las dos paletas están en `lib/tema.dart`.
 - **Estado de envío siempre visible:** franja «Todo enviado · actualizado 7:44», «Sin señal. N registros guardados en el teléfono», «Enviando…» o «N registros no se aceptaron». Cada servicio muestra además lo suyo, y «Envíos» lleva el conteo en la barra inferior.
@@ -92,5 +104,5 @@ Pendiente antes de entregar el APK a CITEC: la **llave de firma** (la genera y c
 
 ## Lo que sigue
 
-1. Partidas realizadas, adicionales con foto de sustento e incidentes.
+1. Incidentes y cierre como «No ejecutado» o «Hay que reprogramar» (REQ-105).
 2. Notificaciones inmediatas (Firebase), solo si CITEC las necesita.

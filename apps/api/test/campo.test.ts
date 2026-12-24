@@ -34,6 +34,15 @@ interface DiaCampo {
     despues: number;
     verificado: boolean;
   }[];
+  trabajos: { lineaId: number; descripcion: string; cantidad: string; realizado: boolean }[];
+  adicionales: {
+    operacionId: string;
+    descripcion: string;
+    cantidad: string;
+    conFoto: boolean;
+    estado: string;
+    respuesta: string | null;
+  }[];
 }
 
 /** JPG mínimo: basta la firma para que el servidor lo acepte como foto. */
@@ -197,7 +206,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
   const haceMinutos = (minutos: number) => new Date(Date.now() - minutos * 60_000).toISOString();
 
   function operacion(
-    tipo: 'INICIAR' | 'CERRAR_DIA' | 'GASTO' | 'VIDEO',
+    tipo: 'INICIAR' | 'CERRAR_DIA' | 'GASTO' | 'VIDEO' | 'TRABAJO' | 'ADICIONAL',
     servicioId: number,
     diaId: number,
     ocurridoEn: string,
@@ -693,5 +702,212 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       referencia: randomUUID(),
     }).expect(200);
     expect(huerfano.body).toMatchObject({ estado: 'RECHAZADA' });
+  });
+
+  // ───────────── REQ-104: trabajos realizados y adicionales ─────────────
+
+  /** Agrega una partida del contrato a la prevalorización cerrada del servicio. */
+  async function conPartida(servicioId: number, descripcion = 'Cambio de válvula demo') {
+    const version = await prisma.versionValorizacion.findFirstOrThrow({
+      where: { servicioId, estado: 'PRELIMINAR' },
+    });
+    const linea = await prisma.lineaValorizacion.create({
+      data: {
+        versionId: version.id,
+        seccion: 'ACTIVIDAD_SECUNDARIA',
+        descripcion,
+        unidad: 'UND',
+        cantidad: 2,
+        precioUnitario: 77.77,
+      },
+    });
+    return linea.id;
+  }
+
+  const reportesDe = (servicioId: number, usuario: Usuario = analista) =>
+    http().get(`/api/servicios/${servicioId}/reportes-campo`).set(usuario.auth);
+
+  it('el líder marca las partidas cotizadas sin ver montos, y la web lo muestra', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1 } = await servicioDe(lider);
+    const lineaId = await conPartida(servicioId);
+
+    const bajada = (await diasDe(lider)).find((d) => d.id === dia1)!;
+    expect(bajada.trabajos).toEqual([
+      {
+        lineaId,
+        descripcion: 'Cambio de válvula demo',
+        cantidad: '2',
+        unidad: 'UND',
+        realizado: false,
+      },
+    ]);
+    expect(JSON.stringify(bajada)).not.toContain('77.77');
+
+    const marca = (realizado: boolean, minutos: number) =>
+      operacion('TRABAJO', servicioId, dia1, haceMinutos(minutos), { lineaId, realizado });
+    // Antes de iniciar el día no se marca nada; una partida ajena tampoco.
+    const envio = await enviar(lider, [
+      marca(true, 90),
+      operacion('INICIAR', servicioId, dia1, haceMinutos(60)),
+      marca(true, 50),
+      operacion('TRABAJO', servicioId, dia1, haceMinutos(49), { lineaId: lineaId + 100_000 }),
+    ]).expect(200);
+    expect(envio.body.resultados.map((r: { estado: string }) => r.estado)).toEqual([
+      'RECHAZADA',
+      'APLICADA',
+      'APLICADA',
+      'RECHAZADA',
+    ]);
+    const web = await reportesDe(servicioId).expect(200);
+    expect(web.body.trabajos).toMatchObject([
+      { lineaId, realizado: true, marcadoPor: 'Líder de prueba' },
+    ]);
+    // No toca la valorización: eso lo decide el analista.
+    expect(
+      (await prisma.lineaValorizacion.findUniqueOrThrow({ where: { id: lineaId } })).realizada,
+    ).toBeNull();
+
+    // Se puede desmarcar.
+    await enviar(lider, [marca(false, 40)]).expect(200);
+    expect((await diasDe(lider)).find((d) => d.id === dia1)!.trabajos[0]!.realizado).toBe(false);
+  });
+
+  it('el adicional llega con su foto, la oficina lo registra y el líder ve la respuesta', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1 } = await servicioDe(lider);
+    const adicional = operacion('ADICIONAL', servicioId, dia1, haceMinutos(30), {
+      descripcion: 'Cambio de manguera ficticia',
+      cantidad: '3',
+    });
+    const otro = operacion('ADICIONAL', servicioId, dia1, haceMinutos(25), {
+      descripcion: 'Pintado ficticio',
+      cantidad: '1',
+    });
+    const ops = [operacion('INICIAR', servicioId, dia1, haceMinutos(60)), adicional, otro];
+    await enviar(lider, ops).expect(200);
+    await enviar(lider, ops).expect(200);
+    const invalido = await enviar(lider, [
+      operacion('ADICIONAL', servicioId, dia1, haceMinutos(20), { descripcion: 'x', cantidad: 0 }),
+    ]).expect(200);
+    expect(invalido.body.resultados[0].estado).toBe('RECHAZADA');
+
+    const foto = {
+      id: randomUUID(),
+      servicioId,
+      diaId: dia1,
+      destino: 'REPORTE',
+      referencia: adicional.id,
+      ocurridoEn: haceMinutos(29),
+    };
+    expect((await subirFoto(lider, foto).expect(200)).body.estado).toBe('APLICADA');
+    await subirFoto(lider, { ...foto, id: randomUUID() }).expect(200);
+    expect(await prisma.archivo.count({ where: { servicioId } })).toBe(1);
+    const huerfana = await subirFoto(lider, {
+      ...foto,
+      id: randomUUID(),
+      referencia: randomUUID(),
+    }).expect(200);
+    expect(huerfana.body.estado).toBe('RECHAZADA');
+
+    const web = await reportesDe(servicioId).expect(200);
+    expect(web.body.reportes).toHaveLength(2);
+    const [segundo, primero] = web.body.reportes;
+    expect(primero).toMatchObject({
+      tipo: 'ADICIONAL',
+      descripcion: 'Cambio de manguera ficticia',
+      cantidad: '3',
+      estado: 'PENDIENTE',
+      archivo: { mime: 'image/jpeg' },
+      adicional: null,
+    });
+    expect(await prisma.historialServicio.count({ where: { servicioId, tipo: 'CAMPO' } })).toBe(4); // los dos adicionales y los dos rechazos
+
+    // La propuesta no es un adicional hasta que la oficina lo registra con la regla R2.
+    expect(await prisma.adicional.count({ where: { servicioId } })).toBe(0);
+    const motivo = await prisma.catalogoItem.create({
+      data: { tipo: 'MOTIVO_ADICIONAL', codigo: unico('MOT').toUpperCase(), nombre: 'Demo' },
+    });
+    const datos = {
+      descripcion: primero.descripcion,
+      cantidad: primero.cantidad,
+      montoUsd: '100',
+      motivoId: motivo.id,
+      requiereAutorizacion: true,
+      sustentoArchivoId: primero.archivo.id,
+      reporteCampoId: primero.id,
+    };
+    const creado = await post(`/servicios/${servicioId}/adicionales`, analista, datos).expect(201);
+    expect(creado.body).toMatchObject({ estado: 'PENDIENTE' });
+    const verLider = async () =>
+      (await diasDe(lider))
+        .find((d) => d.id === dia1)!
+        .adicionales.map((a) => [a.estado, a.respuesta, a.conFoto]);
+    expect(await verLider()).toEqual([
+      ['PENDIENTE', null, true],
+      ['PENDIENTE', null, false],
+    ]);
+
+    // Descartar exige motivo y solo ocurre una vez.
+    await post(`/reportes-campo/${segundo.id}/descartar`, analista, {}).expect(400);
+    await post(`/reportes-campo/${segundo.id}/descartar`, analista, {
+      motivo: 'Ya estaba cotizado',
+    }).expect(201);
+    await post(`/reportes-campo/${segundo.id}/descartar`, analista, { motivo: 'otra' }).expect(409);
+    await post(`/reportes-campo/${primero.id}/descartar`, analista, { motivo: 'otra' }).expect(409);
+    await post(`/adicionales/${creado.body.id}/rechazar`, analista, {
+      comentario: 'El cliente no lo aprobó',
+    }).expect(201);
+    expect(await verLider()).toEqual([
+      ['RECHAZADO', 'El cliente no lo aprobó', true],
+      ['RECHAZADO', 'Ya estaba cotizado', false],
+    ]);
+    expect(JSON.stringify(await diasDe(lider))).not.toContain('montoUsd');
+  });
+
+  it('una propuesta ya atendida no genera otro adicional, y otra base no la ve', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1 } = await servicioDe(lider);
+    const adicional = operacion('ADICIONAL', servicioId, dia1, haceMinutos(30), {
+      descripcion: 'Trabajo extra ficticio',
+      cantidad: '1',
+    });
+    await enviar(lider, [
+      operacion('INICIAR', servicioId, dia1, haceMinutos(60)),
+      adicional,
+    ]).expect(200);
+    const reporte = await prisma.reporteCampo.findUniqueOrThrow({
+      where: { operacionCampoId: adicional.id },
+    });
+    const ajeno = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTN]);
+    await reportesDe(servicioId, ajeno).expect(403);
+    await post(`/reportes-campo/${reporte.id}/descartar`, ajeno, { motivo: 'No va' }).expect(403);
+    await http().get(`/api/servicios/${servicioId}/reportes-campo`).set(lider.auth).expect(403);
+
+    await post(`/reportes-campo/${reporte.id}/descartar`, analista, { motivo: 'No va' }).expect(
+      201,
+    );
+    const motivo = await prisma.catalogoItem.create({
+      data: { tipo: 'MOTIVO_ADICIONAL', codigo: unico('MOT').toUpperCase(), nombre: 'Demo' },
+    });
+    const archivo = await prisma.archivo.create({
+      data: {
+        servicioId,
+        nombreOriginal: 'foto.jpg',
+        ruta: unico('ruta'),
+        mime: 'image/jpeg',
+        tamanoBytes: 10,
+      },
+    });
+    await post(`/servicios/${servicioId}/adicionales`, analista, {
+      descripcion: 'Trabajo extra ficticio',
+      cantidad: '1',
+      montoUsd: '10',
+      motivoId: motivo.id,
+      requiereAutorizacion: false,
+      sustentoArchivoId: archivo.id,
+      reporteCampoId: reporte.id,
+    }).expect(409);
+    expect(await prisma.adicional.count({ where: { servicioId } })).toBe(0);
   });
 });

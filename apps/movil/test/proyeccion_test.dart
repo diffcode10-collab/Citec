@@ -110,6 +110,42 @@ void main() {
     expect(agenda.anteriores.map((d) => d.id), [4]);
   });
 
+  test('la partida marcada y el adicional valen para todos los días del servicio', () {
+    final dias = [
+      diaDePrueba(total: 2, estado: EstadoDia.enCurso, trabajos: trabajosDePrueba()),
+      diaDePrueba(id: 2, numero: 2, total: 2, trabajos: trabajosDePrueba()),
+      diaDePrueba(id: 3, servicioId: 11, trabajos: trabajosDePrueba()),
+    ];
+    final ops = [
+      operacionDePrueba('a', TipoOperacion.trabajo, datos: {'lineaId': 71, 'realizado': true}),
+      operacionDePrueba('b', TipoOperacion.adicional,
+          datos: {'descripcion': 'Cambio de manguera', 'cantidad': '3'}),
+    ];
+    final vista = proyectar(dias, ops);
+    expect(vista.map(resumenTrabajos), [
+      '1 de 2 partidas · 1 adicional',
+      '1 de 2 partidas · 1 adicional',
+      '0 de 2 partidas',
+    ]);
+    expect(vista.first.adicionales.single.estado, EstadoAdicional.pendiente);
+    // Lo ya aplicado no se duplica si la operación sigue en la cola.
+    expect(proyectar(vista, ops).first.adicionales, hasLength(1));
+    // Se puede desmarcar.
+    final desmarcado = proyectar(vista, [
+      operacionDePrueba('c', TipoOperacion.trabajo, datos: {'lineaId': 71, 'realizado': false}),
+    ]);
+    expect(desmarcado.first.trabajos.every((t) => !t.realizado), isTrue);
+  });
+
+  test('normalizarCantidad quita los ceros de más y rechaza cero', () {
+    expect(normalizarCantidad('3'), '3');
+    expect(normalizarCantidad('10'), '10');
+    expect(normalizarCantidad('2,50'), '2.5');
+    expect(normalizarCantidad('100.00'), '100');
+    expect(normalizarCantidad('0'), isNull);
+    expect(normalizarCantidad(''), isNull);
+  });
+
   test('totalGastos suma exacto por moneda', () {
     GastoCampo gasto(String monto, [String moneda = 'PEN']) =>
         GastoCampo(operacionId: monto, descripcion: 'x', monto: monto, moneda: moneda);

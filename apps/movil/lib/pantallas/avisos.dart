@@ -71,7 +71,7 @@ class _PantallaAvisosState extends State<PantallaAvisos> {
                     const SizedBox(height: 6),
                     Text(
                       'Aquí verás cuando la oficina te programe un servicio, '
-                      'le cambie la hora o lo retire de tu lista.',
+                      'le cambie la hora, lo retire de tu lista o responda un adicional.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 15, height: 1.45, color: Marca.textoSuave),
                     ),
@@ -103,6 +103,8 @@ class _FilaAviso extends StatelessWidget {
     final redondo = switch (aviso.tipo) {
       AvisoCampo.nuevo => const Redondo(Icons.add_task_rounded),
       AvisoCampo.cambio => const Redondo.aviso(Icons.schedule_rounded),
+      AvisoCampo.autorizado => const Redondo.ok(Icons.check_rounded),
+      AvisoCampo.rechazado => const Redondo.error(Icons.close_rounded),
       _ => const Redondo.gris(Icons.event_busy_outlined),
     };
 

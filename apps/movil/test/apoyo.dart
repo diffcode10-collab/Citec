@@ -12,6 +12,8 @@ DiaServicio diaDePrueba({
   String? bloqueo,
   String? bloqueoCodigo,
   List<Map<String, dynamic>> fotos = const [],
+  List<Map<String, dynamic>> trabajos = const [],
+  List<Map<String, dynamic>> adicionales = const [],
 }) =>
     DiaServicio({
       'id': id,
@@ -33,6 +35,8 @@ DiaServicio diaDePrueba({
       ],
       'gastos': <Map<String, dynamic>>[],
       'fotos': fotos,
+      'trabajos': trabajos,
+      'adicionales': adicionales,
       'servicio': {
         'id': servicioId,
         'codigoActa': 'ACTA-DEMO-$servicioId',
@@ -76,6 +80,24 @@ Operacion operacionDePrueba(
       ocurridoEn: ocurridoEn ?? DateTime.utc(2026, 12, 23, 14),
       datos: datos,
     );
+
+/// Dos partidas cotizadas ficticias.
+List<Map<String, dynamic>> trabajosDePrueba() => [
+      {
+        'lineaId': 71,
+        'descripcion': 'Cambio de válvula',
+        'cantidad': '2',
+        'unidad': 'UND',
+        'realizado': false,
+      },
+      {
+        'lineaId': 72,
+        'descripcion': 'Pintado del tanque',
+        'cantidad': '1.5',
+        'unidad': 'M2',
+        'realizado': false,
+      },
+    ];
 
 /// Lista de fotos ficticia: una foto obligatoria, un antes y después, un video y una opcional.
 List<Map<String, dynamic>> casillerosDePrueba() => [

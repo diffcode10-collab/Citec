@@ -26,10 +26,17 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES } from '../programacion/resumen.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import {
+  type AdicionalDeCampo,
+  ReportesCampoService,
+  type TrabajoCotizado,
+} from './reportes.service.js';
+import {
+  datosAdicional,
   datosCierre,
   datosFoto,
   datosGasto,
   MODALIDAD_DE_PAGADOR,
+  datosTrabajo,
   datosVideo,
   EnvioFoto,
   NOMBRE_OPERACION,
@@ -187,6 +194,7 @@ export class CampoService {
     private readonly registro: RegistroDiarioService,
     private readonly expediente: ExpedienteService,
     private readonly archivos: ArchivosService,
+    private readonly reportes: ReportesCampoService,
   ) {}
 
   // ───────────── Bajada: lo programado ─────────────
@@ -224,7 +232,7 @@ export class CampoService {
     ]);
 
     const servicioIds = [...new Set(dias.map((d) => d.servicio.id))];
-    const [pendientes, conPreliminar, totales] = await Promise.all([
+    const [pendientes, conPreliminar, totales, trabajos, adicionales] = await Promise.all([
       this.prisma.servicioDia.findMany({
         where: { servicioId: { in: servicioIds }, estado: { in: DIAS_PENDIENTES } },
         orderBy: [...orden],
@@ -243,6 +251,8 @@ export class CampoService {
         where: { servicioId: { in: servicioIds }, estado: { in: ESTADOS_VISIBLES } },
         _count: { _all: true },
       }),
+      this.reportes.trabajosDe(servicioIds),
+      this.reportes.adicionalesParaApp(servicioIds, usuario.id),
     ]);
     const siguiente = new Map<number, { id: number; numero: number }>();
     for (const p of pendientes) if (!siguiente.has(p.servicioId)) siguiente.set(p.servicioId, p);
@@ -261,6 +271,8 @@ export class CampoService {
         this.presentarDia(dia, {
           total: totalDias.get(dia.servicio.id) ?? 1,
           bloqueo: this.bloqueoDe(dia, siguiente.get(dia.servicio.id), listos),
+          trabajos: trabajos.get(dia.servicio.id) ?? [],
+          adicionales: adicionales.get(dia.servicio.id) ?? [],
         }),
       ),
     };
@@ -291,7 +303,15 @@ export class CampoService {
     return null;
   }
 
-  private presentarDia(dia: DiaLeido, extra: { total: number; bloqueo: Bloqueo | null }) {
+  private presentarDia(
+    dia: DiaLeido,
+    extra: {
+      total: number;
+      bloqueo: Bloqueo | null;
+      trabajos: TrabajoCotizado[];
+      adicionales: AdicionalDeCampo[];
+    },
+  ) {
     const { servicio, personal, gastos, cuadrilla, vehiculo, ...resto } = dia;
     const { instalacion, tanqueId, actividad, condicionHoraria, base, ...delServicio } = servicio;
     // El expediente solo sirve para contar las fotos: no viaja al teléfono.
@@ -314,6 +334,15 @@ export class CampoService {
         esLider: p.esLider,
       })),
       fotos: this.casillerosDe(dia),
+      // Partidas cotizadas, sin montos, y los adicionales que el líder informó (REQ-104).
+      trabajos: extra.trabajos.map((t) => ({
+        lineaId: t.lineaId,
+        descripcion: t.descripcion,
+        cantidad: t.cantidad,
+        unidad: t.unidad,
+        realizado: t.realizado ?? false,
+      })),
+      adicionales: extra.adicionales,
       gastos: gastos.map((g) => ({
         id: g.id,
         operacionId: g.operacionCampoId,
@@ -601,10 +630,37 @@ export class CampoService {
     if (operacion.tipo === 'FOTO' && operacion.datos['destino'] === 'GASTO') {
       return this.comprobanteDeGasto(operacion, dia.id, servicioId, archivo, autor);
     }
-    if (operacion.tipo === 'FOTO' || operacion.tipo === 'VIDEO') {
-      if (dia.estado === 'PROGRAMADO') {
-        throw new ConflictException(`El día ${dia.numero} no tiene registrado su inicio`);
+    if (operacion.tipo === 'FOTO' && operacion.datos['destino'] === 'REPORTE') {
+      return this.reportes.adjuntarFoto(
+        { referencia: operacion.datos['referencia'], servicioId, diaId: dia.id },
+        archivo,
+        autor,
+      );
+    }
+    if (operacion.tipo === 'TRABAJO' || operacion.tipo === 'ADICIONAL') {
+      this.exigirIniciado(dia);
+      if (operacion.tipo === 'TRABAJO') {
+        const trabajo = this.validar(datosTrabajo, operacion.datos);
+        return this.reportes.marcarTrabajo(
+          { ...trabajo, servicioId, diaId: dia.id, momento },
+          usuario,
+        );
       }
+      const adicional = this.validar(datosAdicional, operacion.datos);
+      return this.reportes.crear(
+        {
+          ...adicional,
+          tipo: 'ADICIONAL',
+          operacionId: operacion.id,
+          servicioId,
+          diaId: dia.id,
+          momento,
+        },
+        usuario,
+      );
+    }
+    if (operacion.tipo === 'FOTO' || operacion.tipo === 'VIDEO') {
+      this.exigirIniciado(dia);
       if (operacion.tipo === 'VIDEO') {
         const video = this.validar(datosVideo, operacion.datos);
         return { ...(await this.expediente.videoDeCampo(servicioId, video, autor)) };
@@ -747,6 +803,16 @@ export class CampoService {
         usuarioId: usuario.id,
       },
     });
+  }
+
+  /** Se informa sobre un día que ya empezó (o que ya se cerró, para completar lo que faltó). */
+  private exigirIniciado(dia: { numero: number; estado: EstadoDia }) {
+    if (dia.estado === 'PROGRAMADO') {
+      throw new ConflictException(`El día ${dia.numero} no tiene registrado su inicio`);
+    }
+    if (dia.estado !== 'EN_CURSO' && dia.estado !== 'EJECUTADO') {
+      throw new ConflictException(`El día ${dia.numero} ya no está vigente`);
+    }
   }
 
   private validar<T>(esquema: ZodType<T>, valor: unknown): T {

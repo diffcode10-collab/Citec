@@ -5,6 +5,8 @@ import {
   Headers,
   HttpCode,
   Module,
+  Param,
+  ParseIntPipe,
   Post,
   UploadedFile,
   UseInterceptors,
@@ -15,7 +17,14 @@ import { MAX_BYTES_FOTO } from '../acta-liquidacion/expediente.service.js';
 import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import { ArchivosModule } from '../archivos/archivos.module.js';
 import { AuthService } from '../auth/auth.service.js';
-import { Campo, Publico, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  Campo,
+  Publico,
+  Roles,
+  ROLES_OPERACION,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { EjecucionModule } from '../ejecucion/ejecucion.module.js';
 import { CampoService } from './campo.service.js';
@@ -24,6 +33,8 @@ import {
   cambioClaveCampo,
   CredencialesCampo,
   credencialesCampo,
+  DescartarReporte,
+  descartarReporte,
   EnvioFoto,
   envioFoto,
   EnvioOperaciones,
@@ -31,6 +42,7 @@ import {
   TokenCampo,
   tokenCampo,
 } from './esquemas.js';
+import { ReportesCampoService } from './reportes.service.js';
 
 /**
  * Rutas de la app de campo (REQ-101). La sesión no usa cookies: el teléfono guarda el token de
@@ -113,9 +125,31 @@ export class CampoController {
   }
 }
 
+/** Lo que la oficina ve y resuelve de lo que el líder informó desde la app (REQ-104). */
+@Controller()
+export class ReportesCampoController {
+  constructor(private readonly reportes: ReportesCampoService) {}
+
+  /** Partidas cotizadas con la marca del líder y sus reportes. No lleva montos. */
+  @Get('servicios/:id/reportes-campo')
+  delServicio(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.reportes.delServicio(id, usuario);
+  }
+
+  @Post('reportes-campo/:id/descartar')
+  @Roles(...ROLES_OPERACION)
+  descartar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(descartarReporte)) datos: DescartarReporte,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.reportes.descartar(id, datos.motivo, autor);
+  }
+}
+
 @Module({
   imports: [EjecucionModule, ActaLiquidacionModule, ArchivosModule],
-  controllers: [CampoController],
-  providers: [CampoService],
+  controllers: [CampoController, ReportesCampoController],
+  providers: [CampoService, ReportesCampoService],
 })
 export class CampoModule {}

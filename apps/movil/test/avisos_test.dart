@@ -38,6 +38,27 @@ void main() {
     expect(cambios(const [], [diaDePrueba(estado: EstadoDia.enCurso)]), isEmpty);
   });
 
+  test('avisa una sola vez lo que la oficina decidió sobre un adicional', () {
+    List<DiaServicio> dias(String estado, [String? respuesta]) => [
+          for (final id in [1, 2])
+            diaDePrueba(id: id, numero: id, total: 2, estado: EstadoDia.enCurso, adicionales: [
+              {
+                'operacionId': 'a',
+                'descripcion': 'Cambio de manguera',
+                'cantidad': '1',
+                'estado': estado,
+                'respuesta': respuesta,
+              },
+            ]),
+        ];
+    final si = cambios(dias('PENDIENTE'), dias('AUTORIZADO')).single;
+    expect(si.tipo, AvisoCampo.autorizado);
+    expect(si.titulo, 'Adicional autorizado');
+    final no = cambios(dias('PENDIENTE'), dias('RECHAZADO', 'Ya estaba cotizado')).single;
+    expect(no.texto, contains('Ya estaba cotizado'));
+    expect(cambios(dias('AUTORIZADO'), dias('AUTORIZADO')), isEmpty);
+  });
+
   test('los avisos se guardan y se leen, con tope', () {
     final muchos = [
       for (var i = 0; i < maximoAvisos + 5; i++)

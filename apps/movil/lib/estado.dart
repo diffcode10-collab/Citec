@@ -88,8 +88,14 @@ class EstadoApp extends ChangeNotifier {
   List<Operacion> operacionesDe(int diaId) =>
       operaciones.where((o) => o.diaId == diaId).toList();
 
-  bool gastoPorEnviar(GastoCampo gasto) =>
-      operaciones.any((o) => o.pendiente && o.id == gasto.operacionId);
+  bool gastoPorEnviar(GastoCampo gasto) => _porEnviar(gasto.operacionId);
+
+  bool adicionalPorEnviar(AdicionalCampo adicional) => _porEnviar(adicional.operacionId);
+
+  /// El registro o su foto siguen en el teléfono.
+  bool _porEnviar(String operacionId) =>
+      operaciones.any((o) => o.pendiente && o.id == operacionId) ||
+      fotos.any((f) => f.pendiente && f.referencia == operacionId);
 
   // ───────────── Sesión ─────────────
 
@@ -261,34 +267,70 @@ class EstadoApp extends ChangeNotifier {
     String moneda = 'PEN',
     String? pagador,
     FotoTomada? comprobante,
+  }) =>
+      _registrarConFoto(
+        dia,
+        TipoOperacion.gasto,
+        datos: {
+          'concepto': concepto.trim(),
+          'detalle': ?_limpio(detalle),
+          'monto': monto,
+          'moneda': moneda,
+          'pagador': ?pagador,
+        },
+        foto: comprobante,
+        destino: FotoLocal.gasto,
+      );
+
+  /// Marca (o desmarca) una partida cotizada como hecha.
+  Future<void> marcarTrabajo(DiaServicio dia, TrabajoCotizado trabajo, {required bool realizado}) =>
+      _registrar(
+        dia,
+        TipoOperacion.trabajo,
+        datos: {'lineaId': trabajo.lineaId, 'realizado': realizado},
+        // La casilla responde al instante: no espera al GPS.
+        conPosicion: false,
+      );
+
+  /// Informa un trabajo fuera de lo cotizado, con su foto de sustento. [cantidad] ya validada con
+  /// `normalizarCantidad`. La oficina lo autoriza o lo rechaza.
+  Future<void> registrarAdicional(
+    DiaServicio dia, {
+    required String descripcion,
+    required String cantidad,
+    required FotoTomada foto,
+  }) =>
+      _registrarConFoto(
+        dia,
+        TipoOperacion.adicional,
+        datos: {'descripcion': descripcion.trim(), 'cantidad': cantidad},
+        foto: foto,
+        destino: FotoLocal.reporte,
+      );
+
+  /// Guarda un registro y, si tiene, la foto que lo sustenta (sube después de él).
+  Future<void> _registrarConFoto(
+    DiaServicio dia,
+    String tipo, {
+    required Map<String, dynamic> datos,
+    required FotoTomada? foto,
+    required String destino,
   }) async {
     final id = _uuid.v4();
-    await _registrar(
-      dia,
-      TipoOperacion.gasto,
-      id: id,
-      datos: {
-        'concepto': concepto.trim(),
-        'detalle': ?_limpio(detalle),
-        'monto': monto,
-        'moneda': moneda,
-        'pagador': ?pagador,
-      },
-      enviar: comprobante == null,
-    );
-    if (comprobante != null) {
+    await _registrar(dia, tipo, id: id, datos: datos, enviar: foto == null);
+    if (foto != null) {
       await almacen.agregarFoto(FotoLocal(
         id: _uuid.v4(),
         servicioId: dia.servicioId,
         diaId: dia.id,
         plantillaItemId: 0,
         tanqueId: null,
-        ruta: comprobante.ruta,
-        tomadaEn: comprobante.tomadaEn,
-        bytes: comprobante.bytes,
-        latitud: comprobante.latitud,
-        longitud: comprobante.longitud,
-        destino: FotoLocal.gasto,
+        ruta: foto.ruta,
+        tomadaEn: foto.tomadaEn,
+        bytes: foto.bytes,
+        latitud: foto.latitud,
+        longitud: foto.longitud,
+        destino: destino,
         referencia: id,
       ));
       await _leer();
@@ -372,11 +414,12 @@ class EstadoApp extends ChangeNotifier {
     String? id,
     Map<String, dynamic> datos = const {},
     bool enviar = true,
+    bool conPosicion = true,
   }) async {
     final momento = _ahora();
     Posicion? posicion;
     try {
-      posicion = await _ubicar();
+      if (conPosicion) posicion = await _ubicar();
     } on Object {
       // El GPS es un dato de apoyo: sin él la acción se registra igual.
     }
