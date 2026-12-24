@@ -34,10 +34,12 @@ Solo el rol `CAMPO` usa estas rutas, y es lo único que ese rol puede usar.
 | `POST /campo/renovar` | Con el `refreshToken` devuelve otro `accessToken` y corre el vencimiento 30 días. El token de refresco **no rota**, para no perder la sesión si se corta la señal a mitad. |
 | `POST /campo/salir` | Cierra la sesión. |
 | `POST /campo/cambiar-clave` | Cambia la contraseña (obligatorio en el primer ingreso). |
-| `GET /campo/servicios` | Días donde la persona es líder: desde 3 días atrás hasta 14 adelante, más cualquiera en curso. Trae servicio, instalación, tanques, contacto, personal, los gastos que el líder registró y, si aplica, por qué no puede iniciar (`bloqueo` y `bloqueoCodigo`). No trae montos del servicio. |
+| `GET /campo/servicios` | Días donde la persona es líder: desde 3 días atrás hasta 14 adelante, más cualquiera en curso. Trae servicio, instalación, tanques, contacto, personal, los gastos que el líder registró, la lista de fotos del servicio (`fotos`) y, si aplica, por qué no puede iniciar (`bloqueo` y `bloqueoCodigo`). No trae montos del servicio. |
 | `POST /campo/operaciones` | Recibe hasta 50 operaciones. Responde el resultado de cada una: `APLICADA`, `RECHAZADA` (con `error`) o `PENDIENTE` (fallo temporal: se reenvía). |
 
-Operaciones de esta primera entrega:
+| `POST /campo/fotos` | Una foto de la lista del servicio, en `multipart/form-data` (REQ-103). Responde igual que una operación. |
+
+Operaciones:
 
 | Tipo | Datos | Regla que reutiliza |
 | --- | --- | --- |
@@ -45,7 +47,17 @@ Operaciones de esta primera entrega:
 | `CERRAR_DIA` | `realizado`, `horasEjecutadas`, `odometroKm`, `comentario` (opcionales) | Cierre del día (`EjecucionService.culminar`). Al cerrar el último día el servicio queda ejecutado. |
 | `GASTO` | `concepto`, `detalle`, `monto`, `moneda` | Gasto «otro» del registro diario (`RegistroDiarioService.registrarGasto`). |
 
+| `VIDEO` | `plantillaItemId`, `tanqueId`, `verificado` | Marca que el video del casillero se grabó (REQ-103). El video no se sube. |
+
 Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del teléfono) y, si hay, `latitud` y `longitud`. Quedan guardadas en `operacion_campo`.
+
+### Fotos del servicio (REQ-103)
+
+- **La lista sale de la plantilla de informe de la actividad** (REQ-100): los mismos casilleros que arma la web, en el mismo orden y repetidos por tanque. `GET /campo/servicios` los envía en `fotos`, con lo que el servidor ya recibió en cada uno (`fotos`, `antes`, `despues`, `verificado`). Una actividad sin plantilla activa no pide fotos.
+- **`POST /campo/fotos`** recibe los campos `id` (UUID), `servicioId`, `diaId`, `plantillaItemId`, `tanqueId`, `momento` (`ANTES` o `DESPUES`), `ocurridoEn`, `latitud`, `longitud` y el archivo en `archivo` (JPG, máximo 8 MB). Es idempotente por `id`: reenviada, no se duplica.
+- **La foto entra directo al expediente del servicio**, en su casillero, durante la ejecución: cuando el analista abre el informe, las fotos ya están. Guarda cuándo y dónde se tomó (`tomadaEn`, `latitud`, `longitud`) y la operación que la envió.
+- Se aceptan con el día ya iniciado (o culminado, para completar lo que faltó). Si la oficina retiró el casillero del informe, la foto se rechaza con ese motivo.
+- Los archivos van al mismo almacenamiento que el resto de adjuntos del sistema (disco del servidor). Pasarlos a Backblaze B2 es un cambio de almacenamiento que no toca la app.
 
 ## La app (`apps/movil`, REQ-102)
 
@@ -54,7 +66,8 @@ Primera entrega: ingreso, «Hoy», «Semana», el servicio (iniciar, gastos y cu
 El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app», 13 pantallas): barra azul con el isotipo, franja de envío a todo el ancho, filas con la hora en una columna, barra inferior Hoy / Semana / Envíos, reloj del servicio en curso y acción principal fija abajo.
 
 - **Pantallas:** ingreso (y cambio de la contraseña temporal); «Hoy» (lo de hoy y lo del siguiente día con trabajo); «Semana» (próximos días por fecha y días anteriores); el servicio, que cambia con su estado: programado (datos, «Cómo llegar», tanques, contacto e «Iniciar servicio»), en curso (reloj, gastos, datos de la instalación y «Culminar servicio») y culminado (resumen); «Registrar gasto»; «Cerrar servicio»; «Envíos» (lo pendiente y lo no aceptado, por servicio) y «Mi cuenta» (cierre de sesión).
-- **De la maqueta, lo que espera al servidor:** checklist de fotos y cámara, trabajos realizados, incidentes, «¿Quién pagó?» y foto del comprobante en el gasto, los resultados «No ejecutado» y «Reprogramar», notificaciones, avisos y ajustes (modo oscuro). Hoy el cierre solo registra «Ejecutado».
+- **Fotos del servicio (REQ-103):** el servicio en curso muestra «Fotos del servicio — 8 de 13 · faltan 5 obligatorias». La lista numera lo que pide el formato de CITEC; «antes» y «después» van juntos y el video solo se marca. Las fotos **solo se toman con la cámara de la app**: la pantalla muestra la fecha, la hora, las coordenadas con su precisión y la distancia a la instalación, y ese sello queda grabado al pie de la imagen (reducida a 1600 px para que suba con poca señal). Después de cada foto pasa sola a la siguiente. Las fotos se guardan en el teléfono y se suben de una en una después de los registros; «Envíos» muestra cuántas faltan y cuánto pesan. «Culminar servicio» se habilita cuando están las obligatorias (se exige en el último día del servicio).
+- **De la maqueta, lo que espera al servidor:** trabajos realizados, incidentes, «¿Quién pagó?» y foto del comprobante en el gasto, los resultados «No ejecutado» y «Reprogramar», notificaciones, avisos y ajustes (modo oscuro). Hoy el cierre solo registra «Ejecutado».
 - **Estado de envío siempre visible:** franja «Todo enviado · actualizado 7:44», «Sin señal. N registros guardados en el teléfono», «Enviando…» o «N registros no se aceptaron». Cada servicio muestra además lo suyo, y «Envíos» lleva el conteo en la barra inferior.
 - **Lo que se ve es lo descargado más lo pendiente:** al iniciar el día sin señal, la pantalla ya lo muestra «En curso». Si luego el servidor lo rechaza, vuelve a su estado real y aparece el motivo.
 - **Cuándo sincroniza:** al abrir, al volver a la app, al recuperar la señal, después de cada acción, cada dos minutos y al deslizar hacia abajo. Con la app cerrada no envía (queda para una entrega posterior).
@@ -69,8 +82,6 @@ Pendiente antes de entregar el APK a CITEC: la **llave de firma** (la genera y c
 
 ## Lo que sigue
 
-1. Checklist de fotos por actividad, con fecha, hora y GPS, y subida en segundo plano (almacenamiento Backblaze B2).
-2. Partidas realizadas, adicionales con foto de sustento e incidentes.
-3. Informe por actividad armado con las fotos de la app.
-4. Envío en segundo plano con la app cerrada.
-5. Notificaciones y avisos (requiere Firebase), ajustes y modo oscuro.
+1. Partidas realizadas, adicionales con foto de sustento e incidentes.
+2. Envío en segundo plano con la app cerrada.
+3. Notificaciones y avisos (requiere Firebase), ajustes y modo oscuro.

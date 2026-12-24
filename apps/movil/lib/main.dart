@@ -67,10 +67,12 @@ Future<Posicion?> _ubicar() async {
         forceLocationManager: true,
       ),
     );
-    return (latitud: p.latitude, longitud: p.longitude);
+    return (latitud: p.latitude, longitud: p.longitude, precision: p.accuracy);
   } on Object {
     final ultima = await Geolocator.getLastKnownPosition();
-    return ultima == null ? null : (latitud: ultima.latitude, longitud: ultima.longitude);
+    return ultima == null
+        ? null
+        : (latitud: ultima.latitude, longitud: ultima.longitude, precision: ultima.accuracy);
   }
 }
 

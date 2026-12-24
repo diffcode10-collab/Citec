@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../modelos.dart';
 
 /// Lo que la pantalla muestra = lo último que bajó del servidor + lo que el líder hizo y aún no se
@@ -5,6 +7,7 @@ import '../modelos.dart';
 
 /// Devuelve el día tal como queda después de la operación.
 DiaServicio aplicarOperacion(DiaServicio dia, Operacion op) {
+  if (op.tipo == TipoOperacion.video) return _aplicarVideo(dia, op);
   if (op.diaId != dia.id) return dia;
   switch (op.tipo) {
     case TipoOperacion.iniciar:
@@ -37,15 +40,53 @@ DiaServicio aplicarOperacion(DiaServicio dia, Operacion op) {
   }
 }
 
-/// Aplica en orden las operaciones pendientes sobre los días del servidor.
+/// La lista de fotos es del servicio, no del día: el video marcado vale para todos sus días.
+DiaServicio _aplicarVideo(DiaServicio dia, Operacion op) {
+  if (op.servicioId != dia.servicioId) return dia;
+  final item = op.datos['plantillaItemId'];
+  final tanque = op.datos['tanqueId'];
+  final casilleros = dia.casilleros;
+  final i = casilleros.indexWhere((c) => c.plantillaItemId == item && c.tanqueId == tanque);
+  if (i < 0) return dia;
+  casilleros[i] = casilleros[i].con(verificado: op.datos['verificado'] != false);
+  return dia.con(casilleros: casilleros);
+}
+
+/// Suma una foto tomada con la app a su casillero. Vale para todos los días del servicio.
+DiaServicio aplicarFoto(DiaServicio dia, FotoLocal foto) {
+  if (foto.servicioId != dia.servicioId) return dia;
+  final casilleros = dia.casilleros;
+  final i = casilleros.indexWhere(foto.esDe);
+  if (i < 0) return dia;
+  final c = casilleros[i];
+  casilleros[i] = c.con(
+    fotos: c.fotos + 1,
+    antes: c.antes + (foto.momento == Momento.antes ? 1 : 0),
+    despues: c.despues + (foto.momento == Momento.despues ? 1 : 0),
+  );
+  return dia.con(casilleros: casilleros);
+}
+
+/// Aplica en orden las operaciones y las fotos pendientes sobre los días del servidor.
 ///
 /// Además levanta el bloqueo «primero cierra el día anterior» cuando ese día ya quedó cerrado en el
 /// teléfono: el servidor lo confirma al sincronizar.
-List<DiaServicio> proyectar(List<DiaServicio> dias, List<Operacion> operaciones) {
+List<DiaServicio> proyectar(
+  List<DiaServicio> dias,
+  List<Operacion> operaciones, [
+  List<FotoLocal> fotos = const [],
+]) {
   final porId = {for (final d in dias) d.id: d};
   for (final op in operaciones.where((o) => o.pendiente)) {
+    if (op.tipo == TipoOperacion.video) {
+      porId.updateAll((_, dia) => aplicarOperacion(dia, op));
+      continue;
+    }
     final dia = porId[op.diaId];
     if (dia != null) porId[op.diaId] = aplicarOperacion(dia, op);
+  }
+  for (final foto in fotos.where((f) => f.pendiente)) {
+    porId.updateAll((_, dia) => aplicarFoto(dia, foto));
   }
   return [
     for (final original in dias)
@@ -142,3 +183,55 @@ String? totalGastos(List<GastoCampo> gastos) {
     if (centimos.containsKey('USD')) texto('USD', centimos['USD']!),
   ].join(' + ');
 }
+
+/// Cuántas fotos obligatorias le faltan al servicio.
+int fotosObligatoriasPendientes(DiaServicio dia) =>
+    dia.casilleros.where((c) => c.obligatorio && !c.completo).length;
+
+/// Resumen de la lista de fotos: «8 de 13 · faltan 5 obligatorias». `null` si no hay lista.
+String? resumenFotos(DiaServicio dia) {
+  final casilleros = dia.casilleros;
+  if (casilleros.isEmpty) return null;
+  final listos = casilleros.where((c) => c.completo).length;
+  final faltan = fotosObligatoriasPendientes(dia);
+  final avance = '$listos de ${casilleros.length}';
+  if (faltan == 0) return listos == casilleros.length ? '$avance · completas' : '$avance · obligatorias completas';
+  return '$avance · ${faltan == 1 ? 'falta 1 obligatoria' : 'faltan $faltan obligatorias'}';
+}
+
+/// Por qué el líder todavía no puede culminar (`null` si puede). Las fotos se exigen al culminar
+/// el servicio, es decir, en su último día: las de «después» no existen antes.
+String? motivoNoCulminar(DiaServicio dia) =>
+    dia.esUltimoDia && fotosObligatoriasPendientes(dia) > 0
+        ? 'Completa las fotos obligatorias para culminar.'
+        : null;
+
+/// El siguiente casillero que falta, empezando después de [desde]: primero los obligatorios.
+/// Los videos no cuentan: no se fotografían.
+Casillero? siguienteFoto(DiaServicio dia, {String? desde}) {
+  final casilleros = dia.casilleros;
+  final inicio = desde == null ? 0 : casilleros.indexWhere((c) => c.clave == desde) + 1;
+  final enOrden = [...casilleros.skip(inicio), ...casilleros.take(inicio)];
+  final faltan = enOrden.where((c) => !c.esVideo && !c.completo);
+  return faltan.where((c) => c.obligatorio).firstOrNull ?? faltan.firstOrNull;
+}
+
+/// Distancia en metros entre dos puntos (fórmula del semiverseno).
+double distanciaMetros(double lat1, double lon1, double lat2, double lon2) {
+  const radio = 6371000.0;
+  double rad(double grados) => grados * math.pi / 180;
+  final dLat = rad(lat2 - lat1);
+  final dLon = rad(lon2 - lon1);
+  final a = math.pow(math.sin(dLat / 2), 2) +
+      math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.pow(math.sin(dLon / 2), 2);
+  return 2 * radio * math.asin(math.sqrt(a));
+}
+
+/// «A 18 m» o «A 2.4 km».
+String textoDistancia(double metros) =>
+    metros < 1000 ? 'A ${metros.round()} m' : 'A ${(metros / 1000).toStringAsFixed(1)} km';
+
+/// Tamaño legible: «9.4 MB» o «640 KB».
+String textoPeso(int bytes) => bytes >= 1024 * 1024
+    ? '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+    : '${(bytes / 1024).ceil()} KB';

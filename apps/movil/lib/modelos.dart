@@ -12,8 +12,10 @@ abstract final class TipoOperacion {
   static const iniciar = 'INICIAR';
   static const cerrarDia = 'CERRAR_DIA';
   static const gasto = 'GASTO';
+  static const video = 'VIDEO';
 
   static String nombre(String tipo) => switch (tipo) {
+        video => 'Video marcado',
         iniciar => 'Inicio del día',
         cerrarDia => 'Cierre del día',
         gasto => 'Gasto',
@@ -52,6 +54,184 @@ class GastoCampo {
       };
 
   String get montoConSimbolo => '${moneda == 'USD' ? 'US\$' : 'S/'} $monto';
+}
+
+/// Cómo se llena un casillero de la lista de fotos.
+abstract final class ModoCasillero {
+  static const foto = 'FOTO';
+  static const antesDespues = 'ANTES_DESPUES';
+  static const video = 'VIDEO';
+}
+
+/// Momento de una foto en un casillero de «antes y después».
+abstract final class Momento {
+  static const antes = 'ANTES';
+  static const despues = 'DESPUES';
+}
+
+/// Un casillero de la lista de fotos del servicio: lo que la plantilla de informe de la actividad
+/// pide fotografiar, con lo que ya se tomó (enviado o por enviar).
+class Casillero {
+  const Casillero({
+    required this.clave,
+    required this.plantillaItemId,
+    required this.tanqueId,
+    required this.descripcion,
+    required this.modo,
+    required this.fotosMinimas,
+    required this.obligatorio,
+    this.fotos = 0,
+    this.antes = 0,
+    this.despues = 0,
+    this.verificado = false,
+  });
+
+  final String clave;
+  final int plantillaItemId;
+  final int? tanqueId;
+  final String descripcion;
+  final String modo;
+  final int fotosMinimas;
+  final bool obligatorio;
+
+  /// Fotos del casillero (todas), y cuántas son de «antes» y de «después».
+  final int fotos;
+  final int antes;
+  final int despues;
+
+  /// Solo para video: el líder marcó que lo grabó.
+  final bool verificado;
+
+  bool get esVideo => modo == ModoCasillero.video;
+  bool get esAntesDespues => modo == ModoCasillero.antesDespues;
+
+  /// Fotos subidas desde la oficina, sin indicar si son de antes o de después.
+  int get _sinMomento => fotos - antes - despues;
+
+  bool get tieneAntes => antes > 0 || _sinMomento > 0;
+  bool get tieneDespues => despues > 0 || _sinMomento > (antes > 0 ? 0 : 1);
+
+  bool get completo => switch (modo) {
+        ModoCasillero.video => verificado,
+        ModoCasillero.antesDespues => tieneAntes && tieneDespues,
+        _ => fotos >= (fotosMinimas < 1 ? 1 : fotosMinimas),
+      };
+
+  /// El momento que toca fotografiar ahora (`null` si el casillero no es de antes y después).
+  String? get momentoQueFalta =>
+      !esAntesDespues ? null : (tieneAntes ? Momento.despues : Momento.antes);
+
+  factory Casillero.deJson(Map<String, dynamic> j) => Casillero(
+        clave: j['clave'] as String,
+        plantillaItemId: j['plantillaItemId'] as int,
+        tanqueId: j['tanqueId'] as int?,
+        descripcion: j['descripcion'] as String,
+        modo: j['modo'] as String,
+        fotosMinimas: (j['fotosMinimas'] ?? 1) as int,
+        obligatorio: j['obligatorio'] != false,
+        fotos: (j['fotos'] ?? 0) as int,
+        antes: (j['antes'] ?? 0) as int,
+        despues: (j['despues'] ?? 0) as int,
+        verificado: j['verificado'] == true,
+      );
+
+  Map<String, dynamic> aJson() => {
+        'clave': clave,
+        'plantillaItemId': plantillaItemId,
+        'tanqueId': tanqueId,
+        'descripcion': descripcion,
+        'modo': modo,
+        'fotosMinimas': fotosMinimas,
+        'obligatorio': obligatorio,
+        'fotos': fotos,
+        'antes': antes,
+        'despues': despues,
+        'verificado': verificado,
+      };
+
+  Casillero con({int? fotos, int? antes, int? despues, bool? verificado}) => Casillero(
+        clave: clave,
+        plantillaItemId: plantillaItemId,
+        tanqueId: tanqueId,
+        descripcion: descripcion,
+        modo: modo,
+        fotosMinimas: fotosMinimas,
+        obligatorio: obligatorio,
+        fotos: fotos ?? this.fotos,
+        antes: antes ?? this.antes,
+        despues: despues ?? this.despues,
+        verificado: verificado ?? this.verificado,
+      );
+}
+
+/// Foto tomada con la app que espera subirse (o que el servidor rechazó). El archivo vive en el
+/// almacenamiento privado de la app hasta que el servidor confirma que la recibió.
+class FotoLocal {
+  const FotoLocal({
+    required this.id,
+    required this.servicioId,
+    required this.diaId,
+    required this.plantillaItemId,
+    required this.tanqueId,
+    required this.ruta,
+    required this.tomadaEn,
+    required this.bytes,
+    this.momento,
+    this.latitud,
+    this.longitud,
+    this.estado = EstadoOperacion.pendiente,
+    this.error,
+  });
+
+  /// UUID generado en el teléfono: el servidor no guarda dos veces la misma foto.
+  final String id;
+  final int servicioId;
+  final int diaId;
+  final int plantillaItemId;
+  final int? tanqueId;
+  final String? momento;
+  final String ruta;
+  final DateTime tomadaEn;
+  final int bytes;
+  final double? latitud;
+  final double? longitud;
+  final String estado;
+  final String? error;
+
+  bool get pendiente => estado == EstadoOperacion.pendiente;
+  bool get rechazada => estado == EstadoOperacion.rechazada;
+
+  bool esDe(Casillero casillero) =>
+      plantillaItemId == casillero.plantillaItemId && tanqueId == casillero.tanqueId;
+
+  /// Campos del formulario que espera `POST /campo/fotos` (el archivo va aparte).
+  Map<String, String> aEnvio() => {
+        'id': id,
+        'servicioId': '$servicioId',
+        'diaId': '$diaId',
+        'plantillaItemId': '$plantillaItemId',
+        if (tanqueId != null) 'tanqueId': '$tanqueId',
+        'momento': ?momento,
+        'ocurridoEn': tomadaEn.toUtc().toIso8601String(),
+        if (latitud != null) 'latitud': '$latitud',
+        if (longitud != null) 'longitud': '$longitud',
+      };
+
+  FotoLocal con({String? estado, String? error}) => FotoLocal(
+        id: id,
+        servicioId: servicioId,
+        diaId: diaId,
+        plantillaItemId: plantillaItemId,
+        tanqueId: tanqueId,
+        momento: momento,
+        ruta: ruta,
+        tomadaEn: tomadaEn,
+        bytes: bytes,
+        latitud: latitud,
+        longitud: longitud,
+        estado: estado ?? this.estado,
+        error: error ?? this.error,
+      );
 }
 
 class Integrante {
@@ -145,6 +325,11 @@ class DiaServicio {
   List<Integrante> get personal => _lista(_j['personal'], Integrante.deJson);
   List<GastoCampo> get gastos => _lista(_j['gastos'], GastoCampo.deJson);
 
+  /// Lista de fotos que pide la plantilla de informe de la actividad (vacía si no tiene).
+  List<Casillero> get casilleros => _lista(_j['fotos'], Casillero.deJson);
+
+  bool get esUltimoDia => numero >= total;
+
   bool get tieneUbicacion => (latitud != null && longitud != null) || enlaceMapa != null;
 
   /// Distrito y provincia, sin repetir («Lima» y no «Lima, Lima»).
@@ -165,6 +350,7 @@ class DiaServicio {
     DateTime? finReal,
     String? realizado,
     List<GastoCampo>? gastos,
+    List<Casillero>? casilleros,
     bool sinBloqueo = false,
   }) {
     final copia = Map<String, dynamic>.from(_j);
@@ -173,6 +359,7 @@ class DiaServicio {
     if (finReal != null) copia['finReal'] = finReal.toUtc().toIso8601String();
     if (realizado != null) copia['realizado'] = realizado;
     if (gastos != null) copia['gastos'] = [for (final g in gastos) g.aJson()];
+    if (casilleros != null) copia['fotos'] = [for (final c in casilleros) c.aJson()];
     if (sinBloqueo) {
       copia['bloqueo'] = null;
       copia['bloqueoCodigo'] = null;

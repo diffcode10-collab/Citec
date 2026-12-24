@@ -1,4 +1,18 @@
-import { Body, Controller, Get, Headers, HttpCode, Module, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Module,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ActaLiquidacionModule } from '../acta-liquidacion/acta-liquidacion.module.js';
+import { MAX_BYTES_FOTO } from '../acta-liquidacion/expediente.service.js';
+import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import { AuthService } from '../auth/auth.service.js';
 import { Campo, Publico, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
@@ -9,6 +23,8 @@ import {
   cambioClaveCampo,
   CredencialesCampo,
   credencialesCampo,
+  EnvioFoto,
+  envioFoto,
   EnvioOperaciones,
   envioOperaciones,
   TokenCampo,
@@ -80,10 +96,24 @@ export class CampoController {
   ) {
     return { resultados: await this.campo.aplicar(datos.operaciones, usuario) };
   }
+
+  /** Una foto del checklist, con su archivo (`multipart/form-data`, campo `archivo`). */
+  @Post('fotos')
+  @HttpCode(200)
+  @UseInterceptors(
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_FOTO, files: 1, fields: 12 } }),
+  )
+  foto(
+    @Body(new ZodPipe(envioFoto)) datos: EnvioFoto,
+    @UploadedFile() archivo: ArchivoRecibido | undefined,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.campo.subirFoto(datos, archivo, usuario);
+  }
 }
 
 @Module({
-  imports: [EjecucionModule],
+  imports: [EjecucionModule, ActaLiquidacionModule],
   controllers: [CampoController],
   providers: [CampoService],
 })

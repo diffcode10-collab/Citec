@@ -364,5 +364,6 @@ export class PlantillasInformeController {
   imports: [DocumentosModule, ArchivosModule],
   controllers: [ExpedienteController, FirmantesController, PlantillasInformeController],
   providers: [ExpedienteService, FirmantesService, PlantillasInformeService],
+  exports: [ExpedienteService],
 })
 export class ActaLiquidacionModule {}

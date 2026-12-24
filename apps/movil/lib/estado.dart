@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
@@ -13,7 +14,7 @@ import 'modelos.dart';
 enum Fase { cargando, sinSesion, cambiarClave, lista }
 
 /// Posición del teléfono al registrar una acción (si se pudo obtener).
-typedef Posicion = ({double latitud, double longitud});
+typedef Posicion = ({double latitud, double longitud, double? precision});
 
 /// Estado de la app: la sesión, los días del líder (con lo pendiente ya aplicado encima) y la
 /// sincronización. Las pantallas solo leen de aquí y llaman a sus acciones.
@@ -38,6 +39,7 @@ class EstadoApp extends ChangeNotifier {
   String persona = '';
   List<DiaServicio> dias = const [];
   List<Operacion> operaciones = const [];
+  List<FotoLocal> fotos = const [];
   List<String> conceptosGasto = const [];
   DateTime? sincronizadoEn;
   bool sincronizando = false;
@@ -56,8 +58,19 @@ class EstadoApp extends ChangeNotifier {
 
   Agenda get agenda => armarAgenda(dias, hoy);
 
-  int get porEnviar => operaciones.where((o) => o.pendiente).length;
+  /// Registros y fotos que aún no llegan al servidor.
+  int get porEnviar =>
+      operaciones.where((o) => o.pendiente).length + fotos.where((f) => f.pendiente).length;
   List<Operacion> get rechazadas => operaciones.where((o) => o.rechazada).toList();
+
+  /// Registros y fotos que el servidor rechazó y el líder aún no revisa.
+  int get sinAceptar => rechazadas.length + fotos.where((f) => f.rechazada).length;
+
+  /// Hay algo guardado en el teléfono (por enviar o rechazado sin revisar).
+  bool get hayPendientes => operaciones.isNotEmpty || fotos.isNotEmpty;
+
+  List<FotoLocal> fotosDe(int servicioId) =>
+      fotos.where((f) => f.servicioId == servicioId).toList();
 
   DiaServicio? dia(int id) => dias.where((d) => d.id == id).firstOrNull;
 
@@ -113,8 +126,12 @@ class EstadoApp extends ChangeNotifier {
   Future<void> salir() async {
     await api.salir();
     await almacen.vaciar();
+    for (final foto in fotos) {
+      await _borrarArchivo(foto.ruta);
+    }
     dias = const [];
     operaciones = const [];
+    fotos = const [];
     sincronizadoEn = null;
     sinConexion = false;
     fase = Fase.sinSesion;
@@ -155,7 +172,8 @@ class EstadoApp extends ChangeNotifier {
     final guardadas = await almacen.operaciones();
     final base = await almacen.dias();
     operaciones = guardadas;
-    dias = proyectar(base, guardadas);
+    fotos = await almacen.fotos();
+    dias = proyectar(base, guardadas, fotos);
     persona = await almacen.dato(Dato.persona) ?? persona;
     final conceptos = await almacen.dato(Dato.conceptosGasto);
     conceptosGasto = conceptos == null || conceptos.isEmpty ? const [] : conceptos.split('\n');
@@ -187,6 +205,67 @@ class EstadoApp extends ChangeNotifier {
         'monto': monto,
         'moneda': moneda,
       });
+
+  /// Posición actual del teléfono, o `null` si no se pudo obtener.
+  Future<Posicion?> ubicar() async {
+    try {
+      return await _ubicar();
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Guarda en la cola una foto ya escrita en [ruta] y trata de subirla.
+  Future<void> registrarFoto(
+    DiaServicio dia,
+    Casillero casillero, {
+    required String ruta,
+    required int bytes,
+    required DateTime tomadaEn,
+    String? momento,
+    Posicion? posicion,
+  }) async {
+    await almacen.agregarFoto(FotoLocal(
+      id: _uuid.v4(),
+      servicioId: dia.servicioId,
+      diaId: dia.id,
+      plantillaItemId: casillero.plantillaItemId,
+      tanqueId: casillero.tanqueId,
+      momento: casillero.esAntesDespues ? momento : null,
+      ruta: ruta,
+      tomadaEn: tomadaEn,
+      bytes: bytes,
+      latitud: posicion?.latitud,
+      longitud: posicion?.longitud,
+    ));
+    await _leer();
+    notifyListeners();
+    unawaited(sincronizar());
+  }
+
+  /// El video no se sube: el líder marca que lo grabó.
+  Future<void> marcarVideo(DiaServicio dia, Casillero casillero, {required bool grabado}) =>
+      _registrar(dia, TipoOperacion.video, datos: {
+        'plantillaItemId': casillero.plantillaItemId,
+        'tanqueId': casillero.tanqueId,
+        'verificado': grabado,
+      });
+
+  /// Quita una foto que el servidor rechazó (el líder ya leyó el motivo).
+  Future<void> descartarFoto(FotoLocal foto) async {
+    await almacen.quitarFoto(foto.id);
+    await _borrarArchivo(foto.ruta);
+    await _leer();
+    notifyListeners();
+  }
+
+  static Future<void> _borrarArchivo(String ruta) async {
+    try {
+      await File(ruta).delete();
+    } on FileSystemException {
+      // Ya no estaba.
+    }
+  }
 
   /// Quita de la cola una operación que el servidor rechazó (el líder ya la leyó).
   Future<void> descartar(Operacion operacion) async {

@@ -21,7 +21,7 @@ class _PantallaInicioState extends State<PantallaInicio> {
   @override
   Widget build(BuildContext context) {
     final estado = Alcance.de(context);
-    final pendientes = estado.porEnviar + estado.rechazadas.length;
+    final pendientes = estado.porEnviar + estado.sinAceptar;
     void irAEnvios() => setState(() => _pestana = 2);
 
     return Scaffold(
@@ -186,7 +186,8 @@ class FilaServicio extends StatelessWidget {
   Widget build(BuildContext context) {
     final estado = Alcance.de(context);
     final ops = estado.operacionesDe(dia.id);
-    final porEnviar = ops.where((o) => o.pendiente).length;
+    final porEnviar = ops.where((o) => o.pendiente).length +
+        estado.fotos.where((f) => f.diaId == dia.id && f.pendiente).length;
     final rechazadas = ops.where((o) => o.rechazada).length;
     final hecho = dia.estado == EstadoDia.ejecutado;
     final tanques = dia.tanques.where((t) => t.delServicio).toList();

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../datos/almacen.dart';
 import '../datos/api.dart';
 import '../modelos.dart';
@@ -26,7 +28,8 @@ abstract final class Dato {
   static const persona = 'persona';
 }
 
-/// Sincroniza el teléfono con el servidor: primero sube la cola, después baja lo programado.
+/// Sincroniza el teléfono con el servidor: primero sube la cola, después las fotos y al final
+/// baja lo programado.
 ///
 /// El orden importa (no se cierra un día que no se inició), así que la cola se envía en el orden
 /// en que el líder hizo las cosas y se detiene ante el primer fallo temporal.
@@ -43,6 +46,7 @@ class Sincronizador {
   Future<ResultadoSync> sincronizar() async {
     try {
       await _subir();
+      await _subirFotos();
       await _bajar();
       return ResultadoSync.completo;
     } on SinConexion {
@@ -86,9 +90,52 @@ class Sincronizador {
 
   /// Lo aplicado se escribe en la copia local, por si la descarga que sigue falla.
   Future<void> _fijar(Operacion op) async {
-    final dias = await almacen.dias();
-    final dia = dias.where((d) => d.id == op.diaId).firstOrNull;
-    if (dia != null) await almacen.guardarDia(aplicarOperacion(dia, op));
+    for (final dia in await almacen.dias()) {
+      final nuevo = aplicarOperacion(dia, op);
+      if (!identical(nuevo, dia)) await almacen.guardarDia(nuevo);
+    }
+  }
+
+  /// Las fotos van después de los registros (el servidor las acepta con el día ya iniciado) y de
+  /// una en una: si se corta la señal, las que llegaron no se repiten.
+  Future<void> _subirFotos() async {
+    final pendientes = (await almacen.fotos()).where((f) => f.pendiente).toList();
+    for (final foto in pendientes) {
+      ResultadoOperacion resultado;
+      try {
+        resultado = await api.subirFoto(foto);
+      } on FileSystemException {
+        await almacen.marcarFotoRechazada(foto.id, 'La foto ya no está en el teléfono.');
+        continue;
+      } on ErrorApi catch (error) {
+        // Un 4xx es definitivo para esta foto (por ejemplo, pesa demasiado); lo demás se reintenta.
+        if (error.estado < 400 || error.estado >= 500) rethrow;
+        await almacen.marcarFotoRechazada(foto.id, error.mensaje);
+        continue;
+      }
+      if (resultado.estado == 'PENDIENTE') throw const SinConexion();
+      if (resultado.estado != 'APLICADA') {
+        await almacen.marcarFotoRechazada(
+          foto.id,
+          resultado.error ?? 'El servidor no aceptó la foto.',
+        );
+        continue;
+      }
+      for (final dia in await almacen.dias()) {
+        final nuevo = aplicarFoto(dia, foto);
+        if (!identical(nuevo, dia)) await almacen.guardarDia(nuevo);
+      }
+      await almacen.quitarFoto(foto.id);
+      await _borrar(foto.ruta);
+    }
+  }
+
+  static Future<void> _borrar(String ruta) async {
+    try {
+      await File(ruta).delete();
+    } on FileSystemException {
+      // Si el archivo ya no está, no hay nada que limpiar.
+    }
   }
 
   Future<void> _bajar() async {

@@ -8,6 +8,7 @@ import '../logica/proyeccion.dart';
 import '../modelos.dart';
 import '../tema.dart';
 import '../ui/comunes.dart';
+import 'fotos.dart';
 
 /// Un día de servicio. Cambia con su estado: programado (cómo llegar y entrar), en curso
 /// (reloj y tareas) o culminado (resumen).
@@ -79,6 +80,21 @@ class PantallaDetalle extends StatelessWidget {
       alTocar: irAGastos,
     );
 
+    final faltanFotos = fotosObligatoriasPendientes(dia);
+    final noCulminar = motivoNoCulminar(dia);
+    final lineaFotos = dia.casilleros.isEmpty
+        ? null
+        : Linea(
+            inicio: faltanFotos > 0
+                ? const Redondo.aviso(Icons.photo_camera_outlined)
+                : const Redondo.ok(Icons.photo_camera_outlined),
+            titulo: 'Fotos del servicio',
+            detalle: resumenFotos(dia),
+            alTocar: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => PantallaFotos(diaId: dia.id)),
+            ),
+          );
+
     return Scaffold(
       body: Column(children: [
         Cabecera(titulo: dia.cliente, apoyo: apoyo),
@@ -98,6 +114,7 @@ class PantallaDetalle extends StatelessWidget {
                 ],
               EstadoDia.enCurso => [
                   ...rechazos,
+                  ?lineaFotos,
                   lineaGastos,
                   Linea(
                     inicio: const Redondo.gris(Icons.propane_tank_outlined),
@@ -122,6 +139,7 @@ class PantallaDetalle extends StatelessWidget {
                       child: Dato('Lo realizado', dia.realizado!),
                     ),
                   const Divider(),
+                  ?lineaFotos,
                   lineaGastos,
                   ..._datosInstalacion(context, dia),
                 ],
@@ -137,11 +155,21 @@ class PantallaDetalle extends StatelessWidget {
                 ),
               ],
             EstadoDia.enCurso => [
+                if (noCulminar != null)
+                  Text(
+                    noCulminar,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 13.5, color: Marca.textoSuave),
+                  ),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: Marca.exito),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => PantallaCierre(diaId: dia.id)),
-                  ),
+                  onPressed: noCulminar != null
+                      ? null
+                      : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => PantallaCierre(diaId: dia.id),
+                            ),
+                          ),
                   icon: const Icon(Icons.check_rounded),
                   label: Text(accionDia('Culminar', dia)),
                 ),
@@ -674,6 +702,11 @@ class _PantallaCierreState extends State<PantallaCierre> {
               Dato('Gastos', totalGastos(dia.gastos) ?? 'Ninguno'),
               Dato('Día', '${dia.numero} de ${dia.total}'),
             ),
+            if (dia.casilleros.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                child: Dato('Fotos', resumenFotos(dia)!),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
               child: Campo(

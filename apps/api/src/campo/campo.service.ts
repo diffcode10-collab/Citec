@@ -5,8 +5,16 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { CONCEPTOS_GASTO_SUGERIDOS } from '@citec/shared';
+import {
+  casillerosDePlantilla,
+  claveCasillero,
+  CONCEPTOS_GASTO_SUGERIDOS,
+  type ItemDePlantilla,
+  type ModoItemInforme,
+} from '@citec/shared';
 import type { ZodType } from 'zod';
+import { ExpedienteService } from '../acta-liquidacion/expediente.service.js';
+import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import type { UsuarioSesion } from '../comun/sesion.js';
 import { EjecucionService, tienePreliminar } from '../ejecucion/ejecucion.service.js';
 import { registrarGasto } from '../ejecucion/esquemas.js';
@@ -16,7 +24,15 @@ import { EstadoDia } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES } from '../programacion/resumen.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
-import { datosCierre, datosGasto, NOMBRE_OPERACION, Operacion } from './esquemas.js';
+import {
+  datosCierre,
+  datosFoto,
+  datosGasto,
+  datosVideo,
+  EnvioFoto,
+  NOMBRE_OPERACION,
+  Operacion,
+} from './esquemas.js';
 
 /** Días hacia atrás y hacia adelante que la app guarda para trabajar sin señal. */
 export const DIAS_ATRAS = 3;
@@ -73,7 +89,44 @@ const seleccionDia = {
       indicaciones: true,
       observaciones: true,
       tanqueId: true,
-      actividad: { select: { codigo: true, nombre: true } },
+      actividad: {
+        select: {
+          codigo: true,
+          nombre: true,
+          plantillaInforme: {
+            select: {
+              activo: true,
+              items: {
+                where: { retiradoEn: null },
+                orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+                select: {
+                  id: true,
+                  descripcion: true,
+                  modo: true,
+                  fotosMinimas: true,
+                  porTanque: true,
+                  obligatorio: true,
+                },
+              },
+            },
+          },
+        },
+      },
+      expedienteActa: {
+        select: {
+          grupos: {
+            where: { plantillaItemId: { not: null } },
+            orderBy: { id: 'asc' },
+            select: {
+              plantillaItemId: true,
+              tanqueId: true,
+              verificado: true,
+              retiradoEn: true,
+              fotos: { where: { retiradoEn: null, clase: 'FOTO' }, select: { titulo: true } },
+            },
+          },
+        },
+      },
       condicionHoraria: { select: { nombre: true } },
       base: { select: { codigo: true } },
       instalacion: {
@@ -130,6 +183,7 @@ export class CampoService {
     private readonly prisma: PrismaService,
     private readonly ejecucion: EjecucionService,
     private readonly registro: RegistroDiarioService,
+    private readonly expediente: ExpedienteService,
   ) {}
 
   // ───────────── Bajada: lo programado ─────────────
@@ -233,7 +287,10 @@ export class CampoService {
 
   private presentarDia(dia: DiaLeido, extra: { total: number; bloqueo: Bloqueo | null }) {
     const { servicio, personal, gastos, cuadrilla, vehiculo, ...resto } = dia;
-    const { instalacion, tanqueId, actividad, condicionHoraria, base, ...datosServicio } = servicio;
+    const { instalacion, tanqueId, actividad, condicionHoraria, base, ...delServicio } = servicio;
+    // El expediente solo sirve para contar las fotos: no viaja al teléfono.
+    const datosServicio: Partial<typeof delServicio> = { ...delServicio };
+    delete datosServicio.expedienteActa;
     return {
       ...resto,
       fecha: aDia(dia.fecha),
@@ -250,6 +307,7 @@ export class CampoService {
         telefono: p.persona.telefono,
         esLider: p.esLider,
       })),
+      fotos: this.casillerosDe(dia),
       gastos: gastos.map((g) => ({
         id: g.id,
         operacionId: g.operacionCampoId,
@@ -278,7 +336,77 @@ export class CampoService {
     };
   }
 
+  /**
+   * Lista de fotos que la plantilla de informe pide para el servicio (REQ-103), con lo que el
+   * servidor ya recibió en cada casillero. Sin plantilla activa, la lista va vacía.
+   */
+  private casillerosDe(dia: DiaLeido) {
+    const { servicio } = dia;
+    const plantilla = servicio.actividad.plantillaInforme;
+    if (!plantilla?.activo) return [];
+    const tanques = servicio.instalacion.tanques.map((t) => t.id);
+    const items: ItemDePlantilla[] = plantilla.items.map((i) => ({
+      ...i,
+      modo: i.modo as ModoItemInforme,
+    }));
+    const grupos = new Map(
+      (servicio.expedienteActa?.grupos ?? []).map((g) => [
+        claveCasillero(g.plantillaItemId!, g.tanqueId),
+        g,
+      ]),
+    );
+    return casillerosDePlantilla(items, servicio.tanqueId ? [servicio.tanqueId] : tanques)
+      .map((casillero) => {
+        const clave = claveCasillero(casillero.plantillaItemId, casillero.tanqueId);
+        const grupo = grupos.get(clave);
+        const fotos = grupo?.fotos ?? [];
+        return {
+          clave,
+          ...casillero,
+          retirado: Boolean(grupo?.retiradoEn),
+          fotos: fotos.length,
+          antes: fotos.filter((f) => f.titulo === 'Antes').length,
+          despues: fotos.filter((f) => f.titulo === 'Después').length,
+          verificado: grupo?.verificado ?? false,
+        };
+      })
+      .filter((casillero) => !casillero.retirado)
+      .map(({ retirado: _retirado, ...casillero }) => casillero);
+  }
+
   // ───────────── Subida: lo que hizo el líder ─────────────
+
+  /**
+   * Foto de un casillero. Responde como una operación: APLICADA, RECHAZADA (con el motivo) o
+   * PENDIENTE si hubo un fallo temporal y el teléfono debe reintentar.
+   */
+  async subirFoto(
+    datos: EnvioFoto,
+    archivo: ArchivoRecibido | undefined,
+    usuario: UsuarioSesion,
+  ): Promise<ResultadoOperacion> {
+    const personaId = this.personaDe(usuario);
+    const operacion: Operacion = {
+      id: datos.id,
+      tipo: 'FOTO',
+      servicioId: datos.servicioId,
+      diaId: datos.diaId,
+      ocurridoEn: datos.ocurridoEn,
+      latitud: datos.latitud ?? null,
+      longitud: datos.longitud ?? null,
+      datos: {
+        plantillaItemId: datos.plantillaItemId,
+        tanqueId: datos.tanqueId ?? null,
+        momento: datos.momento ?? null,
+      },
+    };
+    try {
+      return await this.aplicarUna(operacion, usuario, personaId, archivo);
+    } catch (error) {
+      this.log.error(`Foto de campo ${operacion.id} sin procesar`, error as Error);
+      return { id: operacion.id, estado: 'PENDIENTE', error: null };
+    }
+  }
 
   /**
    * Aplica las operaciones en el orden en que llegan. Una ya recibida devuelve su resultado sin
@@ -309,6 +437,7 @@ export class CampoService {
     operacion: Operacion,
     usuario: UsuarioSesion,
     personaId: number,
+    archivo?: ArchivoRecibido,
   ): Promise<ResultadoOperacion> {
     const previa = await this.prisma.operacionCampo.findUnique({ where: { id: operacion.id } });
     if (previa) return this.yaRecibida(previa, usuario);
@@ -321,7 +450,7 @@ export class CampoService {
     let mensaje: string | null = null;
     let resultado: Prisma.InputJsonObject | null = null;
     try {
-      resultado = await this.ejecutar(operacion, momento, usuario, personaId);
+      resultado = await this.ejecutar(operacion, momento, usuario, personaId, archivo);
     } catch (error) {
       // Un 4xx es definitivo (la regla de negocio no lo permite); lo demás se reintenta.
       if (!(error instanceof HttpException) || error.getStatus() >= 500) throw error;
@@ -386,6 +515,7 @@ export class CampoService {
     momento: Date,
     usuario: UsuarioSesion,
     personaId: number,
+    archivo?: ArchivoRecibido,
   ): Promise<Prisma.InputJsonObject> {
     const { servicioId, diaId } = operacion;
     const dia = await this.prisma.servicioDia.findFirst({
@@ -458,6 +588,30 @@ export class CampoService {
         autor,
       );
       return { diaEstado: 'EJECUTADO', servicioEstado: cierre.estado };
+    }
+
+    if (operacion.tipo === 'FOTO' || operacion.tipo === 'VIDEO') {
+      if (dia.estado === 'PROGRAMADO') {
+        throw new ConflictException(`El día ${dia.numero} no tiene registrado su inicio`);
+      }
+      if (operacion.tipo === 'VIDEO') {
+        const video = this.validar(datosVideo, operacion.datos);
+        return { ...(await this.expediente.videoDeCampo(servicioId, video, autor)) };
+      }
+      const foto = this.validar(datosFoto, operacion.datos);
+      const subida = await this.expediente.fotoDeCampo(
+        servicioId,
+        {
+          ...foto,
+          operacionId: operacion.id,
+          tomadaEn: momento,
+          latitud: operacion.latitud ?? null,
+          longitud: operacion.longitud ?? null,
+        },
+        archivo,
+        autor,
+      );
+      return { ...subida };
     }
 
     // GASTO
