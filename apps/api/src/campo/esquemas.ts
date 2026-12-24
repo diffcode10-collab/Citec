@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { culminar } from '../ejecucion/esquemas.js';
-import { dinero, moneda } from '../tarifario/utiles.js';
+import { cantidad, dinero, moneda } from '../tarifario/utiles.js';
 
 export const credencialesCampo = z.object({
   usuario: z.string().min(1, 'Ingresa tu usuario').max(60),
@@ -20,8 +20,15 @@ export const cambioClaveCampo = z.object({
 });
 export type CambioClaveCampo = z.infer<typeof cambioClaveCampo>;
 
-/** Operaciones que la app de campo envía como JSON (REQ-101, REQ-103). */
-export const TIPOS_OPERACION = ['INICIAR', 'CERRAR_DIA', 'GASTO', 'VIDEO'] as const;
+/** Operaciones que la app de campo envía como JSON (REQ-101, REQ-103, REQ-104). */
+export const TIPOS_OPERACION = [
+  'INICIAR',
+  'CERRAR_DIA',
+  'GASTO',
+  'VIDEO',
+  'TRABAJO',
+  'ADICIONAL',
+] as const;
 /** Todas las operaciones: la foto llega aparte, con su archivo (`POST /campo/fotos`). */
 export type TipoOperacion = (typeof TIPOS_OPERACION)[number] | 'FOTO';
 
@@ -30,6 +37,8 @@ export const NOMBRE_OPERACION: Record<TipoOperacion, string> = {
   CERRAR_DIA: 'Cerrar el día',
   GASTO: 'Registrar un gasto',
   VIDEO: 'Marcar un video',
+  TRABAJO: 'Marcar un trabajo realizado',
+  ADICIONAL: 'Informar un adicional',
   FOTO: 'Subir una foto',
 };
 
@@ -101,6 +110,25 @@ export const datosFoto = z.object({
 /** El video no se sube: el líder solo marca que lo grabó. */
 export const datosVideo = z.object({ ...casillero, verificado: z.boolean().default(true) });
 
+/** Partida cotizada que el líder marca como hecha (o desmarca) (REQ-104). */
+export const datosTrabajo = z.object({ lineaId: id, realizado: z.boolean().default(true) });
+
+/** Adicional que el líder propone: sin monto ni partida, que los pone la oficina (REQ-104). */
+export const datosAdicional = z.object({
+  descripcion: z
+    .string('Describe el adicional')
+    .trim()
+    .min(3, 'Describe el adicional')
+    .max(400, 'Máximo 400 caracteres'),
+  cantidad: cantidad().refine((v) => v.gt(0), 'La cantidad debe ser mayor que cero'),
+});
+
+/** La oficina descarta lo que el líder informó, con su motivo. */
+export const descartarReporte = z.object({
+  motivo: z.string('Indica el motivo').trim().min(3, 'Indica el motivo').max(500),
+});
+export type DescartarReporte = z.infer<typeof descartarReporte>;
+
 /** Un campo de formulario vacío equivale a «no enviado». */
 const opcional = (valor: unknown) => (valor === '' || valor === undefined ? undefined : valor);
 
@@ -109,9 +137,9 @@ export const envioFoto = z.object({
   id: z.uuid('El identificador de la foto debe ser un UUID'),
   servicioId: z.coerce.number().int().positive(),
   diaId: z.coerce.number().int().positive(),
-  /** A qué pertenece la foto: a un casillero de la lista o al comprobante de un gasto. */
-  destino: z.preprocess(opcional, z.enum(['CASILLERO', 'GASTO']).default('CASILLERO')),
-  /** Para `GASTO`: el id de la operación que registró el gasto. */
+  /** A qué pertenece la foto: un casillero de la lista, un gasto o un reporte. */
+  destino: z.preprocess(opcional, z.enum(['CASILLERO', 'GASTO', 'REPORTE']).default('CASILLERO')),
+  /** Para `GASTO` y `REPORTE`: el id de la operación que lo registró. */
   referencia: z.preprocess(opcional, z.uuid().optional()),
   plantillaItemId: z.preprocess(opcional, z.coerce.number().int().positive().optional()),
   tanqueId: z.preprocess(opcional, z.coerce.number().int().positive().optional()),

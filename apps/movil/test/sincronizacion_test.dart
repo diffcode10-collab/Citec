@@ -428,6 +428,36 @@ void main() {
       expect(estado.fotos.single.rechazada, isTrue);
     });
 
+    test('el adicional viaja antes que su foto de sustento', () async {
+      final dia = estado.agenda.hoy.single;
+      servidor.sinSenal = true;
+      await estado.registrarAdicional(
+        dia,
+        descripcion: ' Cambio de manguera ',
+        cantidad: '3',
+        foto: (
+          ruta: await archivo('sustento.jpg'),
+          bytes: 4,
+          tomadaEn: ahora,
+          latitud: null,
+          longitud: null,
+        ),
+      );
+      await quieto();
+      final op = estado.operaciones.single;
+      expect(op.datos, {'descripcion': 'Cambio de manguera', 'cantidad': '3'});
+      expect(estado.fotos.single.aEnvio(), containsPair('destino', 'REPORTE'));
+      expect(estado.fotos.single.aEnvio(), containsPair('referencia', op.id));
+      final adicional = estado.dia(dia.id)!.adicionales.single;
+      expect(estado.adicionalPorEnviar(adicional), isTrue);
+
+      servidor.sinSenal = false;
+      await sincronizado();
+      expect(servidor.recibidas.last, [op.id]);
+      expect(servidor.fotos, hasLength(1));
+      expect(estado.porEnviar, 0);
+    });
+
     test('el video solo se marca y viaja como un registro más', () async {
       final dia = estado.agenda.hoy.single;
       final video = dia.casilleros.firstWhere((c) => c.esVideo);

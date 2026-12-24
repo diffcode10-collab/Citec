@@ -122,9 +122,14 @@ class Sincronizador {
       // siguiente vuelta.
       final cola = await almacen.operaciones();
       if (cola.any((o) => o.pendiente && o.diaId == foto.diaId)) continue;
-      if (foto.esComprobante && cola.any((o) => o.id == foto.referencia)) {
-        // El gasto fue rechazado: el comprobante no tiene a dónde ir.
-        await almacen.marcarFotoRechazada(foto.id, 'El gasto de este comprobante no se aceptó.');
+      if (!foto.esDeLista && cola.any((o) => o.id == foto.referencia)) {
+        // Su registro fue rechazado: la foto no tiene a dónde ir.
+        await almacen.marcarFotoRechazada(
+          foto.id,
+          foto.esComprobante
+              ? 'El gasto de este comprobante no se aceptó.'
+              : 'El registro de esta foto no se aceptó.',
+        );
         continue;
       }
       ResultadoOperacion resultado;

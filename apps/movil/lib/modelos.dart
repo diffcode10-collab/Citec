@@ -13,8 +13,15 @@ abstract final class TipoOperacion {
   static const cerrarDia = 'CERRAR_DIA';
   static const gasto = 'GASTO';
   static const video = 'VIDEO';
+  static const trabajo = 'TRABAJO';
+  static const adicional = 'ADICIONAL';
+
+  /// Lo que vale para todos los días del servicio, no solo para el día en que se registró.
+  static const delServicio = {video, trabajo, adicional};
 
   static String nombre(String tipo) => switch (tipo) {
+        trabajo => 'Trabajo marcado',
+        adicional => 'Adicional',
         video => 'Video marcado',
         iniciar => 'Inicio del día',
         cerrarDia => 'Cierre del día',
@@ -54,6 +61,89 @@ class GastoCampo {
       };
 
   String get montoConSimbolo => '${moneda == 'USD' ? 'US\$' : 'S/'} $monto';
+}
+
+/// Partida cotizada del servicio, sin montos. El líder marca si se hizo.
+class TrabajoCotizado {
+  const TrabajoCotizado({
+    required this.lineaId,
+    required this.descripcion,
+    required this.cantidad,
+    required this.realizado,
+    this.unidad,
+  });
+
+  final int lineaId;
+  final String descripcion;
+  final String cantidad;
+  final String? unidad;
+  final bool realizado;
+
+  factory TrabajoCotizado.deJson(Map<String, dynamic> j) => TrabajoCotizado(
+        lineaId: j['lineaId'] as int,
+        descripcion: j['descripcion'] as String,
+        cantidad: j['cantidad'] as String,
+        unidad: j['unidad'] as String?,
+        realizado: j['realizado'] == true,
+      );
+
+  Map<String, dynamic> aJson() => {
+        'lineaId': lineaId,
+        'descripcion': descripcion,
+        'cantidad': cantidad,
+        'unidad': unidad,
+        'realizado': realizado,
+      };
+
+  TrabajoCotizado con({required bool realizado}) => TrabajoCotizado(
+        lineaId: lineaId,
+        descripcion: descripcion,
+        cantidad: cantidad,
+        unidad: unidad,
+        realizado: realizado,
+      );
+}
+
+/// Lo que la oficina decidió sobre un adicional informado desde la app.
+abstract final class EstadoAdicional {
+  static const pendiente = 'PENDIENTE';
+  static const autorizado = 'AUTORIZADO';
+  static const rechazado = 'RECHAZADO';
+}
+
+/// Trabajo fuera de lo cotizado que el líder informó. La oficina lo autoriza o lo rechaza.
+class AdicionalCampo {
+  const AdicionalCampo({
+    required this.operacionId,
+    required this.descripcion,
+    required this.cantidad,
+    this.estado = EstadoAdicional.pendiente,
+    this.respuesta,
+  });
+
+  final String operacionId;
+  final String descripcion;
+  final String cantidad;
+  final String estado;
+
+  /// Motivo de la oficina si no procedió.
+  final String? respuesta;
+
+  factory AdicionalCampo.deJson(Map<String, dynamic> j) => AdicionalCampo(
+        operacionId: j['operacionId'] as String,
+        descripcion: j['descripcion'] as String,
+        cantidad: j['cantidad'] as String,
+        estado: j['estado'] as String,
+        respuesta: j['respuesta'] as String?,
+      );
+
+  Map<String, dynamic> aJson() => {
+        'operacionId': operacionId,
+        'descripcion': descripcion,
+        'cantidad': cantidad,
+        'estado': estado,
+        'respuesta': respuesta,
+      };
 }
 
 /// Cómo se llena un casillero de la lista de fotos.
@@ -185,17 +275,22 @@ class FotoLocal {
     this.referencia,
   });
 
-  /// Destinos de una foto: un casillero de la lista del servicio o el comprobante de un gasto.
+  /// Destinos de una foto: un casillero de la lista del servicio, el comprobante de un gasto o el
+  /// sustento de un reporte (adicional).
   static const casillero = 'CASILLERO';
   static const gasto = 'GASTO';
+  static const reporte = 'REPORTE';
 
   /// A qué pertenece la foto.
   final String destino;
 
-  /// Para un comprobante: el id de la operación que registró el gasto.
+  /// Para un comprobante o un reporte: el id de la operación que lo registró.
   final String? referencia;
 
   bool get esComprobante => destino == gasto;
+
+  /// Es de la lista de fotos del servicio (no acompaña a un gasto ni a un reporte).
+  bool get esDeLista => destino == casillero;
 
   /// UUID generado en el teléfono: el servidor no guarda dos veces la misma foto.
   final String id;
@@ -216,7 +311,7 @@ class FotoLocal {
   bool get rechazada => estado == EstadoOperacion.rechazada;
 
   bool esDe(Casillero casillero) =>
-      !esComprobante &&
+      esDeLista &&
       plantillaItemId == casillero.plantillaItemId &&
       tanqueId == casillero.tanqueId;
 
@@ -225,8 +320,8 @@ class FotoLocal {
         'id': id,
         'servicioId': '$servicioId',
         'diaId': '$diaId',
-        if (esComprobante) ...{'destino': destino, 'referencia': ?referencia},
-        if (!esComprobante) 'plantillaItemId': '$plantillaItemId',
+        if (!esDeLista) ...{'destino': destino, 'referencia': ?referencia},
+        if (esDeLista) 'plantillaItemId': '$plantillaItemId',
         if (tanqueId != null) 'tanqueId': '$tanqueId',
         'momento': ?momento,
         'ocurridoEn': tomadaEn.toUtc().toIso8601String(),
@@ -356,6 +451,10 @@ class DiaServicio {
   /// Lista de fotos que pide la plantilla de informe de la actividad (vacía si no tiene).
   List<Casillero> get casilleros => _lista(_j['fotos'], Casillero.deJson);
 
+  /// Partidas cotizadas del servicio y adicionales informados: valen para todos sus días.
+  List<TrabajoCotizado> get trabajos => _lista(_j['trabajos'], TrabajoCotizado.deJson);
+  List<AdicionalCampo> get adicionales => _lista(_j['adicionales'], AdicionalCampo.deJson);
+
   bool get esUltimoDia => numero >= total;
 
   bool get tieneUbicacion => (latitud != null && longitud != null) || enlaceMapa != null;
@@ -379,6 +478,8 @@ class DiaServicio {
     String? realizado,
     List<GastoCampo>? gastos,
     List<Casillero>? casilleros,
+    List<TrabajoCotizado>? trabajos,
+    List<AdicionalCampo>? adicionales,
     bool sinBloqueo = false,
   }) {
     final copia = Map<String, dynamic>.from(_j);
@@ -388,6 +489,8 @@ class DiaServicio {
     if (realizado != null) copia['realizado'] = realizado;
     if (gastos != null) copia['gastos'] = [for (final g in gastos) g.aJson()];
     if (casilleros != null) copia['fotos'] = [for (final c in casilleros) c.aJson()];
+    if (trabajos != null) copia['trabajos'] = [for (final t in trabajos) t.aJson()];
+    if (adicionales != null) copia['adicionales'] = [for (final a in adicionales) a.aJson()];
     if (sinBloqueo) {
       copia['bloqueo'] = null;
       copia['bloqueoCodigo'] = null;

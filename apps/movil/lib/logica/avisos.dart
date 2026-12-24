@@ -27,6 +27,8 @@ class AvisoCampo {
   static const nuevo = 'NUEVO';
   static const cambio = 'CAMBIO';
   static const retirado = 'RETIRADO';
+  static const autorizado = 'AUTORIZADO';
+  static const rechazado = 'RECHAZADO';
 
   final String id;
   final String tipo;
@@ -88,8 +90,9 @@ bool _porHacer(DiaServicio dia, String hoy) =>
     dia.estado == EstadoDia.programado && dia.fecha.compareTo(hoy) >= 0;
 
 /// Compara lo que había en el teléfono con lo que acaba de bajar y arma los avisos: servicios
-/// nuevos, cambios de fecha u hora y servicios que salieron de la lista. Solo mira lo que está
-/// por hacer (de [hoy] en adelante y sin iniciar).
+/// nuevos, cambios de fecha u hora y servicios que salieron de la lista. De la programación solo
+/// mira lo que está por hacer (de [hoy] en adelante y sin iniciar). También avisa lo que la oficina
+/// decidió sobre los adicionales del líder.
 List<AvisoCampo> avisosDeCambios(
   List<DiaServicio> antes,
   List<DiaServicio> ahora, {
@@ -128,6 +131,28 @@ List<AvisoCampo> avisosDeCambios(
         AvisoCampo.retirado,
         'Servicio retirado de tu lista',
         '${dia.cliente} · ${_cuando(dia)}. La oficina lo reprogramó o lo asignó a otra cuadrilla.',
+      ));
+    }
+  }
+
+  // Los adicionales son del servicio y se repiten en cada uno de sus días: se avisa una vez.
+  final pendientes = {
+    for (final dia in antes)
+      for (final a in dia.adicionales)
+        if (a.estado == EstadoAdicional.pendiente) a.operacionId,
+  };
+  for (final dia in ahora) {
+    for (final a in dia.adicionales) {
+      if (a.estado == EstadoAdicional.pendiente || !pendientes.remove(a.operacionId)) continue;
+      final autorizado = a.estado == EstadoAdicional.autorizado;
+      avisos.add(aviso(
+        autorizado ? AvisoCampo.autorizado : AvisoCampo.rechazado,
+        autorizado ? 'Adicional autorizado' : 'Adicional no autorizado',
+        [
+          '${dia.cliente}: ${a.descripcion}',
+          if (!autorizado && a.respuesta != null) a.respuesta!,
+        ].join('. '),
+        dia.id,
       ));
     }
   }

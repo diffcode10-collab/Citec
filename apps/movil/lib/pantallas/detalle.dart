@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +9,7 @@ import '../modelos.dart';
 import '../tema.dart';
 import '../ui/comunes.dart';
 import 'fotos.dart';
+import 'trabajos.dart';
 
 /// Un día de servicio. Cambia con su estado: programado (cómo llegar y entrar), en curso
 /// (reloj y tareas) o culminado (resumen).
@@ -96,6 +96,15 @@ class PantallaDetalle extends StatelessWidget {
             ),
           );
 
+    final lineaTrabajos = Linea(
+      inicio: const Redondo(Icons.build_outlined),
+      titulo: 'Trabajos realizados',
+      detalle: resumenTrabajos(dia),
+      alTocar: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => PantallaTrabajos(diaId: dia.id)),
+      ),
+    );
+
     return Scaffold(
       body: Column(children: [
         Cabecera(titulo: dia.cliente, apoyo: apoyo),
@@ -116,6 +125,7 @@ class PantallaDetalle extends StatelessWidget {
               EstadoDia.enCurso => [
                   ...rechazos,
                   ?lineaFotos,
+                  lineaTrabajos,
                   lineaGastos,
                   Linea(
                     inicio: const Redondo.gris(Icons.propane_tank_outlined),
@@ -141,6 +151,7 @@ class PantallaDetalle extends StatelessWidget {
                     ),
                   const Divider(),
                   ?lineaFotos,
+                  lineaTrabajos,
                   lineaGastos,
                   ..._datosInstalacion(context, dia),
                 ],
@@ -495,7 +506,7 @@ class PantallaGasto extends StatefulWidget {
   State<PantallaGasto> createState() => _PantallaGastoState();
 }
 
-class _PantallaGastoState extends State<PantallaGasto> {
+class _PantallaGastoState extends State<PantallaGasto> with FotoDeFormulario {
   static const _otro = 'Otro';
 
   final _otroConcepto = TextEditingController();
@@ -504,36 +515,11 @@ class _PantallaGastoState extends State<PantallaGasto> {
   String? _concepto;
   String _moneda = 'PEN';
   String _pagador = 'LIDER';
-  FotoTomada? _comprobante;
   String? _error;
   bool _guardando = false;
 
-  Future<void> _fotografiar() async {
-    final foto = await Navigator.of(context).push<FotoTomada>(
-      MaterialPageRoute(
-        builder: (_) => PantallaCamara.suelta(diaId: widget.diaId, titulo: 'Comprobante del gasto'),
-      ),
-    );
-    if (foto == null || !mounted) return;
-    await _soltarComprobante();
-    setState(() => _comprobante = foto);
-  }
-
-  /// Borra la foto que se tomó y no se va a usar (se cambió o no se guardó el gasto).
-  Future<void> _soltarComprobante() async {
-    final anterior = _comprobante;
-    _comprobante = null;
-    if (anterior == null) return;
-    try {
-      await File(anterior.ruta).delete();
-    } on FileSystemException {
-      // Ya no estaba.
-    }
-  }
-
   @override
   void dispose() {
-    if (!_guardando) unawaited(_soltarComprobante());
     _otroConcepto.dispose();
     _detalle.dispose();
     _monto.dispose();
@@ -558,7 +544,7 @@ class _PantallaGastoState extends State<PantallaGasto> {
       avisar(context, mensaje);
       return;
     }
-    setState(() => _guardando = true);
+    setState(() => _guardando = fotoUsada = true);
     final navegador = Navigator.of(context);
     final mensajero = ScaffoldMessenger.of(context);
     await estado.registrarGasto(
@@ -568,7 +554,7 @@ class _PantallaGastoState extends State<PantallaGasto> {
       monto: monto!,
       moneda: _moneda,
       pagador: _pagador,
-      comprobante: _comprobante,
+      comprobante: foto,
     );
     navegador.pop();
     mensajero
@@ -673,32 +659,12 @@ class _PantallaGastoState extends State<PantallaGasto> {
                 ),
               ),
             ),
-            Campo(
+            CampoFoto(
               etiqueta: 'Comprobante (opcional)',
               ayuda: 'Foto de la boleta, la factura o el recibo.',
-              hijo: _comprobante == null
-                  ? OutlinedButton.icon(
-                      onPressed: _fotografiar,
-                      icon: const Icon(Icons.photo_camera_outlined, size: 20),
-                      label: const Text('Tomar foto del comprobante'),
-                    )
-                  : Row(children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.file(
-                          File(_comprobante!.ruta),
-                          width: 64,
-                          height: 64,
-                          fit: BoxFit.cover,
-                          cacheWidth: 192,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Text('Foto lista', style: TextStyle(fontSize: 15.5)),
-                      ),
-                      TextButton(onPressed: _fotografiar, child: const Text('Cambiar')),
-                    ]),
+              boton: 'Tomar foto del comprobante',
+              foto: foto,
+              alFotografiar: () => fotografiar(widget.diaId, 'Comprobante del gasto'),
             ),
             Campo(
               etiqueta: 'Detalle (opcional)',
@@ -789,6 +755,11 @@ class _PantallaCierreState extends State<PantallaCierre> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                 child: Dato('Fotos', resumenFotos(dia)!),
+              ),
+            if (dia.trabajos.isNotEmpty || dia.adicionales.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                child: Dato('Trabajos', resumenTrabajos(dia)),
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),

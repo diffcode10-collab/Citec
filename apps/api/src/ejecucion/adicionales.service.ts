@@ -116,6 +116,26 @@ export class AdicionalesService {
         },
         select: seleccionAdicional,
       });
+      if (datos.reporteCampoId != null) {
+        // REQ-104: la propuesta del líder queda atendida con este adicional.
+        const { count } = await tx.reporteCampo.updateMany({
+          where: {
+            id: datos.reporteCampoId,
+            servicioId,
+            tipo: 'ADICIONAL',
+            estado: 'PENDIENTE',
+          },
+          data: {
+            estado: 'ATENDIDO',
+            adicionalId: creado.id,
+            atendidoPorId: autor.id,
+            atendidoEn: new Date(),
+          },
+        });
+        if (count === 0) {
+          throw new ConflictException('El adicional informado desde campo ya fue atendido');
+        }
+      }
       await this.bitacora.registrar(
         {
           entidad: 'Adicional',

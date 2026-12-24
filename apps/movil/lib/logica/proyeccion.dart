@@ -7,7 +7,14 @@ import '../modelos.dart';
 
 /// Devuelve el día tal como queda después de la operación.
 DiaServicio aplicarOperacion(DiaServicio dia, Operacion op) {
-  if (op.tipo == TipoOperacion.video) return _aplicarVideo(dia, op);
+  switch (op.tipo) {
+    case TipoOperacion.video:
+      return _aplicarVideo(dia, op);
+    case TipoOperacion.trabajo:
+      return _aplicarTrabajo(dia, op);
+    case TipoOperacion.adicional:
+      return _aplicarAdicional(dia, op);
+  }
   if (op.diaId != dia.id) return dia;
   switch (op.tipo) {
     case TipoOperacion.iniciar:
@@ -52,9 +59,34 @@ DiaServicio _aplicarVideo(DiaServicio dia, Operacion op) {
   return dia.con(casilleros: casilleros);
 }
 
+/// Las partidas cotizadas son del servicio: la marca vale para todos sus días.
+DiaServicio _aplicarTrabajo(DiaServicio dia, Operacion op) {
+  if (op.servicioId != dia.servicioId) return dia;
+  final trabajos = dia.trabajos;
+  final i = trabajos.indexWhere((t) => t.lineaId == op.datos['lineaId']);
+  if (i < 0) return dia;
+  trabajos[i] = trabajos[i].con(realizado: op.datos['realizado'] != false);
+  return dia.con(trabajos: trabajos);
+}
+
+DiaServicio _aplicarAdicional(DiaServicio dia, Operacion op) {
+  if (op.servicioId != dia.servicioId) return dia;
+  if (dia.adicionales.any((a) => a.operacionId == op.id)) return dia;
+  return dia.con(
+    adicionales: [
+      ...dia.adicionales,
+      AdicionalCampo(
+        operacionId: op.id,
+        descripcion: (op.datos['descripcion'] ?? '') as String,
+        cantidad: (op.datos['cantidad'] ?? '1') as String,
+      ),
+    ],
+  );
+}
+
 /// Suma una foto tomada con la app a su casillero. Vale para todos los días del servicio.
 DiaServicio aplicarFoto(DiaServicio dia, FotoLocal foto) {
-  if (foto.servicioId != dia.servicioId || foto.esComprobante) return dia;
+  if (foto.servicioId != dia.servicioId || !foto.esDeLista) return dia;
   final casilleros = dia.casilleros;
   final i = casilleros.indexWhere(foto.esDe);
   if (i < 0) return dia;
@@ -78,7 +110,7 @@ List<DiaServicio> proyectar(
 ]) {
   final porId = {for (final d in dias) d.id: d};
   for (final op in operaciones.where((o) => o.pendiente)) {
-    if (op.tipo == TipoOperacion.video) {
+    if (TipoOperacion.delServicio.contains(op.tipo)) {
       porId.updateAll((_, dia) => aplicarOperacion(dia, op));
       continue;
     }
@@ -164,6 +196,22 @@ String? normalizarMonto(String texto) {
   final decimales = (partes.length > 1 ? partes[1] : '').padRight(2, '0');
   if (entero == 0 && int.parse(decimales) == 0) return null;
   return '$entero.$decimales';
+}
+
+/// Valida una cantidad escrita por el líder y la devuelve sin ceros de más («3», «2.5»), o `null`.
+String? normalizarCantidad(String texto) =>
+    normalizarMonto(texto)?.replaceFirst(RegExp(r'\.?0+$'), '');
+
+/// «2 de 4 partidas · 1 adicional».
+String resumenTrabajos(DiaServicio dia) {
+  final trabajos = dia.trabajos;
+  final adicionales = dia.adicionales.length;
+  return [
+    trabajos.isEmpty
+        ? 'Sin partidas cotizadas'
+        : '${trabajos.where((t) => t.realizado).length} de ${trabajos.length} partidas',
+    if (adicionales > 0) adicionales == 1 ? '1 adicional' : '$adicionales adicionales',
+  ].join(' · ');
 }
 
 /// Total de los gastos por moneda, sin decimales binarios: suma en céntimos enteros.

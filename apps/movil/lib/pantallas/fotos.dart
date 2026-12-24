@@ -177,11 +177,93 @@ class _Numero extends StatelessWidget {
       );
 }
 
+/// Para los formularios que llevan una foto propia (comprobante, sustento): la toma con la cámara de
+/// la app y borra el archivo si al final no se usa.
+mixin FotoDeFormulario<T extends StatefulWidget> on State<T> {
+  FotoTomada? foto;
+
+  /// La foto ya quedó registrada: no se borra al salir.
+  bool fotoUsada = false;
+
+  Future<void> fotografiar(int diaId, String titulo) async {
+    // Sin foco, el teclado no vuelve a abrirse al regresar de la cámara.
+    FocusManager.instance.primaryFocus?.unfocus();
+    final nueva = await Navigator.of(context).push<FotoTomada>(
+      MaterialPageRoute(builder: (_) => PantallaCamara.suelta(diaId: diaId, titulo: titulo)),
+    );
+    if (nueva == null || !mounted) return;
+    await _soltar();
+    setState(() => foto = nueva);
+  }
+
+  Future<void> _soltar() async {
+    final anterior = foto;
+    foto = null;
+    if (anterior == null) return;
+    try {
+      await File(anterior.ruta).delete();
+    } on FileSystemException {
+      // Ya no estaba.
+    }
+  }
+
+  @override
+  void dispose() {
+    if (!fotoUsada) unawaited(_soltar());
+    super.dispose();
+  }
+}
+
+/// Botón para tomar la foto de un formulario, o su miniatura si ya se tomó.
+class CampoFoto extends StatelessWidget {
+  const CampoFoto({
+    super.key,
+    required this.etiqueta,
+    required this.ayuda,
+    required this.boton,
+    required this.foto,
+    required this.alFotografiar,
+  });
+
+  final String etiqueta;
+  final String ayuda;
+  final String boton;
+  final FotoTomada? foto;
+  final VoidCallback alFotografiar;
+
+  @override
+  Widget build(BuildContext context) => Campo(
+        etiqueta: etiqueta,
+        ayuda: ayuda,
+        hijo: foto == null
+            ? OutlinedButton.icon(
+                onPressed: alFotografiar,
+                icon: const Icon(Icons.photo_camera_outlined, size: 20),
+                label: Text(boton),
+              )
+            : Row(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.file(
+                    File(foto!.ruta),
+                    width: 64,
+                    height: 64,
+                    fit: BoxFit.cover,
+                    cacheWidth: 192,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(child: Text('Foto lista', style: TextStyle(fontSize: 15.5))),
+                TextButton(onPressed: alFotografiar, child: const Text('Cambiar')),
+              ]),
+      );
+}
+
 /// Cámara de la app para un casillero. Muestra el sello que se grabará en la foto (fecha, hora,
 /// GPS) y la distancia a la instalación. Después de cada foto pasa al siguiente casillero.
 ///
 /// Con [PantallaCamara.suelta] toma una sola foto que no es de la lista (el comprobante de un
-/// gasto) y la devuelve al cerrar, sin registrarla.
+/// gasto o el sustento de un adicional) y la devuelve al cerrar, sin registrarla.
 class PantallaCamara extends StatefulWidget {
   const PantallaCamara({super.key, required this.diaId, required String this.clave})
       : titulo = null;

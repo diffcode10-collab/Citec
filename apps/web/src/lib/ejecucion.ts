@@ -401,6 +401,51 @@ export function useHorasValorizacion() {
  * Claves bajo `['servicio', id]`: al invalidar la ficha del servicio se refrescan también
  * sus documentos y adicionales.
  */
+/** Partida cotizada con la marca que puso el líder en la app (`null`: sin marcar). */
+export interface TrabajoCampo {
+  lineaId: number;
+  descripcion: string;
+  /** Decimal como texto. */
+  cantidad: string;
+  unidad: string | null;
+  realizado: boolean | null;
+  marcadoEn: string | null;
+  marcadoPor: string | null;
+}
+
+/** Lo que el líder informó desde la app para que la oficina lo resuelva (REQ-104). */
+export interface ReporteCampo {
+  id: number;
+  servicioId: number;
+  tipo: 'ADICIONAL';
+  descripcion: string;
+  /** Decimal como texto. */
+  cantidad: string | null;
+  estado: 'PENDIENTE' | 'ATENDIDO' | 'DESCARTADO';
+  respuesta: string | null;
+  ocurridoEn: string;
+  atendidoEn: string | null;
+  archivo: ArchivoResumen | null;
+  creadoPor: { id: number; nombre: string };
+  atendidoPor: { id: number; nombre: string } | null;
+}
+
+export interface ReportesCampo {
+  trabajos: TrabajoCampo[];
+  reportes: ReporteCampo[];
+}
+
+export function useReportesCampo(servicioId: number) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'reportes-campo'],
+    queryFn: () => api.get<ReportesCampo>(`/servicios/${servicioId}/reportes-campo`),
+  });
+}
+
+export function descartarReporteCampo(id: number, motivo: string) {
+  return api.post<ReporteCampo>(`/reportes-campo/${id}/descartar`, { motivo });
+}
+
 export const claveArchivos = (servicioId: number, incluirAnulados: boolean) =>
   ['servicio', servicioId, 'archivos', { incluirAnulados }] as const;
 
@@ -524,6 +569,8 @@ export interface DatosAdicional {
   motivoId: number;
   requiereAutorizacion: boolean;
   sustentoArchivoId: number;
+  /** Propuesta del líder de la que sale el adicional (REQ-104). */
+  reporteCampoId?: number;
 }
 
 export function crearAdicional(servicioId: number, datos: DatosAdicional) {

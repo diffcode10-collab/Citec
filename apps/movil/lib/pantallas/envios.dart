@@ -80,9 +80,11 @@ class VistaEnvios extends StatelessWidget {
 List<Widget> _fotos(BuildContext context, List<FotoLocal> fotos, DiaServicio? dia) {
   final porEnviar = fotos.where((f) => f.pendiente).toList();
   final peso = porEnviar.fold(0, (suma, f) => suma + f.bytes);
-  String nombre(FotoLocal foto) => foto.esComprobante
-      ? 'Comprobante de gasto'
-      : dia?.casilleros.where(foto.esDe).firstOrNull?.descripcion ?? 'Foto del servicio';
+  String nombre(FotoLocal foto) => switch (foto.destino) {
+        FotoLocal.gasto => 'Comprobante de gasto',
+        FotoLocal.reporte => 'Sustento',
+        _ => dia?.casilleros.where(foto.esDe).firstOrNull?.descripcion ?? 'Foto del servicio',
+      };
   return [
     if (porEnviar.isNotEmpty)
       Linea(
@@ -104,6 +106,30 @@ List<Widget> _fotos(BuildContext context, List<FotoLocal> fotos, DiaServicio? di
   ];
 }
 
+/// Qué registró el líder, con el detalle que le permite reconocerlo.
+String nombreDeRegistro(Operacion op, DiaServicio? dia) {
+  final datos = op.datos;
+  switch (op.tipo) {
+    case TipoOperacion.gasto:
+      final simbolo = datos['moneda'] == 'USD' ? 'US\$' : 'S/';
+      return 'Gasto · ${datos['concepto']} · $simbolo ${datos['monto']}';
+    case TipoOperacion.video:
+      final casillero = dia?.casilleros
+          .where((c) =>
+              c.plantillaItemId == datos['plantillaItemId'] && c.tanqueId == datos['tanqueId'])
+          .firstOrNull;
+      return 'Video · ${casillero?.descripcion ?? 'marcado'}';
+    case TipoOperacion.trabajo:
+      final trabajo = dia?.trabajos.where((t) => t.lineaId == datos['lineaId']).firstOrNull;
+      return '${datos['realizado'] == false ? 'Desmarcado' : 'Hecho'} · '
+          '${trabajo?.descripcion ?? 'partida'}';
+    case TipoOperacion.adicional:
+      return 'Adicional · ${datos['descripcion']}';
+    default:
+      return TipoOperacion.nombre(op.tipo);
+  }
+}
+
 class _FilaOperacion extends StatelessWidget {
   const _FilaOperacion(this.op, {this.dia});
 
@@ -112,18 +138,14 @@ class _FilaOperacion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gasto = op.tipo == TipoOperacion.gasto;
-    final nombre = gasto
-        ? 'Gasto · ${op.datos['concepto']} · '
-            '${op.datos['moneda'] == 'USD' ? 'US\$' : 'S/'} ${op.datos['monto']}'
-        : op.tipo == TipoOperacion.video
-            ? 'Video · ${dia?.casilleros.where((c) => c.plantillaItemId == op.datos['plantillaItemId'] && c.tanqueId == op.datos['tanqueId']).firstOrNull?.descripcion ?? 'marcado'}'
-            : TipoOperacion.nombre(op.tipo);
-    final icono = gasto
-        ? Icons.receipt_long_outlined
-        : op.tipo == TipoOperacion.video
-            ? Icons.videocam_outlined
-            : Icons.schedule_rounded;
+    final nombre = nombreDeRegistro(op, dia);
+    final icono = switch (op.tipo) {
+      TipoOperacion.gasto => Icons.receipt_long_outlined,
+      TipoOperacion.video => Icons.videocam_outlined,
+      TipoOperacion.trabajo => Icons.build_outlined,
+      TipoOperacion.adicional => Icons.playlist_add_rounded,
+      _ => Icons.schedule_rounded,
+    };
 
     if (op.rechazada) {
       return Linea(
