@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -502,11 +503,37 @@ class _PantallaGastoState extends State<PantallaGasto> {
   final _monto = TextEditingController();
   String? _concepto;
   String _moneda = 'PEN';
+  String _pagador = 'LIDER';
+  FotoTomada? _comprobante;
   String? _error;
   bool _guardando = false;
 
+  Future<void> _fotografiar() async {
+    final foto = await Navigator.of(context).push<FotoTomada>(
+      MaterialPageRoute(
+        builder: (_) => PantallaCamara.suelta(diaId: widget.diaId, titulo: 'Comprobante del gasto'),
+      ),
+    );
+    if (foto == null || !mounted) return;
+    await _soltarComprobante();
+    setState(() => _comprobante = foto);
+  }
+
+  /// Borra la foto que se tomó y no se va a usar (se cambió o no se guardó el gasto).
+  Future<void> _soltarComprobante() async {
+    final anterior = _comprobante;
+    _comprobante = null;
+    if (anterior == null) return;
+    try {
+      await File(anterior.ruta).delete();
+    } on FileSystemException {
+      // Ya no estaba.
+    }
+  }
+
   @override
   void dispose() {
+    if (!_guardando) unawaited(_soltarComprobante());
     _otroConcepto.dispose();
     _detalle.dispose();
     _monto.dispose();
@@ -525,7 +552,10 @@ class _PantallaGastoState extends State<PantallaGasto> {
       error = 'Escribe un monto mayor que cero, con hasta dos decimales.';
     }
     if (error != null || dia == null) {
-      setState(() => _error = error ?? 'Este servicio ya no está en tu lista.');
+      final mensaje = error ?? 'Este servicio ya no está en tu lista.';
+      setState(() => _error = mensaje);
+      // Con el teclado abierto el aviso del formulario puede quedar tapado.
+      avisar(context, mensaje);
       return;
     }
     setState(() => _guardando = true);
@@ -537,6 +567,8 @@ class _PantallaGastoState extends State<PantallaGasto> {
       detalle: _detalle.text,
       monto: monto!,
       moneda: _moneda,
+      pagador: _pagador,
+      comprobante: _comprobante,
     );
     navegador.pop();
     mensajero
@@ -616,6 +648,57 @@ class _PantallaGastoState extends State<PantallaGasto> {
                   onSelectionChanged: (valor) => setState(() => _moneda = valor.first),
                 ),
               ]),
+            ),
+            Campo(
+              etiqueta: '¿Quién pagó?',
+              ayuda: _pagador == 'LIDER'
+                  ? 'Si lo pagaste tú, CITEC te lo repone al rendir.'
+                  : 'Se descuenta de lo que CITEC te depositó.',
+              hijo: SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    minimumSize: const Size(52, 52),
+                    selectedBackgroundColor: Marca.azulClaro,
+                    selectedForegroundColor: Marca.azul,
+                    side: const BorderSide(color: Marca.bordeCampo),
+                  ),
+                  segments: const [
+                    ButtonSegment(value: 'LIDER', label: Text('Yo lo pagué')),
+                    ButtonSegment(value: 'DEPOSITO', label: Text('Me depositaron')),
+                  ],
+                  selected: {_pagador},
+                  onSelectionChanged: (valor) => setState(() => _pagador = valor.first),
+                ),
+              ),
+            ),
+            Campo(
+              etiqueta: 'Comprobante (opcional)',
+              ayuda: 'Foto de la boleta, la factura o el recibo.',
+              hijo: _comprobante == null
+                  ? OutlinedButton.icon(
+                      onPressed: _fotografiar,
+                      icon: const Icon(Icons.photo_camera_outlined, size: 20),
+                      label: const Text('Tomar foto del comprobante'),
+                    )
+                  : Row(children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.file(
+                          File(_comprobante!.ruta),
+                          width: 64,
+                          height: 64,
+                          fit: BoxFit.cover,
+                          cacheWidth: 192,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text('Foto lista', style: TextStyle(fontSize: 15.5)),
+                      ),
+                      TextButton(onPressed: _fotografiar, child: const Text('Cambiar')),
+                    ]),
             ),
             Campo(
               etiqueta: 'Detalle (opcional)',

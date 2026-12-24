@@ -129,4 +129,10 @@ void main() {
     expect(normalizarMonto('abc'), isNull);
     expect(normalizarMonto(''), isNull);
   });
+
+  test('un punto suelto al final del monto no impide guardar', () {
+    expect(normalizarMonto('15.'), '15.00');
+    expect(normalizarMonto('15,'), '15.00');
+    expect(normalizarMonto('.'), isNull);
+  });
 }

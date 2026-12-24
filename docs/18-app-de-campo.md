@@ -45,7 +45,7 @@ Operaciones:
 | --- | --- | --- |
 | `INICIAR` | — | Inicio del día (`EjecucionService.iniciar`). Exige prevalorización cerrada (R1) y que sea el siguiente día por trabajar. |
 | `CERRAR_DIA` | `realizado`, `horasEjecutadas`, `odometroKm`, `comentario` (opcionales) | Cierre del día (`EjecucionService.culminar`). Al cerrar el último día el servicio queda ejecutado. |
-| `GASTO` | `concepto`, `detalle`, `monto`, `moneda` | Gasto «otro» del registro diario (`RegistroDiarioService.registrarGasto`). |
+| `GASTO` | `concepto`, `detalle`, `monto`, `moneda`, `pagador` (`LIDER` o `DEPOSITO`) | Gasto «otro» del registro diario (`RegistroDiarioService.registrarGasto`). En el módulo Gastos queda con el líder como responsable y la modalidad según quién pagó: reembolso si lo pagó él, adelanto si CITEC le depositó (REQ-105). |
 
 | `VIDEO` | `plantillaItemId`, `tanqueId`, `verificado` | Marca que el video del casillero se grabó (REQ-103). El video no se sube. |
 
@@ -59,6 +59,10 @@ Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del
 - Se aceptan con el día ya iniciado (o culminado, para completar lo que faltó). Si la oficina retiró el casillero del informe, la foto se rechaza con ese motivo.
 - Los archivos van al mismo almacenamiento que el resto de adjuntos del sistema (disco del servidor). Pasarlos a Backblaze B2 es un cambio de almacenamiento que no toca la app.
 
+### Comprobante del gasto (REQ-105)
+
+`POST /campo/fotos` con `destino=GASTO` y `referencia=<id de la operación GASTO>` deja la foto como sustento del gasto, en los archivos del servicio. Llega después del gasto; si el gasto no existe o fue anulado, se rechaza con ese motivo. En la web, el gasto aparece en el módulo Gastos con la etiqueta «Desde campo».
+
 ## La app (`apps/movil`, REQ-102)
 
 Primera entrega: ingreso, «Hoy», «Semana», el servicio (iniciar, gastos y culminar) y «Envíos», todo también sin señal.
@@ -67,7 +71,9 @@ El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app
 
 - **Pantallas:** ingreso (y cambio de la contraseña temporal); «Hoy» (lo de hoy y lo del siguiente día con trabajo); «Semana» (próximos días por fecha y días anteriores); el servicio, que cambia con su estado: programado (datos, «Cómo llegar», tanques, contacto e «Iniciar servicio»), en curso (reloj, gastos, datos de la instalación y «Culminar servicio») y culminado (resumen); «Registrar gasto»; «Cerrar servicio»; «Envíos» (lo pendiente y lo no aceptado, por servicio) y «Mi cuenta» (cierre de sesión).
 - **Fotos del servicio (REQ-103):** el servicio en curso muestra «Fotos del servicio — 8 de 13 · faltan 5 obligatorias». La lista numera lo que pide el formato de CITEC; «antes» y «después» van juntos y el video solo se marca. Las fotos **solo se toman con la cámara de la app**: la pantalla muestra la fecha, la hora, las coordenadas con su precisión y la distancia a la instalación, y ese sello queda grabado al pie de la imagen (reducida a 1600 px para que suba con poca señal). Después de cada foto pasa sola a la siguiente. Las fotos se guardan en el teléfono y se suben de una en una después de los registros; «Envíos» muestra cuántas faltan y cuánto pesan. «Culminar servicio» se habilita cuando están las obligatorias (se exige en el último día del servicio).
-- **De la maqueta, lo que espera al servidor:** trabajos realizados, incidentes, «¿Quién pagó?» y foto del comprobante en el gasto, los resultados «No ejecutado» y «Reprogramar», notificaciones, avisos y ajustes (modo oscuro). Hoy el cierre solo registra «Ejecutado».
+- **Gasto (REQ-105):** además del concepto y el monto, «¿Quién pagó?» (Yo lo pagué / Me depositaron) y la foto del comprobante, tomada con la cámara de la app. El comprobante sube después de su gasto.
+- **Orden de envío:** primero los registros y después las fotos; una foto no sube mientras quede en cola algún registro de su día.
+- **De la maqueta, lo que espera al servidor:** trabajos realizados, incidentes, los resultados «No ejecutado» y «Reprogramar», notificaciones, avisos y ajustes (modo oscuro). Hoy el cierre solo registra «Ejecutado».
 - **Estado de envío siempre visible:** franja «Todo enviado · actualizado 7:44», «Sin señal. N registros guardados en el teléfono», «Enviando…» o «N registros no se aceptaron». Cada servicio muestra además lo suyo, y «Envíos» lleva el conteo en la barra inferior.
 - **Lo que se ve es lo descargado más lo pendiente:** al iniciar el día sin señal, la pantalla ya lo muestra «En curso». Si luego el servidor lo rechaza, vuelve a su estado real y aparece el motivo.
 - **Cuándo sincroniza:** al abrir, al volver a la app, al recuperar la señal, después de cada acción, cada dos minutos y al deslizar hacia abajo. Con la app cerrada no envía (queda para una entrega posterior).

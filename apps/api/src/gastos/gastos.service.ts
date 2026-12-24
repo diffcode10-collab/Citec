@@ -72,6 +72,7 @@ const seleccion = {
       moneda: true,
       creadoEn: true,
       anuladoEn: true,
+      operacionCampoId: true,
       creadoPor: { select: { nombre: true } },
       archivo: { select: { id: true, nombreOriginal: true, anuladoEn: true } },
       dia: {
@@ -514,6 +515,8 @@ export class GastosService {
     return {
       id: gasto.id,
       deServicio: origen !== null,
+      /** Lo registró el líder desde la app de campo (REQ-105). */
+      desdeCampo: Boolean(origen?.operacionCampoId),
       fecha: aDia(gasto.fecha),
       creadoEn: (origen?.creadoEn ?? gasto.creadoEn).toISOString(),
       registradoPor: (origen?.creadoPor ?? gasto.creadoPor)?.nombre ?? null,
