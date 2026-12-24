@@ -46,3 +46,20 @@ jobs:
         run: PLAYWRIGHT_BROWSERS_PATH=0 pnpm --filter @citec/api exec playwright install --with-deps chromium-headless-shell
       - run: pnpm test
       - run: pnpm build
+
+  # App de campo (Flutter): análisis y pruebas. No compila el APK: eso se hace al entregar.
+  movil:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/movil
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test

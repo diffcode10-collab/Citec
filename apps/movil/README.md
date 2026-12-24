@@ -49,4 +49,35 @@ La dirección de la API se fija al compilar:
 flutter build apk --release --dart-define=API_URL=https://<dominio>/api
 ```
 
-El archivo queda en `build/app/outputs/flutter-apk/app-release.apk`. El APK de entrega debe firmarse con la llave de CITEC, que no se guarda en el repositorio.
+El archivo queda en `build/app/outputs/flutter-apk/app-release.apk`.
+
+### Firma del APK de entrega
+
+Android solo actualiza una app instalada si el APK nuevo viene firmado con **la misma llave**. Por eso la llave se genera una sola vez, se guarda fuera del repositorio (con copia de respaldo) y se usa en todas las entregas. Si se pierde, los teléfonos tendrían que desinstalar la app para recibir una versión nueva.
+
+1. Generar la llave (una sola vez; pide las contraseñas por teclado):
+
+   ```bash
+   keytool -genkeypair -v -keystore citec-campo.jks -alias citec-campo -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+2. Crear `apps/movil/android/key.properties` (Git lo ignora, igual que los `.jks`):
+
+   ```properties
+   storeFile=<ruta al archivo .jks>
+   storePassword=<contraseña del almacén>
+   keyAlias=citec-campo
+   keyPassword=<contraseña de la llave>
+   ```
+
+3. Compilar con `flutter build apk --release --dart-define=API_URL=https://<dominio>/api`.
+
+Sin `key.properties`, el APK «release» sale firmado con la llave de depuración: sirve para probar, **no para entregar**. Para comprobar con qué llave quedó firmado: `apksigner verify --print-certs app-release.apk`.
+
+### Versión
+
+Cada entrega sube `version` en `pubspec.yaml` (`1.0.1+2`: el número después de `+` debe crecer siempre, o Android rechaza la actualización).
+
+## Integración continua
+
+El job `movil` de `.github/workflows/ci.yml` corre `flutter analyze` y `flutter test` en cada PR. No compila el APK.
