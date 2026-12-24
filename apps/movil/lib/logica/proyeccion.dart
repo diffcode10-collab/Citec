@@ -14,6 +14,8 @@ DiaServicio aplicarOperacion(DiaServicio dia, Operacion op) {
       return _aplicarTrabajo(dia, op);
     case TipoOperacion.adicional:
       return _aplicarAdicional(dia, op);
+    case TipoOperacion.incidente:
+      return _aplicarIncidente(dia, op);
   }
   if (op.diaId != dia.id) return dia;
   switch (op.tipo) {
@@ -26,6 +28,11 @@ DiaServicio aplicarOperacion(DiaServicio dia, Operacion op) {
         estado: EstadoDia.ejecutado,
         finReal: op.ocurridoEn,
         realizado: op.datos['realizado'] as String?,
+      );
+    case TipoOperacion.noEjecutado || TipoOperacion.reprogramar:
+      if (dia.estado != EstadoDia.enCurso) return dia;
+      return dia.con(
+        sinEjecutar: SinEjecutar(resultado: op.tipo, motivo: (op.datos['motivo'] ?? '') as String),
       );
     case TipoOperacion.gasto:
       if (dia.gastos.any((g) => g.operacionId == op.id)) return dia;
@@ -79,6 +86,21 @@ DiaServicio _aplicarAdicional(DiaServicio dia, Operacion op) {
         operacionId: op.id,
         descripcion: (op.datos['descripcion'] ?? '') as String,
         cantidad: (op.datos['cantidad'] ?? '1') as String,
+      ),
+    ],
+  );
+}
+
+DiaServicio _aplicarIncidente(DiaServicio dia, Operacion op) {
+  if (op.servicioId != dia.servicioId) return dia;
+  if (dia.incidentes.any((i) => i.operacionId == op.id)) return dia;
+  return dia.con(
+    incidentes: [
+      ...dia.incidentes,
+      IncidenteCampo(
+        operacionId: op.id,
+        descripcion: (op.datos['descripcion'] ?? '') as String,
+        ocurridoEn: op.ocurridoEn,
       ),
     ],
   );
@@ -213,6 +235,13 @@ String resumenTrabajos(DiaServicio dia) {
     if (adicionales > 0) adicionales == 1 ? '1 adicional' : '$adicionales adicionales',
   ].join(' · ');
 }
+
+/// «Ninguno reportado», «1 reportado», «2 reportados».
+String resumenIncidentes(DiaServicio dia) => switch (dia.incidentes.length) {
+      0 => 'Ninguno reportado',
+      1 => '1 reportado',
+      final n => '$n reportados',
+    };
 
 /// Total de los gastos por moneda, sin decimales binarios: suma en céntimos enteros.
 /// Devuelve, por ejemplo, `S/ 43.50` o `S/ 43.50 + US\$ 10.00`; `null` si no hay gastos.

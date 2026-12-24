@@ -285,6 +285,8 @@ class FilaServicio extends StatelessWidget {
               const SizedBox(height: 9),
               Wrap(spacing: 8, runSpacing: 6, children: [
                 ChipEstado(dia.estado),
+                if (dia.sinEjecutar case final informe?)
+                  Etiqueta.aviso(informe.porReprogramar ? 'Por reprogramar' : 'No ejecutado'),
                 if (dia.total > 1)
                   hecho
                       ? Etiqueta.gris('Día ${dia.numero} de ${dia.total}')

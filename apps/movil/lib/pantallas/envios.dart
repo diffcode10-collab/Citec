@@ -125,6 +125,8 @@ String nombreDeRegistro(Operacion op, DiaServicio? dia) {
           '${trabajo?.descripcion ?? 'partida'}';
     case TipoOperacion.adicional:
       return 'Adicional · ${datos['descripcion']}';
+    case TipoOperacion.incidente:
+      return 'Incidente · ${datos['descripcion']}';
     default:
       return TipoOperacion.nombre(op.tipo);
   }
@@ -144,6 +146,8 @@ class _FilaOperacion extends StatelessWidget {
       TipoOperacion.video => Icons.videocam_outlined,
       TipoOperacion.trabajo => Icons.build_outlined,
       TipoOperacion.adicional => Icons.playlist_add_rounded,
+      TipoOperacion.incidente => Icons.warning_amber_rounded,
+      TipoOperacion.noEjecutado || TipoOperacion.reprogramar => Icons.event_repeat_outlined,
       _ => Icons.schedule_rounded,
     };
 

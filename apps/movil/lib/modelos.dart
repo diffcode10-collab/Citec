@@ -15,19 +15,66 @@ abstract final class TipoOperacion {
   static const video = 'VIDEO';
   static const trabajo = 'TRABAJO';
   static const adicional = 'ADICIONAL';
+  static const incidente = 'INCIDENTE';
+  static const noEjecutado = 'NO_EJECUTADO';
+  static const reprogramar = 'REPROGRAMAR';
 
   /// Lo que vale para todos los días del servicio, no solo para el día en que se registró.
-  static const delServicio = {video, trabajo, adicional};
+  static const delServicio = {video, trabajo, adicional, incidente};
 
   static String nombre(String tipo) => switch (tipo) {
         trabajo => 'Trabajo marcado',
         adicional => 'Adicional',
+        incidente => 'Incidente',
+        noEjecutado => 'Cierre como no ejecutado',
+        reprogramar => 'Pedido de reprogramar',
         video => 'Video marcado',
         iniciar => 'Inicio del día',
         cerrarDia => 'Cierre del día',
         gasto => 'Gasto',
         _ => tipo,
       };
+}
+
+/// Incidente que el líder reportó en el servicio.
+class IncidenteCampo {
+  const IncidenteCampo({
+    required this.operacionId,
+    required this.descripcion,
+    required this.ocurridoEn,
+  });
+
+  final String operacionId;
+  final String descripcion;
+  final DateTime ocurridoEn;
+
+  factory IncidenteCampo.deJson(Map<String, dynamic> j) => IncidenteCampo(
+        operacionId: j['operacionId'] as String,
+        descripcion: j['descripcion'] as String,
+        ocurridoEn: DateTime.parse(j['ocurridoEn'] as String).toLocal(),
+      );
+
+  Map<String, dynamic> aJson() => {
+        'operacionId': operacionId,
+        'descripcion': descripcion,
+        'ocurridoEn': ocurridoEn.toUtc().toIso8601String(),
+      };
+}
+
+/// Lo que el líder informó al no poder ejecutar el día. La oficina decide qué sigue.
+class SinEjecutar {
+  const SinEjecutar({required this.resultado, required this.motivo});
+
+  /// [TipoOperacion.noEjecutado] o [TipoOperacion.reprogramar].
+  final String resultado;
+  final String motivo;
+
+  bool get porReprogramar => resultado == TipoOperacion.reprogramar;
+
+  factory SinEjecutar.deJson(Map<String, dynamic> j) =>
+      SinEjecutar(resultado: j['resultado'] as String, motivo: j['motivo'] as String);
+
+  Map<String, dynamic> aJson() => {'resultado': resultado, 'motivo': motivo};
 }
 
 /// Gasto que el líder registró desde la app.
@@ -455,6 +502,15 @@ class DiaServicio {
   List<TrabajoCotizado> get trabajos => _lista(_j['trabajos'], TrabajoCotizado.deJson);
   List<AdicionalCampo> get adicionales => _lista(_j['adicionales'], AdicionalCampo.deJson);
 
+  List<IncidenteCampo> get incidentes => _lista(_j['incidentes'], IncidenteCampo.deJson);
+
+  /// El líder informó que este día no se ejecutó o que hay que reprogramarlo, y la oficina aún no
+  /// lo resuelve.
+  SinEjecutar? get sinEjecutar {
+    final valor = _j['sinEjecutar'];
+    return valor is Map<String, dynamic> ? SinEjecutar.deJson(valor) : null;
+  }
+
   bool get esUltimoDia => numero >= total;
 
   bool get tieneUbicacion => (latitud != null && longitud != null) || enlaceMapa != null;
@@ -470,7 +526,8 @@ class DiaServicio {
     return horaFin == null ? horaInicio : '$horaInicio – $horaFin';
   }
 
-  /// Copia con cambios. Para borrar el bloqueo se pasa `sinBloqueo: true`.
+  /// Copia con cambios. Para borrar el bloqueo se pasa `sinBloqueo: true`; [sinEjecutar] devuelve el
+  /// día a programado, sin hora de inicio.
   DiaServicio con({
     String? estado,
     DateTime? inicioReal,
@@ -480,6 +537,8 @@ class DiaServicio {
     List<Casillero>? casilleros,
     List<TrabajoCotizado>? trabajos,
     List<AdicionalCampo>? adicionales,
+    List<IncidenteCampo>? incidentes,
+    SinEjecutar? sinEjecutar,
     bool sinBloqueo = false,
   }) {
     final copia = Map<String, dynamic>.from(_j);
@@ -491,6 +550,15 @@ class DiaServicio {
     if (casilleros != null) copia['fotos'] = [for (final c in casilleros) c.aJson()];
     if (trabajos != null) copia['trabajos'] = [for (final t in trabajos) t.aJson()];
     if (adicionales != null) copia['adicionales'] = [for (final a in adicionales) a.aJson()];
+    if (incidentes != null) copia['incidentes'] = [for (final i in incidentes) i.aJson()];
+    if (sinEjecutar != null) {
+      copia['sinEjecutar'] = sinEjecutar.aJson();
+      copia['estado'] = EstadoDia.programado;
+      copia['inicioReal'] = null;
+    } else if (estado != null) {
+      // Si el día vuelve a avanzar, lo informado antes ya no aplica.
+      copia['sinEjecutar'] = null;
+    }
     if (sinBloqueo) {
       copia['bloqueo'] = null;
       copia['bloqueoCodigo'] = null;
