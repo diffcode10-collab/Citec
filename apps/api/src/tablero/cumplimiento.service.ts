@@ -17,6 +17,7 @@ import {
   type IndicadorCumplimiento,
   mesDe,
   mesDeReprogramacion,
+  pendientesSinProgramar,
   type ReprogramacionCumplimiento,
   resumirCumplimiento,
   semanasDelMes,
@@ -214,6 +215,8 @@ export class CumplimientoService {
     );
     return {
       estados: ESTADOS_DEL_MES.map((estado) => ({ estado, cantidad: porEstado.get(estado) ?? 0 })),
+      // Los que esperan fecha: no son de ningún mes, así que van fuera de los gráficos.
+      sinProgramar: pendientesSinProgramar(planos, hoy),
       semanas: avanceSemanal(planos, contexto),
       actividades: actividades
         .map((a) => ({ ...a, ...(porActividad.get(a.id) ?? { programados: 0, ejecutados: 0 }) }))

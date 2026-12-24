@@ -1,4 +1,5 @@
 import type { EstadoDelMes } from '@citec/shared';
+import { ChevronRightIcon } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { mensajeDeError } from '@/lib/api';
@@ -334,8 +335,11 @@ function DonaDeEstados({
   onAbrir: Abrir;
 }) {
   const total = estados.reduce((suma, e) => suma + e.cantidad, 0);
-  // «Ejecutado en otro mes» solo aparece cuando hay alguno.
-  const filas = estados.filter((e) => e.estado !== 'EJECUTADO_OTRO_MES' || e.cantidad > 0);
+  // Estos dos solo aparecen cuando hay alguno. Un pendiente casi nunca tiene fecha en el mes: al
+  // programarlo pasa a «Programado»; los que esperan fecha van en `SinProgramar`.
+  const filas = estados.filter(
+    (e) => e.cantidad > 0 || (e.estado !== 'EJECUTADO_OTRO_MES' && e.estado !== 'PENDIENTE'),
+  );
   const conDatos = filas.filter((e) => e.cantidad > 0);
   const tramos = conDatos.map((e, indice) => {
     const antes = conDatos.slice(0, indice).reduce((suma, x) => suma + x.cantidad, 0);
@@ -412,6 +416,51 @@ function DonaDeEstados({
   );
 }
 
+/** Pendientes que esperan fecha: fuera de los gráficos, porque no son de ningún mes. */
+function SinProgramar({
+  sinProgramar: { total, vencidos },
+  onAbrir,
+}: {
+  sinProgramar: Cumplimiento['graficos']['sinProgramar'];
+  onAbrir: () => void;
+}) {
+  if (total === 0) {
+    return (
+      <p className="border-t pt-3 text-sm text-muted-foreground">
+        No hay servicios pendientes de programar.
+      </p>
+    );
+  }
+  return (
+    <div className="border-t pt-2">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={onAbrir}
+        className={cn('flex w-full items-center gap-2 px-1.5 py-1 text-left text-sm', CLASE_BARRA)}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap gap-x-2">
+            <span className="font-medium">Sin programar:</span>
+            <span className="cifras tabular-nums">
+              {formatoNumero.format(total)} {total === 1 ? 'servicio' : 'servicios'}
+            </span>
+            {vencidos > 0 ? (
+              <span className="cifras font-medium text-alerta-vencido tabular-nums">
+                {formatoNumero.format(vencidos)} {vencidos === 1 ? 'vencido' : 'vencidos'}
+              </span>
+            ) : null}
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            Pendientes sin fecha, hoy y de cualquier mes. Entran a los gráficos al programarlos.
+          </span>
+        </span>
+        <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+    </div>
+  );
+}
+
 // ───────────── Datos de cada gráfico ─────────────
 
 const diaDelMes = (fecha: string) => String(Number(fecha.slice(8, 10)));
@@ -479,6 +528,12 @@ export function GestionDelMes({
   const grupos = datos ? gruposDe(datos) : null;
   const delMes = datos ? datos.graficos.estados.reduce((suma, e) => suma + e.cantidad, 0) : 0;
   const mes = datos ? nombreMes(datos.mes) : '';
+  const sinProgramar = datos ? (
+    <SinProgramar
+      sinProgramar={datos.graficos.sinProgramar}
+      onAbrir={() => setAbierta({ indicador: 'SIN_PROGRAMAR', ayuda: undefined })}
+    />
+  ) : null;
   const curva = datos ? <CurvaS curva={datos.curva} mes={datos.mes} hoy={datos.fecha} /> : null;
 
   return (
@@ -510,6 +565,7 @@ export function GestionDelMes({
             Aún no hay servicios programados en {mes.toLowerCase()} con este filtro. Los gráficos se
             llenan al programar servicios.
           </p>
+          {sinProgramar}
           {datos.curva.meses.some((m) => m.programadoAcumulado > 0) ? curva : null}
         </>
       ) : (
@@ -531,6 +587,7 @@ export function GestionDelMes({
             nota="Los programados en el mes, también los cancelados"
           >
             <DonaDeEstados estados={datos.graficos.estados} onAbrir={abrir} />
+            {sinProgramar}
           </Grafico>
           <Grafico
             titulo="Avance semanal"
@@ -579,7 +636,11 @@ export function GestionDelMes({
       <ListaCumplimiento
         abierta={abierta}
         filtro={abierta?.baseId ? { ...filtro, baseId: abierta.baseId } : filtro}
-        descripcion={`${mes} · ${textoLote}`}
+        descripcion={
+          abierta?.indicador === 'SIN_PROGRAMAR'
+            ? `A hoy, de cualquier mes · ${textoLote}`
+            : `${mes} · ${textoLote}`
+        }
         onCerrar={() => setAbierta(null)}
       />
     </section>

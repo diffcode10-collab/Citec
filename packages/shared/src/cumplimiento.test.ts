@@ -13,6 +13,7 @@ import {
   enIndicadorCumplimiento,
   estadoDelMes,
   mesDeReprogramacion,
+  pendientesSinProgramar,
   porcentaje,
   programadoEnMes,
   resumirCumplimiento,
@@ -179,6 +180,7 @@ describe('indicadores de cumplimiento (REQ-066)', () => {
       pendiente: true,
       vencido: false,
       delMes: true,
+      sinProgramar: false,
     });
     expect(enIndicadorCumplimiento('PENDIENTES', tercero, true)).toBe(true);
     expect(enIndicadorCumplimiento('EJECUTADOS', tercero, true)).toBe(false);
@@ -295,6 +297,23 @@ describe('indicadores de cumplimiento (REQ-066)', () => {
     expect(cancelado).toMatchObject({ programado: null, delMes: true });
     expect(enIndicadorCumplimiento('DEL_MES', cancelado, false)).toBe(true);
     expect(enIndicadorCumplimiento('PROGRAMADOS', cancelado, false)).toBe(false);
+  });
+
+  it('pendientes sin programar (REQ-109): de cualquier mes, con los vencidos a hoy', () => {
+    const pendiente = (fechaLimite: string | null) =>
+      servicio({ estado: 'PENDIENTE', fechaProgramada: null, diasDelPlan: null, fechaLimite });
+    const servicios = [
+      pendiente('2026-04-30'),
+      pendiente('2026-12-17'), // vence hoy: todavía no está vencido
+      pendiente(null),
+      servicio({ fechaLimite: '2026-04-30' }),
+      servicio({ estado: 'PENDIENTE' }), // con fecha: no está sin programar
+    ];
+    expect(pendientesSinProgramar(servicios, contexto.hoy)).toEqual({ total: 3, vencidos: 1 });
+    const c = clasificarCumplimiento(servicios[0]!, contexto);
+    expect(c).toMatchObject({ programado: null, delMes: false, sinProgramar: true });
+    expect(enIndicadorCumplimiento('SIN_PROGRAMAR', c, false)).toBe(true);
+    expect(enIndicadorCumplimiento('DEL_MES', c, false)).toBe(false);
   });
 
   it('cuadrillas del mes (REQ-109)', () => {
