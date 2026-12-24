@@ -47,8 +47,30 @@ Operaciones de esta primera entrega:
 
 Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del teléfono) y, si hay, `latitud` y `longitud`. Quedan guardadas en `operacion_campo`.
 
+## La app (`apps/movil`, REQ-102)
+
+Primera entrega: ingreso, «Hoy», «Semana», el servicio (iniciar, gastos y culminar) y «Envíos», todo también sin señal.
+
+El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app», 13 pantallas): barra azul con el isotipo, franja de envío a todo el ancho, filas con la hora en una columna, barra inferior Hoy / Semana / Envíos, reloj del servicio en curso y acción principal fija abajo.
+
+- **Pantallas:** ingreso (y cambio de la contraseña temporal); «Hoy» (lo de hoy y lo del siguiente día con trabajo); «Semana» (próximos días por fecha y días anteriores); el servicio, que cambia con su estado: programado (datos, «Cómo llegar», tanques, contacto e «Iniciar servicio»), en curso (reloj, gastos, datos de la instalación y «Culminar servicio») y culminado (resumen); «Registrar gasto»; «Cerrar servicio»; «Envíos» (lo pendiente y lo no aceptado, por servicio) y «Mi cuenta» (cierre de sesión).
+- **De la maqueta, lo que espera al servidor:** checklist de fotos y cámara, trabajos realizados, incidentes, «¿Quién pagó?» y foto del comprobante en el gasto, los resultados «No ejecutado» y «Reprogramar», notificaciones, avisos y ajustes (modo oscuro). Hoy el cierre solo registra «Ejecutado».
+- **Estado de envío siempre visible:** franja «Todo enviado · actualizado 7:44», «Sin señal. N registros guardados en el teléfono», «Enviando…» o «N registros no se aceptaron». Cada servicio muestra además lo suyo, y «Envíos» lleva el conteo en la barra inferior.
+- **Lo que se ve es lo descargado más lo pendiente:** al iniciar el día sin señal, la pantalla ya lo muestra «En curso». Si luego el servidor lo rechaza, vuelve a su estado real y aparece el motivo.
+- **Cuándo sincroniza:** al abrir, al volver a la app, al recuperar la señal, después de cada acción, cada dos minutos y al deslizar hacia abajo. Con la app cerrada no envía (queda para una entrega posterior).
+- **Sesión:** los tokens van en el almacenamiento cifrado de Android. No se puede cerrar sesión con registros por enviar, para no perderlos.
+- **Ubicación:** acompaña cada acción si el teléfono la da en pocos segundos. Sin permiso o sin GPS, la acción se registra igual.
+- **Montos:** viajan como texto con dos decimales. El único cálculo de la app es el total de gastos que se muestra, sumado en céntimos enteros (nunca con decimales binarios).
+- **Dirección de la API:** se fija al compilar (`--dart-define=API_URL=…`). El APK de entrega solo acepta HTTPS; el de depuración permite HTTP para la API local.
+
+Cómo compilar y probar: [`apps/movil/README.md`](../apps/movil/README.md).
+
+Pendiente antes de entregar el APK a CITEC: la **llave de firma** (la genera y custodia DIFFCODE/CITEC fuera del repositorio) y la dirección definitiva de la API.
+
 ## Lo que sigue
 
 1. Checklist de fotos por actividad, con fecha, hora y GPS, y subida en segundo plano (almacenamiento Backblaze B2).
 2. Partidas realizadas, adicionales con foto de sustento e incidentes.
 3. Informe por actividad armado con las fotos de la app.
+4. Envío en segundo plano con la app cerrada.
+5. Notificaciones y avisos (requiere Firebase), ajustes y modo oscuro.
