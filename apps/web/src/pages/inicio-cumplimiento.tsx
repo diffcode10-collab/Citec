@@ -117,6 +117,7 @@ const TITULO_LISTA: Record<IndicadorCumplimiento, string> = {
   REPROGRAMADOS: 'Reprogramados en el mes',
   VENCIDOS: 'Vencido acumulado',
   DEL_MES: 'Servicios del mes',
+  SIN_PROGRAMAR: 'Pendientes sin programar',
 };
 
 const VACIA: Record<IndicadorCumplimiento, string> = {
@@ -126,6 +127,7 @@ const VACIA: Record<IndicadorCumplimiento, string> = {
   REPROGRAMADOS: 'No hay reprogramaciones en el mes.',
   VENCIDOS: 'No hay servicios vencidos al corte.',
   DEL_MES: 'No hay servicios en el mes con este filtro.',
+  SIN_PROGRAMAR: 'No hay servicios pendientes de programar.',
 };
 
 // ───────────── Indicadores (botones que abren la lista) ─────────────
