@@ -5,6 +5,7 @@ import 'package:citec_campo/logica/avisos.dart';
 import 'package:citec_campo/datos/almacen.dart';
 import 'package:citec_campo/datos/api.dart';
 import 'package:citec_campo/estado.dart';
+import 'package:citec_campo/logica/segundo_plano.dart';
 import 'package:citec_campo/logica/sincronizador.dart';
 import 'package:citec_campo/modelos.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -437,6 +438,79 @@ void main() {
       servidor.sinSenal = false;
       await sincronizado();
       expect(servidor.recibidas.last, hasLength(1));
+    });
+  });
+
+  group('con la app cerrada', () {
+    late List<Notificacion> mostradas;
+    Future<bool> tarea({DateTime? a}) => tareaDeFondo(
+          almacen: almacen,
+          api: api,
+          notificar: (n) async => mostradas.add(n),
+          ahora: () => a ?? ahora,
+        );
+    setUp(() => mostradas = []);
+
+    test('envía lo pendiente al volver la señal y, sin ella, pide reintentar', () async {
+      servidor.sinSenal = true;
+      await estado.iniciarDia(estado.agenda.hoy.single);
+      await pumpEventQueue();
+      expect(await tarea(), isFalse);
+
+      servidor.sinSenal = false;
+      expect(await tarea(), isTrue);
+      expect(servidor.recibidas.last, hasLength(1));
+      expect(await almacen.operaciones(), isEmpty);
+    });
+
+    test('notifica una vez cada cambio y respeta el ajuste', () async {
+      servidor.dias = [_json(diaDePrueba(horaInicio: '11:00'))];
+      await tarea();
+      await tarea();
+      expect(mostradas.single.titulo, 'Cambio de horario');
+      expect(mostradas.single.diaId, 1);
+
+      await estado.ponerNotificarCambios(false);
+      servidor.dias = [_json(diaDePrueba(horaInicio: '12:00'))];
+      await tarea();
+      expect(mostradas, hasLength(1));
+      expect(avisosDeTexto(await almacen.dato(Dato.avisos)), hasLength(2));
+    });
+
+    test('recuerda lo de mañana por la tarde, una sola vez y también sin señal', () async {
+      servidor.dias = [
+        _json(diaDePrueba(id: 2, fecha: '2026-12-24', horaInicio: '14:00')),
+        _json(diaDePrueba(id: 3, fecha: '2026-12-24')),
+      ];
+      await estado.sincronizar();
+      servidor.sinSenal = true;
+      await tarea(a: DateTime(2026, 12, 23, 16, 59));
+      expect(mostradas, isEmpty);
+      await tarea(a: DateTime(2026, 12, 23, 17, 5));
+      await tarea(a: DateTime(2026, 12, 23, 18));
+      expect(mostradas.single.titulo, 'Mañana tienes 2 servicios');
+      expect(mostradas.single.texto, contains('08:00'));
+    });
+
+    test('cede el paso a la app abierta, salvo que su señal de vida haya vencido', () async {
+      servidor.dias = [_json(diaDePrueba(horaInicio: '11:00'))];
+      await almacen.ponerDato(Dato.enUso, ahora.toUtc().toIso8601String());
+      await tarea();
+      expect(mostradas, isEmpty);
+      await tarea(a: ahora.add(const Duration(minutes: 4)));
+      expect(mostradas, hasLength(1));
+
+      await estado.ponerEnUso(true);
+      await estado.ponerEnUso(false);
+      servidor.dias = [_json(diaDePrueba(horaInicio: '12:00'))];
+      await tarea(a: ahora);
+      expect(mostradas, hasLength(2));
+    });
+
+    test('sin sesión no hace nada', () async {
+      await estado.salir();
+      expect(await tarea(a: DateTime(2026, 12, 23, 18)), isTrue);
+      expect(mostradas, isEmpty);
     });
   });
 }

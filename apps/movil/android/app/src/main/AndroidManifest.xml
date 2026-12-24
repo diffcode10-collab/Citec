@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <!-- Fotos del servicio: solo se toman con la cámara de la app, no se eligen de la galería. -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Avisos de la programación con la app cerrada (Android 13 en adelante pregunta). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="CITEC Campo"

@@ -32,6 +32,16 @@ abstract final class Dato {
   static const hasta = 'hasta';
   static const avisos = 'avisos';
   static const apariencia = 'apariencia';
+
+  /// Notificaciones del teléfono que el líder apagó (`NO`).
+  static const notificarCambios = 'notificarCambios';
+  static const notificarManana = 'notificarManana';
+
+  /// Última señal de vida de la app abierta (vacío al salir de ella).
+  static const enUso = 'enUso';
+
+  /// Última fecha que ya se recordó con «Mañana tienes…».
+  static const recordado = 'recordado';
 }
 
 /// Sincroniza el teléfono con el servidor: primero sube la cola, después las fotos y al final
@@ -182,6 +192,11 @@ class Sincronizador {
     }).toList();
     if (nuevos.isEmpty) return;
     final guardados = avisosDeTexto(await almacen.dato(Dato.avisos));
+    // La app abierta y la tarea de fondo pueden notar el mismo cambio a la vez.
+    nuevos.removeWhere((n) => guardados.any((g) =>
+        g.tipo == n.tipo &&
+        g.texto == n.texto &&
+        n.cuando.difference(g.cuando).abs() < const Duration(minutes: 10)));
     await almacen.ponerDato(Dato.avisos, avisosATexto([...nuevos, ...guardados]));
   }
 }
