@@ -285,9 +285,20 @@ export class ProgramacionService {
    * Si el servicio ya tenía días sin empezar, se reemplazan (se anulan con motivo); si alguno
    * ya empezó, se usa reprogramar o agregar día.
    */
-  async programar(servicioId: number, datos: Programar, autor: UsuarioSesion) {
+  async programar(
+    servicioId: number,
+    datos: Programar,
+    autor: UsuarioSesion,
+    /** REQ-115: al confirmar el plan semanal no se reemplaza lo que otra persona ya programó. */
+    { soloSinProgramar = false }: { soloSinProgramar?: boolean } = {},
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await validarProgramable(tx, servicioId, autor, 'programar');
+      if (soloSinProgramar && servicio.estado !== 'PENDIENTE') {
+        throw new ConflictException(
+          'Ya no está pendiente: alguien lo programó. Actualiza la propuesta',
+        );
+      }
       // REQ-080: cada día tiene una cuadrilla; sin indicarla, la del servicio. REQ-087: `null` es
       // una cuadrilla armada (el personal elegido es la cuadrilla de ese día).
       const cuadrillaDe = (dia: { cuadrillaId?: number | null }): number | null =>

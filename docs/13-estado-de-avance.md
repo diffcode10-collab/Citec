@@ -278,6 +278,7 @@ Se desarrolla en `dev` y se valida en `test`; no pasa a producción hasta que CI
 - **Semáforo del backlog (REQ-112)**: la bolsa cuenta y filtra los servicios abiertos por vencido, programación vencida, vence en 7 días o menos, en 30 días o menos, en plazo y sin fecha límite. Cada uno cae en una sola categoría y la lista sale por urgencia.
 - **Faltantes en la programación diaria (REQ-113)**: la nota de WhatsApp y el PDF diario dicen, por servicio, si el material está completo, qué falta o si no tiene lista (ni ficha cerrada ni kit). El stock de la base se reparte desde hoy en el orden de la programación. El Excel del requerimiento trae la hoja «Material por servicio».
 - **Riesgo de reprogramación (REQ-114)**: la bolsa y la ficha marcan los servicios abiertos de una instalación con 2 o más reprogramaciones o con un motivo repetido, y dicen la causa. El umbral está en Parámetros (`RIESGO_REPROGRAMACIONES_DESDE`; 0 la desactiva).
+- **Plan semanal propuesto (REQ-115)**: en Planificación → Plan semanal, el sistema reparte los pendientes de la base por fecha límite y prioridad, los agrupa por zona (la de movilización o el distrito) y respeta la capacidad, el horario libre de cada cuadrilla y los días laborables. Dice por qué propone cada uno y por qué deja otros fuera. El analista cambia el día, la cuadrilla o el horario, o quita servicios; al confirmar rigen las reglas de siempre y se informa cuáles no se programaron. Propone un día por servicio.
 
 ## Cuadrilla armada al programar (REQ-087)
 

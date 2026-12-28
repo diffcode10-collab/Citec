@@ -240,6 +240,31 @@ export const filtroCapacidad = z.object({
 });
 export type FiltroCapacidad = z.infer<typeof filtroCapacidad>;
 
+/**
+ * Plan semanal confirmado (REQ-115): un día por servicio, con su cuadrilla y horario. Las reglas
+ * de cada uno las valida `programar`, igual que a mano.
+ */
+export const confirmarPlanSemanal = z.object({
+  servicios: z
+    .array(
+      z.object({
+        servicioId: id,
+        fecha: fechaTexto,
+        cuadrillaId: id,
+        horaInicio: hora,
+        horaFin: hora,
+      }),
+      'Indica los servicios',
+    )
+    .min(1, 'Elige al menos un servicio')
+    .max(200, 'Máximo 200 servicios por confirmación')
+    .refine(
+      (lista) => new Set(lista.map((s) => s.servicioId)).size === lista.length,
+      'Hay un servicio repetido',
+    ),
+});
+export type ConfirmarPlanSemanal = z.infer<typeof confirmarPlanSemanal>;
+
 export const filtroAgenda = z.object({
   baseId: idConsulta,
   cuadrillaId: idConsulta,

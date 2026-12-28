@@ -5,6 +5,7 @@ import {
   BookOpenIcon,
   BriefcaseIcon,
   Building2Icon,
+  CalendarCheck2Icon,
   CalendarDaysIcon,
   CalendarRangeIcon,
   ClipboardListIcon,
@@ -138,6 +139,13 @@ export const MENU: GrupoMenu[] = [
     entradas: [
       // «Plan de acción», «Nota diaria» y «Requerimiento» cuelgan de /programacion.
       { titulo: 'Programación', ruta: '/programacion', icono: CalendarRangeIcon, exacta: true },
+      // REQ-115: lo confirma quien programa.
+      {
+        titulo: 'Plan semanal',
+        ruta: '/programacion/plan-semanal',
+        icono: CalendarCheck2Icon,
+        roles: OPERACION,
+      },
       // REQ-064: servicios que requieren acción por reprogramaciones o vencimientos.
       { titulo: 'Plan de acción', ruta: '/programacion/plan-accion', icono: ListTodoIcon },
       { titulo: 'Nota diaria', ruta: '/programacion/nota', icono: MessageSquareShareIcon },
