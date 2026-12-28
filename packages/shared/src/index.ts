@@ -25,6 +25,7 @@ export * from './programacion-dias';
 export * from './registro-diario';
 export * from './plantilla-informe';
 export * from './rendicion-gastos';
+export * from './riesgo-reprogramacion';
 export * from './semaforo-backlog';
 export * from './servicio';
 export * from './stock-materiales';

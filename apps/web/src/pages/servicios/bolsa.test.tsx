@@ -158,7 +158,14 @@ describe('Bolsa de servicios', () => {
             EN_PLAZO: 9,
             SIN_FECHA_LIMITE: 3,
           },
-          datos: [{ ...BOLSA.datos[0]!, estado: 'PROGRAMADO', semaforo: 'PROGRAMACION_VENCIDA' }],
+          datos: [
+            {
+              ...BOLSA.datos[0]!,
+              estado: 'PROGRAMADO',
+              semaforo: 'PROGRAMACION_VENCIDA',
+              riesgo: { reprogramaciones: 2, causas: ['La instalación tiene 2 reprogramaciones'] },
+            },
+          ],
         },
       },
     });
@@ -167,6 +174,10 @@ describe('Bolsa de servicios', () => {
     );
     const tabla = within(screen.getByRole('table', { name: 'Bolsa de servicios' }));
     expect(await tabla.findByText('Programación vencida')).toBeInTheDocument();
+    // REQ-114: la marca de riesgo dice su causa.
+    expect(tabla.getByTitle('La instalación tiene 2 reprogramaciones')).toHaveTextContent(
+      'Riesgo de reprogramación',
+    );
     const vencido = semaforo.getByRole('button', { name: /^Vencido 4$/ });
     await userEvent.click(vencido);
     expect(vencido).toHaveAttribute('aria-pressed', 'true');

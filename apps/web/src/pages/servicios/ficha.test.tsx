@@ -292,6 +292,15 @@ describe('Ficha del servicio', () => {
     expect(await screen.findByText('Escalar a Gerencia')).toBeInTheDocument();
   });
 
+  it('REQ-114: avisa el riesgo de reprogramación con su causa', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO,
+      riesgo: { reprogramaciones: 3, causas: ['Motivo repetido 2 veces: Lluvia'] },
+    });
+    expect(await screen.findByText('Riesgo de reprogramación.')).toBeInTheDocument();
+    expect(screen.getByText(/Motivo repetido 2 veces: Lluvia/)).toBeInTheDocument();
+  });
+
   it('REQ-073: el bloque «Instalación» muestra los datos de Solgas con el enlace a Google Maps', async () => {
     abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
       ...SERVICIO,

@@ -459,4 +459,63 @@ describe('Plan de acción y escalamiento de reprogramaciones (REQ-064)', { timeo
     expect(delSoma.body.servicios.map((s: { id: number }) => s.id)).toEqual([vencido]);
     await get('/programacion/plan-accion?baseId=abc').expect(400);
   });
+
+  it('marca el riesgo de reprogramación de la instalación en la bolsa y la ficha (REQ-114)', async () => {
+    const baseId = await crearBase();
+    const abierto = await crearServicio(baseId);
+    const { instalacionId, actividadId } = await prisma.servicio.findUniqueOrThrow({
+      where: { id: abierto },
+    });
+    const otro = (datos: { estado?: EstadoServicio; anuladoEn?: Date } = {}) =>
+      prisma.servicio.create({
+        data: {
+          instalacionId,
+          actividadId,
+          baseId,
+          codigoActa: unico('ACTA').toUpperCase(),
+          fechaAsignacion: fecha(sumarDias(hoy, -40)),
+          ...datos,
+        },
+      });
+    const reprogramar = (servicioId: number, motivoId: number | null) =>
+      prisma.historialServicio.create({ data: { servicioId, tipo: 'REPROGRAMACION', motivoId } });
+    const riesgos = async () => {
+      const { body } = await get(`/servicios?baseId=${baseId}`).expect(200);
+      return new Map(body.datos.map((s: { id: number; riesgo: unknown }) => [s.id, s.riesgo]));
+    };
+    const ejecutado = await otro({ estado: 'EJECUTADO' });
+    const anulado = await otro({ anuladoEn: new Date() });
+    // Una sola reprogramación, y la de un servicio anulado no cuenta.
+    await reprogramar(ejecutado.id, motivo);
+    await reprogramar(anulado.id, motivo);
+    expect((await riesgos()).get(abierto)).toBeNull();
+
+    // La segunda, con el mismo motivo: riesgo en el abierto, no en el ya ejecutado.
+    await reprogramar(abierto, motivo);
+    const conRiesgo = await riesgos();
+    const esperado = {
+      reprogramaciones: 2,
+      causas: [
+        'La instalación tiene 2 reprogramaciones',
+        'Motivo repetido 2 veces: Cliente no disponible (ficticio)',
+      ],
+    };
+    expect(conRiesgo.get(abierto)).toEqual(esperado);
+    expect(conRiesgo.get(ejecutado.id)).toBeNull();
+    expect((await get(`/servicios/${abierto}`).expect(200)).body.riesgo).toEqual(esperado);
+    expect((await get(`/servicios/${ejecutado.id}`).expect(200)).body.riesgo).toBeNull();
+
+    // El umbral sale de Parámetros: en 0 no marca.
+    const umbral = (valor: string) =>
+      prisma.parametro.update({
+        where: { clave: 'RIESGO_REPROGRAMACIONES_DESDE' },
+        data: { valor },
+      });
+    await umbral('0');
+    try {
+      expect((await riesgos()).get(abierto)).toBeNull();
+    } finally {
+      await umbral('2');
+    }
+  });
 });

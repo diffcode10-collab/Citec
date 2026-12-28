@@ -1,4 +1,8 @@
-import { type EstadoServicio, TEXTO_SIN_FECHA_LIMITE } from '@citec/shared';
+import {
+  type EstadoServicio,
+  type RiesgoReprogramacion,
+  TEXTO_SIN_FECHA_LIMITE,
+} from '@citec/shared';
 import {
   BanIcon,
   CalendarCheckIcon,
@@ -12,6 +16,7 @@ import {
   FileDiffIcon,
   MapPinIcon,
   type LucideIcon,
+  RepeatIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -87,6 +92,26 @@ export function VencidoBadge({ dias, className }: { dias?: number; className?: s
     <span className={cn(BASE_INSIGNIA, 'bg-alerta-vencido text-white', className)}>
       <CircleAlertIcon aria-hidden="true" />
       {dias === undefined ? 'Vencido' : `Vencido · ${dias} ${dias === 1 ? 'día' : 'días'}`}
+    </span>
+  );
+}
+
+/** La instalación suele reprogramarse (REQ-114). Las causas se leen al lado o en la ficha. */
+export function RiesgoBadge({
+  riesgo,
+  className,
+}: {
+  riesgo: RiesgoReprogramacion;
+  className?: string;
+}) {
+  return (
+    <span
+      title={riesgo.causas.join('. ')}
+      className={cn(BASE_INSIGNIA, 'bg-advertencia-fondo text-advertencia', className)}
+    >
+      <RepeatIcon aria-hidden="true" />
+      Riesgo de reprogramación
+      <span className="sr-only">: {riesgo.causas.join('. ')}</span>
     </span>
   );
 }

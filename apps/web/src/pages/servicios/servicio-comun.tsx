@@ -7,6 +7,7 @@ import {
   type NivelEscalamiento,
   NOMBRE_ESTADO_HOMOLOGACION,
   type Prioridad,
+  type RiesgoReprogramacion,
   type TanqueSap,
 } from '@citec/shared';
 import { CircleAlertIcon } from 'lucide-react';
@@ -50,6 +51,8 @@ export interface ServicioLista {
   anuladoEn: string | null;
   /** REQ-112: categoría del semáforo; `null` si ya no está abierto. Solo en la bolsa. */
   semaforo?: CategoriaSemaforo | null;
+  /** REQ-114: riesgo de reprogramación de su instalación; `null` si no hay o ya está cerrado. */
+  riesgo?: RiesgoReprogramacion | null;
   /** REQ-050: `false` si la base se sugirió desde el código de acta y falta confirmarla. */
   baseConfirmada?: boolean;
   /** REQ-050: un lote de importación de Solgas le cambió datos. */
