@@ -14,7 +14,10 @@ import {
   type IntegranteDia,
   leerTurnos,
   type NivelEscalamiento,
+  evaluarRiesgoReprogramacion,
   nivelEscalamiento,
+  type ReprogramacionConCausa,
+  type RiesgoReprogramacion,
   personalPorDia,
   resumenTurnos,
   type Turno,
@@ -220,6 +223,39 @@ export class ProgramacionService {
       this.parametros.numero('ESCALAR_GERENCIA_DESDE', tx),
     ]);
     return { supervisor: supervisor.toNumber(), gerencia: gerencia.toNumber() };
+  }
+
+  /**
+   * Riesgo de reprogramación de cada instalación indicada (REQ-114), con las reprogramaciones de
+   * todos sus servicios no anulados. Solo devuelve las que tienen riesgo.
+   */
+  async riesgosDeReprogramacion(
+    instalacionIds: number[],
+  ): Promise<Map<number, RiesgoReprogramacion>> {
+    const riesgos = new Map<number, RiesgoReprogramacion>();
+    if (instalacionIds.length === 0) return riesgos;
+    const desde = (await this.parametros.numero('RIESGO_REPROGRAMACIONES_DESDE')).toNumber();
+    const entradas = await this.prisma.historialServicio.findMany({
+      where: {
+        tipo: 'REPROGRAMACION',
+        servicio: { instalacionId: { in: [...new Set(instalacionIds)] }, anuladoEn: null },
+      },
+      select: {
+        motivo: { select: { id: true, nombre: true } },
+        servicio: { select: { instalacionId: true } },
+      },
+    });
+    const porInstalacion = new Map<number, ReprogramacionConCausa[]>();
+    for (const { motivo, servicio } of entradas) {
+      const lista = porInstalacion.get(servicio.instalacionId) ?? [];
+      lista.push({ motivo });
+      porInstalacion.set(servicio.instalacionId, lista);
+    }
+    for (const [instalacionId, lista] of porInstalacion) {
+      const riesgo = evaluarRiesgoReprogramacion(lista, desde);
+      if (riesgo) riesgos.set(instalacionId, riesgo);
+    }
+    return riesgos;
   }
 
   /**

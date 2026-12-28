@@ -22,6 +22,7 @@ import {
   BaseSinConfirmarBadge,
   EstadoBadge,
   RevisarImportacionBadge,
+  RiesgoBadge,
 } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -737,6 +738,9 @@ export function PaginaBolsa({
                         <span className="block max-w-52 text-xs text-muted-foreground">
                           {servicio.instalacion.razonSocial}
                         </span>
+                        {servicio.riesgo ? (
+                          <RiesgoBadge riesgo={servicio.riesgo} className="mt-1" />
+                        ) : null}
                       </TableCell>
                       <TableCell
                         className="max-w-40 min-w-28 px-3 align-top whitespace-normal"

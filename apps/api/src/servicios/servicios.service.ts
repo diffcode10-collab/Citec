@@ -10,6 +10,7 @@ import {
   categoriaSemaforo,
   type CategoriaSemaforo,
   ESTADO_INICIAL_HOMOLOGACION,
+  ESTADOS_ABIERTOS,
   leerCodigoActa,
   nivelEscalamiento,
   ordenSemaforo,
@@ -828,6 +829,12 @@ export class ServiciosService {
         })
       ).map((s) => [s.id, s]),
     );
+    // REQ-114: solo importa en los servicios abiertos, que todavía se van a programar.
+    const riesgos = await this.programacion.riesgosDeReprogramacion(
+      pagina.flatMap(({ id, categoria }) =>
+        categoria === null ? [] : [porId.get(id)?.instalacion.id ?? 0],
+      ),
+    );
     return {
       total: elegidos.length,
       pagina: filtro.pagina,
@@ -836,7 +843,9 @@ export class ServiciosService {
       semaforo,
       datos: pagina.flatMap(({ id, categoria }) => {
         const servicio = porId.get(id);
-        return servicio ? [{ ...servicio, semaforo: categoria }] : [];
+        if (!servicio) return [];
+        const riesgo = categoria === null ? null : (riesgos.get(servicio.instalacion.id) ?? null);
+        return [{ ...servicio, semaforo: categoria, riesgo }];
       }),
     };
   }
@@ -886,6 +895,13 @@ export class ServiciosService {
       ...servicio,
       instalacion: { ...servicio.instalacion, solgas },
       escalamiento: nivelEscalamiento(servicio.reprogramaciones, umbrales),
+      // REQ-114: solo en un servicio abierto; en uno cerrado ya no hay nada que prevenir.
+      riesgo:
+        ESTADOS_ABIERTOS.includes(servicio.estado) && !servicio.anuladoEn
+          ? ((await this.programacion.riesgosDeReprogramacion([servicio.instalacion.id])).get(
+              servicio.instalacion.id,
+            ) ?? null)
+          : null,
     };
   }
 

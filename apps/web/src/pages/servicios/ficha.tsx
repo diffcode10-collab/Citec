@@ -920,6 +920,16 @@ export function PaginaFichaServicio({
         </span>
       </div>
 
+      {servicio.riesgo ? (
+        <p className="mb-5 flex items-start gap-2 rounded-md bg-advertencia-fondo px-4 py-3 text-sm text-advertencia">
+          <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            <span className="font-medium">Riesgo de reprogramación.</span>{' '}
+            {servicio.riesgo.causas.join('. ')}. Coordina con el cliente antes de programar.
+          </span>
+        </p>
+      ) : null}
+
       <AvisosImportacion servicio={servicio} operar={operar} />
 
       {servicio.anuladoEn ? (

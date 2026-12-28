@@ -274,6 +274,15 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
   ],
   // REQ-064: escalamiento de las reprogramaciones. La migración 20261217110000_plan_de_accion
   // los crea en las bases ya desplegadas.
+  // REQ-114. La migración 20261228120000_riesgo_reprogramacion lo crea en las bases ya desplegadas.
+  [
+    'RIESGO_REPROGRAMACIONES_DESDE',
+    'programacion',
+    'Marcar riesgo desde N reprogramaciones',
+    'NUMERO',
+    '2',
+    'Reprogramaciones de una instalación, sumando todos sus servicios, desde las que se marca con riesgo de reprogramación. Un motivo repetido también la marca. 0 desactiva la marca',
+  ],
   [
     'ESCALAR_SUPERVISOR_DESDE',
     'programacion',
