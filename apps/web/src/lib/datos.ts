@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type {
   CategoriaMotivo,
   CausaReprogramacion,
+  CuadrillaPlan,
   DatosNotaServicio,
   DocumentoPorVencer,
   EstadoDia,
@@ -10,13 +11,16 @@ import type {
   EstadoServicio,
   EstadoDelMes,
   MaterialServicio,
+  MotivoFueraDelPlan,
   NivelCarga,
   NivelEscalamiento,
   Prioridad,
   ResumenHoras,
+  RiesgoReprogramacion,
   SituacionPlan,
   TotalesPlanAccion,
   TramoSeguimiento,
+  Turno,
   UmbralesEscalamiento,
 } from '@citec/shared';
 import { api } from './api';
@@ -836,6 +840,65 @@ export function usePlanAccion(baseId: number | null, habilitado = true) {
       }),
     enabled: habilitado,
     placeholderData: keepPreviousData,
+  });
+}
+
+// ───────────── Plan semanal propuesto (REQ-115) ─────────────
+
+export interface ServicioPlanSemanal {
+  id: number;
+  codigoActa: string;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  actividad: { codigo: string; nombre: string };
+  prioridad: Prioridad | null;
+  zona: string | null;
+  /** `AAAA-MM-DD`. */
+  fechaAsignacion: string;
+  fechaLimite: string | null;
+  riesgo?: RiesgoReprogramacion | null;
+}
+
+export interface FilaPlanPropuesta {
+  servicio: ServicioPlanSemanal;
+  fecha: string;
+  cuadrillaId: number;
+  horaInicio: string;
+  horaFin: string;
+  razones: string[];
+}
+
+export interface PlanSemanal {
+  semana: { desde: string; hasta: string };
+  /** Días en que se propone: laborables y por venir. */
+  dias: string[];
+  horario: Turno;
+  cuadrillas: (CuadrillaPlan & { nombre: string | null })[];
+  propuestos: FilaPlanPropuesta[];
+  fuera: { motivo: MotivoFueraDelPlan; servicio: ServicioPlanSemanal }[];
+}
+
+export interface ResultadoPlanConfirmado {
+  programados: { servicioId: number; codigoActa: string; advertencias: string[] }[];
+  rechazados: { servicioId: number; mensaje: string }[];
+}
+
+/**
+ * Propuesta de la semana. No se vuelve a pedir sola (al volver a la ventana, por ejemplo): los
+ * ajustes del analista se perderían. Se renueva al confirmar.
+ */
+export function usePlanSemanal(baseId: number | null, semana: string | null) {
+  return useQuery({
+    queryKey: ['programacion', 'plan-semanal', { baseId, semana }],
+    queryFn: () =>
+      api.get<PlanSemanal>('/programacion/plan-semanal', {
+        query: { baseId: baseId ?? undefined, semana: semana ?? undefined },
+      }),
+    enabled: baseId !== null,
+    // Al entrar de nuevo se arma otra vez; con la pantalla abierta no se renueva sola.
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
   });
 }
 
