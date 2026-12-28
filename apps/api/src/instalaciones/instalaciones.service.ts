@@ -59,6 +59,7 @@ const camposInstalacion = {
   contactoNombre: true,
   contactoTelefono: true,
   contactoCorreo: true,
+  requisitosAcceso: true,
   observaciones: true,
   activo: true,
   creadoEn: true,

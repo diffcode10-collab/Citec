@@ -58,6 +58,13 @@ export const AVISOS_CORREO: readonly DefinicionAviso[] = [
       'Servicio con 2 reprogramaciones. Al correo del supervisor de Solgas de la base; sin ese correo no se envía.',
     activoPorDefecto: true,
   },
+  {
+    tipo: 'CITA_CLIENTE',
+    nombre: 'Cita con el cliente',
+    descripcion:
+      'La envía una persona desde el servicio, al correo de contacto de la instalación. Desactivado, no se puede enviar.',
+    activoPorDefecto: true,
+  },
 ];
 
 const PATRON_CORREO = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>".]{2,}$/;

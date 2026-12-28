@@ -62,6 +62,7 @@ import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { puedeEliminar, puedeOperar, puedeVerMontos, ROLES_HOMOLOGACION } from '@/lib/permisos';
 import { HomologacionListaBadge } from '@/components/homologacion-badge';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
+import { ContactoConCliente } from './contacto-cliente';
 import { DiasDeTrabajo } from './dias-servicio';
 import { PestanaEjecucion } from './detalle/ejecucion';
 import { PestanaValorizacion } from './detalle/valorizacion';
@@ -274,6 +275,7 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
     ['base', 'Base'],
     ['baseConfirmada', 'Base confirmada'],
     ['revisarImportacion', 'Por revisar (importación)'],
+    ['coordinadoConCliente', 'Coordinado con el cliente'],
   ];
   for (const [clave, etiqueta] of campos) {
     if (!(clave in antes) && !(clave in despues)) continue;
@@ -494,6 +496,8 @@ function Resumen({
         </Bloque>
 
         <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
+
+        <ContactoConCliente servicio={servicio} operar={operar} />
 
         {servicio.lote || servicio.servicioSolgas || servicio.clasificacion || servicio.alcance ? (
           <Bloque titulo="Datos de Solgas">
