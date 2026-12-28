@@ -3,6 +3,7 @@ export * from './avisos';
 export * from './documentos-personal';
 export * from './bases';
 export * from './capacidad';
+export * from './contacto-cliente';
 export * from './control-administrativo';
 export * from './control-solgas';
 export * from './cumplimiento';

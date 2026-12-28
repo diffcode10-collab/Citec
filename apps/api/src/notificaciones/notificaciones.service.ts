@@ -45,6 +45,7 @@ export const TIPOS_NOTIFICACION = {
   STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
   ESCALAMIENTO: 'ESCALAMIENTO',
   ESCALAMIENTO_SOLGAS: 'ESCALAMIENTO_SOLGAS',
+  CITA_CLIENTE: 'CITA_CLIENTE',
   PRUEBA: 'PRUEBA',
 } as const;
 
@@ -203,6 +204,38 @@ export class NotificacionesService {
       return creada;
     }
     return this.intentarEnvio(creada);
+  }
+
+  /**
+   * Correo que una persona envía desde la pantalla y espera el resultado (REQ-117). A diferencia
+   * de un aviso automático, si no se puede enviar no se guarda para después: la persona lo sabe
+   * y decide. `motivo` dice por qué no salió.
+   */
+  async enviarAhora(
+    nueva: NuevaNotificacion,
+  ): Promise<{ enviado: true } | { enviado: false; motivo: string }> {
+    const motivo = await this.porQueNoSePuedeEnviar(nueva.tipo);
+    if (motivo) return { enviado: false, motivo };
+    const creada = await this.notificar(nueva);
+    if (creada?.estado === 'ENVIADA') return { enviado: true };
+    if (creada?.estado === 'ERROR') {
+      // Sin reintentos automáticos: saldría más tarde sin que nadie lo sepa.
+      await this.prisma.notificacion.update({
+        where: { id: creada.id },
+        data: { intentos: MAX_INTENTOS },
+      });
+    }
+    return { enviado: false, motivo: 'El servidor de correo no aceptó el mensaje' };
+  }
+
+  /** Por qué no se puede enviar ese aviso ahora, o `null` si se puede. */
+  async porQueNoSePuedeEnviar(tipo: string): Promise<string | null> {
+    if (!(await this.configuracion.deAviso(tipo)).activo) {
+      return 'Ese correo está desactivado en Notificaciones';
+    }
+    return (await this.transporte.estaConfigurado())
+      ? null
+      : 'Falta configurar el servidor de correo en Notificaciones';
   }
 
   private async intentarEnvio(notificacion: Notificacion): Promise<Notificacion> {

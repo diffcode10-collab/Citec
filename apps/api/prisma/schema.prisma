@@ -92,6 +92,7 @@ enum TipoHistorial {
   IMPORTACION // datos de Solgas actualizados por un lote (REQ-050)
   HOMOLOGACION // requisitos, estado y comentarios de la homologación (REQ-056)
   CAMPO // operación de la app de campo que no se pudo aplicar (REQ-101)
+  CONTACTO // el cliente confirmó la cita o pidió otra fecha (REQ-117)
 }
 
 enum EstadoValorizacion {
@@ -231,6 +232,7 @@ model Usuario {
   expedientesGenerados ExpedienteVersion[]
   rendicionesCreadas   RendicionGasto[]        @relation("RendicionCreadaPor")
   correoConfigurado    ConfiguracionCorreo[]
+  contactosCliente     ContactoCliente[]
 
   @@map("usuario")
 }
@@ -490,6 +492,8 @@ model Instalacion {
   contactoTelefono String?  @db.VarChar(60)
   /// Correo del contacto (REQ-086): lo registra CITEC a mano.
   contactoCorreo   String?  @db.VarChar(120)
+  /// Qué piden para dejar entrar: SCTR, inducción, EPP, horario… (REQ-117). Se ve al programar.
+  requisitosAcceso String?  @db.VarChar(1000)
   /// RUC o DNI del cliente atendido, para el informe del acta de liquidación (REQ-099).
   ruc              String?  @db.VarChar(15)
   observaciones    String?
@@ -921,6 +925,7 @@ model Servicio {
   lecturasOdometro       LecturaOdometro[]
   expedienteActa         ExpedienteActa?
   movimientosStock       MovimientoStock[] // REQ-116
+  contactos              ContactoCliente[] // REQ-117
 
   @@index([instalacionId])
   @@index([instalacionId, actividadId])
@@ -1089,6 +1094,43 @@ model LoteImportacion {
 }
 
 /// Historial de fechas y estados. La fecha anterior nunca se pierde.
+enum MedioContacto {
+  LLAMADA
+  WHATSAPP
+  CORREO
+  PRESENCIAL
+}
+
+enum ResultadoContacto {
+  CONFIRMA
+  PIDE_OTRA_FECHA
+  MENSAJE_ENVIADO
+  SIN_RESPUESTA
+  DATO_ERRADO
+}
+
+/// Intento de contacto con el cliente para coordinar la visita (REQ-117). No se edita ni se borra:
+/// si algo cambia, se registra otro.
+model ContactoCliente {
+  id              Int               @id @default(autoincrement())
+  servicioId      Int
+  /// Cuándo se le contactó.
+  fecha           DateTime
+  medio           MedioContacto
+  resultado       ResultadoContacto
+  comentario      String?           @db.VarChar(500)
+  /// Día que confirmó el cliente (solo con CONFIRMA).
+  fechaCita       DateTime?         @db.Date
+  registradoPorId Int?
+  creadoEn        DateTime          @default(now())
+
+  servicio      Servicio @relation(fields: [servicioId], references: [id])
+  registradoPor Usuario? @relation(fields: [registradoPorId], references: [id], onDelete: SetNull)
+
+  @@index([servicioId])
+  @@map("contacto_cliente")
+}
+
 model HistorialServicio {
   id         Int           @id @default(autoincrement())
   servicioId Int

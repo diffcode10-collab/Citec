@@ -585,6 +585,7 @@ export class ServiciosService {
                 diferencias: true,
                 lecturasOdometro: true,
                 movimientosStock: true,
+                contactos: true,
                 historial: true,
               },
             },
@@ -602,6 +603,7 @@ export class ServiciosService {
           [usos.diferencias, 'diferencia registrada', 'diferencias registradas'],
           [usos.lecturasOdometro, 'lectura de odómetro', 'lecturas de odómetro'],
           [usos.movimientosStock, 'movimiento de almacén', 'movimientos de almacén'],
+          [usos.contactos, 'contacto con el cliente', 'contactos con el cliente'],
           [controlSolgas ? 1 : 0, 'registro en el control de Solgas', 'registros en el control'],
         ]);
         if (texto) noSePuedeEliminar(`el servicio ${servicio.codigoActa}`, texto, alternativa);

@@ -376,8 +376,10 @@ export class ProgramacionService {
         .sort((a, b) => a.fecha.localeCompare(b.fecha))
         .map((dia) => ({ ...dia, ...horarioDelDia(dia), cuadrillaId: cuadrillaDe(dia) }));
       const fueraDeHorario = await this.algunoFueraDeHorario(dias, tx);
-      const coordinadoConCliente = datos.coordinadoConCliente ?? fueraDeHorario;
-      if (fueraDeHorario && !datos.coordinadoConCliente) {
+      // Sin indicarlo, vale lo que ya confirmó el cliente (REQ-117).
+      const yaCoordinado = datos.coordinadoConCliente ?? servicio.coordinadoConCliente;
+      const coordinadoConCliente = yaCoordinado || fueraDeHorario;
+      if (fueraDeHorario && !yaCoordinado) {
         advertencias.push(
           'Hay horas fuera del horario contractual: se marcó como coordinado con el cliente',
         );
