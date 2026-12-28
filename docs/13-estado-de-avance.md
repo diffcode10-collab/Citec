@@ -275,6 +275,7 @@ Se desarrolla en `dev` y se valida en `test`; no pasa a producción hasta que CI
   - El supervisor de Solgas de cada base recibe el escalamiento por correo si se registra su dirección; si está vacía, no se le escribe.
   - Trae 1 migración. Los avisos salen cuando CITEC entregue la cuenta de correo.
 - **Documentos del personal (REQ-111)**: el inicio lista a quien tiene SCTR, examen médico o inducción vencidos o por vencer, y sale un correo por base al faltar 30 y 7 días, al vencer y cada lunes mientras quede algo pendiente. Los días se cambian en Parámetros (`DIAS_AVISO_DOCUMENTOS`).
+- **Semáforo del backlog (REQ-112)**: la bolsa cuenta y filtra los servicios abiertos por vencido, programación vencida, vence en 7 días o menos, en 30 días o menos, en plazo y sin fecha límite. Cada uno cae en una sola categoría y la lista sale por urgencia.
 
 ## Cuadrilla armada al programar (REQ-087)
 

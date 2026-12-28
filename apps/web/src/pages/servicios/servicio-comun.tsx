@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   bloqueaProgramacionPorHomologacion,
+  type CategoriaSemaforo,
   type EstadoServicio,
   homologacionLista,
   type NivelEscalamiento,
@@ -9,7 +10,11 @@ import {
   type TanqueSap,
 } from '@citec/shared';
 import { CircleAlertIcon } from 'lucide-react';
-import { SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
+import {
+  ProgramacionVencidaBadge,
+  SinFechaLimiteBadge,
+  VencidoBadge,
+} from '@/components/estado-badge';
 import { HomologacionBadge, HomologacionListaBadge } from '@/components/homologacion-badge';
 import { api } from '@/lib/api';
 import type { EstadoHomologacion } from '@/lib/datos';
@@ -43,6 +48,8 @@ export interface ServicioLista {
   /** ISO. Inicio real de la ejecución; con él ya no se quita la programación. */
   inicioReal?: string | null;
   anuladoEn: string | null;
+  /** REQ-112: categoría del semáforo; `null` si ya no está abierto. Solo en la bolsa. */
+  semaforo?: CategoriaSemaforo | null;
   /** REQ-050: `false` si la base se sugirió desde el código de acta y falta confirmarla. */
   baseConfirmada?: boolean;
   /** REQ-050: un lote de importación de Solgas le cambió datos. */
@@ -272,9 +279,18 @@ const ESPACIO_FIJO = String.fromCharCode(160);
 export function SemaforoLimite({
   servicio,
 }: {
-  servicio: Pick<ServicioLista, 'fechaLimite' | 'estado' | 'anuladoEn'>;
+  servicio: Pick<ServicioLista, 'fechaLimite' | 'estado' | 'anuladoEn' | 'semaforo'>;
 }) {
-  if (!servicio.fechaLimite) return <SinFechaLimiteBadge />;
+  const programacionVencida =
+    servicio.semaforo === 'PROGRAMACION_VENCIDA' ? <ProgramacionVencidaBadge /> : null;
+  if (!servicio.fechaLimite) {
+    return (
+      <span className="flex flex-col items-start gap-1">
+        <SinFechaLimiteBadge />
+        {programacionVencida}
+      </span>
+    );
+  }
   const dias = diasHastaLimite(servicio.fechaLimite);
   const vigente = esActionable(servicio);
   return (
@@ -282,7 +298,7 @@ export function SemaforoLimite({
       <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
       {vigente && !Number.isNaN(dias) && dias < 0 ? (
         <VencidoBadge dias={Math.abs(dias)} />
-      ) : vigente && !Number.isNaN(dias) && dias <= 3 ? (
+      ) : vigente && !Number.isNaN(dias) && dias <= (servicio.semaforo === undefined ? 3 : 7) ? (
         <span
           className="inline-flex items-center gap-1 text-xs text-advertencia"
           title={dias === 0 ? 'Vence hoy' : `Vence en ${dias} ${dias === 1 ? 'día' : 'días'}`}
@@ -291,6 +307,7 @@ export function SemaforoLimite({
           {dias === 0 ? 'Hoy' : `${dias}${ESPACIO_FIJO}d`}
         </span>
       ) : null}
+      {programacionVencida}
     </span>
   );
 }

@@ -4,6 +4,7 @@ import {
   CalendarCheckIcon,
   CalendarClockIcon,
   CalendarOffIcon,
+  CalendarXIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -86,6 +87,16 @@ export function VencidoBadge({ dias, className }: { dias?: number; className?: s
     <span className={cn(BASE_INSIGNIA, 'bg-alerta-vencido text-white', className)}>
       <CircleAlertIcon aria-hidden="true" />
       {dias === undefined ? 'Vencido' : `Vencido · ${dias} ${dias === 1 ? 'día' : 'días'}`}
+    </span>
+  );
+}
+
+/** Los días programados ya pasaron y el servicio no se ejecutó (REQ-112). */
+export function ProgramacionVencidaBadge({ className }: { className?: string }) {
+  return (
+    <span className={cn(BASE_INSIGNIA, 'bg-advertencia-fondo text-advertencia', className)}>
+      <CalendarXIcon aria-hidden="true" />
+      Programación vencida
     </span>
   );
 }

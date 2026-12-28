@@ -6,9 +6,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  CATEGORIAS_SEMAFORO,
+  categoriaSemaforo,
+  type CategoriaSemaforo,
   ESTADO_INICIAL_HOMOLOGACION,
   leerCodigoActa,
   nivelEscalamiento,
+  ordenSemaforo,
   tanquePorIdentificador,
 } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
@@ -28,6 +32,7 @@ import { ProgramacionService } from '../programacion/programacion.service.js';
 import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
 import { anularDiasPendientes, MOTIVO_SERVICIO_CANCELADO } from '../programacion/resumen.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import {
   Anular,
   Cancelar,
@@ -772,18 +777,68 @@ export class ServiciosService {
           : {},
       ],
     };
-    const [total, datos] = await Promise.all([
-      this.prisma.servicio.count({ where }),
-      this.prisma.servicio.findMany({
+    // REQ-112: la categoría se calcula con el último día del plan, así que se clasifica aquí y
+    // solo se leen completos los servicios de la página.
+    const hoy = hoyEnLima();
+    const clasificados = (
+      await this.prisma.servicio.findMany({
         where,
-        select: seleccionLista,
+        select: {
+          id: true,
+          estado: true,
+          anuladoEn: true,
+          fechaLimite: true,
+          fechaProgramada: true,
+          dias: {
+            // Un día reprogramado se movió a otra fecha: vale el nuevo.
+            where: { estado: { notIn: ['REPROGRAMADO', 'ANULADO'] } },
+            orderBy: { fecha: 'desc' },
+            take: 1,
+            select: { fecha: true },
+          },
+        },
         // Los que no tienen fecha límite van al final (REQ-054).
         orderBy: [{ fechaLimite: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
-        skip: (filtro.pagina - 1) * filtro.porPagina,
-        take: filtro.porPagina,
+      })
+    ).map((s) => ({
+      id: s.id,
+      categoria: s.anuladoEn
+        ? null
+        : categoriaSemaforo(
+            { ...s, ultimoDiaProgramado: s.dias[0]?.fecha ?? s.fechaProgramada },
+            hoy,
+          ),
+    }));
+    const semaforo = Object.fromEntries(
+      CATEGORIAS_SEMAFORO.map((c) => [c, clasificados.filter((s) => s.categoria === c).length]),
+    ) as Record<CategoriaSemaforo, number>;
+    const elegidos = clasificados
+      .filter((s) => !filtro.semaforo || s.categoria === filtro.semaforo)
+      // Orden estable: dentro de cada categoría se conserva el de la fecha límite.
+      .sort((a, b) => ordenSemaforo(a.categoria) - ordenSemaforo(b.categoria));
+    const pagina = elegidos.slice(
+      (filtro.pagina - 1) * filtro.porPagina,
+      filtro.pagina * filtro.porPagina,
+    );
+    const porId = new Map(
+      (
+        await this.prisma.servicio.findMany({
+          where: { id: { in: pagina.map((s) => s.id) } },
+          select: seleccionLista,
+        })
+      ).map((s) => [s.id, s]),
+    );
+    return {
+      total: elegidos.length,
+      pagina: filtro.pagina,
+      porPagina: filtro.porPagina,
+      /** Servicios abiertos por categoría, con los demás filtros aplicados. */
+      semaforo,
+      datos: pagina.flatMap(({ id, categoria }) => {
+        const servicio = porId.get(id);
+        return servicio ? [{ ...servicio, semaforo: categoria }] : [];
       }),
-    ]);
-    return { total, pagina: filtro.pagina, porPagina: filtro.porPagina, datos };
+    };
   }
 
   /**
