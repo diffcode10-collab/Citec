@@ -290,6 +290,8 @@ Se desarrolla en `dev` y se valida en `test`; no pasa a producción hasta que CI
 - **Ficha de la instalación (REQ-121)**: se abre desde el número en Maestros → Instalaciones y en la ficha del servicio. Reúne contacto y requisitos de acceso, tanques, historial de servicios con su monto (el SOMA no lo ve), documentos e indicadores: servicios, reprogramaciones y ejecutados a tiempo. Ahí se registran los vencimientos de preventivo, recertificación e inspección, de un tanque o de toda la instalación. Se avisa en el inicio y por correo a 30 y 7 días, al vencer y los lunes; los días están en Parámetros. Al marcar uno como realizado se programa el siguiente.
 - **Avisos de estado al cliente (REQ-122)**: el contacto de la instalación recibe un correo cuando su servicio se programa, se reprograma, se ejecuta o se cancela. Vienen **desactivados**; cada etapa se activa en Notificaciones → Avisos. El correo sale 10 minutos después del último cambio, para que una corrección inmediata no genere dos. No lleva montos, código de acta ni motivos. Sin correo del contacto no se envía nada.
 
+- **Ubicación con las coordenadas de Solgas (REQ-124)**: si la instalación no tiene latitud y longitud en el maestro, la app de campo y el acta de liquidación usan las de la base de Solgas. Con eso funcionan «Cómo llegar» y la distancia de las fotos. El maestro no cambia y, si tiene coordenadas, manda.
+
 ## Cuadrilla armada al programar (REQ-087)
 
 Pedido de Gerencia del 22/12/2026, después de usar «Programar servicio» en `test`. Desplegado en `test` el 22/12/2026; no se revisó todavía con usuarios.

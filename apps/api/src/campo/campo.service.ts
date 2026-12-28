@@ -21,6 +21,7 @@ import { EjecucionService, tienePreliminar } from '../ejecucion/ejecucion.servic
 import { registrarGasto } from '../ejecucion/esquemas.js';
 import { RegistroDiarioService } from '../ejecucion/registro-diario.service.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { EstadoDia } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES } from '../programacion/resumen.js';
@@ -220,7 +221,7 @@ export class CampoService {
     const desde = new Date(hoy.getTime() - DIAS_ATRAS * DIA_MS);
     const hasta = new Date(hoy.getTime() + DIAS_ADELANTE * DIA_MS);
 
-    const [persona, dias] = await Promise.all([
+    const [persona, leidos] = await Promise.all([
       this.prisma.persona.findUniqueOrThrow({
         where: { id: personaId },
         select: { id: true, nombres: true, apellidos: true },
@@ -239,6 +240,16 @@ export class CampoService {
         select: seleccionDia,
       }),
     ]);
+
+    // REQ-124: sin coordenadas no hay «Cómo llegar» ni distancia de las fotos.
+    const instalaciones = await conCoordenadas(
+      this.prisma,
+      leidos.map((d) => d.servicio.instalacion),
+    );
+    const dias = leidos.map((d, i) => ({
+      ...d,
+      servicio: { ...d.servicio, instalacion: instalaciones[i]! },
+    }));
 
     const servicioIds = [...new Set(dias.map((d) => d.servicio.id))];
     const [pendientes, conPreliminar, totales, trabajos, informados] = await Promise.all([

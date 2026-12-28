@@ -19,7 +19,12 @@ interface DiaCampo {
   bloqueo: string | null;
   bloqueoCodigo: string | null;
   servicio: { id: number; codigoActa: string; actividad: string };
-  instalacion: { numero: string; razonSocial: string; latitud: number | null };
+  instalacion: {
+    numero: string;
+    razonSocial: string;
+    latitud: number | null;
+    longitud: number | null;
+  };
   personal: { nombre: string; esLider: boolean }[];
   gastos: { operacionId: string; descripcion: string; monto: string; moneda: string }[];
   fotos: {
@@ -276,6 +281,34 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
 
     await http().post('/api/campo/salir').send({ refreshToken: lider.refreshToken }).expect(204);
     await http().post('/api/campo/renovar').send({ refreshToken: lider.refreshToken }).expect(401);
+  });
+
+  it('REQ-124: sin coordenadas en el maestro, la app y el acta usan las de Solgas', async () => {
+    const lider = await crearLider();
+    const { servicioId, instalacion: numero } = await servicioDe(lider);
+    // Con una sola coordenada el par no sirve: se toma entero el de Solgas.
+    await prisma.instalacion.update({
+      where: { numero },
+      data: { latitud: null, longitud: -70 },
+    });
+    const ubicacion = async () => (await diasDe(lider))[0]!.instalacion;
+    expect(await ubicacion()).toMatchObject({ latitud: null, longitud: null });
+
+    await prisma.instalacionSolgas.create({
+      data: { numero, latitud: -12.1234567, longitud: -76.7654321 },
+    });
+    expect(await ubicacion()).toMatchObject({ latitud: -12.1234567, longitud: -76.7654321 });
+    const acta = await http()
+      .get(`/api/expedientes-acta/${servicioId}`)
+      .set(coordinacion.auth)
+      .expect(200);
+    expect(
+      acta.body.campos.find((c: { clave: string }) => c.clave === 'coordenadas').automatico,
+    ).toBe('-12.1234567, -76.7654321');
+
+    // El maestro de CITEC manda en cuanto tiene las dos.
+    await prisma.instalacion.update({ where: { numero }, data: { latitud: -12, longitud: -77 } });
+    expect(await ubicacion()).toMatchObject({ latitud: -12, longitud: -77 });
   });
 
   it('descarga solo los días donde la persona es líder, con lo necesario para trabajar', async () => {
