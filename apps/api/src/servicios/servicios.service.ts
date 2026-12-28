@@ -584,6 +584,7 @@ export class ServiciosService {
                 requisitosHomologacion: true,
                 diferencias: true,
                 lecturasOdometro: true,
+                movimientosStock: true,
                 historial: true,
               },
             },
@@ -600,6 +601,7 @@ export class ServiciosService {
           [usos.requisitosHomologacion, 'requisito de homologación', 'requisitos de homologación'],
           [usos.diferencias, 'diferencia registrada', 'diferencias registradas'],
           [usos.lecturasOdometro, 'lectura de odómetro', 'lecturas de odómetro'],
+          [usos.movimientosStock, 'movimiento de almacén', 'movimientos de almacén'],
           [controlSolgas ? 1 : 0, 'registro en el control de Solgas', 'registros en el control'],
         ]);
         if (texto) noSePuedeEliminar(`el servicio ${servicio.codigoActa}`, texto, alternativa);

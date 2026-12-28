@@ -59,7 +59,8 @@ export function costoEnUsd(
  */
 export function calcularFaltante(entrada: EntradaFaltante): ResultadoFaltante {
   const requerido = D(entrada.requerido);
-  const stock = D(entrada.stock ?? 0);
+  // Un stock negativo (salió más de lo contado, REQ-116) no aumenta lo que hay que pedir.
+  const stock = Decimal.max(0, entrada.stock ?? 0);
   const saldo = stock.minus(requerido);
   const faltante = Decimal.max(0, requerido.minus(stock));
   const bajoMinimo = entrada.minimo !== null && saldo.lt(entrada.minimo);
@@ -98,6 +99,54 @@ export function stockBajoMinimo(stock: Numero | null, minimo: Numero | null): bo
   if (minimo === null || D(minimo).lte(0)) return false;
   return D(stock ?? 0).lt(minimo);
 }
+
+/**
+ * Pedido sugerido (REQ-116): lo que falta para atender lo requerido y dejar el stock en su
+ * mínimo. Cero si alcanza.
+ */
+export function pedidoSugerido(entrada: {
+  requerido: Numero;
+  stock: Numero | null;
+  minimo: Numero | null;
+}): Decimal {
+  const stock = Decimal.max(0, entrada.stock ?? 0);
+  return Decimal.max(
+    0,
+    D(entrada.requerido)
+      .plus(entrada.minimo ?? 0)
+      .minus(stock),
+  );
+}
+
+// ───────────── Entrega de material a un servicio (REQ-116) ─────────────
+
+export const ESTADOS_ENTREGA = ['POR_ENTREGAR', 'PARCIAL', 'ENTREGADO', 'SIN_LISTA'] as const;
+export type EstadoEntrega = (typeof ESTADOS_ENTREGA)[number];
+
+export const ETIQUETA_ENTREGA: Record<EstadoEntrega, string> = {
+  POR_ENTREGAR: 'Por entregar',
+  PARCIAL: 'Entrega parcial',
+  ENTREGADO: 'Entregado',
+  SIN_LISTA: 'Sin lista de materiales',
+};
+
+/** Cómo va la entrega de un servicio, según lo pendiente y lo ya entregado de cada material. */
+export function estadoEntrega(
+  lineas: readonly { pendiente: Numero; entregado: Numero }[],
+): EstadoEntrega {
+  if (lineas.length === 0) return 'SIN_LISTA';
+  if (lineas.every((l) => D(l.pendiente).lte(0))) return 'ENTREGADO';
+  return lineas.some((l) => D(l.entregado).gt(0)) ? 'PARCIAL' : 'POR_ENTREGAR';
+}
+
+export const TIPOS_MOVIMIENTO_STOCK = ['INGRESO', 'SALIDA', 'DEVOLUCION'] as const;
+export type TipoMovimientoStock = (typeof TIPOS_MOVIMIENTO_STOCK)[number];
+
+export const ETIQUETA_MOVIMIENTO_STOCK: Record<TipoMovimientoStock, string> = {
+  INGRESO: 'Ingreso',
+  SALIDA: 'Salida',
+  DEVOLUCION: 'Devolución',
+};
 
 export interface ConteoOrdenable {
   id: number;

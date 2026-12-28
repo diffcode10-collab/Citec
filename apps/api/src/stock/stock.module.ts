@@ -31,15 +31,23 @@ import { ZodPipe } from '../comun/zod.pipe.js';
 import {
   AnularConteo,
   anularConteo,
+  consultaEntregas,
+  ConsultaEntregas,
   ConsultaHistorial,
   consultaHistorial,
+  consultaMovimientos,
+  ConsultaMovimientos,
   ConsultaStock,
   consultaStock,
   FijarMinimo,
   fijarMinimo,
+  registrarMovimiento,
+  RegistrarMovimiento,
   RegistrarConteo,
   registrarConteo,
 } from './esquemas.js';
+import { DemandaMaterialesModule } from '../ejecucion/demanda-materiales.module.js';
+import { MovimientosStockService } from './movimientos.service.js';
 import { StockService } from './stock.service.js';
 
 /**
@@ -49,7 +57,10 @@ import { StockService } from './stock.service.js';
 @Controller('stock-materiales')
 @Roles(...ROLES_CON_MONTOS)
 export class StockController {
-  constructor(private readonly stock: StockService) {}
+  constructor(
+    private readonly stock: StockService,
+    private readonly movimientos: MovimientosStockService,
+  ) {}
 
   @Get()
   listar(
@@ -95,6 +106,53 @@ export class StockController {
     return this.stock.fijarMinimo(datos, autor);
   }
 
+  // ───────────── Movimientos de almacén (REQ-116) ─────────────
+
+  /** Servicios programados en el rango y cómo va la entrega de su material. */
+  @Get('entregas')
+  entregas(
+    @Query(new ZodPipe(consultaEntregas)) consulta: ConsultaEntregas,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.movimientos.entregas(consulta, usuario);
+  }
+
+  /** Lo que el servicio requiere, lo que ya se llevó y el stock de su base. */
+  @Get('servicios/:id')
+  materialDelServicio(
+    @Param('id', ParseIntPipe) id: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.movimientos.delServicio(id, usuario);
+  }
+
+  @Get('movimientos')
+  listarMovimientos(
+    @Query(new ZodPipe(consultaMovimientos)) consulta: ConsultaMovimientos,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.movimientos.listar(consulta, usuario);
+  }
+
+  @Post('movimientos')
+  @Roles(...ROLES_OPERACION)
+  registrarMovimiento(
+    @Body(new ZodPipe(registrarMovimiento)) datos: RegistrarMovimiento,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.movimientos.registrar(datos, autor);
+  }
+
+  @Post('movimientos/:id/anular')
+  @Roles(...ROLES_OPERACION)
+  anularMovimiento(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(anularConteo)) datos: AnularConteo,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.movimientos.anular(id, datos.motivo, autor);
+  }
+
   @Get('plantilla')
   @Roles(...ROLES_OPERACION)
   async plantilla() {
@@ -117,8 +175,9 @@ export class StockController {
 }
 
 @Module({
+  imports: [DemandaMaterialesModule],
   controllers: [StockController],
-  providers: [StockService],
+  providers: [StockService, MovimientosStockService],
   exports: [StockService],
 })
 export class StockModule {}

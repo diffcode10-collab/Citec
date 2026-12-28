@@ -203,6 +203,15 @@ export class RequerimientoMaterialesController {
     });
   }
 
+  /** REQ-116: qué pedir para atender el rango y dejar el stock en su mínimo. */
+  @Get('pedido')
+  pedido(
+    @Query(new ZodPipe(consultaRequerimiento)) filtro: ConsultaRequerimiento,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.requerimiento.pedido(filtro, usuario);
+  }
+
   /** REQ-084: el requerimiento en PDF, con los mismos filtros de la pantalla. */
   @Get('pdf')
   async pdf(
