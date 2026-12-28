@@ -1118,7 +1118,7 @@ export function PaginaActividades() {
       <Tabs defaultValue="actividades">
         <TabsList
           aria-label="Secciones de actividades y partidas"
-          className="max-w-full overflow-x-auto"
+          className="max-w-full overflow-x-auto overflow-y-hidden"
         >
           <TabsTrigger value="actividades">Actividades</TabsTrigger>
           <TabsTrigger value="partidas">Partidas y tarifas</TabsTrigger>

@@ -376,8 +376,8 @@ export function AvisosPorCorreo() {
           Qué avisos se envían
         </h2>
         <p className="mb-3 text-sm text-muted-foreground">
-          Lo desactivado queda en el registro como omitido. Los correos adicionales se suman a los
-          usuarios de la base; sepáralos con comas.
+          Lo desactivado no se envía. Los correos adicionales reciben el aviso además de sus
+          destinatarios; sepáralos con comas.
         </p>
         <ul className="divide-y rounded-lg border bg-card">
           {consulta.data.avisos.map((aviso) => (

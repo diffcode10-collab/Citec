@@ -114,6 +114,16 @@ export class NotificacionesCron {
     return this.ejecutar('stock bajo el mínimo', () => this.notificaciones.avisarStockBajoMinimo());
   }
 
+  /** REQ-122: cada 5 minutos. No hace nada mientras ninguna etapa esté activa. */
+  @Cron('30 */5 * * * *', {
+    name: 'notificaciones-clientes',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  clientes() {
+    return this.ejecutar('avisos al cliente', () => this.notificaciones.avisarClientes());
+  }
+
   /** Reintento de los envíos fallidos: a los minutos 5 y 35 de cada hora. */
   @Cron('0 5,35 * * * *', {
     name: 'notificaciones-reintentos',

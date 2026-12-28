@@ -93,6 +93,34 @@ export const AVISOS_CORREO: readonly DefinicionAviso[] = [
       'La envía una persona desde el servicio, al correo de contacto de la instalación. Desactivado, no se puede enviar.',
     activoPorDefecto: true,
   },
+  {
+    tipo: 'CLIENTE_PROGRAMADO',
+    nombre: 'Al cliente: servicio programado',
+    descripcion:
+      'Al programar el servicio o cambiar su plan, 10 minutos después. Al correo de contacto de la instalación; sin ese correo no se envía.',
+    activoPorDefecto: false,
+  },
+  {
+    tipo: 'CLIENTE_REPROGRAMADO',
+    nombre: 'Al cliente: servicio reprogramado',
+    descripcion:
+      'Al reprogramar el servicio, 10 minutos después. Al correo de contacto de la instalación; sin ese correo no se envía.',
+    activoPorDefecto: false,
+  },
+  {
+    tipo: 'CLIENTE_EJECUTADO',
+    nombre: 'Al cliente: servicio ejecutado',
+    descripcion:
+      'Al culminar el servicio, 10 minutos después. Al correo de contacto de la instalación; sin ese correo no se envía.',
+    activoPorDefecto: false,
+  },
+  {
+    tipo: 'CLIENTE_CANCELADO',
+    nombre: 'Al cliente: servicio cancelado',
+    descripcion:
+      'Al cancelar el servicio, 10 minutos después. Al correo de contacto de la instalación; sin ese correo no se envía.',
+    activoPorDefecto: false,
+  },
 ];
 
 const PATRON_CORREO = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>".]{2,}$/;

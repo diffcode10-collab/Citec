@@ -4,6 +4,7 @@ import {
   enlaceWhatsapp,
   marcaCoordinado,
   mensajeCita,
+  mensajeEstadoCliente,
 } from './contacto-cliente';
 
 describe('contacto con el cliente (REQ-117)', () => {
@@ -43,5 +44,27 @@ describe('contacto con el cliente (REQ-117)', () => {
     expect(marcaCoordinado('CONFIRMA')).toBe(true);
     expect(marcaCoordinado('PIDE_OTRA_FECHA')).toBe(false);
     expect(marcaCoordinado('SIN_RESPUESTA')).toBeNull();
+  });
+});
+
+describe('avisos de estado al cliente (REQ-122)', () => {
+  const datos = {
+    razonSocial: 'Cliente Ficticio',
+    numeroInstalacion: 'INS-1',
+    actividad: 'Mantenimiento',
+    dias: ['2027-01-05', '2027-01-06'],
+    horaInicio: '08:00',
+    culminado: '2027-01-06',
+  };
+
+  it('dice la fecha en cada etapa', () => {
+    expect(mensajeEstadoCliente('PROGRAMADO', datos).parrafos[1]).toMatch(
+      /para el martes.*5 de enero.*desde las 08:00\. El trabajo toma 2 días\./,
+    );
+    expect(mensajeEstadoCliente('REPROGRAMADO', datos).parrafos[1]).toContain('La nueva fecha es');
+    expect(mensajeEstadoCliente('EJECUTADO', datos).parrafos[1]).toMatch(
+      /el miércoles.*6 de enero/,
+    );
+    expect(mensajeEstadoCliente('CANCELADO', datos).asunto).toBe('Su servicio fue cancelado');
   });
 });
