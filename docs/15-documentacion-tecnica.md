@@ -54,7 +54,7 @@ Un módulo por dominio, registrado en `app.module.ts`. Las convenciones (ESM, Zo
 | `archivos` | Documentos de sustento: subida validada (tipo real y tamaño ≤ 20 MB), descarga y anulación | REQ-029 |
 | `documentos` | PDF (Chromium) y Excel de la prevalorización, formatos FO-OP-07/08 y acta de liquidación (`acta-liquidacion.ts` arma el acta desde la última versión FINAL) | REQ-021, REQ-041, REQ-068 |
 | `reportes` | Reportes en Excel: servicios, valorizaciones, diferencias, cumplimiento 12 h | REQ-034 |
-| `notificaciones` | Correos de alerta con registro, deduplicación y reintentos; tareas programadas. Aviso de escalamiento por reprogramaciones (tipo `ESCALAMIENTO`, uno por servicio y nivel) y de stock bajo el mínimo (tipo `STOCK_BAJO_MINIMO`, uno por base y día) | REQ-033, REQ-064, REQ-067 |
+| `notificaciones` | Correos de alerta con registro, deduplicación y reintentos; tareas programadas. Aviso de escalamiento por reprogramaciones (tipo `ESCALAMIENTO`, uno por servicio y nivel) y de stock bajo el mínimo (tipo `STOCK_BAJO_MINIMO`, uno por base y día). Servidor de correo y avisos configurables (`configuracion_correo`, `aviso_correo`) | REQ-033, REQ-064, REQ-067, REQ-110 |
 | `health` | `GET /api/health` (público) | — |
 
 ## 3. Web (`apps/web/src`)
@@ -143,10 +143,10 @@ Plantilla en [`.env.example`](../.env.example); el `.env` no se versiona. En pro
 | `API_PORT` · `WEB_PORT` | Puertos de la API (3310) y de Vite (5310) en desarrollo. Vite toma `API_PORT` para su proxy de `/api` |
 | `POSTGRES_PORT` · `POSTGRES_USER` · `POSTGRES_PASSWORD` · `POSTGRES_DB` | PostgreSQL de Docker en desarrollo (puerto 5544) |
 | `DATABASE_URL` | Conexión de Prisma |
-| `JWT_SECRET` | Firma de los tokens de acceso (largo y aleatorio) |
+| `JWT_SECRET` | Firma de los tokens de acceso (largo y aleatorio). De él sale también la llave que cifra la contraseña del correo |
 | `SEED_ADMIN_CLAVE` | Clave inicial del usuario `admin` que crea el seed (mín. 10) |
 | `UPLOADS_DIR` | Carpeta de los documentos de sustento (relativa a `apps/api` o absoluta) |
-| `SMTP_HOST` · `SMTP_PORT` · `SMTP_USER` · `SMTP_PASS` · `SMTP_FROM` | Correo corporativo. Sin `SMTP_HOST`, los avisos quedan registrados como «Omitida» |
+| `SMTP_HOST` · `SMTP_PORT` · `SMTP_USER` · `SMTP_PASS` · `SMTP_FROM` | Correo de respaldo. Manda el configurado en el sistema (REQ-110); sin ninguno, los avisos quedan como «Omitida» |
 | `PLAYWRIGHT_BROWSERS_PATH=0` | Chromium dentro de `node_modules` (no en la caché global) |
 | `NODE_ENV` | `production` activa la cookie `Secure`; `test` desactiva las tareas programadas |
 | `TEST_DB_SUFIJO` | Opcional: base de pruebas distinta para ejecuciones en paralelo |

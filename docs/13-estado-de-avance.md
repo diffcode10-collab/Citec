@@ -265,6 +265,16 @@ Pedido de Gerencia del 23/12/2026, con los Excel que hoy lleva CITEC como refere
 - Límites conocidos: el concepto y el monto estimado de un gasto de servicio solo se corrigen en el registro diario; un gasto de servicio se anula allí, no en el módulo. Los totales no convierten monedas: soles y dólares van por separado.
 - **Pendiente**: el módulo «Acta de liquidación» (expediente en PDF para Solgas) está analizado con Gerencia; falta su pase para desarrollarlo.
 
+## Fases 2 y 3: lo que faltaba (desde REQ-110)
+
+Se desarrolla en `dev` y se valida en `test`; no pasa a producción hasta que CITEC lo valide.
+
+- **Correo y avisos configurables (REQ-110)**: en Configuración → Notificaciones hay dos pestañas nuevas.
+  - *Servidor de correo*: servidor, puerto, usuario, contraseña y remitente. La contraseña se guarda cifrada y no se vuelve a mostrar; si cambia el servidor o el usuario, hay que escribirla de nuevo. Lo configurado aquí manda sobre las variables `SMTP_*`.
+  - *Avisos*: cada aviso se activa, se desactiva y admite correos adicionales. Lo desactivado queda como «Omitida».
+  - El supervisor de Solgas de cada base recibe el escalamiento por correo si se registra su dirección; si está vacía, no se le escribe.
+  - Trae 1 migración. Los avisos salen cuando CITEC entregue la cuenta de correo.
+
 ## Cuadrilla armada al programar (REQ-087)
 
 Pedido de Gerencia del 22/12/2026, después de usar «Programar servicio» en `test`. Desplegado en `test` el 22/12/2026; no se revisó todavía con usuarios.
@@ -325,7 +335,7 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 
 ### Depende de CITEC
 
-- **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
+- **Correo**: requiere una cuenta del correo corporativo de CITEC; se registra en Notificaciones → Servidor de correo (REQ-110). Mientras tanto, los avisos quedan como «omitidos».
 - **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona) y se cargó en `test`. El 17/12 CITEC respondió las consultas L1 a L24 y se aplicaron: 101 partidas con tarifa, 52 materiales como suministro, 5 perfiles de mano de obra y 131 vínculos de ayuda memoria. Quedan pendientes L9, L11, L14 y L15 (`docs/09`, P15).
 - **Respaldo fuera del VPS**: copia de los respaldos a una cuenta de CITEC.
 - **Módulos nuevos del pedido del 23/12/2026**: «Administrativo» y «Gastos» (acceso restringido; CITEC enviará un Excel de cada uno y dirá quién accede) y «Acta de liquidación» (CITEC enviará un PDF con el contexto). No se empiezan sin ese material.
@@ -353,7 +363,7 @@ Ajustes del 28/11:
 Planificador (REQ-063 a 068):
 
 - **Cumplimiento de un servicio que cruza de mes** (REQ-066): cuenta como programado en cada mes donde tiene un día y como ejecutado solo si culmina en un mes donde estaba programado. Un servicio del 28/11 al 02/12 queda pendiente en noviembre. Falta confirmar con Gerencia (`docs/09`, P16.13).
-- **Escalamiento** (REQ-064): el supervisor de Solgas no es usuario del sistema; el aviso del primer nivel va a Coordinación y a los analistas de la base, que escalan a Solgas.
+- **Escalamiento** (REQ-064): el supervisor de Solgas no es usuario del sistema; el aviso del primer nivel va a Coordinación y a los analistas de la base, que escalan a Solgas. Desde REQ-110 se le escribe además al supervisor si la base tiene su correo.
 - **Kit** (REQ-063): un material sin precio vigente no se puede aceptar en la ficha; uno no facturable entra como costo de CITEC sin ingreso.
 - **Acta de liquidación** (REQ-068): usa la última versión FINAL; las firmas de CITEC (responsable, DNI, cargo) salen en blanco.
 - **Stock** (REQ-067): cualquier rol de operación registra conteos y mínimos de sus bases; el faltante se valoriza al costo del día.

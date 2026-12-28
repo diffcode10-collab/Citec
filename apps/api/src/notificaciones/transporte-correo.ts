@@ -1,6 +1,8 @@
-import { Logger, Provider } from '@nestjs/common';
+import { Injectable, Logger, Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import nodemailer, { type Transporter } from 'nodemailer';
+import nodemailer from 'nodemailer';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { descifrar } from './cifrado.js';
 
 /** Token del transporte de correo. En pruebas se sustituye con `.overrideProvider(...)`. */
 export const TRANSPORTE_CORREO = Symbol('TRANSPORTE_CORREO');
@@ -13,75 +15,130 @@ export interface MensajeCorreo {
 }
 
 export interface TransporteCorreo {
-  /** `false` si no hay SMTP configurado: las notificaciones quedan OMITIDA y solo se registran. */
-  readonly configurado: boolean;
+  /** `false` si no hay correo configurado: las notificaciones quedan OMITIDA y solo se registran. */
+  estaConfigurado(): Promise<boolean>;
   /** Envía el correo. Lanza un error si el servidor lo rechaza. */
   enviar(mensaje: MensajeCorreo): Promise<void>;
 }
 
 export const EN_PRUEBAS = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
-/** Transporte que no envía nada (sin `SMTP_HOST`, o en pruebas). */
-class TransporteDesactivado implements TransporteCorreo {
-  readonly configurado = false;
-  async enviar(): Promise<void> {
-    throw new Error('El SMTP no está configurado');
+/** De dónde sale la configuración vigente. */
+export type OrigenCorreo = 'SISTEMA' | 'SERVIDOR' | 'NINGUNO';
+
+export interface ServidorCorreo {
+  origen: OrigenCorreo;
+  host: string;
+  puerto: number;
+  usuario: string | null;
+  clave: string | null;
+  remitente: { name: string; address: string } | string;
+}
+
+/**
+ * Configuración vigente del correo (REQ-110): la del sistema si existe y está activa; si no, las
+ * variables `SMTP_*` del servidor. Se lee en cada envío, así un cambio rige de inmediato.
+ */
+@Injectable()
+export class ConfiguracionServidorCorreo {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /** Secreto del servidor del que se deriva la llave de cifrado de la contraseña. */
+  get secreto(): string {
+    return this.config.getOrThrow<string>('JWT_SECRET');
+  }
+
+  delServidor(): ServidorCorreo | null {
+    const host = this.config.get<string>('SMTP_HOST')?.trim();
+    if (!host) return null;
+    const usuario = this.config.get<string>('SMTP_USER')?.trim() || null;
+    return {
+      origen: 'SERVIDOR',
+      host,
+      puerto: Number(this.config.get<string>('SMTP_PORT') ?? 587) || 587,
+      usuario,
+      clave: this.config.get<string>('SMTP_PASS') || null,
+      remitente:
+        this.config.get<string>('SMTP_FROM')?.trim() || usuario || 'no-responder@localhost',
+    };
+  }
+
+  async vigente(): Promise<ServidorCorreo | null> {
+    const guardada = await this.prisma.configuracionCorreo.findUnique({ where: { id: 1 } });
+    if (!guardada) return this.delServidor();
+    // Desactivado a propósito desde el sistema: no se envía aunque el servidor tenga SMTP.
+    if (!guardada.activo) return null;
+    return {
+      origen: 'SISTEMA',
+      host: guardada.host,
+      puerto: guardada.puerto,
+      usuario: guardada.usuario,
+      clave: guardada.claveCifrada ? descifrar(guardada.claveCifrada, this.secreto) : null,
+      remitente: { name: guardada.remitenteNombre, address: guardada.remitenteCorreo },
+    };
   }
 }
 
-/** Transporte SMTP con Nodemailer, a partir de `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM`. */
+/** Transporte SMTP con Nodemailer sobre la configuración vigente. */
+@Injectable()
 class TransporteSmtp implements TransporteCorreo {
-  readonly configurado = true;
-  private readonly transporte: Transporter;
+  constructor(private readonly servidor: ConfiguracionServidorCorreo) {}
 
-  constructor(
-    host: string,
-    puerto: number,
-    usuario: string | undefined,
-    clave: string | undefined,
-    private readonly remitente: string,
-  ) {
-    this.transporte = nodemailer.createTransport({
-      host,
-      port: puerto,
-      // 465 es SMTP sobre TLS; en 587 y 25 se negocia STARTTLS.
-      secure: puerto === 465,
-      auth: usuario ? { user: usuario, pass: clave ?? '' } : undefined,
+  async estaConfigurado(): Promise<boolean> {
+    // Red de seguridad: las pruebas nunca envían correos reales aunque el .env tenga SMTP.
+    return !EN_PRUEBAS && (await this.servidor.vigente()) !== null;
+  }
+
+  async enviar(mensaje: MensajeCorreo): Promise<void> {
+    const vigente = EN_PRUEBAS ? null : await this.servidor.vigente();
+    if (!vigente) throw new Error('El correo no está configurado');
+    if (vigente.usuario && vigente.clave === null) {
+      throw new Error(
+        'La contraseña del correo no se puede leer: vuelve a escribirla en Notificaciones',
+      );
+    }
+    const transporte = nodemailer.createTransport({
+      host: vigente.host,
+      port: vigente.puerto,
+      // 465 es SMTP sobre TLS; en los demás se negocia STARTTLS.
+      secure: vigente.puerto === 465,
+      // Con contraseña configurada en el sistema, nunca viaja sin cifrar.
+      requireTLS: vigente.origen === 'SISTEMA' && Boolean(vigente.usuario),
+      auth: vigente.usuario ? { user: vigente.usuario, pass: vigente.clave ?? '' } : undefined,
       connectionTimeout: 15_000,
       greetingTimeout: 10_000,
       socketTimeout: 30_000,
     });
-  }
-
-  async enviar(mensaje: MensajeCorreo): Promise<void> {
-    await this.transporte.sendMail({
-      from: this.remitente,
-      to: mensaje.para.join(', '),
-      subject: mensaje.asunto,
-      text: mensaje.texto,
-      html: mensaje.html,
-    });
+    try {
+      await transporte.sendMail({
+        from: vigente.remitente,
+        to: mensaje.para,
+        subject: mensaje.asunto,
+        text: mensaje.texto,
+        html: mensaje.html,
+      });
+    } finally {
+      transporte.close();
+    }
   }
 }
 
-/** Proveedor por defecto: SMTP si `SMTP_HOST` tiene valor; si no, desactivado (modo desarrollo). */
 export const proveedorTransporteCorreo: Provider = {
   provide: TRANSPORTE_CORREO,
-  inject: [ConfigService],
-  useFactory: (config: ConfigService): TransporteCorreo => {
-    const logger = new Logger('TransporteCorreo');
-    const host = config.get<string>('SMTP_HOST')?.trim();
-    // Red de seguridad: las pruebas nunca envían correos reales aunque el .env tenga SMTP.
-    if (!host || EN_PRUEBAS) {
-      if (!EN_PRUEBAS) {
-        logger.warn('SMTP_HOST vacío: los correos no se envían, solo se registran (OMITIDA)');
+  inject: [ConfiguracionServidorCorreo],
+  useFactory: async (servidor: ConfiguracionServidorCorreo): Promise<TransporteCorreo> => {
+    const transporte = new TransporteSmtp(servidor);
+    if (!EN_PRUEBAS) {
+      const configurado = await transporte.estaConfigurado().catch(() => false);
+      if (!configurado) {
+        new Logger('TransporteCorreo').warn(
+          'Correo sin configurar: los avisos no se envían, solo se registran (OMITIDA)',
+        );
       }
-      return new TransporteDesactivado();
     }
-    const puerto = Number(config.get<string>('SMTP_PORT') ?? 587) || 587;
-    const usuario = config.get<string>('SMTP_USER')?.trim() || undefined;
-    const remitente =
-      config.get<string>('SMTP_FROM')?.trim() || usuario || 'no-responder@localhost';
-    return new TransporteSmtp(host, puerto, usuario, config.get<string>('SMTP_PASS'), remitente);
+    return transporte;
   },
 };

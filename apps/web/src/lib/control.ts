@@ -2,6 +2,7 @@
  * Control operativo: Gantt proyectado vs. real (REQ-036), descargas autenticadas de
  * formatos y reportes (REQ-034, REQ-041) y registro de notificaciones por correo (REQ-033).
  */
+import { AVISOS_CORREO } from '@citec/shared';
 import {
   keepPreviousData,
   useMutation,
@@ -258,10 +259,7 @@ export type EstadoNotificacion = (typeof ESTADOS_NOTIFICACION)[number];
 
 /** Tipos conocidos (la API acepta cualquier texto; estos son los que genera hoy). */
 export const TIPOS_NOTIFICACION: Record<string, string> = {
-  VALORIZACION_12H: 'Plazo de valorización (12 h)',
-  ADICIONAL_PENDIENTE: 'Adicional pendiente',
-  FECHA_LIMITE: 'Fecha límite',
-  STOCK_BAJO_MINIMO: 'Stock bajo el mínimo',
+  ...Object.fromEntries(AVISOS_CORREO.map((aviso) => [aviso.tipo, aviso.nombre])),
   PRUEBA: 'Correo de prueba',
 };
 
