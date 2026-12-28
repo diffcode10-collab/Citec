@@ -5,6 +5,7 @@ import type {
   ModoCasillero,
   ModoItemInforme,
   ParteExpediente,
+  PlazoCierre,
   TipoAnexo,
 } from '@citec/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -24,6 +25,8 @@ export interface FilaExpediente {
   tieneFinal: boolean;
   ultimaVersion: number | null;
   estado: EstadoExpediente;
+  /** REQ-119: plazo para completar el informe y el acta; `null` si ya no corre. */
+  cierre: PlazoCierre | null;
 }
 
 export interface CampoExpedienteApi {

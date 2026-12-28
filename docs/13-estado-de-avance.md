@@ -283,6 +283,10 @@ Se desarrolla en `dev` y se valida en `test`; no pasa a producción hasta que CI
 - **Contacto con el cliente (REQ-117)**: la instalación guarda sus requisitos de acceso, que se ven en la ficha del servicio y al programar. Desde la ficha se abre WhatsApp con el mensaje escrito (lo envía la persona) o se envía el correo de la cita, si el correo está configurado. Cada intento guarda fecha, medio, resultado y comentario. Confirmar la cita marca el servicio como coordinado; pedir otra fecha quita la marca.
 - **Grúa y cotizaciones (REQ-118)**: la regla se edita en Maestros → Actividades y partidas → Grúa, por actividad, tipo de tanque y capacidad. El servicio que la cumple se marca en la bolsa y en la ficha; el analista puede corregirlo con motivo. En la ficha se registran las cotizaciones y el cuadro calcula el total de cada una para las horas del trabajo (o las mínimas del proveedor), dice qué certificados faltan y señala la más económica. La elegida queda con su motivo. **Falta que CITEC indique las reglas**: sin ellas ningún servicio se marca solo.
 
+## Cierre y seguimiento (Fase 3, 28/12)
+
+- **Plazo del cierre documentario (REQ-119)**: desde la culminación corren 7 días para completar el informe y el acta. La lista de Acta de liquidación muestra los días que quedan. Se cumple al generar el PDF definitivo o al registrar el envío a Solgas. Sale un correo por base 2 días antes, al vencer y los lunes si queda algo pendiente. El plazo y los días de aviso están en Parámetros.
+
 ## Cuadrilla armada al programar (REQ-087)
 
 Pedido de Gerencia del 22/12/2026, después de usar «Programar servicio» en `test`. Desplegado en `test` el 22/12/2026; no se revisó todavía con usuarios.

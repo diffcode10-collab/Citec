@@ -236,6 +236,23 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     '30,7',
     'Días antes del vencimiento del SCTR, el examen médico o la inducción en que se avisa',
   ],
+  // REQ-119. La migración 20261228160000_cierre_documentario los crea en las bases ya desplegadas.
+  [
+    'DIAS_CIERRE_DOCUMENTARIO',
+    'alertas',
+    'Plazo del cierre documentario (días)',
+    'NUMERO',
+    '7',
+    'Días desde la culminación para completar el informe y el acta. 0 desactiva el plazo',
+  ],
+  [
+    'DIAS_AVISO_CIERRE',
+    'alertas',
+    'Aviso del cierre documentario (días)',
+    'LISTA_NUMEROS',
+    '2',
+    'Días antes de que venza el plazo en que se avisa; también se avisa al vencer',
+  ],
   [
     'CAPACIDAD_CUADRILLA_DIA',
     'programacion',

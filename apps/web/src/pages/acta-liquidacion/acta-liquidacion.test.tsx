@@ -24,6 +24,7 @@ const FILA = {
   tieneFinal: true,
   ultimaVersion: null,
   estado: 'SIN_EMPEZAR',
+  cierre: { vence: '2026-12-04', nivel: 'VENCIDO', dias: -3, umbral: null },
 };
 
 const campo = (clave: string, etiqueta: string, parte: string, automatico: string) => ({
@@ -154,6 +155,7 @@ describe('Módulo Acta de liquidación (REQ-099)', () => {
     const fila = (await screen.findByText('ACTA-DEMO-0005')).closest('tr')!;
     expect(within(fila).getByText('Sin empezar')).toBeInTheDocument();
     expect(within(fila).getByText('USD 150.00')).toBeInTheDocument();
+    expect(within(fila).getByText('Vencido hace 3 días')).toBeInTheDocument();
     const menu = screen.getByRole('navigation', { name: 'Principal' });
     expect(within(menu).getByRole('link', { name: 'Acta de liquidación' })).toBeInTheDocument();
   });

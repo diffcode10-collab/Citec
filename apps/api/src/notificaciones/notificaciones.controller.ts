@@ -52,6 +52,7 @@ const PROCESOS = [
   'adicionales-pendientes',
   'fechas-limite',
   'documentos-personal',
+  'cierre-documentario',
   'stock-bajo-minimo',
   'reintentos',
 ] as const;
@@ -130,6 +131,8 @@ export class NotificacionesController {
         return this.notificaciones.avisarFechasLimite();
       case 'documentos-personal':
         return this.notificaciones.avisarDocumentosPersonal();
+      case 'cierre-documentario':
+        return this.notificaciones.avisarCierreDocumentario();
       case 'stock-bajo-minimo':
         return this.notificaciones.avisarStockBajoMinimo();
       case 'reintentos':
