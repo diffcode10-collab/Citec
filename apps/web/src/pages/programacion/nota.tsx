@@ -1,11 +1,4 @@
-import {
-  CheckIcon,
-  CircleAlertIcon,
-  CopyIcon,
-  FileDownIcon,
-  LoaderCircleIcon,
-  Share2Icon,
-} from 'lucide-react';
+import { CheckIcon, CircleAlertIcon, CopyIcon, Share2Icon } from 'lucide-react';
 import {
   compararPrioridad,
   ETIQUETA_HOMOLOGACION_LISTA,
@@ -17,6 +10,7 @@ import {
 } from '@citec/shared';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { BotonDescarga } from '@/components/boton-descarga';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -262,7 +256,6 @@ export function PaginaNotaDiaria() {
   const baseActual = basesLista.find((base) => base.id === baseId);
   const baseNombre = baseActual?.nombre ?? '';
   const { descargar, enCurso, error: errorDescarga } = useDescarga();
-  const descargandoDiaria = enCurso === 'diaria';
   const materialDelDia = useMaterialDelDia(baseId, fecha);
   const material = useMemo(
     () => new Map((materialDelDia.data ?? []).map((m) => [m.servicioId, m])),
@@ -369,26 +362,25 @@ export function PaginaNotaDiaria() {
         titulo="Nota diaria"
         descripcion="Genera el texto de la programación del día, por base, para copiarlo o compartirlo por WhatsApp."
         acciones={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={baseId === null || descargandoDiaria}
-            onClick={() =>
-              void descargar(
-                'diaria',
-                '/programacion/formatos/diaria.pdf',
-                { baseId, fecha },
-                `FO-OP-08-programacion-diaria-${baseActual?.codigo ?? 'base'}-${fecha}.pdf`,
-              )
-            }
-          >
-            {descargandoDiaria ? (
-              <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
-            ) : (
-              <FileDownIcon aria-hidden="true" />
-            )}
-            Programación diaria (PDF)
-          </Button>
+          <>
+            {(['pdf', 'xlsx'] as const).map((formato) => (
+              <BotonDescarga
+                key={formato}
+                descargando={enCurso === `diaria-${formato}`}
+                disabled={baseId === null}
+                onClick={() =>
+                  void descargar(
+                    `diaria-${formato}`,
+                    `/programacion/formatos/diaria.${formato}`,
+                    { baseId, fecha },
+                    `FO-OP-08-programacion-diaria-${baseActual?.codigo ?? 'base'}-${fecha}.${formato}`,
+                  )
+                }
+              >
+                Programación diaria ({formato === 'pdf' ? 'PDF' : 'Excel'})
+              </BotonDescarga>
+            ))}
+          </>
         }
       />
 

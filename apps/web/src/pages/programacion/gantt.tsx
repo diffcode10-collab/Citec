@@ -4,9 +4,7 @@ import {
   ChevronRightIcon,
   CalendarDaysIcon,
   CircleAlertIcon,
-  FileDownIcon,
   InfoIcon,
-  LoaderCircleIcon,
   SearchIcon,
   ShieldCheckIcon,
   UsersIcon,
@@ -25,6 +23,7 @@ import {
 import { Link } from '@tanstack/react-router';
 import { Fragment, type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
+import { BotonDescarga } from '@/components/boton-descarga';
 import { PageHeader } from '@/components/page-header';
 import { ICONO_PRIORIDAD } from '@/components/prioridad-badge';
 import { Button } from '@/components/ui/button';
@@ -1797,7 +1796,6 @@ export function PaginaProgramacion() {
 
   // FO-OP-07: la API arma la semana (lunes a sábado) que contiene el día indicado.
   const semanaPdf = inicioSemana(ancla);
-  const descargandoSemanal = enCurso === 'semanal';
 
   return (
     <>
@@ -1805,27 +1803,26 @@ export function PaginaProgramacion() {
         titulo="Programación"
         descripcion="Gantt de seguimiento: el rango de cada servicio, sus días de trabajo y la ejecución real, por cuadrilla. Pulsa un servicio para abrir su ficha o su ícono para ver su información."
         acciones={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={baseId === null || descargandoSemanal}
-            title={todasLasBases ? 'Elige una base para descargar su programación' : undefined}
-            onClick={() =>
-              void descargar(
-                'semanal',
-                '/programacion/formatos/semanal.pdf',
-                { baseId, semana: semanaPdf },
-                `FO-OP-07-programacion-semanal-${baseActual?.codigo ?? 'base'}-${semanaPdf}.pdf`,
-              )
-            }
-          >
-            {descargandoSemanal ? (
-              <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
-            ) : (
-              <FileDownIcon aria-hidden="true" />
-            )}
-            Programación semanal (PDF)
-          </Button>
+          <>
+            {(['pdf', 'xlsx'] as const).map((formato) => (
+              <BotonDescarga
+                key={formato}
+                descargando={enCurso === `semanal-${formato}`}
+                disabled={baseId === null}
+                title={todasLasBases ? 'Elige una base para descargar su programación' : undefined}
+                onClick={() =>
+                  void descargar(
+                    `semanal-${formato}`,
+                    `/programacion/formatos/semanal.${formato}`,
+                    { baseId, semana: semanaPdf },
+                    `FO-OP-07-programacion-semanal-${baseActual?.codigo ?? 'base'}-${semanaPdf}.${formato}`,
+                  )
+                }
+              >
+                Programación semanal ({formato === 'pdf' ? 'PDF' : 'Excel'})
+              </BotonDescarga>
+            ))}
+          </>
         }
       />
 

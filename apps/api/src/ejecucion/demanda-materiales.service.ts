@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { kitPorSumar, repartirStock } from '@citec/shared';
+import { kitPorSumar, type MaterialDePlan, repartirStock } from '@citec/shared';
 import { KitMaterialesService } from '../actividades/kit-materiales.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -141,25 +141,25 @@ export class DemandaMaterialesService {
   /**
    * Materiales por servicio en el rango; ver `RequerimientoMaterialesService.calcular`. Las
    * cantidades son lo que falta entregar: lo que ya salió para el servicio (REQ-116) también
-   * bajó del stock y no se pide dos veces. Con `servicioId`, solo ese servicio, en cualquier
+   * bajó del stock y no se pide dos veces. Con `servicioIds`, solo esos servicios, en cualquier
    * estado y sin mirar sus días.
    */
   async calcular(
-    filtro: { baseId?: number; desde: Date; hasta: Date } | { servicioId: number },
+    filtro: { baseId?: number; desde: Date; hasta: Date } | { servicioIds: number[] },
     usuario: UsuarioSesion,
   ): Promise<{
     servicios: { id: number; codigoActa: string; razonSocial: string; dias: string[] }[];
     sinValorizacion: number;
     items: ItemRequerimiento[];
   }> {
-    const uno = 'servicioId' in filtro;
-    if (!uno && filtro.baseId !== undefined) exigirBase(usuario, filtro.baseId);
-    const enRango = uno ? {} : { fecha: { gte: filtro.desde, lte: filtro.hasta } };
+    const elegidos = 'servicioIds' in filtro;
+    if (!elegidos && filtro.baseId !== undefined) exigirBase(usuario, filtro.baseId);
+    const enRango = elegidos ? {} : { fecha: { gte: filtro.desde, lte: filtro.hasta } };
     const encontrados = await this.prisma.servicio.findMany({
       where: {
         ...filtroBase(usuario),
-        ...(uno
-          ? { id: filtro.servicioId }
+        ...(elegidos
+          ? { id: { in: filtro.servicioIds } }
           : {
               // Sin base pedida, manda el filtro del usuario: un `undefined` lo pisaría.
               ...(filtro.baseId !== undefined && { baseId: filtro.baseId }),
@@ -386,6 +386,53 @@ export class DemandaMaterialesService {
     const dia = aDia(fecha);
     const delDia = new Set(demanda.servicios.filter((s) => s.dias.includes(dia)).map((s) => s.id));
     return (await this.repartir(demanda)).filter((s) => delDia.has(s.servicioId));
+  }
+
+  /**
+   * REQ-127: lo que necesita el plan semanal para comparar cada servicio por programar con el
+   * stock. `stock` es lo que queda libre después de atender lo ya programado desde hoy hasta
+   * `hasta`; un material que la base nunca contó no aparece.
+   */
+  async paraPlan(
+    { baseId, servicioIds, hasta }: { baseId: number; servicioIds: number[]; hasta: Date },
+    usuario: UsuarioSesion,
+  ): Promise<{ materiales: Map<number, MaterialDePlan[]>; stock: Map<number, string> }> {
+    const materiales = new Map<number, MaterialDePlan[]>();
+    if (servicioIds.length === 0) return { materiales, stock: new Map() };
+    const [porProgramar, programado] = await Promise.all([
+      this.calcular({ servicioIds }, usuario),
+      this.calcular({ baseId, desde: hoy(), hasta }, usuario),
+    ]);
+    for (const { materialId, descripcion, unidad, servicios } of porProgramar.items) {
+      for (const { servicioId, cantidad } of servicios) {
+        materiales.set(servicioId, [
+          ...(materiales.get(servicioId) ?? []),
+          { materialId, descripcion, unidad, cantidad: cantidad.toString() },
+        ]);
+      }
+    }
+    const materialIds = porProgramar.items.flatMap((i) => (i.materialId ? [i.materialId] : []));
+    const comprometido = new Map<number, Prisma.Decimal>();
+    for (const { materialId, cantidadTotal } of programado.items) {
+      if (materialId === null) continue;
+      comprometido.set(materialId, cantidadTotal.add(comprometido.get(materialId) ?? 0));
+    }
+    const existencias = materialIds.length
+      ? await leerExistencias(this.prisma, { materialIds, baseIds: [baseId] })
+      : [];
+    const stock = new Map(
+      existencias.flatMap(({ materialId, stock: hay }) =>
+        hay === null
+          ? []
+          : [
+              [
+                materialId,
+                Prisma.Decimal.max(0, hay.sub(comprometido.get(materialId) ?? 0)).toString(),
+              ] as const,
+            ],
+      ),
+    );
+    return { materiales, stock };
   }
 
   /**

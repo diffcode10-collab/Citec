@@ -26,6 +26,8 @@ import {
   type GrupoCotizacion,
   type ParteExpediente,
   type TipoAnexo,
+  ubicacionDeFoto,
+  type UbicacionDeFoto,
 } from '@citec/shared';
 import { cantidad, D, dia, diaLima, numero, redondear, sumar } from '../documentos/formato.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -197,7 +199,14 @@ export const seleccionExpediente = {
           fotos: {
             where: { retiradoEn: null },
             orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-            select: { id: true, archivo: { select: seleccionArchivo } },
+            select: {
+              id: true,
+              archivo: { select: seleccionArchivo },
+              operacionCampoId: true,
+              tomadaEn: true,
+              latitud: true,
+              longitud: true,
+            },
           },
         },
       },
@@ -308,7 +317,12 @@ export interface GrupoArmado {
   completo: boolean;
   /** Lo que le falta si es obligatorio («faltan 2 fotos»); `null` si nada. */
   falta: string | null;
-  fotos: { id: number; archivo: ArchivoArmado }[];
+  fotos: {
+    id: number;
+    archivo: ArchivoArmado;
+    /** Cuándo y dónde se tomó, si vino de la app de campo; `null` si se subió desde la web. */
+    campo: ({ tomadaEn: Date | null } & UbicacionDeFoto) | null;
+  }[];
 }
 
 type RegistroPlantilla = NonNullable<RegistroExpediente['actividad']['plantillaInforme']>;
@@ -400,6 +414,17 @@ export interface ExpedienteArmado {
   /** Lo que falta, en palabras, para la lista del formulario. */
   faltantes: string[];
 }
+
+const punto = ({
+  latitud,
+  longitud,
+}: {
+  latitud: Prisma.Decimal | null;
+  longitud: Prisma.Decimal | null;
+}) =>
+  latitud !== null && longitud !== null
+    ? { latitud: latitud.toNumber(), longitud: longitud.toNumber() }
+    : null;
 
 const aTexto = (valor: string | null | undefined) => (valor ?? '').trim();
 
@@ -630,7 +655,13 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
         verificado: g.verificado,
         completo: casilleroCompleto(estado),
         falta: faltaEnCasillero(estado),
-        fotos: g.fotos.map((f) => ({ id: f.id, archivo: archivo(f.archivo) })),
+        fotos: g.fotos.map((f) => ({
+          id: f.id,
+          archivo: archivo(f.archivo),
+          campo: f.operacionCampoId
+            ? { tomadaEn: f.tomadaEn, ...ubicacionDeFoto(punto(f), punto(servicio.instalacion)) }
+            : null,
+        })),
       };
     });
   const registroPlantilla = plantillaDelServicio(servicio);

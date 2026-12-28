@@ -37,6 +37,7 @@ const PLAN = {
       horaInicio: '07:00',
       horaFin: '12:30',
       razones: ['Vence el 09/01/2030', 'Primer día con cupo dentro de su plazo'],
+      material: { estado: 'COMPLETO', faltantes: [], porVerificar: [] },
     },
     {
       servicio: servicio(2, {
@@ -47,6 +48,11 @@ const PLAN = {
       horaInicio: '07:00',
       horaFin: '12:30',
       razones: ['Vence el 09/01/2030'],
+      material: {
+        estado: 'FALTA',
+        faltantes: [{ descripcion: 'Válvula demo', unidad: 'und', falta: '2' }],
+        porVerificar: [],
+      },
     },
   ],
   fuera: [{ motivo: 'SIN_PREVALORIZACION', servicio: servicio(3) }],
@@ -91,6 +97,10 @@ describe('Plan semanal propuesto (REQ-115)', () => {
     const { enviados } = abrir();
     const tabla = within(await screen.findByRole('region', { name: 'Plan propuesto' }));
     expect(tabla.getByText('Primer día con cupo dentro de su plazo')).toBeInTheDocument();
+    // REQ-127: si alcanza el material o qué falta.
+    expect(tabla.getByText('Material completo')).toBeInTheDocument();
+    expect(tabla.getByText('Falta material: Válvula demo (2 und)')).toBeInTheDocument();
+    expect(screen.getByText(/1 sin material suficiente/)).toBeInTheDocument();
     expect(tabla.getByLabelText('Día de ACTA-0001')).toHaveValue('2030-01-07');
     expect(tabla.getByTitle('La instalación tiene 2 reprogramaciones')).toBeInTheDocument();
     expect(screen.getByText('Fuera de la propuesta (1)')).toBeInTheDocument();

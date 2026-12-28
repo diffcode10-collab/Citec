@@ -1868,6 +1868,60 @@
         "La versión vigente y su enlace se registran en Parámetros",
         "La app avisa sin impedir el trabajo ni borrar lo pendiente de enviar"
       ]
+    },
+    {
+      "codigo": "REQ-124",
+      "nombre": "Ubicación de la instalación con las coordenadas de Solgas",
+      "descripcion": "Fase 3. Si la instalación no tiene coordenadas en el maestro, la app de campo y el acta usan las de la base de Solgas.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La app recibe las coordenadas del maestro y, si faltan, las de Solgas",
+        "Nunca se mezcla la latitud de una fuente con la longitud de otra",
+        "El maestro de instalaciones no cambia"
+      ]
+    },
+    {
+      "codigo": "REQ-125",
+      "nombre": "Fotos obligatorias al culminar y distancia de cada foto",
+      "descripcion": "Fase 3. Al culminar un servicio desde la web se exigen las fotos obligatorias, o el motivo para culminar sin ellas. El acta muestra cuándo y a qué distancia de la instalación se tomó cada foto de la app.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "Culminar desde la web sin las fotos obligatorias pide un motivo, que queda en el historial y en la bitácora",
+        "El aviso dice qué fotos faltan",
+        "Cerrar un día que no es el último no pide las fotos",
+        "Cada foto de la app muestra su hora y su distancia, y resalta las de más de 150 m o sin ubicación"
+      ]
+    },
+    {
+      "codigo": "REQ-126",
+      "nombre": "Programación semanal y diaria en Excel",
+      "descripcion": "Fase 2. Los formatos FO-OP-07 y FO-OP-08 se descargan también en Excel, con los mismos servicios que el PDF.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "El Excel semanal lleva la grilla por cuadrilla y día y una hoja con el detalle por servicio",
+        "El Excel diario lleva cada cuadrilla con su equipo y sus servicios",
+        "Respeta la base y los permisos del PDF"
+      ]
+    },
+    {
+      "codigo": "REQ-127",
+      "nombre": "Materiales en el plan semanal propuesto",
+      "descripcion": "Fase 2. El plan semanal compara el material de cada servicio con el stock de la base, sin contar lo que ya usan los servicios programados.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Un servicio sin material suficiente se propone para el último día posible y dice qué le falta",
+        "El stock que toma un servicio propuesto no se cuenta para otro",
+        "Lo ya programado tiene preferencia sobre el stock",
+        "La falta de material no impide programar"
+      ]
     }
   ]
 }

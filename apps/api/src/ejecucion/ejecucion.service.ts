@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { horasEntreInstantes } from '@citec/shared';
+import { EvidenciaPendiente, evidenciasPendientes } from '../acta-liquidacion/evidencias.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -28,6 +29,17 @@ const ESTADOS_EJECUTABLES: EstadoServicio[] = [
 export const MENSAJE_R1 =
   'Regla R1: el servicio no tiene la prevalorización cerrada (versión PRELIMINAR). ' +
   'Ciérrala antes de programar, iniciar o culminar el servicio';
+
+/** «Faltan 5 evidencias obligatorias: Fachada, Placa y 3 más.» */
+function textoSinFotos(pendientes: EvidenciaPendiente[]): string {
+  const nombres = pendientes.slice(0, 2).map((p) => p.descripcion);
+  const mas = pendientes.length - nombres.length;
+  return `${
+    pendientes.length === 1
+      ? 'Falta 1 evidencia obligatoria'
+      : `Faltan ${pendientes.length} evidencias obligatorias`
+  }: ${nombres.join(', ')}${mas > 0 ? ` y ${mas} más` : ''}`;
+}
 
 const seleccionEjecucion = {
   id: true,
@@ -200,12 +212,33 @@ export class EjecucionService {
    *
    * Lo gastado en el día se lleva a la valorización (versión abierta o la siguiente, ver
    * `ValorizacionService.alimentarRegistroDiarioEnTx`); `valorizacion` dice qué versión cambió.
+   *
+   * REQ-125: el último cierre exige las fotos obligatorias o un motivo, que queda en el historial.
    */
-  async culminar(servicioId: number, datos: Culminar, autor: UsuarioSesion) {
+  async culminar(
+    servicioId: number,
+    datos: Culminar,
+    autor: UsuarioSesion,
+    { exigirFotos = true }: { exigirFotos?: boolean } = {},
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraEjecutar(tx, servicioId, autor, 'culminar');
       const cierre = this.validarFecha(datos.fechaHora);
       const dias = await this.diasPendientes(tx, servicioId);
+
+      let sinFotos: { motivo: string; faltan: EvidenciaPendiente[] } | null = null;
+      if (exigirFotos && (dias === null || dias.length === 1)) {
+        const faltan = await evidenciasPendientes(tx, servicioId);
+        if (faltan.length > 0) {
+          if (!datos.motivoSinFotos) {
+            throw new BadRequestException({
+              message: `${textoSinFotos(faltan)}. Espera a que el líder las envíe o indica por qué se culmina sin ellas`,
+              errores: { motivoSinFotos: ['Indica por qué se culmina sin las fotos'] },
+            });
+          }
+          sinFotos = { motivo: datos.motivoSinFotos, faltan };
+        }
+      }
 
       let diaCerrado: {
         numero: number;
@@ -346,7 +379,13 @@ export class EjecucionService {
         data: {
           servicioId,
           tipo: 'CULMINACION',
-          comentario: datos.comentario ?? null,
+          comentario:
+            [
+              datos.comentario,
+              sinFotos && `${textoSinFotos(sinFotos.faltan)}. Motivo: ${sinFotos.motivo}`,
+            ]
+              .filter(Boolean)
+              .join('\n') || null,
           antes: { estado: servicio.estado },
           despues: {
             estado: 'EJECUTADO',
@@ -367,7 +406,16 @@ export class EjecucionService {
           entidadId: servicioId,
           accion: 'CULMINAR',
           antes: { estado: servicio.estado, inicioReal: servicio.inicioReal },
-          despues: { estado: 'EJECUTADO', culminadoEn, culminadoPorId: autor.id, inicioReal },
+          despues: {
+            estado: 'EJECUTADO',
+            culminadoEn,
+            culminadoPorId: autor.id,
+            inicioReal,
+            ...(sinFotos && {
+              motivoSinFotos: sinFotos.motivo,
+              fotosFaltantes: sinFotos.faltan.map((f) => `${f.descripcion}: ${f.falta}`),
+            }),
+          },
           motivo: datos.comentario ?? null,
           usuarioId: autor.id,
         },
@@ -456,6 +504,18 @@ export class EjecucionService {
       (dia?.cuadrilla ?? (dia?.armada ? null : origen?.cuadrilla))?.vehiculo ??
       null;
     return encontrado?.activo ? encontrado : null;
+  }
+
+  /** REQ-125: evidencias que faltan si el próximo cierre culmina el servicio; si no, ninguna. */
+  async evidenciasPendientes(servicioId: number, usuario: UsuarioSesion) {
+    const servicio = await this.prisma.servicio.findFirst({
+      where: { id: servicioId, ...filtroBase(usuario) },
+      select: { id: true },
+    });
+    if (!servicio) throw new NotFoundException('No se encontró el servicio');
+    const dias = await this.diasPendientes(this.prisma, servicioId);
+    const culmina = dias === null || dias.length === 1;
+    return { faltan: culmina ? await evidenciasPendientes(this.prisma, servicioId) : [] };
   }
 
   /** REQ-083: vehículo del próximo cierre del servicio, para pedir su odómetro al culminar. */

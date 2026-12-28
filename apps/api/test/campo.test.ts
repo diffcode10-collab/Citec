@@ -19,7 +19,12 @@ interface DiaCampo {
   bloqueo: string | null;
   bloqueoCodigo: string | null;
   servicio: { id: number; codigoActa: string; actividad: string };
-  instalacion: { numero: string; razonSocial: string; latitud: number | null };
+  instalacion: {
+    numero: string;
+    razonSocial: string;
+    latitud: number | null;
+    longitud: number | null;
+  };
   personal: { nombre: string; esLider: boolean }[];
   gastos: { operacionId: string; descripcion: string; monto: string; moneda: string }[];
   fotos: {
@@ -276,6 +281,34 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
 
     await http().post('/api/campo/salir').send({ refreshToken: lider.refreshToken }).expect(204);
     await http().post('/api/campo/renovar').send({ refreshToken: lider.refreshToken }).expect(401);
+  });
+
+  it('REQ-124: sin coordenadas en el maestro, la app y el acta usan las de Solgas', async () => {
+    const lider = await crearLider();
+    const { servicioId, instalacion: numero } = await servicioDe(lider);
+    // Con una sola coordenada el par no sirve: se toma entero el de Solgas.
+    await prisma.instalacion.update({
+      where: { numero },
+      data: { latitud: null, longitud: -70 },
+    });
+    const ubicacion = async () => (await diasDe(lider))[0]!.instalacion;
+    expect(await ubicacion()).toMatchObject({ latitud: null, longitud: null });
+
+    await prisma.instalacionSolgas.create({
+      data: { numero, latitud: -12.1234567, longitud: -76.7654321 },
+    });
+    expect(await ubicacion()).toMatchObject({ latitud: -12.1234567, longitud: -76.7654321 });
+    const acta = await http()
+      .get(`/api/expedientes-acta/${servicioId}`)
+      .set(coordinacion.auth)
+      .expect(200);
+    expect(
+      acta.body.campos.find((c: { clave: string }) => c.clave === 'coordenadas').automatico,
+    ).toBe('-12.1234567, -76.7654321');
+
+    // El maestro de CITEC manda en cuanto tiene las dos.
+    await prisma.instalacion.update({ where: { numero }, data: { latitud: -12, longitud: -77 } });
+    expect(await ubicacion()).toMatchObject({ latitud: -12, longitud: -77 });
   });
 
   it('descarga solo los días donde la persona es líder, con lo necesario para trabajar', async () => {
@@ -601,6 +634,89 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       [1, 1, 0],
       [0, 0, 0],
     ]);
+  });
+
+  it('REQ-125: culminar desde la web sin las fotos obligatorias pide un motivo; la app no', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1, dia2 } = await servicioDe(lider);
+    const items = await conPlantilla(servicioId);
+    const pendientes = async () =>
+      (
+        await http()
+          .get(`/api/servicios/${servicioId}/evidencias-pendientes`)
+          .set(coordinacion.auth)
+          .expect(200)
+      ).body.faltan;
+    await enviar(lider, [operacion('INICIAR', servicioId, dia1, haceMinutos(60))]).expect(200);
+    await subirFoto(lider, {
+      id: randomUUID(),
+      servicioId,
+      diaId: dia1,
+      plantillaItemId: items.fachada,
+      ocurridoEn: haceMinutos(20),
+      latitud: -12.06,
+      longitud: -77.04,
+    }).expect(200);
+    await subirFoto(lider, {
+      id: randomUUID(),
+      servicioId,
+      diaId: dia1,
+      plantillaItemId: items.valvula,
+      momento: 'ANTES',
+      ocurridoEn: haceMinutos(15),
+    }).expect(200);
+
+    // Con otro día por trabajar no se piden: se cierra sin motivo.
+    expect(await pendientes()).toEqual([]);
+    await post(`/servicios/${servicioId}/culminar`, coordinacion, { realizado: 'Avance' }).expect(
+      201,
+    );
+
+    expect(await pendientes()).toEqual([
+      { descripcion: 'Válvula de llenado', falta: 'falta 1 foto' },
+      { descripcion: 'Video de pruebas', falta: 'falta verificar el video' },
+    ]);
+    const rechazo = await post(`/servicios/${servicioId}/culminar`, coordinacion, {}).expect(400);
+    expect(rechazo.body.message).toContain(
+      'Faltan 2 evidencias obligatorias: Válvula de llenado, Video de pruebas',
+    );
+    await post(`/servicios/${servicioId}/culminar`, coordinacion, { motivoSinFotos: 'x' }).expect(
+      400,
+    );
+    expect(await prisma.servicioDia.findUniqueOrThrow({ where: { id: dia2 } })).toMatchObject({
+      estado: 'PROGRAMADO',
+    });
+    await post(`/servicios/${servicioId}/culminar`, coordinacion, {
+      motivoSinFotos: 'El líder las envía al llegar a la base',
+    }).expect(201);
+    const historial = await prisma.historialServicio.findFirstOrThrow({
+      where: { servicioId, tipo: 'CULMINACION' },
+    });
+    expect(historial.comentario).toContain('Motivo: El líder las envía al llegar a la base');
+
+    // La oficina ve cuándo y a qué distancia se tomó cada una.
+    const acta = await http()
+      .get(`/api/expedientes-acta/${servicioId}`)
+      .set(coordinacion.auth)
+      .expect(200);
+    const fotos = acta.body.grupos.flatMap((g: { fotos: { campo: object }[] }) => g.fotos);
+    expect(fotos.map((f: { campo: object }) => f.campo)).toMatchObject([
+      { texto: 'A 1.1 km', revisar: true },
+      { texto: 'Sin ubicación', revisar: true },
+    ]);
+
+    // Desde la app el cierre entra antes que las fotos: no se rechaza.
+    const otro = await servicioDe(lider);
+    await conPlantilla(otro.servicioId);
+    const { body } = await enviar(lider, [
+      operacion('INICIAR', otro.servicioId, otro.dia1, haceMinutos(50)),
+      operacion('CERRAR_DIA', otro.servicioId, otro.dia1, haceMinutos(40)),
+      operacion('INICIAR', otro.servicioId, otro.dia2, haceMinutos(30)),
+      operacion('CERRAR_DIA', otro.servicioId, otro.dia2, haceMinutos(10)),
+    ]).expect(200);
+    expect(body.resultados.map((r: { estado: string }) => r.estado)).toEqual(
+      Array(4).fill('APLICADA'),
+    );
   });
 
   it('rechaza lo que no es una foto JPG o no está en la lista, y marca el video', async () => {

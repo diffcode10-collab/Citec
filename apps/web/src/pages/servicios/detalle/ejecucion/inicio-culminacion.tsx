@@ -41,6 +41,7 @@ import {
   estadoPlazo,
   iniciarServicio,
   refrescarServicio,
+  useEvidenciasPendientes,
   useHorasValorizacion,
   useVehiculoDelServicio,
   type CamposEjecucion,
@@ -187,6 +188,8 @@ function crearEsquema(
   conDia: boolean,
   /** REQ-083: último odómetro del vehículo; la lectura nueva no puede ser menor. */
   odometroAnterior: number | null,
+  /** REQ-125: faltan fotos obligatorias; culminar así exige decir por qué. */
+  sinFotos: boolean,
 ) {
   return z
     .object({
@@ -195,6 +198,7 @@ function crearEsquema(
       comentario: z.string().trim().max(1000, 'Máximo 1000 caracteres'),
       realizado: z.string().trim().max(2000, 'Máximo 2000 caracteres'),
       horasEjecutadas: z.string().trim(),
+      motivoSinFotos: z.string().trim().max(300, 'Máximo 300 caracteres'),
     })
     .superRefine((valores, ctx) => {
       if (modo === 'culminacion' && valores.odometroKm !== '') {
@@ -212,6 +216,13 @@ function crearEsquema(
             path: ['odometroKm'],
           });
         }
+      }
+      if (modo === 'culminacion' && sinFotos && valores.motivoSinFotos.length < 3) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Indica por qué se culmina sin esas fotos',
+          path: ['motivoSinFotos'],
+        });
       }
       if (modo === 'culminacion' && conDia) {
         if (valores.realizado.length < 3) {
@@ -274,9 +285,11 @@ export function DialogoRegistro({
   const registraDia = culminar && dia !== null;
   // REQ-083: si la cuadrilla tiene vehículo, se puede registrar su odómetro al cerrar.
   const vehiculo = useVehiculoDelServicio(servicio.id, culminar).data ?? null;
+  // REQ-125: sin las fotos obligatorias se puede culminar, pero diciendo por qué.
+  const faltan = useEvidenciasPendientes(servicio.id, culminar).data ?? [];
   const form = useForm<ValoresRegistro>({
     resolver: zodResolver(
-      crearEsquema(modo, inicioReal, registraDia, vehiculo?.odometroKm ?? null),
+      crearEsquema(modo, inicioReal, registraDia, vehiculo?.odometroKm ?? null, faltan.length > 0),
     ),
     defaultValues: {
       odometroKm: '',
@@ -284,6 +297,7 @@ export function DialogoRegistro({
       comentario: '',
       realizado: '',
       horasEjecutadas: '',
+      motivoSinFotos: '',
     },
   });
   const enviando = form.formState.isSubmitting;
@@ -301,6 +315,7 @@ export function DialogoRegistro({
             ? { realizado: valores.realizado, horasEjecutadas: valores.horasEjecutadas }
             : undefined,
           vehiculo && valores.odometroKm !== '' ? Number(valores.odometroKm) : undefined,
+          faltan.length > 0 ? valores.motivoSinFotos : undefined,
         );
         if (vehiculo && valores.odometroKm !== '') {
           await queryClient.invalidateQueries({ queryKey: ['vehiculos'] });
@@ -320,6 +335,10 @@ export function DialogoRegistro({
       onCerrar();
     } catch (causa) {
       setError({ mensaje: mensajeDeError(causa), r1: esErrorR1(causa) });
+      // Si el rechazo fue por fotos que faltan, con esto aparece dónde escribir el motivo.
+      if (culminar) {
+        await queryClient.invalidateQueries({ queryKey: ['servicio', servicio.id, 'evidencias'] });
+      }
     }
   }
 
@@ -443,6 +462,50 @@ export function DialogoRegistro({
                   </FormItem>
                 )}
               />
+            ) : null}
+            {culminar && faltan.length > 0 ? (
+              <div className="flex flex-col gap-3 rounded-md border border-advertencia p-3">
+                <div className="text-sm">
+                  <p className="flex items-start gap-2 font-medium text-advertencia">
+                    <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                    {faltan.length === 1
+                      ? 'Falta 1 evidencia obligatoria'
+                      : `Faltan ${faltan.length} evidencias obligatorias`}
+                  </p>
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-muted-foreground">Ver cuáles</summary>
+                    <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
+                      {faltan.map(({ descripcion, falta }) => (
+                        <li key={descripcion}>
+                          {descripcion}: {falta}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </div>
+                <FormField
+                  control={form.control}
+                  name="motivoSinFotos"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Motivo para culminar sin esas fotos</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          rows={2}
+                          maxLength={300}
+                          required
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        Queda en el historial. El líder todavía puede enviarlas desde la app.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
             ) : null}
             {culminar ? (
               <FormField

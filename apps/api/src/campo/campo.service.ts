@@ -5,14 +5,13 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import {
-  casillerosDePlantilla,
-  claveCasillero,
-  CONCEPTOS_GASTO_SUGERIDOS,
-  type ItemDePlantilla,
-  type ModoItemInforme,
-} from '@citec/shared';
+import { CONCEPTOS_GASTO_SUGERIDOS } from '@citec/shared';
 import type { ZodType } from 'zod';
+import {
+  casillerosConRecibido,
+  seleccionPlantilla,
+  seleccionRecibido,
+} from '../acta-liquidacion/evidencias.js';
 import { ExpedienteService } from '../acta-liquidacion/expediente.service.js';
 import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import { ArchivosService } from '../archivos/archivos.service.js';
@@ -21,6 +20,7 @@ import { EjecucionService, tienePreliminar } from '../ejecucion/ejecucion.servic
 import { registrarGasto } from '../ejecucion/esquemas.js';
 import { RegistroDiarioService } from '../ejecucion/registro-diario.service.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { EstadoDia } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES } from '../programacion/resumen.js';
@@ -111,40 +111,10 @@ const seleccionDia = {
         select: {
           codigo: true,
           nombre: true,
-          plantillaInforme: {
-            select: {
-              activo: true,
-              items: {
-                where: { retiradoEn: null },
-                orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-                select: {
-                  id: true,
-                  descripcion: true,
-                  modo: true,
-                  fotosMinimas: true,
-                  porTanque: true,
-                  obligatorio: true,
-                },
-              },
-            },
-          },
+          plantillaInforme: { select: seleccionPlantilla },
         },
       },
-      expedienteActa: {
-        select: {
-          grupos: {
-            where: { plantillaItemId: { not: null } },
-            orderBy: { id: 'asc' },
-            select: {
-              plantillaItemId: true,
-              tanqueId: true,
-              verificado: true,
-              retiradoEn: true,
-              fotos: { where: { retiradoEn: null, clase: 'FOTO' }, select: { titulo: true } },
-            },
-          },
-        },
-      },
+      expedienteActa: { select: seleccionRecibido },
       condicionHoraria: { select: { nombre: true } },
       base: { select: { codigo: true } },
       instalacion: {
@@ -220,7 +190,7 @@ export class CampoService {
     const desde = new Date(hoy.getTime() - DIAS_ATRAS * DIA_MS);
     const hasta = new Date(hoy.getTime() + DIAS_ADELANTE * DIA_MS);
 
-    const [persona, dias] = await Promise.all([
+    const [persona, leidos] = await Promise.all([
       this.prisma.persona.findUniqueOrThrow({
         where: { id: personaId },
         select: { id: true, nombres: true, apellidos: true },
@@ -239,6 +209,16 @@ export class CampoService {
         select: seleccionDia,
       }),
     ]);
+
+    // REQ-124: sin coordenadas no hay «Cómo llegar» ni distancia de las fotos.
+    const instalaciones = await conCoordenadas(
+      this.prisma,
+      leidos.map((d) => d.servicio.instalacion),
+    );
+    const dias = leidos.map((d, i) => ({
+      ...d,
+      servicio: { ...d.servicio, instalacion: instalaciones[i]! },
+    }));
 
     const servicioIds = [...new Set(dias.map((d) => d.servicio.id))];
     const [pendientes, conPreliminar, totales, trabajos, informados] = await Promise.all([
@@ -345,7 +325,7 @@ export class CampoService {
         telefono: p.persona.telefono,
         esLider: p.esLider,
       })),
-      fotos: this.casillerosDe(dia),
+      fotos: casillerosConRecibido(servicio),
       // Partidas cotizadas, sin montos, y los adicionales que el líder informó (REQ-104).
       trabajos: extra.trabajos.map((t) => ({
         lineaId: t.lineaId,
@@ -386,44 +366,6 @@ export class CampoService {
         })),
       },
     };
-  }
-
-  /**
-   * Lista de fotos que la plantilla de informe pide para el servicio (REQ-103), con lo que el
-   * servidor ya recibió en cada casillero. Sin plantilla activa, la lista va vacía.
-   */
-  private casillerosDe(dia: DiaLeido) {
-    const { servicio } = dia;
-    const plantilla = servicio.actividad.plantillaInforme;
-    if (!plantilla?.activo) return [];
-    const tanques = servicio.instalacion.tanques.map((t) => t.id);
-    const items: ItemDePlantilla[] = plantilla.items.map((i) => ({
-      ...i,
-      modo: i.modo as ModoItemInforme,
-    }));
-    const grupos = new Map(
-      (servicio.expedienteActa?.grupos ?? []).map((g) => [
-        claveCasillero(g.plantillaItemId!, g.tanqueId),
-        g,
-      ]),
-    );
-    return casillerosDePlantilla(items, servicio.tanqueId ? [servicio.tanqueId] : tanques)
-      .map((casillero) => {
-        const clave = claveCasillero(casillero.plantillaItemId, casillero.tanqueId);
-        const grupo = grupos.get(clave);
-        const fotos = grupo?.fotos ?? [];
-        return {
-          clave,
-          ...casillero,
-          retirado: Boolean(grupo?.retiradoEn),
-          fotos: fotos.length,
-          antes: fotos.filter((f) => f.titulo === 'Antes').length,
-          despues: fotos.filter((f) => f.titulo === 'Después').length,
-          verificado: grupo?.verificado ?? false,
-        };
-      })
-      .filter((casillero) => !casillero.retirado)
-      .map(({ retirado: _retirado, ...casillero }) => casillero);
   }
 
   // ───────────── Subida: lo que hizo el líder ─────────────
@@ -641,6 +583,8 @@ export class CampoService {
         servicioId,
         { ...datos, fechaHora: momento },
         autor,
+        // La app ya exigió las fotos y las sube después del cierre: aquí todavía no están.
+        { exigirFotos: false },
       );
       return { diaEstado: 'EJECUTADO', servicioEstado: cierre.estado };
     }

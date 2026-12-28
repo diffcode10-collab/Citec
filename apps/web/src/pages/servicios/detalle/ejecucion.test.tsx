@@ -89,6 +89,7 @@ function abrir(extra: Manejadores = {}) {
     'GET /servicios/10/adicionales': { status: 200, cuerpo: [] },
     'GET /servicios/10/registro-diario': { status: 200, cuerpo: [] },
     'GET /servicios/10/reportes-campo': { status: 200, cuerpo: { trabajos: [], reportes: [] } },
+    'GET /servicios/10/evidencias-pendientes': { status: 200, cuerpo: { faltan: [] } },
     'GET /cuadrillas': { status: 200, cuerpo: [] },
     'GET /parametros': {
       status: 200,
@@ -171,6 +172,40 @@ describe('Pestaña Ejecución', () => {
     expect(bloque.getByText('Ana Lista Demo')).toBeInTheDocument();
     expect(bloque.getByText('Ejecutado', { selector: 'span[data-estado]' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Registrar culminación' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-125: si faltan fotos obligatorias dice cuáles y exige el motivo', async () => {
+    const cuerpos: unknown[] = [];
+    abrir({
+      'GET /servicios/10/evidencias-pendientes': {
+        status: 200,
+        cuerpo: { faltan: [{ descripcion: 'Fachada demo', falta: 'falta 1 foto' }] },
+      },
+      'POST /servicios/10/culminar': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: { ...SERVICIO, estado: 'EJECUTADO' } };
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(await within(dialogo).findByText('Falta 1 evidencia obligatoria')).toBeInTheDocument();
+    expect(within(dialogo).getByText('Fachada demo: falta 1 foto')).toBeInTheDocument();
+
+    const confirmar = within(dialogo).getByRole('button', { name: 'Registrar culminación' });
+    await userEvent.click(confirmar);
+    const motivo = within(dialogo).getByRole('textbox', {
+      name: 'Motivo para culminar sin esas fotos',
+    });
+    expect(motivo).toBeInvalid();
+    expect(cuerpos).toEqual([]);
+
+    await userEvent.type(motivo, 'El líder las envía hoy');
+    await userEvent.click(confirmar);
+    await waitFor(() =>
+      expect(cuerpos).toEqual([
+        expect.objectContaining({ motivoSinFotos: 'El líder las envía hoy' }),
+      ]),
+    );
   });
 
   it('al culminar pide el odómetro del vehículo de la cuadrilla y no acepta uno menor (REQ-083)', async () => {
