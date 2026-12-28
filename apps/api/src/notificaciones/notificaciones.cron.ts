@@ -60,6 +60,18 @@ export class NotificacionesCron {
     );
   }
 
+  /** REQ-119: todos los días a las 07:40. */
+  @Cron('0 40 7 * * *', {
+    name: 'notificaciones-cierre-documentario',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  cierreDocumentario() {
+    return this.ejecutar('cierre documentario', () =>
+      this.notificaciones.avisarCierreDocumentario(),
+    );
+  }
+
   /** REQ-067: lunes a viernes a las 07:45. */
   @Cron('0 45 7 * * 1-5', {
     name: 'notificaciones-stock-bajo-minimo',

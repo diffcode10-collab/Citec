@@ -225,6 +225,8 @@ describe('Acta de liquidación: expediente para Solgas (REQ-099)', { timeout: 12
       servicioId: ejecutado.servicioId,
       estado: 'SIN_EMPEZAR',
       tieneFinal: true,
+      // Culminó el 27/11: 7 días para el informe y el acta (REQ-119).
+      cierre: { vence: '2026-12-04' },
     });
     const otra = await get('/expedientes-acta', coordinacion)
       .query({ q: pendiente.codigoActa })

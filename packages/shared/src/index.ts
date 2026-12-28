@@ -2,6 +2,7 @@ export * from './alertas';
 export * from './avisos';
 export * from './documentos-personal';
 export * from './bases';
+export * from './cierre-documentario';
 export * from './capacidad';
 export * from './contacto-cliente';
 export * from './control-administrativo';

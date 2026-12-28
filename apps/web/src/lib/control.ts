@@ -340,6 +340,11 @@ export const PROCESOS_NOTIFICACION = [
     descripcion: 'Avisa del SCTR, examen médico e inducción por vencer.',
   },
   {
+    codigo: 'cierre-documentario',
+    nombre: 'Cierre documentario',
+    descripcion: 'Avisa de los ejecutados con el informe y el acta por vencer.',
+  },
+  {
     codigo: 'stock-bajo-minimo',
     nombre: 'Stock bajo el mínimo',
     descripcion: 'Avisa a cada base de sus materiales bajo el stock mínimo.',

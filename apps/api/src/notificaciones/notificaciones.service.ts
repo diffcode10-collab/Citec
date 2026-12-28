@@ -7,6 +7,7 @@ import {
   TEXTO_ESCALAMIENTO,
   tocaAvisarDocumento,
 } from '@citec/shared';
+import { ajustesCierre, leerCierresPendientes } from '../acta-liquidacion/cierre.js';
 import { leerDocumentosPorVencer } from '../alertas/alertas.module.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Notificacion, Prisma } from '../generated/prisma/client.js';
@@ -34,6 +35,9 @@ export const MAX_INTENTOS = 3;
 /** Un vencido se avisa solo si venció hace pocos días: evita una avalancha en la primera corrida. */
 export const VENTANA_AVISO_VENCIDO_DIAS = 7;
 
+/** Un cierre documentario vencido hace más días ya no se repite en el correo; sigue en la lista. */
+const VENTANA_CIERRE_VENCIDO_DIAS = 30;
+
 /** Estados en los que la fecha límite sigue en juego (igual que el módulo de alertas). */
 const ESTADOS_ABIERTOS = ['PENDIENTE', 'PROGRAMADO', 'REPROGRAMADO', 'OBSERVADO'] as const;
 
@@ -42,6 +46,7 @@ export const TIPOS_NOTIFICACION = {
   ADICIONAL_PENDIENTE: 'ADICIONAL_PENDIENTE',
   FECHA_LIMITE: 'FECHA_LIMITE',
   DOCUMENTO_PERSONAL: 'DOCUMENTO_PERSONAL',
+  CIERRE_DOCUMENTARIO: 'CIERRE_DOCUMENTARIO',
   STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
   ESCALAMIENTO: 'ESCALAMIENTO',
   ESCALAMIENTO_SOLGAS: 'ESCALAMIENTO_SOLGAS',
@@ -572,6 +577,61 @@ export class NotificacionesService {
       );
     }
     return { hoy, personas: personas.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Cierre documentario (REQ-119) ─────────────────────────────
+
+  /**
+   * Un correo por base con los servicios ejecutados que aún no tienen el informe y el acta. Sale
+   * el día en que alguno cruza un umbral de `DIAS_AVISO_CIERRE`, vence o acaba de vencer; los
+   * lunes sale siempre que quede algo por vencer o vencido.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarCierreDocumentario(hoy: string = hoyEnLima()) {
+    const ajustes = await ajustesCierre(this.parametros);
+    const pendientes = (await leerCierresPendientes(this.prisma, {}, hoy, ajustes)).filter(
+      (s) => -s.cierre.dias <= VENTANA_CIERRE_VENCIDO_DIAS,
+    );
+    const esLunes = new Date(`${hoy}T00:00:00Z`).getUTCDay() === 1;
+    const porBase = new Map<number, typeof pendientes>();
+    for (const s of pendientes) porBase.set(s.baseId, [...(porBase.get(s.baseId) ?? []), s]);
+
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      const toca =
+        esLunes || lista.some((s) => tocaAvisarDocumento(s.cierre.dias, ajustes.umbrales));
+      if (!toca) continue;
+      const base = lista[0]!.base;
+      const items = lista.map(({ codigoActa, instalacion, cierre }) => {
+        const dia = formatoDia(new Date(`${cierre.vence}T00:00:00Z`));
+        const situacion =
+          cierre.nivel === 'VENCIDO'
+            ? `venció el ${dia}`
+            : cierre.dias === 0
+              ? `vence hoy (${dia})`
+              : `vence en ${cierre.dias} día(s), el ${dia}`;
+        return `- Acta ${codigoActa} · instalación ${instalacion.numero}: ${situacion}`;
+      });
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `CIERRE_DOCUMENTARIO:${baseId}:${hoy}`,
+          tipo: TIPOS_NOTIFICACION.CIERRE_DOCUMENTARIO,
+          asunto: `Informe y acta por completar: base ${base.nombre} (${items.length})`,
+          parrafos: [
+            `Hay ${items.length} servicio(s) ejecutado(s) de la base ${base.nombre} ` +
+              `(${base.codigo}) sin el informe y el acta. El plazo es de ${ajustes.plazoDias} ` +
+              'días desde la culminación.',
+            items.join('\n'),
+            'Completa el expediente y genera su PDF en Acta de liquidación.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { hoy, pendientes: pendientes.length, notificaciones: resumen };
   }
 
   // ───────────────────────────── Stock bajo el mínimo ─────────────────────────────

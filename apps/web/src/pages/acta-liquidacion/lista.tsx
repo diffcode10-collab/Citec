@@ -26,11 +26,11 @@ import { mensajeDeError } from '@/lib/api';
 import { useBases } from '@/lib/datos';
 import { useExpedientes } from '@/lib/expediente-acta';
 import { formatearDinero, formatearFecha } from '@/lib/formato';
-import { EstadoExpedienteBadge } from './comun';
+import { EstadoExpedienteBadge, TextoPlazoCierre } from './comun';
 
 const TODAS = '__todas__';
 const TODOS = '__todos__';
-const COLUMNAS = 6;
+const COLUMNAS = 7;
 
 /**
  * Módulo «Acta de liquidación» (REQ-099): servicios ya ejecutados, con el estado del expediente
@@ -197,6 +197,7 @@ export function PaginaActasLiquidacion() {
                     Monto final
                   </TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Expediente</TableHead>
+                  <TableHead className="h-9 px-3 text-xs font-semibold">Plazo</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -266,6 +267,9 @@ export function PaginaActasLiquidacion() {
                             v{fila.ultimaVersion}
                           </span>
                         ) : null}
+                      </TableCell>
+                      <TableCell className="cifras px-3 align-top">
+                        <TextoPlazoCierre cierre={fila.cierre} />
                       </TableCell>
                     </TableRow>
                   ))
