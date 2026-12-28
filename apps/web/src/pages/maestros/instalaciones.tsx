@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { DownloadIcon, LoaderCircleIcon, PlusIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -1347,8 +1348,14 @@ export function PaginaInstalaciones() {
                 ) : (
                   datos.map((instalacion) => (
                     <TableRow key={instalacion.id} className="hover:bg-accent/60">
-                      <TableCell className="cifras px-3 font-medium">
-                        {instalacion.numero}
+                      <TableCell className="px-3">
+                        <Link
+                          to="/instalaciones/$instalacionId"
+                          params={{ instalacionId: String(instalacion.id) }}
+                          className="cifras font-medium text-primary underline-offset-2 hover:underline"
+                        >
+                          {instalacion.numero}
+                        </Link>
                       </TableCell>
                       <TableCell className="px-3">{instalacion.razonSocial}</TableCell>
                       <TableCell className="px-3">{instalacion.base.nombre}</TableCell>

@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   NOMBRE_CATEGORIA_MOTIVO,
+  NOMBRE_VENCIMIENTO_INSTALACION,
   type NivelEscalamiento,
   semaforoFechaLimite,
   separarCorreos,
@@ -13,6 +14,7 @@ import { leerSinEvidencias, leerSinInicio } from '../alertas/atencion.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Notificacion, Prisma } from '../generated/prisma/client.js';
 import { EstadoNotificacion, Rol } from '../generated/prisma/enums.js';
+import { leerVencimientosInstalacion } from '../instalaciones/vencimientos.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { leerExistencias } from '../stock/stock.service.js';
@@ -50,6 +52,7 @@ export const TIPOS_NOTIFICACION = {
   SIN_INICIO: 'SIN_INICIO',
   SIN_EVIDENCIAS: 'SIN_EVIDENCIAS',
   CIERRE_DOCUMENTARIO: 'CIERRE_DOCUMENTARIO',
+  VENCIMIENTO_INSTALACION: 'VENCIMIENTO_INSTALACION',
   STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
   ESCALAMIENTO: 'ESCALAMIENTO',
   ESCALAMIENTO_SOLGAS: 'ESCALAMIENTO_SOLGAS',
@@ -704,6 +707,63 @@ export class NotificacionesService {
       );
     }
     return { hoy, pendientes: pendientes.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Vencimientos de instalaciones (REQ-121) ─────────────────────────────
+
+  /**
+   * Un correo por base con los preventivos, recertificaciones e inspecciones por vencer o vencidos.
+   * Sale el día en que alguno cruza un umbral de `DIAS_AVISO_INSTALACIONES` (30 y 7), vence o acaba
+   * de vencer; los lunes sale siempre que quede algo pendiente.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarVencimientosInstalacion(hoy: string = hoyEnLima()) {
+    const umbrales = await this.parametros.listaNumeros('DIAS_AVISO_INSTALACIONES');
+    const vencimientos = await leerVencimientosInstalacion(this.prisma, {}, hoy, umbrales);
+    const esLunes = new Date(`${hoy}T00:00:00Z`).getUTCDay() === 1;
+    const porBase = new Map<number, typeof vencimientos>();
+    for (const v of vencimientos) {
+      const { baseId } = v.instalacion;
+      porBase.set(baseId, [...(porBase.get(baseId) ?? []), v]);
+    }
+
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      if (!esLunes && !lista.some((v) => tocaAvisarDocumento(v.dias, umbrales))) continue;
+      const { base } = lista[0]!.instalacion;
+      const items = lista.map((v) => {
+        const dia = formatoDia(new Date(`${v.vence}T00:00:00Z`));
+        const situacion =
+          v.nivel === 'VENCIDO'
+            ? `venció el ${dia}`
+            : v.dias === 0
+              ? `vence hoy (${dia})`
+              : `vence en ${v.dias} día(s), el ${dia}`;
+        return (
+          `- Instalación ${v.instalacion.numero} (${v.instalacion.razonSocial})` +
+          `${v.tanque ? `, tanque ${v.tanque.serie}` : ''}: ` +
+          `${NOMBRE_VENCIMIENTO_INSTALACION[v.tipo]} ${situacion}`
+        );
+      });
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `VENCIMIENTO_INSTALACION:${baseId}:${hoy}`,
+          tipo: TIPOS_NOTIFICACION.VENCIMIENTO_INSTALACION,
+          asunto: `Vencimientos de instalaciones: base ${base.nombre} (${items.length})`,
+          parrafos: [
+            `Hay ${items.length} vencimiento(s) de instalaciones de la base ${base.nombre} ` +
+              `(${base.codigo}) por atender.`,
+            items.join('\n'),
+            'Coordina el servicio con el cliente. Al realizarlo, regístralo en la ficha de la instalación.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { hoy, vencimientos: vencimientos.length, notificaciones: resumen };
   }
 
   // ───────────────────────────── Stock bajo el mínimo ─────────────────────────────

@@ -22,6 +22,7 @@ import {
   UsuarioSesion,
 } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
   CambioEstado,
   cambioEstado,
@@ -39,6 +40,13 @@ import {
   filtroInstalaciones,
 } from './esquemas.js';
 import { DatosSolgasService } from './datos-solgas.service.js';
+import {
+  FichaInstalacionService,
+  RealizarVencimiento,
+  realizarVencimiento,
+  RegistrarVencimiento,
+  registrarVencimiento,
+} from './ficha.service.js';
 import { InstalacionesService } from './instalaciones.service.js';
 
 @Controller('instalaciones')
@@ -46,6 +54,7 @@ export class InstalacionesController {
   constructor(
     private readonly instalaciones: InstalacionesService,
     private readonly datosSolgas: DatosSolgasService,
+    private readonly ficha: FichaInstalacionService,
   ) {}
 
   @Get()
@@ -108,6 +117,44 @@ export class InstalacionesController {
   @Get('por-numero/:numero')
   obtenerPorNumero(@Param('numero') numero: string, @UsuarioActual() usuario: UsuarioSesion) {
     return this.instalaciones.obtenerPorNumero(numero, usuario);
+  }
+
+  /** Datos, historial de servicios, documentos, vencimientos e indicadores (REQ-121). */
+  @Get(':id/ficha')
+  leerFicha(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.ficha.leer(id, usuario);
+  }
+
+  @Post(':id/vencimientos')
+  @Roles(...ROLES_OPERACION)
+  registrarVencimiento(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(registrarVencimiento)) datos: RegistrarVencimiento,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.ficha.registrar(id, datos, autor);
+  }
+
+  @Post(':id/vencimientos/:vencimientoId/realizar')
+  @Roles(...ROLES_OPERACION)
+  realizarVencimiento(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('vencimientoId', ParseIntPipe) vencimientoId: number,
+    @Body(new ZodPipe(realizarVencimiento)) datos: RealizarVencimiento,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.ficha.realizar(id, vencimientoId, datos, autor);
+  }
+
+  @Post(':id/vencimientos/:vencimientoId/anular')
+  @Roles(...ROLES_OPERACION)
+  anularVencimiento(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('vencimientoId', ParseIntPipe) vencimientoId: number,
+    @Body(new ZodPipe(cambioEstado)) { motivo }: CambioEstado,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.ficha.anular(id, vencimientoId, motivo, autor);
   }
 
   @Get(':id')
@@ -198,8 +245,9 @@ export class InstalacionesController {
 }
 
 @Module({
+  imports: [ParametrosModule],
   controllers: [InstalacionesController],
-  providers: [InstalacionesService, DatosSolgasService],
+  providers: [InstalacionesService, DatosSolgasService, FichaInstalacionService],
   exports: [InstalacionesService, DatosSolgasService],
 })
 export class InstalacionesModule {}

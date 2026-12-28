@@ -395,7 +395,13 @@ function Resumen({
       <div className="flex flex-col gap-4">
         <Bloque titulo="Instalación">
           <Dato etiqueta="N.° de instalación">
-            <span className="cifras">{servicio.instalacion.numero}</span>
+            <Link
+              to="/instalaciones/$instalacionId"
+              params={{ instalacionId: String(servicio.instalacion.id) }}
+              className="cifras font-medium text-primary underline-offset-2 hover:underline"
+            >
+              {servicio.instalacion.numero}
+            </Link>
           </Dato>
           <Dato etiqueta="Razón social">{servicio.instalacion.razonSocial}</Dato>
           <Dato etiqueta="Base">{servicio.base.nombre}</Dato>

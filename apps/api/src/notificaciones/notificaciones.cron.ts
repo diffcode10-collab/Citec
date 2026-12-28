@@ -80,6 +80,18 @@ export class NotificacionesCron {
     return this.ejecutar('sin evidencias', () => this.notificaciones.avisarSinEvidencias());
   }
 
+  /** REQ-121: todos los días a las 07:55. */
+  @Cron('0 55 7 * * *', {
+    name: 'notificaciones-vencimientos-instalacion',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  vencimientosInstalacion() {
+    return this.ejecutar('vencimientos de instalaciones', () =>
+      this.notificaciones.avisarVencimientosInstalacion(),
+    );
+  }
+
   /** REQ-119: todos los días a las 07:40. */
   @Cron('0 40 7 * * *', {
     name: 'notificaciones-cierre-documentario',

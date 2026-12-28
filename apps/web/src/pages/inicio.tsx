@@ -45,6 +45,7 @@ import { ServiciosPorAtender } from './inicio-atencion';
 import { ReportesPorAtender } from './inicio-campo';
 import { CumplimientoDelMes } from './inicio-cumplimiento';
 import { DocumentosPorVencer } from './inicio-documentos';
+import { VencimientosDeInstalaciones } from './inicio-instalaciones';
 import { GestionDelMes } from './inicio-gestion';
 import { HorasTrabajadas } from './inicio-horas';
 import { LiquidacionPendiente } from './inicio-liquidacion';
@@ -577,6 +578,7 @@ export function PaginaInicio() {
           </div>
           <HorasTrabajadas horas={tablero.data.horas} periodo={textoFiltro} />
           <DocumentosPorVencer baseId={filtro.baseId} />
+          <VencimientosDeInstalaciones baseId={filtro.baseId} />
           <PanelAlertas
             alertas={alertas.data ?? []}
             cargando={alertas.isLoading}
