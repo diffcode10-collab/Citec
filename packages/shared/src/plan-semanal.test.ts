@@ -7,6 +7,7 @@ import {
   proponerPlanSemanal,
   revisarPlanSemanal,
   type ServicioParaPlan,
+  textoMaterialDelPlan,
 } from './plan-semanal';
 
 const HORARIO = { horaInicio: '07:00', horaFin: '18:00' };
@@ -164,5 +165,73 @@ describe('Ajustes del plan semanal (REQ-115)', () => {
     expect(conErrores.get(1)?.errores).toEqual(['Pasa su fecha límite (01/02/2027)']);
     expect(conErrores.get(2)?.errores).toEqual(['Indica el día', 'Indica el horario']);
     expect(conErrores.get(3)?.errores).toEqual(['Elige la cuadrilla']);
+  });
+});
+
+describe('Materiales en el plan semanal (REQ-127)', () => {
+  const pide = (cantidad: string, materialId: number | null = 1) => ({
+    materialId,
+    descripcion: materialId === null ? 'Manguera demo' : `Válvula demo ${materialId}`,
+    unidad: 'und',
+    cantidad,
+  });
+  const proponer = (servicios: ServicioParaPlan[], stock: [number, string][]) =>
+    proponerPlanSemanal(servicios, {
+      ...contexto([cuadrilla(1)]),
+      stock: new Map(stock),
+    }).propuestos;
+  const de = (propuestos: ReturnType<typeof proponer>, id: number) =>
+    propuestos.find((p) => p.servicioId === id)!;
+
+  it('deja para el último día posible al que le falta material y dice qué falta', () => {
+    const propuestos = proponer(
+      [
+        servicio(1, { materiales: [pide('2.5')], fechaLimite: DIAS[1]! }),
+        servicio(2, { materiales: [pide('2')] }),
+      ],
+      [[1, '2']],
+    );
+    // El urgente no completa su material: no aparta lo que hay y el otro sí sale completo.
+    expect(de(propuestos, 1)).toMatchObject({
+      fecha: DIAS[1],
+      material: { estado: 'FALTA', faltantes: [{ falta: '0.5' }] },
+    });
+    expect(de(propuestos, 1).razones).toContain(
+      'Último día con cupo dentro de su plazo, para conseguir el material',
+    );
+    expect(textoMaterialDelPlan(de(propuestos, 1).material)).toBe(
+      'Falta material: Válvula demo 1 (0.5 und)',
+    );
+    expect(de(propuestos, 2)).toMatchObject({ fecha: DIAS[0], material: { estado: 'COMPLETO' } });
+  });
+
+  it('no cuenta dos veces el mismo stock', () => {
+    const propuestos = proponer(
+      [
+        servicio(1, { materiales: [pide('1'), pide('1')] }),
+        servicio(2, { materiales: [pide('2')] }),
+      ],
+      [[1, '3']],
+    );
+    expect(de(propuestos, 1).material.estado).toBe('COMPLETO');
+    expect(de(propuestos, 2)).toMatchObject({
+      fecha: DIAS[2],
+      material: { estado: 'FALTA', faltantes: [{ falta: '1' }] },
+    });
+  });
+
+  it('sin conteo de stock no se sabe si falta: avisa y no mueve el servicio', () => {
+    const propuestos = proponer(
+      [servicio(1, { materiales: [pide('1', 9), pide('1', null)] }), servicio(2)],
+      [],
+    );
+    expect(de(propuestos, 1)).toMatchObject({
+      fecha: DIAS[0],
+      material: { estado: 'POR_VERIFICAR' },
+    });
+    expect(textoMaterialDelPlan(de(propuestos, 1).material)).toBe(
+      'Verifica el material: 2 materiales sin stock contado en la base',
+    );
+    expect(textoMaterialDelPlan(de(propuestos, 2).material)).toBe('Sin lista de materiales');
   });
 });

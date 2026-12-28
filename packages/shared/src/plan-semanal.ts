@@ -10,7 +10,11 @@
  * 3. La cuadrilla debe tener capacidad y una franja de horario libre ese día.
  * 4. Si una cuadrilla ya va a la misma zona, se une a ella; si no, el primer día con cupo, con la
  *    cuadrilla menos cargada.
+ * 5. Si a la base le falta material para el servicio (REQ-127), va el último día con cupo dentro de
+ *    su plazo, para dar tiempo a conseguirlo. La falta de material no lo deja fuera.
  */
+import Decimal from 'decimal.js';
+import { detalleMaterial } from './material-servicio';
 import { compararPrioridad, etiquetaPrioridad, type Prioridad } from './prioridad';
 import { diaCorto, fechaLarga, type Turno } from './programacion-dias';
 
@@ -85,6 +89,17 @@ export interface ServicioParaPlan {
   prioridad: Prioridad | null;
   /** Zona de movilización de la instalación o, sin ella, su distrito. */
   zona: string | null;
+  /** Lo que falta llevarle: su ficha cerrada y el kit de su actividad (REQ-127). */
+  materiales?: readonly MaterialDePlan[];
+}
+
+export interface MaterialDePlan {
+  /** `null` si es una línea escrita a mano: no tiene stock con qué compararse. */
+  materialId: number | null;
+  descripcion: string;
+  unidad: string | null;
+  /** Decimal como texto. */
+  cantidad: string;
 }
 
 export interface ContextoPlan {
@@ -93,6 +108,76 @@ export interface ContextoPlan {
   /** Jornada contractual. */
   horario: Turno;
   cuadrillas: readonly CuadrillaPlan[];
+  /**
+   * Stock libre de la base por material (decimal como texto), sin lo que usarán los servicios ya
+   * programados. Un material que la base nunca contó no está: no se sabe si falta.
+   */
+  stock?: ReadonlyMap<number, string>;
+}
+
+// ───────────── Material (REQ-127) ─────────────
+
+export interface MaterialDelPlan {
+  /** SIN_LISTA: ni la ficha ni el kit piden materiales. */
+  estado: 'COMPLETO' | 'FALTA' | 'POR_VERIFICAR' | 'SIN_LISTA';
+  faltantes: { descripcion: string; unidad: string | null; falta: string }[];
+  /** Materiales sin stock contado en la base. */
+  porVerificar: string[];
+}
+
+/** Compara lo que pide el servicio con el stock libre; no lo descuenta. */
+function revisarMaterial(
+  materiales: readonly MaterialDePlan[],
+  libre: ReadonlyMap<number, Decimal>,
+): MaterialDelPlan {
+  const pedidos = new Map<number, { material: MaterialDePlan; cantidad: Decimal }>();
+  const porVerificar: string[] = [];
+  for (const material of materiales) {
+    const { materialId, cantidad, descripcion } = material;
+    if (materialId === null || !libre.has(materialId)) {
+      if (!porVerificar.includes(descripcion)) porVerificar.push(descripcion);
+      continue;
+    }
+    const previo = pedidos.get(materialId);
+    pedidos.set(materialId, {
+      material: previo?.material ?? material,
+      cantidad: new Decimal(cantidad).plus(previo?.cantidad ?? 0),
+    });
+  }
+  const faltantes = [...pedidos].flatMap(([materialId, { material, cantidad }]) => {
+    const falta = cantidad.minus(Decimal.max(0, libre.get(materialId)!));
+    return falta.gt(0)
+      ? [{ descripcion: material.descripcion, unidad: material.unidad, falta: falta.toString() }]
+      : [];
+  });
+  const estado =
+    materiales.length === 0
+      ? 'SIN_LISTA'
+      : faltantes.length > 0
+        ? 'FALTA'
+        : porVerificar.length > 0
+          ? 'POR_VERIFICAR'
+          : 'COMPLETO';
+  return { estado, faltantes, porVerificar };
+}
+
+/** «Falta material: Válvula (2 und)», «Material completo»… */
+export function textoMaterialDelPlan({ estado, faltantes, porVerificar }: MaterialDelPlan): string {
+  const n = porVerificar.length;
+  const sinConteo =
+    n === 0 ? '' : `${n === 1 ? '1 material' : `${n} materiales`} sin stock contado en la base`;
+  switch (estado) {
+    case 'SIN_LISTA':
+      return 'Sin lista de materiales';
+    case 'COMPLETO':
+      return 'Material completo';
+    case 'POR_VERIFICAR':
+      return `Verifica el material: ${sinConteo}`;
+    case 'FALTA': {
+      const detalle = detalleMaterial({ estado, faltantes, porVerificar: [] });
+      return `Falta material: ${detalle}${sinConteo ? `. Además, ${sinConteo}` : ''}`;
+    }
+  }
 }
 
 // ───────────── Propuesta ─────────────
@@ -106,6 +191,7 @@ export interface FilaPlanSemanal extends Turno {
 export interface PropuestaServicio extends FilaPlanSemanal {
   /** Por qué se propone ese día y esa cuadrilla. */
   razones: string[];
+  material: MaterialDelPlan;
 }
 
 /** Por qué un servicio pendiente queda fuera de la propuesta. */
@@ -191,6 +277,9 @@ export function proponerPlanSemanal(
     }
   }
 
+  const libre = new Map(
+    [...(contexto.stock ?? [])].map(([id, cantidad]) => [id, new Decimal(cantidad)]),
+  );
   const propuestos: PropuestaServicio[] = [];
   const fuera: ResultadoPlanSemanal['fuera'] = [];
   for (const servicio of [...servicios].sort(compararParaPlan)) {
@@ -225,8 +314,11 @@ export function proponerPlanSemanal(
         return [{ fecha, cuadrilla, franja, mismaZona, carga: actuales.length }];
       }),
     );
+    const material = revisarMaterial(servicio.materiales ?? [], libre);
+    const falta = material.estado === 'FALTA';
     opciones.sort(
       (a, b) =>
+        (falta ? b.fecha.localeCompare(a.fecha) : 0) ||
         Number(b.mismaZona) - Number(a.mismaZona) ||
         a.fecha.localeCompare(b.fecha) ||
         a.carga - b.carga ||
@@ -243,6 +335,13 @@ export function proponerPlanSemanal(
       ...(carga.get(llave) ?? []),
       { turnos: [elegida.franja], zona: servicio.zona },
     ]);
+    // El que no completa su material no aparta nada: otro servicio puede usarlo antes.
+    if (!falta) {
+      for (const { materialId, cantidad } of servicio.materiales ?? []) {
+        const queda = materialId === null ? undefined : libre.get(materialId);
+        if (queda) libre.set(materialId!, queda.minus(cantidad));
+      }
+    }
     const prioridad = etiquetaPrioridad(servicio.prioridad);
     propuestos.push({
       servicioId: servicio.id,
@@ -254,10 +353,14 @@ export function proponerPlanSemanal(
           ? `Vence el ${fechaLarga(servicio.fechaLimite)}`
           : 'Sin fecha límite: va después de los que tienen plazo',
         ...(prioridad ? [`Prioridad ${prioridad.toLowerCase()}`] : []),
-        elegida.mismaZona
-          ? `La cuadrilla ya va a ${servicio.zona!.trim()} ese día`
-          : 'Primer día con cupo dentro de su plazo',
+        ...(falta ? ['Último día con cupo dentro de su plazo, para conseguir el material'] : []),
+        ...(elegida.mismaZona
+          ? [`La cuadrilla ya va a ${servicio.zona!.trim()} ese día`]
+          : falta
+            ? []
+            : ['Primer día con cupo dentro de su plazo']),
       ],
+      material,
     });
   }
   propuestos.sort(

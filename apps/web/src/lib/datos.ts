@@ -11,6 +11,7 @@ import type {
   EstadoServicio,
   EstadoDelMes,
   MaterialServicio,
+  MaterialDelPlan,
   MotivoFueraDelPlan,
   NivelCarga,
   NivelEscalamiento,
@@ -912,6 +913,8 @@ export interface FilaPlanPropuesta {
   horaInicio: string;
   horaFin: string;
   razones: string[];
+  /** Si a la base le alcanza el material del servicio (REQ-127). */
+  material: MaterialDelPlan;
 }
 
 export interface PlanSemanal {

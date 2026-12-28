@@ -13,6 +13,7 @@ import {
   sumarDias,
 } from '@citec/shared';
 import { exigirBase, UsuarioSesion } from '../comun/sesion.js';
+import { DemandaMaterialesService } from '../ejecucion/demanda-materiales.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { EstadoServicio } from '../generated/prisma/enums.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
@@ -72,6 +73,7 @@ export class PlanSemanalService {
     private readonly prisma: PrismaService,
     private readonly parametros: ParametrosService,
     private readonly programacion: ProgramacionService,
+    private readonly demanda: DemandaMaterialesService,
   ) {}
 
   /** La propuesta de la semana. No guarda nada. */
@@ -122,7 +124,19 @@ export class PlanSemanalService {
       }
     }
     const horario = { horaInicio, horaFin };
-    const propuesta = proponerPlanSemanal(programables, { dias, horario, cuadrillas });
+    // REQ-127: el stock de la base, sin lo que usarán los servicios ya programados.
+    const { materiales, stock } = await this.demanda.paraPlan(
+      {
+        baseId: filtro.baseId,
+        servicioIds: programables.map((s) => s.id),
+        hasta: aFecha(semana[6]!),
+      },
+      usuario,
+    );
+    const propuesta = proponerPlanSemanal(
+      programables.map((s) => ({ ...s, materiales: materiales.get(s.id) })),
+      { dias, horario, cuadrillas, stock },
+    );
 
     const porId = new Map(filas.map((f) => [f.id, f]));
     // REQ-114: conviene hablar con el cliente antes de programar una instalación con riesgo.

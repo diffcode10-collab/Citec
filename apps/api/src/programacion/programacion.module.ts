@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { DemandaMaterialesModule } from '../ejecucion/demanda-materiales.module.js';
 import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
@@ -208,7 +209,7 @@ export class ProgramacionController {
 }
 
 @Module({
-  imports: [ParametrosModule, NotificacionesModule],
+  imports: [ParametrosModule, NotificacionesModule, DemandaMaterialesModule],
   controllers: [ProgramacionController],
   providers: [
     ProgramacionService,

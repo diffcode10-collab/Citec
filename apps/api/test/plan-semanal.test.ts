@@ -196,6 +196,70 @@ describe('Plan semanal propuesto (REQ-115)', { timeout: 60_000 }, () => {
     expect(de(lejos)).toMatchObject({ fecha: dia(0), cuadrillaId: otra.id });
   });
 
+  it('REQ-127: compara el material con el stock que dejan los servicios ya programados', async () => {
+    const { baseId, cuadrillaId } = await crearBase(3);
+    const material = await prisma.material.create({
+      data: { codigo: unico('MAT').toUpperCase(), descripcion: 'Válvula demo', unidad: 'und' },
+    });
+    const pedir = async (servicioId: number, cantidad: number) =>
+      prisma.lineaValorizacion.create({
+        data: {
+          versionId: (await prisma.versionValorizacion.findFirstOrThrow({ where: { servicioId } }))
+            .id,
+          seccion: 'SUMINISTRO',
+          orden: 1,
+          materialId: material.id,
+          descripcion: 'Válvula demo',
+          unidad: 'und',
+          cantidad,
+        },
+      });
+    const programado = await crearServicio(baseId, {
+      estado: 'PROGRAMADO',
+      cuadrillaId,
+      dias: {
+        create: { numero: 1, fecha: fecha(dia(4)), horaInicio: '08:00', horaFin: '11:00' },
+      },
+    });
+    await pedir(programado, 3);
+    const alcanza = await crearServicio(baseId, { prioridad: 'ALTA' });
+    await pedir(alcanza, 1);
+    const falta = await crearServicio(baseId, { prioridad: 'BAJA' });
+    await pedir(falta, 2);
+    const de = async (id: number) =>
+      (await proponer(baseId).expect(200)).body.propuestos.find(
+        (p: { servicio: { id: number } }) => p.servicio.id === id,
+      );
+
+    // La base nunca contó el material: no se sabe si falta.
+    expect(await de(falta)).toMatchObject({
+      fecha: dia(0),
+      material: { estado: 'POR_VERIFICAR', porVerificar: ['Válvula demo'] },
+    });
+
+    // Hay 5: el programado usará 3 y el de prioridad alta, 1. Queda 1 y el último pide 2.
+    await prisma.conteoStock.create({
+      data: {
+        materialId: material.id,
+        baseId,
+        cantidad: 5,
+        fechaConteo: fecha(hoy),
+        registradoPorId: coordinacion.id,
+      },
+    });
+    expect(await de(alcanza)).toMatchObject({
+      fecha: dia(0),
+      material: { estado: 'COMPLETO', faltantes: [] },
+    });
+    expect(await de(falta)).toMatchObject({
+      fecha: dia(5),
+      material: {
+        estado: 'FALTA',
+        faltantes: [{ descripcion: 'Válvula demo', unidad: 'und', falta: '1' }],
+      },
+    });
+  });
+
   it('programa lo confirmado con las reglas de siempre y dice qué no pasó', async () => {
     const { baseId, cuadrillaId } = await crearBase(2);
     const bien = await crearServicio(baseId, { prioridad: 'ALTA' });
