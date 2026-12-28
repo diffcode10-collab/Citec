@@ -77,6 +77,20 @@ export class DocumentosController {
     return descarga(archivo, TIPO_PDF, nombreArchivo(nombre, 'pdf'));
   }
 
+  /** REQ-126: el mismo formato en Excel. */
+  @Get('programacion/formatos/semanal.xlsx')
+  async semanalExcel(
+    @Query(new ZodPipe(consultaSemanal)) consulta: z.infer<typeof consultaSemanal>,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const { archivo, nombre } = await this.documentos.excelSemanal(
+      consulta.baseId,
+      consulta.semana,
+      usuario,
+    );
+    return descarga(archivo, TIPO_XLSX, nombreArchivo(nombre, 'xlsx'));
+  }
+
   /** REQ-113: a qué servicios del día les alcanza el material de la base. Sin montos. */
   @Get('programacion/material-del-dia')
   materialDelDia(
@@ -99,11 +113,25 @@ export class DocumentosController {
     );
     return descarga(archivo, TIPO_PDF, nombreArchivo(nombre, 'pdf'));
   }
+
+  /** REQ-126: el mismo formato en Excel. */
+  @Get('programacion/formatos/diaria.xlsx')
+  async diariaExcel(
+    @Query(new ZodPipe(consultaDiaria)) consulta: z.infer<typeof consultaDiaria>,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    const { archivo, nombre } = await this.documentos.excelDiaria(
+      consulta.baseId,
+      consulta.fecha,
+      usuario,
+    );
+    return descarga(archivo, TIPO_XLSX, nombreArchivo(nombre, 'xlsx'));
+  }
 }
 
 /**
  * Documentos imprimibles: PDF y Excel de la prevalorización (REQ-021) y formatos de
- * programación FO-OP-07/08 (REQ-041). Exporta `PdfService` para otros documentos.
+ * programación FO-OP-07/08 en PDF y Excel (REQ-041, REQ-126). Exporta `PdfService` para otros documentos.
  */
 @Module({
   imports: [DemandaMaterialesModule],
