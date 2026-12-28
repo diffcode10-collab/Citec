@@ -32,6 +32,13 @@ export const AVISOS_CORREO: readonly DefinicionAviso[] = [
     activoPorDefecto: true,
   },
   {
+    tipo: 'DOCUMENTO_PERSONAL',
+    nombre: 'Documentos del personal',
+    descripcion:
+      'SCTR, examen médico o inducción por vencer o vencidos. A la base y a Coordinación.',
+    activoPorDefecto: true,
+  },
+  {
     tipo: 'STOCK_BAJO_MINIMO',
     nombre: 'Stock bajo el mínimo',
     descripcion: 'Materiales por debajo del stock mínimo. A la base y a Coordinación.',

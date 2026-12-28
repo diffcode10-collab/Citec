@@ -48,6 +48,18 @@ export class NotificacionesCron {
     return this.ejecutar('fecha límite', () => this.notificaciones.avisarFechasLimite());
   }
 
+  /** REQ-111: todos los días a las 07:35. */
+  @Cron('0 35 7 * * *', {
+    name: 'notificaciones-documentos-personal',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  documentosPersonal() {
+    return this.ejecutar('documentos del personal', () =>
+      this.notificaciones.avisarDocumentosPersonal(),
+    );
+  }
+
   /** REQ-067: lunes a viernes a las 07:45. */
   @Cron('0 45 7 * * 1-5', {
     name: 'notificaciones-stock-bajo-minimo',

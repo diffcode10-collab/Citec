@@ -4,6 +4,7 @@ import type {
   CategoriaMotivo,
   CausaReprogramacion,
   DatosNotaServicio,
+  DocumentoPorVencer,
   EstadoDia,
   EstadoHomologacion,
   EstadoServicio,
@@ -712,6 +713,23 @@ export function useAlertas({
     ],
     queryFn: () =>
       api.get<Alerta[]>('/alertas', { query: { baseId, loteId, todos: todos || undefined } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Persona con SCTR, examen médico o inducción vencidos o por vencer (REQ-111). */
+export interface PersonaPorVencer {
+  id: number;
+  nombres: string;
+  apellidos: string;
+  base: { id: number; codigo: string; nombre: string };
+  documentos: (DocumentoPorVencer & { vence: string })[];
+}
+
+export function useDocumentosPorVencer(baseId?: number) {
+  return useQuery({
+    queryKey: ['alertas', 'documentos', baseId ?? null],
+    queryFn: () => api.get<PersonaPorVencer[]>('/alertas/documentos', { query: { baseId } }),
     placeholderData: keepPreviousData,
   });
 }

@@ -335,6 +335,11 @@ export const PROCESOS_NOTIFICACION = [
     descripcion: 'Avisa de los servicios por vencer o vencidos.',
   },
   {
+    codigo: 'documentos-personal',
+    nombre: 'Documentos del personal',
+    descripcion: 'Avisa del SCTR, examen médico e inducción por vencer.',
+  },
+  {
     codigo: 'stock-bajo-minimo',
     nombre: 'Stock bajo el mínimo',
     descripcion: 'Avisa a cada base de sus materiales bajo el stock mínimo.',
