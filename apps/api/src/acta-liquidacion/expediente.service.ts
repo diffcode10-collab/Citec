@@ -22,6 +22,7 @@ import { nombreArchivo } from '../documentos/formato.js';
 import { PdfService } from '../documentos/pdf.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
+import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { hoy } from '../tarifario/utiles.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
@@ -812,7 +813,8 @@ export class ExpedienteService {
     });
     if (!servicio) throw new NotFoundException('No se encontró el servicio');
     exigirBase(usuario, servicio.baseId);
-    return servicio;
+    const [instalacion] = await conCoordenadas(db, [servicio.instalacion]);
+    return { ...servicio, instalacion: instalacion! };
   }
 
   private async leerEditable(db: Tx | PrismaService, servicioId: number, usuario: UsuarioSesion) {
