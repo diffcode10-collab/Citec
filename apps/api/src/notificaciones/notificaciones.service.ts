@@ -5,7 +5,9 @@ import {
   semaforoFechaLimite,
   separarCorreos,
   TEXTO_ESCALAMIENTO,
+  tocaAvisarDocumento,
 } from '@citec/shared';
+import { leerDocumentosPorVencer } from '../alertas/alertas.module.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Notificacion, Prisma } from '../generated/prisma/client.js';
 import { EstadoNotificacion, Rol } from '../generated/prisma/enums.js';
@@ -39,6 +41,7 @@ export const TIPOS_NOTIFICACION = {
   VALORIZACION_12H: 'VALORIZACION_12H',
   ADICIONAL_PENDIENTE: 'ADICIONAL_PENDIENTE',
   FECHA_LIMITE: 'FECHA_LIMITE',
+  DOCUMENTO_PERSONAL: 'DOCUMENTO_PERSONAL',
   STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
   ESCALAMIENTO: 'ESCALAMIENTO',
   ESCALAMIENTO_SOLGAS: 'ESCALAMIENTO_SOLGAS',
@@ -480,6 +483,62 @@ export class NotificacionesService {
       );
     }
     return { hoy, revisados: servicios.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Documentos del personal (REQ-111) ─────────────────────────────
+
+  /**
+   * Un correo por base con el SCTR, el examen médico o la inducción por vencer o vencidos. Sale el
+   * día en que algún documento cruza un umbral de `DIAS_AVISO_DOCUMENTOS` (30 y 7), vence o acaba
+   * de vencer; los lunes sale siempre que quede algo pendiente, por si un día no corrió.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarDocumentosPersonal(hoy: string = hoyEnLima()) {
+    const umbrales = await this.parametros.listaNumeros('DIAS_AVISO_DOCUMENTOS');
+    const personas = await leerDocumentosPorVencer(this.prisma, {}, hoy, umbrales);
+    const esLunes = new Date(`${hoy}T00:00:00Z`).getUTCDay() === 1;
+    const porBase = new Map<number, typeof personas>();
+    for (const p of personas) porBase.set(p.baseId, [...(porBase.get(p.baseId) ?? []), p]);
+
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      const toca =
+        esLunes ||
+        lista.some((p) => p.documentos.some((d) => tocaAvisarDocumento(d.dias, umbrales)));
+      if (!toca) continue;
+      const base = lista[0]!.base;
+      const items = lista.flatMap((p) =>
+        p.documentos.map((d) => {
+          const dia = formatoDia(new Date(`${d.vence}T00:00:00Z`));
+          const situacion =
+            d.nivel === 'VENCIDO'
+              ? `venció el ${dia}`
+              : d.dias === 0
+                ? `vence hoy (${dia})`
+                : `vence en ${d.dias} día(s), el ${dia}`;
+          return `- ${p.nombres} ${p.apellidos}: ${d.nombre} ${situacion}`;
+        }),
+      );
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `DOCUMENTO_PERSONAL:${baseId}:${hoy}`,
+          tipo: TIPOS_NOTIFICACION.DOCUMENTO_PERSONAL,
+          asunto: `Documentos del personal por vencer: base ${base.nombre} (${items.length})`,
+          parrafos: [
+            `Hay ${items.length} documento(s) del personal de la base ${base.nombre} ` +
+              `(${base.codigo}) vencidos o por vencer. Con un documento vencido, la persona no se ` +
+              'puede programar.',
+            items.join('\n'),
+            'Renuévalos y registra la nueva fecha en Maestros > Cuadrillas y personal.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { hoy, personas: personas.length, notificaciones: resumen };
   }
 
   // ───────────────────────────── Stock bajo el mínimo ─────────────────────────────

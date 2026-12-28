@@ -227,6 +227,15 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     'LISTA_NUMEROS',
     '14,7,3,1',
   ],
+  // REQ-111. La migración 20261228110000_aviso_documentos lo crea en las bases ya desplegadas.
+  [
+    'DIAS_AVISO_DOCUMENTOS',
+    'alertas',
+    'Aviso de vencimiento de documentos del personal (días)',
+    'LISTA_NUMEROS',
+    '30,7',
+    'Días antes del vencimiento del SCTR, el examen médico o la inducción en que se avisa',
+  ],
   [
     'CAPACIDAD_CUADRILLA_DIA',
     'programacion',

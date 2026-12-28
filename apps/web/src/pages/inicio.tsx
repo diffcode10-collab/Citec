@@ -43,6 +43,7 @@ import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 import { ReportesPorAtender } from './inicio-campo';
 import { CumplimientoDelMes } from './inicio-cumplimiento';
+import { DocumentosPorVencer } from './inicio-documentos';
 import { GestionDelMes } from './inicio-gestion';
 import { HorasTrabajadas } from './inicio-horas';
 import { LiquidacionPendiente } from './inicio-liquidacion';
@@ -573,6 +574,7 @@ export function PaginaInicio() {
             <TendenciaValorizacion tendencia={tablero.data.tendencia} />
           </div>
           <HorasTrabajadas horas={tablero.data.horas} periodo={textoFiltro} />
+          <DocumentosPorVencer baseId={filtro.baseId} />
           <PanelAlertas
             alertas={alertas.data ?? []}
             cargando={alertas.isLoading}

@@ -131,6 +131,37 @@ describe('Alertas de fecha límite (semáforo)', () => {
     expect(ids).not.toContain(sinLote);
   });
 
+  it('documentos del personal: vencidos y por vencer, solo de las bases del usuario (REQ-111)', async () => {
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTS]);
+    const crear = (baseId: number, dias: number) =>
+      prisma.persona.create({
+        data: {
+          nombres: unico('Per'),
+          apellidos: 'Ficticio',
+          baseId,
+          sctrVence: diaRelativo(dias),
+          examenMedicoVence: diaRelativo(400),
+        },
+      });
+    const vencida = await crear(bases.CTS, -2);
+    const proxima = await crear(bases.CTS, 20);
+    const lejana = await crear(bases.CTS, 60);
+    const otraBase = await crear(bases.CTN, -2);
+
+    const { body } = await request(app.getHttpServer())
+      .get('/api/alertas/documentos')
+      .set(analista.auth)
+      .expect(200);
+    const ids = body.map((p: { id: number }) => p.id);
+    expect(ids.indexOf(vencida.id)).toBeLessThan(ids.indexOf(proxima.id));
+    expect(ids).toEqual(expect.arrayContaining([vencida.id, proxima.id]));
+    expect(ids).not.toContain(lejana.id);
+    expect(ids).not.toContain(otraBase.id);
+    expect(body.find((p: { id: number }) => p.id === vencida.id).documentos).toMatchObject([
+      { campo: 'sctrVence', nombre: 'SCTR', nivel: 'VENCIDO', dias: -2 },
+    ]);
+  });
+
   it('respeta las bases del usuario', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
