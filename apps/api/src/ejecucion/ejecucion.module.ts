@@ -49,6 +49,7 @@ import {
   rechazarAdicional,
 } from './esquemas.js';
 import { RegistroDiarioService } from './registro-diario.service.js';
+import { DemandaMaterialesModule } from './demanda-materiales.module.js';
 import { RequerimientoMaterialesService } from './requerimiento.service.js';
 
 @Controller()
@@ -222,6 +223,7 @@ export class RequerimientoMaterialesController {
   imports: [
     ActividadesModule,
     ArchivosModule,
+    DemandaMaterialesModule,
     DocumentosModule,
     TarifarioModule,
     TipoCambioModule,

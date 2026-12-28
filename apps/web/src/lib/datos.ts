@@ -9,6 +9,7 @@ import type {
   EstadoHomologacion,
   EstadoServicio,
   EstadoDelMes,
+  MaterialServicio,
   NivelCarga,
   NivelEscalamiento,
   Prioridad,
@@ -222,6 +223,22 @@ export interface ServicioAgenda {
   personal?: PersonalDia[];
   /** REQ-086: datos de la instalación y del servicio para la nota diaria. */
   nota?: DatosNotaServicio;
+}
+
+/** REQ-113: material de un servicio del día frente al stock de su base. */
+export interface MaterialDelDia extends MaterialServicio {
+  servicioId: number;
+}
+
+export function useMaterialDelDia(baseId: number | null, fecha: string) {
+  return useQuery({
+    queryKey: ['programacion', 'material-del-dia', { baseId, fecha }],
+    queryFn: () =>
+      api.get<MaterialDelDia[]>('/programacion/material-del-dia', {
+        query: { baseId: baseId ?? undefined, fecha },
+      }),
+    enabled: baseId !== null && fecha !== '',
+  });
 }
 
 /** Filtro del Gantt de programación. `baseId = null` deja la consulta en pausa. */

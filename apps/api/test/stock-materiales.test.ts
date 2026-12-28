@@ -510,6 +510,89 @@ describe('Stock de materiales por base (REQ-067)', { timeout: 60_000 }, () => {
 
   // ───────────── Requerimiento de materiales y aviso ─────────────
 
+  it('reparte el stock entre los servicios en el orden de la programación (REQ-113)', async () => {
+    // Base y actividad propias: ningún otro servicio compite por el stock.
+    const base = await prisma.base.create({
+      data: { codigo: unico('B').slice(-8), nombre: unico('Base') },
+    });
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [base.id]);
+    const soma = await crearUsuarioConToken(app, prisma, 'SOMA', [base.id]);
+    const material = await crearMaterial();
+    const conKit = await prisma.actividadPrincipal.create({
+      data: {
+        codigo: unico('KIT').toUpperCase(),
+        nombre: 'Con kit',
+        kitMateriales: {
+          create: { materialId: material.id, cantidadPorTanque: 2, facturable: true },
+        },
+      },
+    });
+    const sinKit = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('SIN').toUpperCase(), nombre: 'Sin kit' },
+    });
+    await prisma.conteoStock.create({
+      data: {
+        materialId: material.id,
+        baseId: base.id,
+        cantidad: 5,
+        fechaConteo: new Date(`${hoyEnLima()}T00:00:00Z`),
+        registradoPorId: analista.id,
+      },
+    });
+    const instalacion = await prisma.instalacion.create({
+      data: { numero: unico('INS'), razonSocial: 'Cliente ficticio', baseId: base.id },
+    });
+    const dia = (n: number) =>
+      new Date(new Date(`${hoyEnLima()}T00:00:00.000Z`).getTime() + n * DIA_MS);
+    const programar = async (n: number, horaInicio: string, actividadId = conKit.id) =>
+      (
+        await prisma.servicio.create({
+          data: {
+            instalacionId: instalacion.id,
+            baseId: base.id,
+            actividadId,
+            codigoActa: unico('ACTA').toUpperCase(),
+            fechaAsignacion: dia(-10),
+            estado: 'PROGRAMADO',
+            fechaProgramada: dia(n),
+            dias: {
+              create: {
+                numero: 1,
+                fecha: dia(n),
+                horaInicio,
+                horaFin: '18:00',
+                estado: 'PROGRAMADO',
+              },
+            },
+          },
+        })
+      ).id;
+    // Hay 5: el de mañana usa 2 y el de las 08:00 otros 2; al de las 10:00 le queda 1 de 2.
+    const tarde = await programar(2, '10:00');
+    const temprano = await programar(2, '08:00');
+    await programar(1, '08:00');
+    const sinLista = await programar(2, '09:00', sinKit.id);
+
+    const pedir = (auth: { Authorization: string }) =>
+      request(app.getHttpServer())
+        .get(
+          `/api/programacion/material-del-dia?baseId=${base.id}&fecha=${dia(2).toISOString().slice(0, 10)}`,
+        )
+        .set(auth);
+    const { body } = await pedir(analista.auth).expect(200);
+    expect(body).toHaveLength(3);
+    const de = (id: number) => body.find((m: { servicioId: number }) => m.servicioId === id);
+    expect(de(temprano)).toMatchObject({ estado: 'COMPLETO', faltantes: [] });
+    expect(de(tarde)).toMatchObject({
+      estado: 'FALTA',
+      faltantes: [{ materialId: material.id, requerido: '2', falta: '1' }],
+    });
+    expect(de(sinLista)).toMatchObject({ estado: 'SIN_LISTA' });
+    // Sin montos: el SOMA también lo ve. Otra base, no.
+    await pedir(soma.auth).expect(200);
+    await pedir(analistaCtl.auth).expect(403);
+  });
+
   it('compara el requerimiento con el stock de la base: faltante, valor en USD y «Solicitar»', async () => {
     const actividad = await prisma.actividadPrincipal.create({
       data: { codigo: unico('STK').toUpperCase(), nombre: 'Actividad ficticia' },

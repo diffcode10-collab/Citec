@@ -41,6 +41,8 @@ export interface ServicioFormato {
   requiereHomologacion: boolean;
   estadoHomologacion: EstadoHomologacion | null;
   coordinadoConCliente: boolean;
+  /** REQ-113: si le alcanza el material de la base o qué le falta (solo en la diaria). */
+  material?: string;
 }
 
 export interface PersonaFormato {
@@ -210,7 +212,7 @@ function filaDiaria(s: ServicioFormato, indice: number, c: CuadrillaFormato): st
     <td>${escONada(contacto)}</td>
     <td>${tanque}</td>
     <td>${esc(s.actividad)}${s.alcance ? `<br>${esc(s.alcance)}` : ''}<br>${esc(s.codigoActa)}</td>
-    <td>${escONada(s.indicaciones)}${personal ? `<br><strong>Personal:</strong> ${esc(personal)}` : ''}</td>
+    <td>${escONada(s.indicaciones)}${personal ? `<br><strong>Personal:</strong> ${esc(personal)}` : ''}${s.material ? `<br><strong>Material:</strong> ${esc(s.material)}` : ''}</td>
     <td class="centro">${esc(homologacion(s))}</td>
   </tr>`;
 }
