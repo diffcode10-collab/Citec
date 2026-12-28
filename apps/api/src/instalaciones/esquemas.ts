@@ -77,6 +77,7 @@ export const crearInstalacion = z.object({
     .refine((v) => v === '' || z.email().safeParse(v).success, 'El correo no es válido')
     .transform((v) => (v === '' ? null : v))
     .nullish(),
+  requisitosAcceso: textoOpcional(1000),
   observaciones: textoOpcional(2000),
 });
 export type CrearInstalacion = z.infer<typeof crearInstalacion>;

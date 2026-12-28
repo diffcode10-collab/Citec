@@ -29,6 +29,7 @@ import { toast } from 'sonner';
 import {
   BaseSinConfirmarBadge,
   EstadoBadge,
+  GruaBadge,
   RevisarImportacionBadge,
   SinFechaLimiteBadge,
   VencidoBadge,
@@ -62,10 +63,12 @@ import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { puedeEliminar, puedeOperar, puedeVerMontos, ROLES_HOMOLOGACION } from '@/lib/permisos';
 import { HomologacionListaBadge } from '@/components/homologacion-badge';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
+import { ContactoConCliente } from './contacto-cliente';
 import { DiasDeTrabajo } from './dias-servicio';
 import { PestanaEjecucion } from './detalle/ejecucion';
 import { PestanaValorizacion } from './detalle/valorizacion';
 import { DialogoServicio } from './formulario-servicio';
+import { GruaDelServicioSeccion } from './grua';
 import {
   bloqueadoPorHomologacion,
   diasHastaLimite,
@@ -274,6 +277,7 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
     ['base', 'Base'],
     ['baseConfirmada', 'Base confirmada'],
     ['revisarImportacion', 'Por revisar (importación)'],
+    ['coordinadoConCliente', 'Coordinado con el cliente'],
   ];
   for (const [clave, etiqueta] of campos) {
     if (!(clave in antes) && !(clave in despues)) continue;
@@ -366,11 +370,14 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
 function Resumen({
   servicio,
   verHomologacion,
+  verMontos,
   operar,
 }: {
   servicio: ServicioDetalle;
   /** El rol puede abrir el módulo de Homologación (REQ-056). */
   verHomologacion: boolean;
+  /** El SOMA no ve cotizaciones. */
+  verMontos: boolean;
   /** El rol puede cambiar la programación (días de trabajo, REQ-057). */
   operar: boolean;
 }) {
@@ -388,7 +395,13 @@ function Resumen({
       <div className="flex flex-col gap-4">
         <Bloque titulo="Instalación">
           <Dato etiqueta="N.° de instalación">
-            <span className="cifras">{servicio.instalacion.numero}</span>
+            <Link
+              to="/instalaciones/$instalacionId"
+              params={{ instalacionId: String(servicio.instalacion.id) }}
+              className="cifras font-medium text-primary underline-offset-2 hover:underline"
+            >
+              {servicio.instalacion.numero}
+            </Link>
           </Dato>
           <Dato etiqueta="Razón social">{servicio.instalacion.razonSocial}</Dato>
           <Dato etiqueta="Base">{servicio.base.nombre}</Dato>
@@ -494,6 +507,10 @@ function Resumen({
         </Bloque>
 
         <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
+
+        <ContactoConCliente servicio={servicio} operar={operar} />
+
+        {verMontos ? <GruaDelServicioSeccion servicio={servicio} operar={operar} /> : null}
 
         {servicio.lote || servicio.servicioSolgas || servicio.clasificacion || servicio.alcance ? (
           <Bloque titulo="Datos de Solgas">
@@ -913,12 +930,23 @@ export function PaginaFichaServicio({
         <AlertaLimite servicio={servicio} />
         {servicio.revisarImportacion ? <RevisarImportacionBadge /> : null}
         {homologacionLista(servicio) ? <HomologacionListaBadge /> : null}
+        {servicio.necesitaGrua ? <GruaBadge /> : null}
         <Badge variant="outline">{servicio.base.nombre}</Badge>
         {servicio.baseConfirmada === false ? <BaseSinConfirmarBadge /> : null}
         <span className="text-sm text-muted-foreground">
           {servicio.instalacion.numero} · {servicio.instalacion.razonSocial}
         </span>
       </div>
+
+      {servicio.riesgo ? (
+        <p className="mb-5 flex items-start gap-2 rounded-md bg-advertencia-fondo px-4 py-3 text-sm text-advertencia">
+          <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            <span className="font-medium">Riesgo de reprogramación.</span>{' '}
+            {servicio.riesgo.causas.join('. ')}. Coordina con el cliente antes de programar.
+          </span>
+        </p>
+      ) : null}
 
       <AvisosImportacion servicio={servicio} operar={operar} />
 
@@ -945,7 +973,12 @@ export function PaginaFichaServicio({
             </TabsTrigger>
           </TabsList>
           <TabsContent value="resumen">
-            <Resumen servicio={servicio} verHomologacion={verHomologacion} operar={operar} />
+            <Resumen
+              servicio={servicio}
+              verHomologacion={verHomologacion}
+              verMontos={verMontos}
+              operar={operar}
+            />
           </TabsContent>
           <TabsContent value="ejecucion">
             <PestanaEjecucion servicioId={servicio.id} />
@@ -955,7 +988,12 @@ export function PaginaFichaServicio({
           </TabsContent>
         </Tabs>
       ) : (
-        <Resumen servicio={servicio} verHomologacion={verHomologacion} operar={operar} />
+        <Resumen
+          servicio={servicio}
+          verHomologacion={verHomologacion}
+          verMontos={verMontos}
+          operar={operar}
+        />
       )}
 
       {editar ? (

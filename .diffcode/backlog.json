@@ -1671,6 +1671,203 @@
         "Los pendientes sin fecha programada se ven aparte, con los vencidos",
         "Sin servicios programados en el mes, el inicio lo indica"
       ]
+    },
+    {
+      "codigo": "REQ-110",
+      "nombre": "Correo y avisos configurables desde el sistema",
+      "descripcion": "Fase 2. El servidor de correo, el remitente y los avisos se configuran en el propio sistema, sin tocar el servidor. Cada aviso se puede activar, desactivar y copiar a otros correos.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Gerencia y Coordinación registran servidor, puerto, usuario, contraseña y remitente",
+        "La contraseña se guarda cifrada y nunca se vuelve a mostrar",
+        "Un correo de prueba confirma si la configuración funciona",
+        "Cada aviso se activa o desactiva y admite correos adicionales",
+        "Cada base tiene el correo del supervisor de Solgas para el escalamiento; sin correo, no se le escribe",
+        "Un cambio rige de inmediato y queda en la bitácora sin la contraseña"
+      ]
+    },
+    {
+      "codigo": "REQ-111",
+      "nombre": "Avisos de vencimiento de documentos del personal",
+      "descripcion": "Fase 2. Aviso antes de que venzan el SCTR, el examen médico y la inducción de cada persona, por defecto a 30 y 7 días.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Los días de anticipación se editan en Parámetros",
+        "Se avisa a 30 días, a 7 días y al vencer, una sola vez por documento y fecha",
+        "El inicio muestra los documentos vencidos y por vencer de las bases del usuario",
+        "El correo agrupa los documentos por base"
+      ]
+    },
+    {
+      "codigo": "REQ-112",
+      "nombre": "Semáforo y backlog de servicios de la propuesta",
+      "descripcion": "Fase 2. Los servicios abiertos se clasifican en vencido, programación vencida, vence en 7 días o menos, vence en 30 días o menos, sin fecha límite y en plazo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "La bolsa muestra la categoría de cada servicio abierto y filtra por ella",
+        "Cada servicio abierto cae en una sola categoría",
+        "«Programación vencida» es un servicio con fecha programada pasada que no se ejecutó",
+        "Los servicios se ordenan por urgencia"
+      ]
+    },
+    {
+      "codigo": "REQ-113",
+      "nombre": "Faltantes de material en la programación diaria",
+      "descripcion": "Fase 2. La programación diaria marca los servicios a los que les falta material según el requerimiento y el stock de su base.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Cada servicio de la nota diaria indica si tiene el material completo o qué le falta",
+        "El stock se reparte en el orden de la programación, sin contar dos veces el mismo material",
+        "La marca sale también en el Excel y el PDF"
+      ]
+    },
+    {
+      "codigo": "REQ-114",
+      "nombre": "Marca de riesgo de reprogramación",
+      "descripcion": "Fase 3. Se marcan los servicios de instalaciones con 2 o más reprogramaciones o con motivos repetidos.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "La marca explica su causa",
+        "El umbral se edita en Parámetros",
+        "La marca se ve en la bolsa y en la ficha del servicio"
+      ]
+    },
+    {
+      "codigo": "REQ-115",
+      "nombre": "Plan semanal propuesto por reglas",
+      "descripcion": "Fase 2. El sistema propone el plan de la semana con los servicios pendientes de una base; el analista lo ajusta antes de programarlo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "La propuesta ordena por fecha límite y prioridad, agrupa por zona y respeta la capacidad de cada cuadrilla y los días laborables",
+        "Explica por qué propone cada servicio y por qué deja otros fuera",
+        "El analista cambia el día o la cuadrilla, o quita servicios, antes de confirmar",
+        "Nada se programa sin confirmación",
+        "Al confirmar rigen las mismas reglas que al programar a mano"
+      ]
+    },
+    {
+      "codigo": "REQ-116",
+      "nombre": "Salida de almacén contra el servicio y pedido sugerido",
+      "descripcion": "Fase 2. Almacén registra lo que sale para cada servicio, lo que vuelve y lo que ingresa. El stock se descuenta solo desde el último conteo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Se registra la salida de materiales de un servicio a partir de su requerimiento",
+        "El stock es el último conteo más los ingresos y devoluciones y menos las salidas posteriores",
+        "No se puede sacar más de lo que hay, salvo con motivo",
+        "Un movimiento errado se anula con motivo",
+        "El pedido sugerido cubre lo requerido y repone el mínimo"
+      ]
+    },
+    {
+      "codigo": "REQ-117",
+      "nombre": "Contacto con el cliente y confirmación de la cita",
+      "descripcion": "Fase 2. Requisitos de acceso de la instalación, registro de intentos de contacto y confirmación de la cita por WhatsApp o correo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "La instalación guarda sus requisitos de acceso y se ven al programar",
+        "Cada intento guarda fecha, medio, resultado y comentario",
+        "WhatsApp se abre con el mensaje listo; lo envía la persona",
+        "El correo de la cita se envía desde el sistema si el correo está configurado",
+        "Una cita confirmada marca el servicio como coordinado con el cliente"
+      ]
+    },
+    {
+      "codigo": "REQ-118",
+      "nombre": "Marca de grúa y cuadro comparativo de cotizaciones",
+      "descripcion": "Fase 2. El sistema marca si el servicio necesita grúa según el tipo y la capacidad del tanque, y compara las cotizaciones recibidas.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "La regla de grúa se edita por actividad, tipo de tanque y capacidad",
+        "El analista puede corregir la marca con motivo",
+        "El cuadro compara precio, horas mínimas, movilización y certificados",
+        "El total se calcula para las horas del trabajo y se señala la más económica",
+        "La cotización elegida queda registrada con su motivo"
+      ]
+    },
+    {
+      "codigo": "REQ-119",
+      "nombre": "Plazo de 7 días del cierre documentario",
+      "descripcion": "Fase 3. Desde la culminación corre el plazo para completar el informe y el acta, con alertas.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "El plazo se edita en Parámetros",
+        "La lista de Acta de liquidación muestra los días que quedan",
+        "Se avisa antes de vencer y al vencer"
+      ]
+    },
+    {
+      "codigo": "REQ-120",
+      "nombre": "Alertas de atención del servicio",
+      "descripcion": "Fase 3. Alertas de servicio programado sin inicio, servicio sin evidencias y acta pendiente, en el inicio y por correo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "Un servicio con hora programada pasada y sin inicio sale como «Sin inicio»",
+        "Un servicio ejecutado sin las fotos obligatorias sale como «Sin evidencias»",
+        "Un servicio ejecutado sin acta definitiva sale como «Acta pendiente»",
+        "Cada alerta abre su servicio"
+      ]
+    },
+    {
+      "codigo": "REQ-121",
+      "nombre": "Ficha de la instalación con historial y vencimientos",
+      "descripcion": "Fase 3. Una ficha reúne los datos, los tanques, los contactos, los servicios con sus montos, los documentos, los vencimientos y los indicadores de la instalación.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "El historial lista los servicios con fecha, actividad, estado y monto; el monto solo lo ven los roles autorizados",
+        "Se registran los vencimientos de preventivo, recertificación e inspección",
+        "Se avisa a 30 y 7 días de cada vencimiento",
+        "Los indicadores muestran servicios, reprogramaciones y cumplimiento"
+      ]
+    },
+    {
+      "codigo": "REQ-122",
+      "nombre": "Avisos de estado al cliente",
+      "descripcion": "Fase 3. El contacto de la instalación recibe un correo cuando su servicio se programa, se reprograma, se ejecuta o se cancela.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "Viene desactivado y se activa por etapa",
+        "El correo no lleva montos ni datos internos",
+        "Sin correo del contacto no se envía nada",
+        "Cada envío queda en Notificaciones"
+      ]
+    },
+    {
+      "codigo": "REQ-123",
+      "nombre": "App de campo: aviso de versión nueva",
+      "descripcion": "Fase 3. La app avisa cuando hay una versión más reciente para instalar.",
+      "prioridad": "media",
+      "categoria": "otro",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La versión vigente y su enlace se registran en Parámetros",
+        "La app avisa sin impedir el trabajo ni borrar lo pendiente de enviar"
+      ]
     }
   ]
 }

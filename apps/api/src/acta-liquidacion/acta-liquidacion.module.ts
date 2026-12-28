@@ -26,6 +26,7 @@ import { ArchivoGrandeFilter, ArchivosModule } from '../archivos/archivos.module
 import { Modulo, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { DocumentosModule } from '../documentos/documentos.module.js';
+import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
   actualizarTanque,
   ActualizarTanque,
@@ -361,7 +362,7 @@ export class PlantillasInformeController {
 }
 
 @Module({
-  imports: [DocumentosModule, ArchivosModule],
+  imports: [DocumentosModule, ArchivosModule, ParametrosModule],
   controllers: [ExpedienteController, FirmantesController, PlantillasInformeController],
   providers: [ExpedienteService, FirmantesService, PlantillasInformeService],
   exports: [ExpedienteService],

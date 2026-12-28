@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { DownloadIcon, LoaderCircleIcon, PlusIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -22,6 +23,7 @@ import {
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -89,6 +91,8 @@ export interface InstalacionBase {
   contactoNombre: string | null;
   contactoTelefono: string | null;
   contactoCorreo?: string | null;
+  /** REQ-117: qué piden para dejar entrar. */
+  requisitosAcceso?: string | null;
   observaciones: string | null;
   activo: boolean;
   tipo: RefCatalogo | null;
@@ -150,6 +154,7 @@ const esquemaInstalacion = z.object({
     .trim()
     .max(120)
     .refine((v) => v === '' || z.email().safeParse(v).success, 'El correo no es válido'),
+  requisitosAcceso: z.string().trim().max(1000),
   observaciones: z.string().trim().max(2000),
 });
 type ValoresInstalacion = z.infer<typeof esquemaInstalacion>;
@@ -191,6 +196,7 @@ export function DialogoInstalacion({
       contactoNombre: '',
       contactoTelefono: '',
       contactoCorreo: '',
+      requisitosAcceso: '',
       observaciones: '',
     },
   });
@@ -212,6 +218,7 @@ export function DialogoInstalacion({
         contactoNombre: instalacion?.contactoNombre ?? '',
         contactoTelefono: instalacion?.contactoTelefono ?? '',
         contactoCorreo: instalacion?.contactoCorreo ?? '',
+        requisitosAcceso: instalacion?.requisitosAcceso ?? '',
         observaciones: instalacion?.observaciones ?? '',
       });
     }
@@ -233,6 +240,7 @@ export function DialogoInstalacion({
       contactoNombre: valores.contactoNombre || null,
       contactoTelefono: valores.contactoTelefono || null,
       contactoCorreo: valores.contactoCorreo || null,
+      requisitosAcceso: valores.requisitosAcceso || null,
       observaciones: valores.observaciones || null,
     };
     try {
@@ -510,6 +518,23 @@ export function DialogoInstalacion({
                 )}
               />
             </div>
+
+            <FormField
+              control={form.control}
+              name="requisitosAcceso"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Requisitos de acceso</FormLabel>
+                  <FormControl>
+                    <Textarea rows={2} maxLength={1000} disabled={enviando} {...field} />
+                  </FormControl>
+                  <FormDescription>
+                    SCTR, inducción, EPP, horario de ingreso… Se ven al programar el servicio.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             <FormField
               control={form.control}
@@ -825,6 +850,9 @@ function SheetDetalle({
                 <Dato etiqueta="Teléfono" valor={instalacion.contactoTelefono} />
                 <Dato etiqueta="Correo del contacto" valor={instalacion.contactoCorreo ?? null} />
               </div>
+              {instalacion.requisitosAcceso ? (
+                <Dato etiqueta="Requisitos de acceso" valor={instalacion.requisitosAcceso} />
+              ) : null}
               {instalacion.observaciones ? (
                 <Dato etiqueta="Observaciones" valor={instalacion.observaciones} />
               ) : null}
@@ -1320,8 +1348,14 @@ export function PaginaInstalaciones() {
                 ) : (
                   datos.map((instalacion) => (
                     <TableRow key={instalacion.id} className="hover:bg-accent/60">
-                      <TableCell className="cifras px-3 font-medium">
-                        {instalacion.numero}
+                      <TableCell className="px-3">
+                        <Link
+                          to="/instalaciones/$instalacionId"
+                          params={{ instalacionId: String(instalacion.id) }}
+                          className="cifras font-medium text-primary underline-offset-2 hover:underline"
+                        >
+                          {instalacion.numero}
+                        </Link>
                       </TableCell>
                       <TableCell className="px-3">{instalacion.razonSocial}</TableCell>
                       <TableCell className="px-3">{instalacion.base.nombre}</TableCell>

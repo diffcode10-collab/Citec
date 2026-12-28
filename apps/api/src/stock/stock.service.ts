@@ -46,8 +46,13 @@ export interface Existencia {
   baseId: number;
   material: { id: number; codigo: string; descripcion: string; unidad: string; activo: boolean };
   base: { id: number; codigo: string; nombre: string };
-  /** Cantidad del último conteo no anulado; `null` si la base nunca contó el material. */
+  /**
+   * Último conteo no anulado más los ingresos y devoluciones y menos las salidas posteriores
+   * (REQ-116); `null` si la base nunca contó ni movió el material.
+   */
   stock: Prisma.Decimal | null;
+  /** Suma de los movimientos posteriores al conteo (negativa si salió más de lo que entró). */
+  movimientos: Prisma.Decimal;
   /** `AAAA-MM-DD` del conteo vigente. */
   fechaConteo: string | null;
   conteoId: number | null;
@@ -59,11 +64,45 @@ export interface Existencia {
 const clavePar = (materialId: number, baseId: number) => `${materialId}|${baseId}`;
 
 /**
- * Stock vigente (último conteo no anulado: la fecha de conteo más reciente y, a igual fecha, el
- * último registrado) y stock mínimo de cada material en cada base que tenga alguno de los dos.
+ * Stock vigente (último conteo no anulado —la fecha de conteo más reciente y, a igual fecha, el
+ * último registrado— con los movimientos posteriores) y stock mínimo de cada material en cada base que tenga alguno.
  * Ordenado por código de material y de base. Lo usan la pantalla, el requerimiento de
  * materiales y el aviso de stock bajo el mínimo.
  */
+/**
+ * Suma de los movimientos posteriores al conteo vigente de cada material y base (REQ-116). El
+ * mismo día del conteo, cuentan los que se registraron después de él: lo anterior ya se contó.
+ */
+async function sumarMovimientos(
+  db: Cliente,
+  filtro: { baseIds?: number[]; materialIds?: number[] },
+): Promise<{ materialId: number; baseId: number; suma: Prisma.Decimal }[]> {
+  if (filtro.baseIds?.length === 0 || filtro.materialIds?.length === 0) return [];
+  const porBase = filtro.baseIds
+    ? Prisma.sql`AND m."baseId" IN (${Prisma.join(filtro.baseIds)})`
+    : Prisma.empty;
+  const porMaterial = filtro.materialIds
+    ? Prisma.sql`AND m."materialId" IN (${Prisma.join(filtro.materialIds)})`
+    : Prisma.empty;
+  return db.$queryRaw`
+    SELECT m."materialId", m."baseId",
+           SUM(CASE WHEN m."tipo" = 'SALIDA' THEN -m."cantidad" ELSE m."cantidad" END) AS suma
+      FROM "movimiento_stock" m
+      LEFT JOIN LATERAL (
+        SELECT c."fechaConteo", c."creadoEn"
+          FROM "conteo_stock" c
+         WHERE c."materialId" = m."materialId" AND c."baseId" = m."baseId"
+           AND c."anuladoEn" IS NULL
+         ORDER BY c."fechaConteo" DESC, c."id" DESC
+         LIMIT 1
+      ) v ON TRUE
+     WHERE m."anuladoEn" IS NULL ${porBase} ${porMaterial}
+       AND (v."fechaConteo" IS NULL
+            OR m."fecha" > v."fechaConteo"
+            OR (m."fecha" = v."fechaConteo" AND m."creadoEn" > v."creadoEn"))
+     GROUP BY m."materialId", m."baseId"`;
+}
+
 export async function leerExistencias(
   db: Cliente,
   filtro: { baseIds?: number[]; materialIds?: number[] } = {},
@@ -72,7 +111,7 @@ export async function leerExistencias(
     ...(filtro.baseIds && { baseId: { in: filtro.baseIds } }),
     ...(filtro.materialIds && { materialId: { in: filtro.materialIds } }),
   };
-  const [conteos, minimos] = await Promise.all([
+  const [conteos, minimos, movimientos] = await Promise.all([
     db.conteoStock.findMany({
       where: { ...donde, anuladoEn: null },
       orderBy: [{ materialId: 'asc' }, { baseId: 'asc' }, { fechaConteo: 'desc' }, { id: 'desc' }],
@@ -83,6 +122,7 @@ export async function leerExistencias(
       where: { ...donde, minimo: { not: null } },
       select: { materialId: true, baseId: true, minimo: true },
     }),
+    sumarMovimientos(db, filtro),
   ]);
 
   const pares = new Map<
@@ -92,6 +132,7 @@ export async function leerExistencias(
       baseId: number;
       conteo?: (typeof conteos)[number];
       minimo?: Prisma.Decimal;
+      movimientos?: Prisma.Decimal;
     }
   >();
   for (const conteo of conteos) {
@@ -105,6 +146,12 @@ export async function leerExistencias(
     const clave = clavePar(m.materialId, m.baseId);
     const par = pares.get(clave) ?? { materialId: m.materialId, baseId: m.baseId };
     par.minimo = m.minimo ?? undefined;
+    pares.set(clave, par);
+  }
+  for (const m of movimientos) {
+    const clave = clavePar(m.materialId, m.baseId);
+    const par = pares.get(clave) ?? { materialId: m.materialId, baseId: m.baseId };
+    par.movimientos = m.suma;
     pares.set(clave, par);
   }
   if (pares.size === 0) return [];
@@ -126,7 +173,11 @@ export async function leerExistencias(
   return lista
     .map((par): Existencia => {
       const material = materialPorId.get(par.materialId)!;
-      const stock = par.conteo?.cantidad ?? null;
+      const movimientos = par.movimientos ?? new Prisma.Decimal(0);
+      const stock =
+        par.conteo || par.movimientos
+          ? (par.conteo?.cantidad ?? new Prisma.Decimal(0)).add(movimientos)
+          : null;
       const minimo = par.minimo ?? null;
       return {
         materialId: par.materialId,
@@ -134,6 +185,7 @@ export async function leerExistencias(
         material,
         base: basePorId.get(par.baseId)!,
         stock,
+        movimientos,
         fechaConteo: par.conteo ? aDia(par.conteo.fechaConteo) : null,
         conteoId: par.conteo?.id ?? null,
         minimo,

@@ -6,9 +6,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  CATEGORIAS_SEMAFORO,
+  categoriaSemaforo,
+  type CategoriaSemaforo,
   ESTADO_INICIAL_HOMOLOGACION,
+  ESTADOS_ABIERTOS,
   leerCodigoActa,
   nivelEscalamiento,
+  ordenSemaforo,
   tanquePorIdentificador,
 } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
@@ -22,12 +27,14 @@ import {
   Rol,
   TipoCatalogo,
 } from '../generated/prisma/enums.js';
+import { GruaService } from '../grua/grua.service.js';
 import { DatosSolgasService } from '../instalaciones/datos-solgas.service.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
 import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
 import { anularDiasPendientes, MOTIVO_SERVICIO_CANCELADO } from '../programacion/resumen.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import {
   Anular,
   Cancelar,
@@ -123,6 +130,7 @@ export class ServiciosService {
     private readonly bitacora: BitacoraService,
     private readonly programacion: ProgramacionService,
     private readonly datosSolgas: DatosSolgasService,
+    private readonly grua: GruaService,
   ) {}
 
   // ───────────── Registro ─────────────
@@ -578,6 +586,9 @@ export class ServiciosService {
                 requisitosHomologacion: true,
                 diferencias: true,
                 lecturasOdometro: true,
+                movimientosStock: true,
+                contactos: true,
+                cotizacionesGrua: true,
                 historial: true,
               },
             },
@@ -594,6 +605,9 @@ export class ServiciosService {
           [usos.requisitosHomologacion, 'requisito de homologación', 'requisitos de homologación'],
           [usos.diferencias, 'diferencia registrada', 'diferencias registradas'],
           [usos.lecturasOdometro, 'lectura de odómetro', 'lecturas de odómetro'],
+          [usos.movimientosStock, 'movimiento de almacén', 'movimientos de almacén'],
+          [usos.contactos, 'contacto con el cliente', 'contactos con el cliente'],
+          [usos.cotizacionesGrua, 'cotización de grúa', 'cotizaciones de grúa'],
           [controlSolgas ? 1 : 0, 'registro en el control de Solgas', 'registros en el control'],
         ]);
         if (texto) noSePuedeEliminar(`el servicio ${servicio.codigoActa}`, texto, alternativa);
@@ -772,18 +786,81 @@ export class ServiciosService {
           : {},
       ],
     };
-    const [total, datos] = await Promise.all([
-      this.prisma.servicio.count({ where }),
-      this.prisma.servicio.findMany({
+    // REQ-112: la categoría se calcula con el último día del plan, así que se clasifica aquí y
+    // solo se leen completos los servicios de la página.
+    const hoy = hoyEnLima();
+    const clasificados = (
+      await this.prisma.servicio.findMany({
         where,
-        select: seleccionLista,
+        select: {
+          id: true,
+          estado: true,
+          anuladoEn: true,
+          fechaLimite: true,
+          fechaProgramada: true,
+          dias: {
+            // Un día reprogramado se movió a otra fecha: vale el nuevo.
+            where: { estado: { notIn: ['REPROGRAMADO', 'ANULADO'] } },
+            orderBy: { fecha: 'desc' },
+            take: 1,
+            select: { fecha: true },
+          },
+        },
         // Los que no tienen fecha límite van al final (REQ-054).
         orderBy: [{ fechaLimite: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
-        skip: (filtro.pagina - 1) * filtro.porPagina,
-        take: filtro.porPagina,
+      })
+    ).map((s) => ({
+      id: s.id,
+      categoria: s.anuladoEn
+        ? null
+        : categoriaSemaforo(
+            { ...s, ultimoDiaProgramado: s.dias[0]?.fecha ?? s.fechaProgramada },
+            hoy,
+          ),
+    }));
+    const semaforo = Object.fromEntries(
+      CATEGORIAS_SEMAFORO.map((c) => [c, clasificados.filter((s) => s.categoria === c).length]),
+    ) as Record<CategoriaSemaforo, number>;
+    const elegidos = clasificados
+      .filter((s) => !filtro.semaforo || s.categoria === filtro.semaforo)
+      // Orden estable: dentro de cada categoría se conserva el de la fecha límite.
+      .sort((a, b) => ordenSemaforo(a.categoria) - ordenSemaforo(b.categoria));
+    const pagina = elegidos.slice(
+      (filtro.pagina - 1) * filtro.porPagina,
+      filtro.pagina * filtro.porPagina,
+    );
+    const porId = new Map(
+      (
+        await this.prisma.servicio.findMany({
+          where: { id: { in: pagina.map((s) => s.id) } },
+          select: seleccionLista,
+        })
+      ).map((s) => [s.id, s]),
+    );
+    // REQ-114: solo importa en los servicios abiertos, que todavía se van a programar.
+    const riesgos = await this.programacion.riesgosDeReprogramacion(
+      pagina.flatMap(({ id, categoria }) =>
+        categoria === null ? [] : [porId.get(id)?.instalacion.id ?? 0],
+      ),
+    );
+    // REQ-118: igual, la grúa se prevé antes de ejecutar.
+    const gruas = await this.grua.necesidades(
+      pagina.flatMap(({ id, categoria }) => (categoria === null ? [] : [id])),
+    );
+    return {
+      total: elegidos.length,
+      pagina: filtro.pagina,
+      porPagina: filtro.porPagina,
+      /** Servicios abiertos por categoría, con los demás filtros aplicados. */
+      semaforo,
+      datos: pagina.flatMap(({ id, categoria }) => {
+        const servicio = porId.get(id);
+        if (!servicio) return [];
+        const riesgo = categoria === null ? null : (riesgos.get(servicio.instalacion.id) ?? null);
+        const necesitaGrua = gruas.get(id)?.necesidad === 'SI';
+        return [{ ...servicio, semaforo: categoria, riesgo, necesitaGrua }];
       }),
-    ]);
-    return { total, pagina: filtro.pagina, porPagina: filtro.porPagina, datos };
+    };
   }
 
   /**
@@ -831,6 +908,15 @@ export class ServiciosService {
       ...servicio,
       instalacion: { ...servicio.instalacion, solgas },
       escalamiento: nivelEscalamiento(servicio.reprogramaciones, umbrales),
+      // REQ-114: solo en un servicio abierto; en uno cerrado ya no hay nada que prevenir.
+      riesgo:
+        ESTADOS_ABIERTOS.includes(servicio.estado) && !servicio.anuladoEn
+          ? ((await this.programacion.riesgosDeReprogramacion([servicio.instalacion.id])).get(
+              servicio.instalacion.id,
+            ) ?? null)
+          : null,
+      necesitaGrua:
+        (await this.grua.necesidades([servicio.id])).get(servicio.id)?.necesidad === 'SI',
     };
   }
 

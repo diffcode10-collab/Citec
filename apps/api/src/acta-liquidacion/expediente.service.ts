@@ -10,6 +10,7 @@ import {
   NOMBRE_TIPO_ANEXO,
   normalizarAccesorios,
   estadoExpediente,
+  plazoCierre,
   type TipoAnexo,
 } from '@citec/shared';
 import { extname } from 'node:path';
@@ -20,8 +21,10 @@ import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { nombreArchivo } from '../documentos/formato.js';
 import { PdfService } from '../documentos/pdf.service.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { hoy } from '../tarifario/utiles.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import { leerImagen, wordExpediente, type ImagenWord } from './expediente.docx.js';
 import {
   ActualizarTanque,
@@ -40,6 +43,7 @@ import {
   seleccionExpediente,
   type ExpedienteArmado,
 } from './expediente.js';
+import { ajustesCierre, EJECUTADOS } from './cierre.js';
 import { htmlExpediente } from './expediente.html.js';
 import { MIMES_UNIBLES, unirPdf, type ParteDelExpediente } from './unir-pdf.js';
 
@@ -66,13 +70,6 @@ export function exigirExtension(
   }
 }
 
-/** Servicios que ya se ejecutaron: los que entran al módulo. */
-const EJECUTADOS = {
-  anuladoEn: null,
-  estado: { not: 'CANCELADO' },
-  OR: [{ estado: 'EJECUTADO' }, { culminadoEn: { not: null } }],
-} as const satisfies Prisma.ServicioWhereInput;
-
 @Injectable()
 export class ExpedienteService {
   constructor(
@@ -80,6 +77,7 @@ export class ExpedienteService {
     private readonly bitacora: BitacoraService,
     private readonly archivos: ArchivosService,
     private readonly pdf: PdfService,
+    private readonly parametros: ParametrosService,
   ) {}
 
   /** Servicios ejecutados con el estado de su expediente, del más reciente al más antiguo. */
@@ -133,6 +131,7 @@ export class ExpedienteService {
         },
       },
     });
+    const ajustes = { ...(await ajustesCierre(this.parametros)), hoy: hoyEnLima() };
     return servicios.map((s) => ({
       servicioId: s.id,
       codigoActa: s.codigoActa,
@@ -150,6 +149,13 @@ export class ExpedienteService {
         ultimaVersionEn: s.expedienteActa?.versiones[0]?.creadoEn,
         enviadoEn: s.controlSolgas?.fechaEnvio,
       }),
+      cierre: plazoCierre(
+        {
+          culminadoEn: s.culminadoEn,
+          completo: Boolean(s.expedienteActa?.versiones.length || s.controlSolgas?.fechaEnvio),
+        },
+        ajustes,
+      ),
     }));
   }
 

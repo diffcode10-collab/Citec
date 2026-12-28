@@ -1,88 +1,29 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { calcularFaltante, kitPorSumar } from '@citec/shared';
+import {
+  calcularFaltante,
+  costoEnUsd,
+  detalleMaterial,
+  ETIQUETA_MATERIAL,
+  pedidoSugerido,
+} from '@citec/shared';
 import ExcelJS from 'exceljs';
-import { KitMaterialesService } from '../actividades/kit-materiales.service.js';
-import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
+import { esGlobal, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { MaterialesService } from '../materiales/materiales.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { DIAS_VIGENTES } from '../programacion/resumen.js';
 import { leerExistencias } from '../stock/stock.service.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import { TipoCambioService } from '../tipo-cambio/tipo-cambio.module.js';
 import { PdfService } from '../documentos/pdf.service.js';
 import { htmlRequerimiento } from '../documentos/plantillas/requerimiento.html.js';
+import {
+  DemandaMaterialesService,
+  type ItemRequerimiento,
+  type ServicioRequerimiento,
+} from './demanda-materiales.service.js';
 import { ConsultaRequerimiento } from './esquemas.js';
 
-/**
- * De dónde sale la cantidad de un servicio: los suministros de su ficha (la versión cerrada más
- * reciente) o el kit de materiales de su actividad y tanques (REQ-063).
- */
-export type OrigenRequerimiento = 'FICHA' | 'KIT';
-
-export interface ServicioRequerimiento {
-  servicioId: number;
-  /** Código de acta de Solgas: identifica al servicio. */
-  codigoActa: string;
-  /** N.° de instalación. */
-  instalacion: string;
-  /** Nombre de la instalación (razón social). */
-  razonSocial: string;
-  baseId: number;
-  base: string;
-  /** Primer día programado del servicio dentro del rango (REQ-057). */
-  fechaProgramada: string | null;
-  /** Días programados del servicio dentro del rango (`AAAA-MM-DD`). */
-  dias: string[];
-  /** Versión cerrada de la que salen los suministros (`null` si no tiene ninguna). */
-  versionNumero: number | null;
-  origen: OrigenRequerimiento;
-  cantidad: Prisma.Decimal;
-}
-
-export interface ItemRequerimiento {
-  materialId: number | null;
-  codigo: string | null;
-  descripcion: string;
-  unidad: string | null;
-  cantidadTotal: Prisma.Decimal;
-  /** Parte de `cantidadTotal` que viene del kit de materiales (REQ-063). */
-  cantidadKit: Prisma.Decimal;
-  servicios: ServicioRequerimiento[];
-  /**
-   * Stock vigente sumado de las bases que piden el material (REQ-067); `null` si ninguna lo contó
-   * o si la línea no tiene material.
-   */
-  stockBase: Prisma.Decimal | null;
-  /** Suma de los faltantes de cada base; `null` si la línea no tiene material. */
-  faltante: Prisma.Decimal | null;
-  /** Faltante × costo vigente en USD; `null` si falta y el material no tiene precio. */
-  valorFaltanteUsd: Prisma.Decimal | null;
-  /** Hay que pedirlo: falta en alguna base o su saldo queda bajo el mínimo. */
-  solicitar: boolean;
-  /** Comparación con el stock de cada base que pide el material. */
-  porBase: StockBaseRequerimiento[];
-}
-
-/** Lo requerido de un material en una base frente a su stock (REQ-067). */
-export interface StockBaseRequerimiento {
-  baseId: number;
-  base: string;
-  requerido: Prisma.Decimal;
-  /** Stock vigente (último conteo); `null` si la base nunca contó el material. */
-  stock: Prisma.Decimal | null;
-  fechaConteo: string | null;
-  minimo: Prisma.Decimal | null;
-  faltante: Prisma.Decimal;
-  valorFaltanteUsd: Prisma.Decimal | null;
-  bajoMinimo: boolean;
-  solicitar: boolean;
-}
-
 const aPrisma = (valor: { toString(): string }) => new Prisma.Decimal(valor.toString());
-
-const normalizar = (texto: string) =>
-  texto.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 const ETIQUETA_ORIGEN = (s: ServicioRequerimiento) =>
   s.origen === 'KIT' ? 'Kit de materiales' : `Ficha v${s.versionNumero}`;
@@ -91,7 +32,7 @@ const ETIQUETA_ORIGEN = (s: ServicioRequerimiento) =>
 export class RequerimientoMaterialesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly kit: KitMaterialesService,
+    private readonly demanda: DemandaMaterialesService,
     private readonly materiales: MaterialesService,
     private readonly tipoCambio: TipoCambioService,
     private readonly pdf: PdfService,
@@ -113,174 +54,18 @@ export class RequerimientoMaterialesService {
    * marca «Solicitar» (ver `calcularFaltante`).
    */
   async calcular(filtro: ConsultaRequerimiento, usuario: UsuarioSesion) {
-    if (filtro.baseId !== undefined) exigirBase(usuario, filtro.baseId);
-    const enRango = { fecha: { gte: filtro.desde, lte: filtro.hasta } };
-    const encontrados = await this.prisma.servicio.findMany({
-      where: {
-        ...filtroBase(usuario),
-        ...(filtro.baseId !== undefined && { baseId: filtro.baseId }),
-        dias: { some: { ...enRango, estado: { in: DIAS_VIGENTES } } },
-        anuladoEn: null,
-        // REQ-084: un servicio ya ejecutado no pide materiales; lo que no se llegó a pedir sobra.
-        estado: { notIn: ['CANCELADO', 'EJECUTADO'] },
-        culminadoEn: null,
-      },
-      select: {
-        id: true,
-        codigoActa: true,
-        actividadId: true,
-        instalacionId: true,
-        tanqueId: true,
-        dias: {
-          where: { ...enRango, estado: { in: DIAS_VIGENTES } },
-          orderBy: { fecha: 'asc' },
-          select: { fecha: true },
-        },
-        instalacion: { select: { numero: true, razonSocial: true } },
-        baseId: true,
-        base: { select: { codigo: true } },
-        versiones: {
-          where: { cerradoEn: { not: null } },
-          orderBy: { numero: 'desc' },
-          take: 1,
-          select: {
-            numero: true,
-            lineas: {
-              where: { seccion: 'SUMINISTRO' },
-              orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-              select: {
-                materialId: true,
-                descripcion: true,
-                unidad: true,
-                cantidad: true,
-                material: { select: { codigo: true, descripcion: true, unidad: true } },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    // Por el primer día en el rango (un servicio de varios días puede empezar antes).
-    const servicios = encontrados
-      .map((s) => ({ ...s, dias: s.dias.map((d) => aDia(d.fecha)) }))
-      .sort((a, b) => a.dias[0]!.localeCompare(b.dias[0]!) || a.id - b.id);
-
-    const kits = await this.kit.proponerParaServicios(this.prisma, servicios);
-    // Solo cuentan las decisiones de versiones cerradas: lo aceptado en un borrador todavía no está
-    // en las líneas que se leen arriba, y el material del kit no debe desaparecer mientras tanto.
-    const revisadas = await this.prisma.sugerenciaMaterial.findMany({
-      where: {
-        aceptada: { not: null },
-        version: { servicioId: { in: servicios.map((s) => s.id) }, cerradoEn: { not: null } },
-      },
-      select: { materialId: true, version: { select: { servicioId: true } } },
-    });
-    const revisadosPorServicio = new Map<number, Set<number>>();
-    for (const r of revisadas) {
-      const conjunto = revisadosPorServicio.get(r.version.servicioId) ?? new Set<number>();
-      conjunto.add(r.materialId);
-      revisadosPorServicio.set(r.version.servicioId, conjunto);
-    }
-
-    const grupos = new Map<string, ItemRequerimiento>();
-    const sumar = (
-      servicio: (typeof servicios)[number],
-      material: {
-        materialId: number | null;
-        codigo: string | null;
-        descripcion: string;
-        unidad: string | null;
-      },
-      cantidad: Prisma.Decimal,
-      origen: OrigenRequerimiento,
-    ) => {
-      const clave = material.materialId
-        ? `M:${material.materialId}:${normalizar(material.unidad ?? '')}`
-        : `D:${normalizar(material.descripcion)}:${normalizar(material.unidad ?? '')}`;
-      let item = grupos.get(clave);
-      if (!item) {
-        item = {
-          ...material,
-          cantidadTotal: new Prisma.Decimal(0),
-          cantidadKit: new Prisma.Decimal(0),
-          servicios: [],
-          stockBase: null,
-          faltante: null,
-          valorFaltanteUsd: null,
-          solicitar: false,
-          porBase: [],
-        };
-        grupos.set(clave, item);
-      }
-      item.cantidadTotal = item.cantidadTotal.add(cantidad);
-      if (origen === 'KIT') item.cantidadKit = item.cantidadKit.add(cantidad);
-      const previo = item.servicios.find(
-        (s) => s.servicioId === servicio.id && s.origen === origen,
-      );
-      if (previo) {
-        previo.cantidad = previo.cantidad.add(cantidad);
-        return;
-      }
-      item.servicios.push({
-        servicioId: servicio.id,
-        codigoActa: servicio.codigoActa,
-        instalacion: servicio.instalacion.numero,
-        razonSocial: servicio.instalacion.razonSocial,
-        baseId: servicio.baseId,
-        base: servicio.base.codigo,
-        fechaProgramada: servicio.dias[0] ?? null,
-        dias: servicio.dias,
-        versionNumero: servicio.versiones[0]?.numero ?? null,
-        origen,
-        cantidad,
-      });
-    };
-
-    let sinValorizacion = 0;
-    for (const servicio of servicios) {
-      const version = servicio.versiones[0];
-      if (!version) sinValorizacion++;
-      const lineas = version?.lineas ?? [];
-      for (const linea of lineas) {
-        sumar(
-          servicio,
-          {
-            materialId: linea.materialId,
-            codigo: linea.material?.codigo ?? null,
-            descripcion: linea.material?.descripcion ?? linea.descripcion,
-            unidad: linea.unidad ?? linea.material?.unidad ?? null,
-          },
-          linea.cantidad,
-          'FICHA',
-        );
-      }
-      const enFicha = new Set(lineas.flatMap((l) => (l.materialId ? [l.materialId] : [])));
-      const delKit = kitPorSumar(
-        kits.get(servicio.id) ?? [],
-        enFicha,
-        revisadosPorServicio.get(servicio.id) ?? new Set(),
-      );
-      for (const material of delKit) {
-        sumar(
-          servicio,
-          {
-            materialId: material.materialId,
-            codigo: material.codigo,
-            descripcion: material.descripcion,
-            unidad: material.unidad,
-          },
-          material.cantidad,
-          'KIT',
-        );
-      }
-    }
-
-    const items = [...grupos.values()].sort(
-      (a, b) =>
-        a.descripcion.localeCompare(b.descripcion, 'es') ||
-        (a.unidad ?? '').localeCompare(b.unidad ?? '', 'es'),
-    );
+    const {
+      servicios,
+      sinValorizacion,
+      items: demandados,
+    } = await this.demanda.calcular(filtro, usuario);
+    // REQ-116: lo que el almacén ya entregó no se vuelve a pedir.
+    const items = demandados
+      .map((item) => ({
+        ...item,
+        servicios: item.servicios.filter((s) => !(s.cantidad.isZero() && s.entregado.gt(0))),
+      }))
+      .filter((item) => item.servicios.length > 0);
     const stock = await this.compararConStock(items);
     return {
       desde: aDia(filtro.desde),
@@ -308,15 +93,7 @@ export class RequerimientoMaterialesService {
       this.materiales.preciosVigentes(materialIds, fecha),
     ]);
     const existenciaDe = new Map(existencias.map((e) => [`${e.materialId}|${e.baseId}`, e]));
-    let tipoCambio: Prisma.Decimal | null = null;
-    if ([...precios.values()].some((p) => p.moneda === 'PEN')) {
-      try {
-        tipoCambio = (await this.tipoCambio.vigente(fecha)).venta;
-      } catch (error) {
-        // Sin tipo de cambio registrado, lo que cuesta en soles queda sin valorizar.
-        if (!(error instanceof NotFoundException)) throw error;
-      }
-    }
+    const tipoCambio = await this.ventaVigente(precios.values());
 
     let valorTotal = new Prisma.Decimal(0);
     let sinPrecio = 0;
@@ -375,7 +152,119 @@ export class RequerimientoMaterialesService {
     };
   }
 
-  /** Mismo cálculo en un .xlsx: hoja «Resumen» por material y hoja «Detalle» por servicio. */
+  /**
+   * Pedido sugerido (REQ-116): por material y base, lo que falta para atender los servicios del
+   * rango y dejar el stock en su mínimo. Incluye los que están bajo el mínimo aunque ningún
+   * servicio los pida. Las líneas escritas a mano no tienen stock: van aparte, en `porVerificar`.
+   */
+  async pedido(filtro: ConsultaRequerimiento, usuario: UsuarioSesion) {
+    const { items, tipoCambio, fechaCosto } = await this.calcular(filtro, usuario);
+    const baseIds =
+      filtro.baseId !== undefined
+        ? [filtro.baseId]
+        : esGlobal(usuario)
+          ? undefined
+          : usuario.baseIds;
+    const existencias = await leerExistencias(this.prisma, { baseIds });
+    interface Linea {
+      materialId: number;
+      codigo: string | null;
+      descripcion: string;
+      unidad: string | null;
+      baseId: number;
+      base: string;
+      requerido: Prisma.Decimal;
+      stock: Prisma.Decimal | null;
+      minimo: Prisma.Decimal | null;
+    }
+    const lineas = new Map<string, Linea>();
+    for (const e of existencias) {
+      if (!e.material.activo) continue;
+      lineas.set(`${e.materialId}|${e.baseId}`, {
+        materialId: e.materialId,
+        codigo: e.material.codigo,
+        descripcion: e.material.descripcion,
+        unidad: e.material.unidad,
+        baseId: e.baseId,
+        base: e.base.codigo,
+        requerido: new Prisma.Decimal(0),
+        stock: e.stock,
+        minimo: e.minimo,
+      });
+    }
+    for (const item of items) {
+      if (item.materialId === null) continue;
+      for (const b of item.porBase) {
+        const clave = `${item.materialId}|${b.baseId}`;
+        const linea = lineas.get(clave) ?? {
+          materialId: item.materialId,
+          codigo: item.codigo,
+          descripcion: item.descripcion,
+          unidad: item.unidad,
+          baseId: b.baseId,
+          base: b.base,
+          requerido: new Prisma.Decimal(0),
+          stock: b.stock,
+          minimo: b.minimo,
+        };
+        linea.requerido = linea.requerido.add(b.requerido);
+        lineas.set(clave, linea);
+      }
+    }
+    const aPedir = [...lineas.values()].flatMap((linea) => {
+      const pedir = pedidoSugerido({
+        requerido: linea.requerido.toString(),
+        stock: linea.stock?.toString() ?? null,
+        minimo: linea.minimo?.toString() ?? null,
+      });
+      return pedir.isZero() ? [] : [{ ...linea, pedir: aPrisma(pedir) }];
+    });
+    const precios = await this.materiales.preciosVigentes(
+      [...new Set(aPedir.map((l) => l.materialId))],
+      hoy(),
+    );
+    const cambio = tipoCambio ?? (await this.ventaVigente(precios.values()));
+    const pedido = aPedir
+      .map((linea) => {
+        const precio = precios.get(linea.materialId);
+        const unitario = costoEnUsd(
+          precio?.costo.toString() ?? null,
+          precio?.moneda ?? null,
+          cambio?.toString() ?? null,
+        );
+        return {
+          ...linea,
+          valorUsd: unitario && aPrisma(unitario.times(linea.pedir.toString()).toDecimalPlaces(2)),
+        };
+      })
+      .sort(
+        (a, b) => a.descripcion.localeCompare(b.descripcion, 'es') || a.base.localeCompare(b.base),
+      );
+    return {
+      desde: aDia(filtro.desde),
+      hasta: aDia(filtro.hasta),
+      fechaCosto,
+      lineas: pedido,
+      valorUsd: pedido.reduce((suma, l) => suma.add(l.valorUsd ?? 0), new Prisma.Decimal(0)),
+      sinPrecio: pedido.filter((l) => l.valorUsd === null).length,
+      porVerificar: items.filter((i) => i.materialId === null).map((i) => i.descripcion),
+    };
+  }
+
+  /** Tipo de cambio de venta de hoy si algún precio está en soles; `null` si no hace falta o no hay. */
+  private async ventaVigente(
+    precios: Iterable<{ moneda: 'USD' | 'PEN' }>,
+  ): Promise<Prisma.Decimal | null> {
+    if (![...precios].some((p) => p.moneda === 'PEN')) return null;
+    try {
+      return (await this.tipoCambio.vigente(hoy())).venta;
+    } catch (error) {
+      // Sin tipo de cambio registrado, lo que cuesta en soles queda sin valorizar.
+      if (!(error instanceof NotFoundException)) throw error;
+      return null;
+    }
+  }
+
   /** REQ-084: el mismo requerimiento de la pantalla, en PDF (A4 horizontal). */
   async pdfDocumento(filtro: ConsultaRequerimiento, usuario: UsuarioSesion): Promise<Buffer> {
     const resultado = await this.calcular(filtro, usuario);
@@ -395,6 +284,10 @@ export class RequerimientoMaterialesService {
     );
   }
 
+  /**
+   * Mismo cálculo en un .xlsx: «Resumen» por material, «Detalle» por servicio, a quién le alcanza el
+   * stock (REQ-113) y el stock por base.
+   */
   async excel(filtro: ConsultaRequerimiento, usuario: UsuarioSesion): Promise<Buffer> {
     const resultado = await this.calcular(filtro, usuario);
     const libro = new ExcelJS.Workbook();
@@ -487,6 +380,32 @@ export class RequerimientoMaterialesService {
     );
     detalle.views = [{ state: 'frozen', ySplit: 1 }];
 
+    // REQ-113: a qué servicios les alcanza el stock, repartido en el orden de la programación.
+    const demanda = await this.demanda.calcular(filtro, usuario);
+    const materiales = new Map(
+      (await this.demanda.repartir(demanda)).map((m) => [m.servicioId, m] as const),
+    );
+    const porServicio = libro.addWorksheet('Material por servicio');
+    porServicio.addRow([
+      'Código de acta',
+      'Instalación',
+      'Primer día',
+      'Material',
+      'Detalle',
+    ]).font = { bold: true };
+    for (const s of demanda.servicios) {
+      const material = materiales.get(s.id)!;
+      porServicio.addRow([
+        s.codigoActa,
+        s.razonSocial,
+        s.dias[0] ?? '',
+        ETIQUETA_MATERIAL[material.estado],
+        detalleMaterial(material),
+      ]);
+    }
+    [30, 40, 12, 18, 80].forEach((ancho, i) => (porServicio.getColumn(i + 1).width = ancho));
+    porServicio.views = [{ state: 'frozen', ySplit: 1 }];
+
     // REQ-067: lo requerido frente al stock de cada base.
     const stock = libro.addWorksheet('Stock por base');
     stock.addRow([
@@ -525,6 +444,40 @@ export class RequerimientoMaterialesService {
       (ancho, i) => (stock.getColumn(i + 1).width = ancho),
     );
     stock.views = [{ state: 'frozen', ySplit: 1 }];
+
+    // REQ-116: qué pedir para atender el rango y reponer el mínimo.
+    const pedido = await this.pedido(filtro, usuario);
+    const hojaPedido = libro.addWorksheet('Pedido sugerido');
+    hojaPedido.addRow([
+      'Código',
+      'Material',
+      'Unidad',
+      'Base',
+      'Requerido',
+      'Stock',
+      'Stock mínimo',
+      'Pedir',
+      'Valor (USD)',
+    ]).font = { bold: true };
+    for (const l of pedido.lineas) {
+      hojaPedido.addRow([
+        l.codigo ?? '',
+        l.descripcion,
+        l.unidad ?? '',
+        l.base,
+        numero(l.requerido),
+        opcional(l.stock),
+        opcional(l.minimo),
+        numero(l.pedir),
+        opcional(l.valorUsd),
+      ]);
+    }
+    for (const columna of [5, 6, 7, 8]) hojaPedido.getColumn(columna).numFmt = '#,##0.####';
+    hojaPedido.getColumn(9).numFmt = '#,##0.00';
+    [16, 50, 10, 8, 12, 12, 14, 12, 14].forEach(
+      (ancho, i) => (hojaPedido.getColumn(i + 1).width = ancho),
+    );
+    hojaPedido.views = [{ state: 'frozen', ySplit: 1 }];
 
     return Buffer.from((await libro.xlsx.writeBuffer()) as unknown as ArrayBuffer);
   }

@@ -12,6 +12,8 @@ import { TIPO_XLSX } from '../comun/excel.js';
 import { Roles, ROLES_CON_MONTOS, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { fechaDia } from '../tarifario/utiles.js';
+import { DemandaMaterialesModule } from '../ejecucion/demanda-materiales.module.js';
+import { DemandaMaterialesService } from '../ejecucion/demanda-materiales.service.js';
 import { DocumentosService } from './documentos.service.js';
 import { nombreArchivo } from './formato.js';
 import { nombreDocumento } from './prevalorizacion.js';
@@ -32,7 +34,10 @@ const descarga = (archivo: Buffer, tipo: string, nombre: string) =>
 
 @Controller()
 export class DocumentosController {
-  constructor(private readonly documentos: DocumentosService) {}
+  constructor(
+    private readonly documentos: DocumentosService,
+    private readonly demanda: DemandaMaterialesService,
+  ) {}
 
   /** REQ-021: PDF de la prevalorización («Ficha de control operativo»). */
   @Get('valorizaciones/:versionId/pdf')
@@ -72,6 +77,15 @@ export class DocumentosController {
     return descarga(archivo, TIPO_PDF, nombreArchivo(nombre, 'pdf'));
   }
 
+  /** REQ-113: a qué servicios del día les alcanza el material de la base. Sin montos. */
+  @Get('programacion/material-del-dia')
+  materialDelDia(
+    @Query(new ZodPipe(consultaDiaria)) consulta: z.infer<typeof consultaDiaria>,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.demanda.delDia(consulta.baseId, consulta.fecha, usuario);
+  }
+
   /** REQ-041: FO-OP-08, programación diaria por cuadrilla de la base. */
   @Get('programacion/formatos/diaria.pdf')
   async diaria(
@@ -92,6 +106,7 @@ export class DocumentosController {
  * programación FO-OP-07/08 (REQ-041). Exporta `PdfService` para otros documentos.
  */
 @Module({
+  imports: [DemandaMaterialesModule],
   controllers: [DocumentosController],
   providers: [PdfService, DocumentosService],
   exports: [PdfService],

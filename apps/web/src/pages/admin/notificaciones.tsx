@@ -38,6 +38,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import {
@@ -55,6 +56,7 @@ import {
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
+import { AvisosPorCorreo, ServidorDeCorreo } from './correo';
 
 const TODOS = '__todos__';
 const POR_PAGINA = 50;
@@ -248,7 +250,7 @@ function DialogoCorreoPrueba({
         <DialogHeader>
           <DialogTitle>Enviar correo de prueba</DialogTitle>
           <DialogDescription>
-            Comprueba el envío con el SMTP configurado. El intento queda en el registro.
+            Comprueba el envío con la cuenta configurada. El intento queda en el registro.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={enviar} className="grid gap-4">
@@ -369,7 +371,7 @@ export function PaginaNotificaciones() {
     <>
       <PageHeader
         titulo="Notificaciones"
-        descripcion="Correos de alerta enviados por el sistema: estado de cada envío, reintentos y errores. Puedes ejecutar los procesos a pedido."
+        descripcion="Correos que envía el sistema: qué se avisó, qué avisos salen y con qué cuenta."
         acciones={
           <Button variant="outline" onClick={() => setDialogoPrueba(true)}>
             <MailIcon aria-hidden="true" />
@@ -378,214 +380,233 @@ export function PaginaNotificaciones() {
         }
       />
 
-      <section aria-labelledby="procesos-titulo" className="mb-6">
-        <h2 id="procesos-titulo" className="mb-2 text-base font-semibold">
-          Procesos programados
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {PROCESOS_NOTIFICACION.map((proceso) => (
-            <TarjetaProceso key={proceso.codigo} proceso={proceso} />
-          ))}
-        </div>
-      </section>
-
-      <h2 id={tituloTablaId} className="mb-2 text-base font-semibold">
-        Registro de envíos
-      </h2>
-
-      <fieldset className="mb-4 flex flex-wrap items-end gap-3">
-        <legend className="sr-only">Filtros del registro</legend>
-        <div className="grid gap-1.5">
-          <Label htmlFor="notif-estado">Estado</Label>
-          <Select value={estado} onValueChange={(valor) => reiniciar(() => setEstado(valor))}>
-            <SelectTrigger id="notif-estado" className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={TODOS}>Todos</SelectItem>
-              {ESTADOS_NOTIFICACION.map((e) => (
-                <SelectItem key={e} value={e}>
-                  {PRESENTACION[e].etiqueta}
-                </SelectItem>
+      <Tabs defaultValue="registro" className="gap-4">
+        <TabsList>
+          <TabsTrigger value="registro">Registro</TabsTrigger>
+          <TabsTrigger value="avisos">Avisos</TabsTrigger>
+          <TabsTrigger value="servidor">Servidor de correo</TabsTrigger>
+        </TabsList>
+        <TabsContent value="avisos">
+          <AvisosPorCorreo />
+        </TabsContent>
+        <TabsContent value="servidor">
+          <ServidorDeCorreo />
+        </TabsContent>
+        <TabsContent value="registro">
+          <section aria-labelledby="procesos-titulo" className="mb-6">
+            <h2 id="procesos-titulo" className="mb-2 text-base font-semibold">
+              Procesos programados
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {PROCESOS_NOTIFICACION.map((proceso) => (
+                <TarjetaProceso key={proceso.codigo} proceso={proceso} />
               ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="notif-tipo">Tipo</Label>
-          <Select value={tipo} onValueChange={(valor) => reiniciar(() => setTipo(valor))}>
-            <SelectTrigger id="notif-tipo" className="w-60">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={TODOS}>Todos los tipos</SelectItem>
-              {Object.entries(TIPOS_NOTIFICACION).map(([codigo, nombre]) => (
-                <SelectItem key={codigo} value={codigo}>
-                  {nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="notif-desde">Desde</Label>
-          <Input
-            id="notif-desde"
-            type="date"
-            value={desde}
-            max={hasta || undefined}
-            onChange={(evento) => reiniciar(() => setDesde(evento.target.value))}
-            className="w-44"
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="notif-hasta">Hasta</Label>
-          <Input
-            id="notif-hasta"
-            type="date"
-            value={hasta}
-            min={desde || undefined}
-            onChange={(evento) => reiniciar(() => setHasta(evento.target.value))}
-            className="w-44"
-          />
-        </div>
-        {hayFiltros ? (
-          <Button
-            variant="outline"
-            onClick={() =>
-              reiniciar(() => {
-                setEstado(TODOS);
-                setTipo(TODOS);
-                setDesde('');
-                setHasta('');
-              })
-            }
-          >
-            Limpiar filtros
-          </Button>
-        ) : null}
-      </fieldset>
+            </div>
+          </section>
 
-      {consulta.isError ? (
-        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
-          {mensajeDeError(consulta.error)}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <div
-            role="region"
-            aria-labelledby={tituloTablaId}
-            tabIndex={0}
-            className="overflow-auto rounded-md border"
-          >
-            <Table aria-labelledby={tituloTablaId}>
-              <TableHeader className="bg-primary-50">
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Fecha</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Tipo</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Asunto</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Destinatarios</TableHead>
-                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                    Intentos
-                  </TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Error</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {consulta.isLoading ? (
-                  Array.from({ length: 6 }, (_, fila) => (
-                    <TableRow key={fila} className="hover:bg-transparent">
-                      {Array.from({ length: COLUMNAS }, (_, celda) => (
-                        <TableCell key={celda} className="px-3">
-                          <Skeleton className="h-4 w-full max-w-32" />
+          <h2 id={tituloTablaId} className="mb-2 text-base font-semibold">
+            Registro de envíos
+          </h2>
+
+          <fieldset className="mb-4 flex flex-wrap items-end gap-3">
+            <legend className="sr-only">Filtros del registro</legend>
+            <div className="grid gap-1.5">
+              <Label htmlFor="notif-estado">Estado</Label>
+              <Select value={estado} onValueChange={(valor) => reiniciar(() => setEstado(valor))}>
+                <SelectTrigger id="notif-estado" className="w-40">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={TODOS}>Todos</SelectItem>
+                  {ESTADOS_NOTIFICACION.map((e) => (
+                    <SelectItem key={e} value={e}>
+                      {PRESENTACION[e].etiqueta}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="notif-tipo">Tipo</Label>
+              <Select value={tipo} onValueChange={(valor) => reiniciar(() => setTipo(valor))}>
+                <SelectTrigger id="notif-tipo" className="w-60">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={TODOS}>Todos los tipos</SelectItem>
+                  {Object.entries(TIPOS_NOTIFICACION).map(([codigo, nombre]) => (
+                    <SelectItem key={codigo} value={codigo}>
+                      {nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="notif-desde">Desde</Label>
+              <Input
+                id="notif-desde"
+                type="date"
+                value={desde}
+                max={hasta || undefined}
+                onChange={(evento) => reiniciar(() => setDesde(evento.target.value))}
+                className="w-44"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="notif-hasta">Hasta</Label>
+              <Input
+                id="notif-hasta"
+                type="date"
+                value={hasta}
+                min={desde || undefined}
+                onChange={(evento) => reiniciar(() => setHasta(evento.target.value))}
+                className="w-44"
+              />
+            </div>
+            {hayFiltros ? (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  reiniciar(() => {
+                    setEstado(TODOS);
+                    setTipo(TODOS);
+                    setDesde('');
+                    setHasta('');
+                  })
+                }
+              >
+                Limpiar filtros
+              </Button>
+            ) : null}
+          </fieldset>
+
+          {consulta.isError ? (
+            <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+              {mensajeDeError(consulta.error)}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <div
+                role="region"
+                aria-labelledby={tituloTablaId}
+                tabIndex={0}
+                className="overflow-auto rounded-md border"
+              >
+                <Table aria-labelledby={tituloTablaId}>
+                  <TableHeader className="bg-primary-50">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="h-9 px-3 text-xs font-semibold">Fecha</TableHead>
+                      <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
+                      <TableHead className="h-9 px-3 text-xs font-semibold">Tipo</TableHead>
+                      <TableHead className="h-9 px-3 text-xs font-semibold">Asunto</TableHead>
+                      <TableHead className="h-9 px-3 text-xs font-semibold">
+                        Destinatarios
+                      </TableHead>
+                      <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                        Intentos
+                      </TableHead>
+                      <TableHead className="h-9 px-3 text-xs font-semibold">Error</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {consulta.isLoading ? (
+                      Array.from({ length: 6 }, (_, fila) => (
+                        <TableRow key={fila} className="hover:bg-transparent">
+                          {Array.from({ length: COLUMNAS }, (_, celda) => (
+                            <TableCell key={celda} className="px-3">
+                              <Skeleton className="h-4 w-full max-w-32" />
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                      ))
+                    ) : datos.length === 0 ? (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell
+                          colSpan={COLUMNAS}
+                          className="px-3 py-10 text-center text-muted-foreground"
+                        >
+                          {hayFiltros
+                            ? 'No hay notificaciones con estos filtros.'
+                            : 'Todavía no se ha registrado ninguna notificación.'}
                         </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : datos.length === 0 ? (
-                  <TableRow className="hover:bg-transparent">
-                    <TableCell
-                      colSpan={COLUMNAS}
-                      className="px-3 py-10 text-center text-muted-foreground"
-                    >
-                      {hayFiltros
-                        ? 'No hay notificaciones con estos filtros.'
-                        : 'Todavía no se ha registrado ninguna notificación.'}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  datos.map((n) => (
-                    <TableRow key={n.id} className="align-top hover:bg-accent/60">
-                      <TableCell className="px-3 whitespace-nowrap">
-                        <span className="block">{formatearFechaHora(n.creadoEn)}</span>
-                        {n.enviadoEn ? (
-                          <span className="block text-xs text-muted-foreground">
-                            Enviada {formatearFechaHora(n.enviadoEn)}
-                          </span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="px-3">
-                        <EstadoNotificacionBadge estado={n.estado} />
-                      </TableCell>
-                      <TableCell className="px-3 whitespace-nowrap">{nombreTipo(n.tipo)}</TableCell>
-                      <TableCell className="max-w-72 min-w-48 px-3 whitespace-normal">
-                        {n.asunto}
-                      </TableCell>
-                      <TableCell className="max-w-64 px-3 whitespace-normal">
-                        <span className="line-clamp-2 break-all" title={n.destinatarios}>
-                          {n.destinatarios
-                            ? n.destinatarios.split(',').join(', ')
-                            : 'Sin destinatarios'}
-                        </span>
-                      </TableCell>
-                      <TableCell className="cifras px-3 text-right">{n.intentos}</TableCell>
-                      <TableCell className="max-w-64 px-3 whitespace-normal">
-                        {n.error ? (
-                          <span className="line-clamp-3 text-muted-foreground" title={n.error}>
-                            {n.error}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                      </TableRow>
+                    ) : (
+                      datos.map((n) => (
+                        <TableRow key={n.id} className="align-top hover:bg-accent/60">
+                          <TableCell className="px-3 whitespace-nowrap">
+                            <span className="block">{formatearFechaHora(n.creadoEn)}</span>
+                            {n.enviadoEn ? (
+                              <span className="block text-xs text-muted-foreground">
+                                Enviada {formatearFechaHora(n.enviadoEn)}
+                              </span>
+                            ) : null}
+                          </TableCell>
+                          <TableCell className="px-3">
+                            <EstadoNotificacionBadge estado={n.estado} />
+                          </TableCell>
+                          <TableCell className="px-3 whitespace-nowrap">
+                            {nombreTipo(n.tipo)}
+                          </TableCell>
+                          <TableCell className="max-w-72 min-w-48 px-3 whitespace-normal">
+                            {n.asunto}
+                          </TableCell>
+                          <TableCell className="max-w-64 px-3 whitespace-normal">
+                            <span className="line-clamp-2 break-all" title={n.destinatarios}>
+                              {n.destinatarios
+                                ? n.destinatarios.split(',').join(', ')
+                                : 'Sin destinatarios'}
+                            </span>
+                          </TableCell>
+                          <TableCell className="cifras px-3 text-right">{n.intentos}</TableCell>
+                          <TableCell className="max-w-64 px-3 whitespace-normal">
+                            {n.error ? (
+                              <span className="line-clamp-3 text-muted-foreground" title={n.error}>
+                                {n.error}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p role="status" className="cifras text-sm text-muted-foreground">
-              {consulta.isLoading
-                ? 'Cargando…'
-                : `${total.toLocaleString('es-PE')} notificaci${total === 1 ? 'ón' : 'ones'}`}
-            </p>
-            <nav aria-label="Paginación de notificaciones" className="flex items-center gap-2">
-              <span className="cifras text-sm text-muted-foreground">
-                Página {pagina} de {paginas}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pagina <= 1 || consulta.isFetching}
-                onClick={() => setPagina((p) => Math.max(1, p - 1))}
-              >
-                Anterior
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pagina >= paginas || consulta.isFetching}
-                onClick={() => setPagina((p) => p + 1)}
-              >
-                Siguiente
-              </Button>
-            </nav>
-          </div>
-        </div>
-      )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p role="status" className="cifras text-sm text-muted-foreground">
+                  {consulta.isLoading
+                    ? 'Cargando…'
+                    : `${total.toLocaleString('es-PE')} notificaci${total === 1 ? 'ón' : 'ones'}`}
+                </p>
+                <nav aria-label="Paginación de notificaciones" className="flex items-center gap-2">
+                  <span className="cifras text-sm text-muted-foreground">
+                    Página {pagina} de {paginas}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pagina <= 1 || consulta.isFetching}
+                    onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                  >
+                    Anterior
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pagina >= paginas || consulta.isFetching}
+                    onClick={() => setPagina((p) => p + 1)}
+                  >
+                    Siguiente
+                  </Button>
+                </nav>
+              </div>
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
 
       <DialogoCorreoPrueba abierto={dialogoPrueba} onAbierto={setDialogoPrueba} />
     </>

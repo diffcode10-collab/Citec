@@ -25,6 +25,7 @@ const diaLima = (fecha: Date) =>
 /** Transporte simulado: nunca sale a la red. */
 class TransporteSimulado implements TransporteCorreo {
   configurado = true;
+  estaConfigurado = async () => this.configurado;
   fallar = false;
   enviados: MensajeCorreo[] = [];
   async enviar(mensaje: MensajeCorreo) {
@@ -142,7 +143,7 @@ describe('Notificaciones por correo (REQ-033) y reloj de 12 h (R3)', { timeout: 
       parrafos: ['Hola'],
       destinatarios: [`alguien@${dominio}`],
     });
-    expect(sinSmtp).toMatchObject({ estado: 'OMITIDA', error: 'SMTP no configurado' });
+    expect(sinSmtp).toMatchObject({ estado: 'OMITIDA', error: 'Correo no configurado' });
 
     transporte.configurado = true;
     const sinDestinatarios = await servicio.notificar({
@@ -384,6 +385,93 @@ describe('Notificaciones por correo (REQ-033) y reloj de 12 h (R3)', { timeout: 
     });
     await servicio.avisarFechasLimite(hoy);
     expect(await avisos()).toBe(1);
+  });
+
+  it('documentos del personal: un correo por base el día que cruzan 30 o 7 días y los lunes (REQ-111)', async () => {
+    // Base propia: el resto de la base de pruebas no interfiere con el conteo.
+    const base = await prisma.base.create({
+      data: { codigo: unico('B').slice(-8), nombre: unico('Base') },
+    });
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [base.id]);
+    await prisma.usuario.update({
+      where: { id: analista.id },
+      data: { correo: `documentos@${dominio}` },
+    });
+    const persona = (nombres: string, datos: { sctrVence?: Date; activo?: boolean }) =>
+      prisma.persona.create({
+        data: { nombres, apellidos: 'Ficticio', baseId: base.id, ...datos },
+      });
+    await persona('Avisa', { sctrVence: aFecha('2027-02-04') });
+    await persona('Lejos', { sctrVence: aFecha('2027-12-01') });
+    await persona('Cesado', { sctrVence: aFecha('2027-01-01'), activo: false });
+    const aviso = (dia: string) =>
+      prisma.notificacion.findUnique({ where: { clave: `DOCUMENTO_PERSONAL:${base.id}:${dia}` } });
+
+    // Martes 05/01/2027: faltan 30 días.
+    await servicio.avisarDocumentosPersonal('2027-01-05');
+    const primero = await aviso('2027-01-05');
+    expect(primero?.destinatarios).toContain(`documentos@${dominio}`);
+    expect(primero?.cuerpo).toContain('Avisa Ficticio: SCTR vence en 30 día(s)');
+    expect(primero?.cuerpo).not.toContain('Lejos');
+    expect(primero?.cuerpo).not.toContain('Cesado');
+    // Miércoles, 29 días: no toca. Lunes: resumen de lo que sigue pendiente.
+    await servicio.avisarDocumentosPersonal('2027-01-06');
+    expect(await aviso('2027-01-06')).toBeNull();
+    await servicio.avisarDocumentosPersonal('2027-01-11');
+    expect(await aviso('2027-01-11')).not.toBeNull();
+    // Antes del umbral mayor no hay nada que avisar, aunque sea lunes.
+    await servicio.avisarDocumentosPersonal('2026-12-28');
+    expect(await aviso('2026-12-28')).toBeNull();
+    await prisma.persona.updateMany({ where: { baseId: base.id }, data: { activo: false } });
+  });
+
+  it('avisa del informe y el acta antes de vencer el plazo y al vencer (REQ-119)', async () => {
+    const base = await prisma.base.create({
+      data: { codigo: unico('CD').toUpperCase().slice(-10), nombre: 'Base cierre ficticia' },
+    });
+    const instalacion = await prisma.instalacion.create({
+      data: { numero: unico('INS'), razonSocial: 'Cliente ficticio', baseId: base.id },
+    });
+    const actividad = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Actividad ficticia' },
+    });
+    const crear = (extra: object = {}) =>
+      prisma.servicio.create({
+        data: {
+          instalacionId: instalacion.id,
+          baseId: base.id,
+          actividadId: actividad.id,
+          codigoActa: unico('ACTA').toUpperCase(),
+          fechaAsignacion: aFecha('2027-01-04'),
+          estado: 'EJECUTADO',
+          // Martes 05/01/2027 a las 15:00: el plazo vence el martes 12.
+          culminadoEn: new Date('2027-01-05T20:00:00.000Z'),
+          ...extra,
+        },
+      });
+    const pendiente = await crear();
+    const enviado = await crear({
+      controlSolgas: { create: { fechaEnvio: aFecha('2027-01-06') } },
+    });
+    const aviso = async (dia: string) => {
+      await servicio.avisarCierreDocumentario(dia);
+      return prisma.notificacion.findUnique({
+        where: { clave: `CIERRE_DOCUMENTARIO:${base.id}:${dia}` },
+      });
+    };
+    expect(await aviso('2027-01-09')).toBeNull();
+    const antes = await aviso('2027-01-10');
+    expect(antes?.cuerpo).toContain(pendiente.codigoActa);
+    expect(antes?.cuerpo).toContain('vence en 2 día(s)');
+    expect(antes?.cuerpo).not.toContain(enviado.codigoActa);
+    expect((await aviso('2027-01-13'))?.cuerpo).toContain('venció el');
+    expect(await aviso('2027-01-14')).toBeNull();
+    await prisma.servicio.update({
+      where: { id: pendiente.id },
+      data: { expedienteActa: { create: {} } },
+    });
+    // Empezar el expediente no basta; con su PDF definitivo ya no se avisa.
+    expect(await aviso('2027-01-18')).not.toBeNull();
   });
 
   it('los endpoints son solo para Gerencia y Coordinación', async () => {

@@ -86,6 +86,18 @@ function abrir(
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /bases': { status: 200, cuerpo: bases },
     'GET /programacion': { status: 200, cuerpo: AGENDA },
+    'GET /programacion/material-del-dia': {
+      status: 200,
+      cuerpo: [
+        {
+          servicioId: 10,
+          estado: 'FALTA',
+          faltantes: [{ descripcion: 'Válvula ficticia', unidad: 'und', falta: '2' }],
+          porVerificar: [],
+        },
+        { servicioId: 11, estado: 'COMPLETO', faltantes: [], porVerificar: [] },
+      ],
+    },
     'GET /programacion/formatos/diaria.pdf': { status: 200, cuerpo: 'pdf' },
   });
   const router = crearRouter({
@@ -122,6 +134,18 @@ describe('Nota diaria para WhatsApp', () => {
     // REQ-059: quién va ese día.
     expect(textarea.value).toContain('   Personal: Juan Pérez (líder), Elsa Díaz');
     expect(textarea.value).not.toMatch(/\bOT\b/);
+  });
+
+  it('dice a qué servicio le falta material y a cuál le alcanza (REQ-113)', async () => {
+    abrir();
+    const textarea = (await screen.findByLabelText('Nota para WhatsApp')) as HTMLTextAreaElement;
+    expect(textarea.value).toContain('⚠️ Falta material: Válvula ficticia (2 und)');
+    expect(textarea.value).toContain('📦 Material: Completo');
+    expect(screen.getByText('A 1 servicio le falta material.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver el requerimiento' })).toHaveAttribute(
+      'href',
+      '/programacion/requerimiento',
+    );
   });
 
   it('copia la nota con la Clipboard API y muestra la confirmación «Copiado»', async () => {

@@ -265,6 +265,31 @@ Pedido de Gerencia del 23/12/2026, con los Excel que hoy lleva CITEC como refere
 - Límites conocidos: el concepto y el monto estimado de un gasto de servicio solo se corrigen en el registro diario; un gasto de servicio se anula allí, no en el módulo. Los totales no convierten monedas: soles y dólares van por separado.
 - **Pendiente**: el módulo «Acta de liquidación» (expediente en PDF para Solgas) está analizado con Gerencia; falta su pase para desarrollarlo.
 
+## Fases 2 y 3: lo que faltaba (desde REQ-110)
+
+Se desarrolla en `dev` y se valida en `test`; no pasa a producción hasta que CITEC lo valide.
+
+- **Correo y avisos configurables (REQ-110)**: en Configuración → Notificaciones hay dos pestañas nuevas.
+  - *Servidor de correo*: servidor, puerto, usuario, contraseña y remitente. La contraseña se guarda cifrada y no se vuelve a mostrar; si cambia el servidor o el usuario, hay que escribirla de nuevo. Lo configurado aquí manda sobre las variables `SMTP_*`.
+  - *Avisos*: cada aviso se activa, se desactiva y admite correos adicionales. Lo desactivado queda como «Omitida».
+  - El supervisor de Solgas de cada base recibe el escalamiento por correo si se registra su dirección; si está vacía, no se le escribe.
+  - Trae 1 migración. Los avisos salen cuando CITEC entregue la cuenta de correo.
+- **Documentos del personal (REQ-111)**: el inicio lista a quien tiene SCTR, examen médico o inducción vencidos o por vencer, y sale un correo por base al faltar 30 y 7 días, al vencer y cada lunes mientras quede algo pendiente. Los días se cambian en Parámetros (`DIAS_AVISO_DOCUMENTOS`).
+- **Semáforo del backlog (REQ-112)**: la bolsa cuenta y filtra los servicios abiertos por vencido, programación vencida, vence en 7 días o menos, en 30 días o menos, en plazo y sin fecha límite. Cada uno cae en una sola categoría y la lista sale por urgencia.
+- **Faltantes en la programación diaria (REQ-113)**: la nota de WhatsApp y el PDF diario dicen, por servicio, si el material está completo, qué falta o si no tiene lista (ni ficha cerrada ni kit). El stock de la base se reparte desde hoy en el orden de la programación. El Excel del requerimiento trae la hoja «Material por servicio».
+- **Riesgo de reprogramación (REQ-114)**: la bolsa y la ficha marcan los servicios abiertos de una instalación con 2 o más reprogramaciones o con un motivo repetido, y dicen la causa. El umbral está en Parámetros (`RIESGO_REPROGRAMACIONES_DESDE`; 0 la desactiva).
+- **Plan semanal propuesto (REQ-115)**: en Planificación → Plan semanal, el sistema reparte los pendientes de la base por fecha límite y prioridad, los agrupa por zona (la de movilización o el distrito) y respeta la capacidad, el horario libre de cada cuadrilla y los días laborables. Dice por qué propone cada uno y por qué deja otros fuera. El analista cambia el día, la cuadrilla o el horario, o quita servicios; al confirmar rigen las reglas de siempre y se informa cuáles no se programaron. Propone un día por servicio.
+- **Almacén (REQ-116)**: Planificación → Almacén. La salida se arma con lo que el servicio aún no se llevó; también se registran devoluciones e ingresos. El stock es el último conteo más los ingresos y devoluciones y menos las salidas posteriores. Sacar más de lo que hay pide motivo, y lo errado se anula con motivo. Lo entregado deja de pedirse en el requerimiento. El pedido sugerido cubre los servicios del rango y repone el mínimo (también en una hoja del Excel).
+- **Contacto con el cliente (REQ-117)**: la instalación guarda sus requisitos de acceso, que se ven en la ficha del servicio y al programar. Desde la ficha se abre WhatsApp con el mensaje escrito (lo envía la persona) o se envía el correo de la cita, si el correo está configurado. Cada intento guarda fecha, medio, resultado y comentario. Confirmar la cita marca el servicio como coordinado; pedir otra fecha quita la marca.
+- **Grúa y cotizaciones (REQ-118)**: la regla se edita en Maestros → Actividades y partidas → Grúa, por actividad, tipo de tanque y capacidad. El servicio que la cumple se marca en la bolsa y en la ficha; el analista puede corregirlo con motivo. En la ficha se registran las cotizaciones y el cuadro calcula el total de cada una para las horas del trabajo (o las mínimas del proveedor), dice qué certificados faltan y señala la más económica. La elegida queda con su motivo. **Falta que CITEC indique las reglas**: sin ellas ningún servicio se marca solo.
+
+## Cierre y seguimiento (Fase 3, 28/12)
+
+- **Plazo del cierre documentario (REQ-119)**: desde la culminación corren 7 días para completar el informe y el acta. La lista de Acta de liquidación muestra los días que quedan. Se cumple al generar el PDF definitivo o al registrar el envío a Solgas. Sale un correo por base 2 días antes, al vencer y los lunes si queda algo pendiente. El plazo y los días de aviso están en Parámetros.
+- **Alertas de atención (REQ-120)**: panel «Servicios por atender» en el inicio, con tres grupos: «Sin inicio» (pasaron 30 minutos de la hora programada y no se registró el inicio), «Sin evidencias» (ejecutado sin las fotos obligatorias o sin ninguna) y «Acta pendiente» (ejecutado sin PDF definitivo ni envío a Solgas). Cada una abre su servicio. Por correo, el sin inicio sale el mismo día y las evidencias al día siguiente; el del acta es el del plazo de cierre. La tolerancia está en Parámetros.
+- **Ficha de la instalación (REQ-121)**: se abre desde el número en Maestros → Instalaciones y en la ficha del servicio. Reúne contacto y requisitos de acceso, tanques, historial de servicios con su monto (el SOMA no lo ve), documentos e indicadores: servicios, reprogramaciones y ejecutados a tiempo. Ahí se registran los vencimientos de preventivo, recertificación e inspección, de un tanque o de toda la instalación. Se avisa en el inicio y por correo a 30 y 7 días, al vencer y los lunes; los días están en Parámetros. Al marcar uno como realizado se programa el siguiente.
+- **Avisos de estado al cliente (REQ-122)**: el contacto de la instalación recibe un correo cuando su servicio se programa, se reprograma, se ejecuta o se cancela. Vienen **desactivados**; cada etapa se activa en Notificaciones → Avisos. El correo sale 10 minutos después del último cambio, para que una corrección inmediata no genere dos. No lleva montos, código de acta ni motivos. Sin correo del contacto no se envía nada.
+
 ## Cuadrilla armada al programar (REQ-087)
 
 Pedido de Gerencia del 22/12/2026, después de usar «Programar servicio» en `test`. Desplegado en `test` el 22/12/2026; no se revisó todavía con usuarios.
@@ -325,7 +350,7 @@ Al tomar las capturas del manual se recorrió la app con datos ficticios y se co
 
 ### Depende de CITEC
 
-- **Correo**: requiere el SMTP corporativo de CITEC. Sin `SMTP_HOST` los avisos quedan registrados como «omitidos».
+- **Correo**: requiere una cuenta del correo corporativo de CITEC; se registra en Notificaciones → Servidor de correo (REQ-110). Mientras tanto, los avisos quedan como «omitidos».
 - **Datos reales**: partidas y tarifas, ayuda memoria, perfiles de mano de obra, personal, cuadrillas e instalaciones. En `test` solo hay datos ficticios. El 16/12 llegó el levantamiento de actividades de actas 2026 («ACTIVIDADES CITEC 2026.xlsx», no se versiona) y se cargó en `test`. El 17/12 CITEC respondió las consultas L1 a L24 y se aplicaron: 101 partidas con tarifa, 52 materiales como suministro, 5 perfiles de mano de obra y 131 vínculos de ayuda memoria. Quedan pendientes L9, L11, L14 y L15 (`docs/09`, P15).
 - **Respaldo fuera del VPS**: copia de los respaldos a una cuenta de CITEC.
 - **Módulos nuevos del pedido del 23/12/2026**: «Administrativo» y «Gastos» (acceso restringido; CITEC enviará un Excel de cada uno y dirá quién accede) y «Acta de liquidación» (CITEC enviará un PDF con el contexto). No se empiezan sin ese material.
@@ -353,7 +378,7 @@ Ajustes del 28/11:
 Planificador (REQ-063 a 068):
 
 - **Cumplimiento de un servicio que cruza de mes** (REQ-066): cuenta como programado en cada mes donde tiene un día y como ejecutado solo si culmina en un mes donde estaba programado. Un servicio del 28/11 al 02/12 queda pendiente en noviembre. Falta confirmar con Gerencia (`docs/09`, P16.13).
-- **Escalamiento** (REQ-064): el supervisor de Solgas no es usuario del sistema; el aviso del primer nivel va a Coordinación y a los analistas de la base, que escalan a Solgas.
+- **Escalamiento** (REQ-064): el supervisor de Solgas no es usuario del sistema; el aviso del primer nivel va a Coordinación y a los analistas de la base, que escalan a Solgas. Desde REQ-110 se le escribe además al supervisor si la base tiene su correo.
 - **Kit** (REQ-063): un material sin precio vigente no se puede aceptar en la ficha; uno no facturable entra como costo de CITEC sin ingreso.
 - **Acta de liquidación** (REQ-068): usa la última versión FINAL; las firmas de CITEC (responsable, DNI, cargo) salen en blanco.
 - **Stock** (REQ-067): cualquier rol de operación registra conteos y mínimos de sus bases; el faltante se valoriza al costo del día.

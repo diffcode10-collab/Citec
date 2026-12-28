@@ -48,6 +48,62 @@ export class NotificacionesCron {
     return this.ejecutar('fecha límite', () => this.notificaciones.avisarFechasLimite());
   }
 
+  /** REQ-111: todos los días a las 07:35. */
+  @Cron('0 35 7 * * *', {
+    name: 'notificaciones-documentos-personal',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  documentosPersonal() {
+    return this.ejecutar('documentos del personal', () =>
+      this.notificaciones.avisarDocumentosPersonal(),
+    );
+  }
+
+  /** REQ-120: cada 15 minutos. Los trabajos nocturnos también cuentan. */
+  @Cron('0 3,18,33,48 * * * *', {
+    name: 'notificaciones-sin-inicio',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  sinInicio() {
+    return this.ejecutar('sin inicio', () => this.notificaciones.avisarSinInicio());
+  }
+
+  /** REQ-120: todos los días a las 07:50. */
+  @Cron('0 50 7 * * *', {
+    name: 'notificaciones-sin-evidencias',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  sinEvidencias() {
+    return this.ejecutar('sin evidencias', () => this.notificaciones.avisarSinEvidencias());
+  }
+
+  /** REQ-121: todos los días a las 07:55. */
+  @Cron('0 55 7 * * *', {
+    name: 'notificaciones-vencimientos-instalacion',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  vencimientosInstalacion() {
+    return this.ejecutar('vencimientos de instalaciones', () =>
+      this.notificaciones.avisarVencimientosInstalacion(),
+    );
+  }
+
+  /** REQ-119: todos los días a las 07:40. */
+  @Cron('0 40 7 * * *', {
+    name: 'notificaciones-cierre-documentario',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  cierreDocumentario() {
+    return this.ejecutar('cierre documentario', () =>
+      this.notificaciones.avisarCierreDocumentario(),
+    );
+  }
+
   /** REQ-067: lunes a viernes a las 07:45. */
   @Cron('0 45 7 * * 1-5', {
     name: 'notificaciones-stock-bajo-minimo',
@@ -56,6 +112,16 @@ export class NotificacionesCron {
   })
   stockBajoMinimo() {
     return this.ejecutar('stock bajo el mínimo', () => this.notificaciones.avisarStockBajoMinimo());
+  }
+
+  /** REQ-122: cada 5 minutos. No hace nada mientras ninguna etapa esté activa. */
+  @Cron('30 */5 * * * *', {
+    name: 'notificaciones-clientes',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  clientes() {
+    return this.ejecutar('avisos al cliente', () => this.notificaciones.avisarClientes());
   }
 
   /** Reintento de los envíos fallidos: a los minutos 5 y 35 de cada hora. */

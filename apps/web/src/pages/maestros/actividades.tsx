@@ -57,6 +57,7 @@ import { puedeAdministrar, puedeEliminar } from '@/lib/permisos';
 import { DialogoImportarKit, SheetKitMateriales } from './kit-materiales';
 import { SeccionPartidas } from './partidas/partidas';
 import { SeccionPerfiles } from './partidas/perfiles';
+import { SeccionReglasGrua } from './reglas-grua';
 
 interface TarifaVigente {
   id: number;
@@ -1117,11 +1118,12 @@ export function PaginaActividades() {
       <Tabs defaultValue="actividades">
         <TabsList
           aria-label="Secciones de actividades y partidas"
-          className="max-w-full overflow-x-auto"
+          className="max-w-full overflow-x-auto overflow-y-hidden"
         >
           <TabsTrigger value="actividades">Actividades</TabsTrigger>
           <TabsTrigger value="partidas">Partidas y tarifas</TabsTrigger>
           <TabsTrigger value="perfiles">Perfiles de mano de obra</TabsTrigger>
+          <TabsTrigger value="grua">Grúa</TabsTrigger>
         </TabsList>
 
         <TabsContent value="actividades" className="mt-4 flex flex-col gap-3">
@@ -1187,6 +1189,10 @@ export function PaginaActividades() {
 
         <TabsContent value="perfiles" className="mt-4">
           <SeccionPerfiles admin={admin} />
+        </TabsContent>
+
+        <TabsContent value="grua" className="mt-4">
+          <SeccionReglasGrua admin={admin} />
         </TabsContent>
       </Tabs>
 

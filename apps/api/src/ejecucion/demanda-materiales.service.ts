@@ -1,0 +1,450 @@
+import { Injectable } from '@nestjs/common';
+import { kitPorSumar, repartirStock } from '@citec/shared';
+import { KitMaterialesService } from '../actividades/kit-materiales.service.js';
+import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService, Tx } from '../prisma/prisma.service.js';
+import { DIAS_VIGENTES } from '../programacion/resumen.js';
+import { leerExistencias } from '../stock/stock.service.js';
+import { aDia, hoy } from '../tarifario/utiles.js';
+
+/**
+ * De dónde sale la cantidad de un servicio: los suministros de su ficha (la versión cerrada más
+ * reciente) o el kit de materiales de su actividad y tanques (REQ-063).
+ */
+export type OrigenRequerimiento = 'FICHA' | 'KIT';
+
+export interface ServicioRequerimiento {
+  servicioId: number;
+  /** Código de acta de Solgas: identifica al servicio. */
+  codigoActa: string;
+  /** N.° de instalación. */
+  instalacion: string;
+  /** Nombre de la instalación (razón social). */
+  razonSocial: string;
+  baseId: number;
+  base: string;
+  /** Primer día programado del servicio dentro del rango (REQ-057). */
+  fechaProgramada: string | null;
+  /** Días programados del servicio dentro del rango (`AAAA-MM-DD`). */
+  dias: string[];
+  /** Versión cerrada de la que salen los suministros (`null` si no tiene ninguna). */
+  versionNumero: number | null;
+  origen: OrigenRequerimiento;
+  /** Lo que aún falta llevar: lo requerido menos lo que ya salió del almacén (REQ-116). */
+  cantidad: Prisma.Decimal;
+  /** Parte de lo requerido que el almacén ya le entregó. */
+  entregado: Prisma.Decimal;
+}
+
+export interface ItemRequerimiento {
+  materialId: number | null;
+  codigo: string | null;
+  descripcion: string;
+  unidad: string | null;
+  cantidadTotal: Prisma.Decimal;
+  /** Parte de `cantidadTotal` que viene del kit de materiales (REQ-063). */
+  cantidadKit: Prisma.Decimal;
+  servicios: ServicioRequerimiento[];
+  /**
+   * Stock vigente sumado de las bases que piden el material (REQ-067); `null` si ninguna lo contó
+   * o si la línea no tiene material.
+   */
+  stockBase: Prisma.Decimal | null;
+  /** Suma de los faltantes de cada base; `null` si la línea no tiene material. */
+  faltante: Prisma.Decimal | null;
+  /** Faltante × costo vigente en USD; `null` si falta y el material no tiene precio. */
+  valorFaltanteUsd: Prisma.Decimal | null;
+  /** Hay que pedirlo: falta en alguna base o su saldo queda bajo el mínimo. */
+  solicitar: boolean;
+  /** Comparación con el stock de cada base que pide el material. */
+  porBase: StockBaseRequerimiento[];
+}
+
+/** Lo requerido de un material en una base frente a su stock (REQ-067). */
+export interface StockBaseRequerimiento {
+  baseId: number;
+  base: string;
+  requerido: Prisma.Decimal;
+  /** Stock vigente (último conteo); `null` si la base nunca contó el material. */
+  stock: Prisma.Decimal | null;
+  fechaConteo: string | null;
+  minimo: Prisma.Decimal | null;
+  faltante: Prisma.Decimal;
+  valorFaltanteUsd: Prisma.Decimal | null;
+  bajoMinimo: boolean;
+  solicitar: boolean;
+}
+
+/** Material de un servicio que no alcanza con el stock de su base (REQ-113). */
+export interface MaterialFaltante {
+  materialId: number;
+  codigo: string | null;
+  descripcion: string;
+  unidad: string | null;
+  requerido: Prisma.Decimal;
+  falta: Prisma.Decimal;
+}
+
+/**
+ * Material de un servicio programado: completo, con faltantes o sin lista (ni ficha cerrada ni
+ * kit). `porVerificar` son las líneas escritas a mano, que no tienen stock con qué compararse.
+ */
+export interface MaterialDeServicio {
+  servicioId: number;
+  estado: 'COMPLETO' | 'FALTA' | 'SIN_LISTA';
+  faltantes: MaterialFaltante[];
+  porVerificar: string[];
+}
+
+const aPrisma = (valor: { toString(): string }) => new Prisma.Decimal(valor.toString());
+
+const normalizar = (texto: string) =>
+  texto.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * Lo que el almacén entregó a cada servicio, neto de devoluciones (REQ-116). La clave es
+ * `servicioId|materialId`.
+ */
+export async function entregadoPorServicio(
+  db: PrismaService | Tx,
+  servicioIds: number[],
+): Promise<Map<string, Prisma.Decimal>> {
+  const filas = await db.movimientoStock.groupBy({
+    by: ['servicioId', 'materialId', 'tipo'],
+    where: { servicioId: { in: servicioIds }, anuladoEn: null },
+    _sum: { cantidad: true },
+  });
+  const neto = new Map<string, Prisma.Decimal>();
+  for (const { servicioId, materialId, tipo, _sum } of filas) {
+    const clave = `${servicioId}|${materialId}`;
+    const cantidad = _sum.cantidad ?? new Prisma.Decimal(0);
+    neto.set(
+      clave,
+      (neto.get(clave) ?? new Prisma.Decimal(0)).add(tipo === 'SALIDA' ? cantidad : cantidad.neg()),
+    );
+  }
+  return neto;
+}
+
+/**
+ * Qué materiales piden los servicios programados. Lo usan el requerimiento, la nota diaria y su
+ * PDF; no conoce precios.
+ */
+@Injectable()
+export class DemandaMaterialesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly kit: KitMaterialesService,
+  ) {}
+
+  /**
+   * Materiales por servicio en el rango; ver `RequerimientoMaterialesService.calcular`. Las
+   * cantidades son lo que falta entregar: lo que ya salió para el servicio (REQ-116) también
+   * bajó del stock y no se pide dos veces. Con `servicioId`, solo ese servicio, en cualquier
+   * estado y sin mirar sus días.
+   */
+  async calcular(
+    filtro: { baseId?: number; desde: Date; hasta: Date } | { servicioId: number },
+    usuario: UsuarioSesion,
+  ): Promise<{
+    servicios: { id: number; codigoActa: string; razonSocial: string; dias: string[] }[];
+    sinValorizacion: number;
+    items: ItemRequerimiento[];
+  }> {
+    const uno = 'servicioId' in filtro;
+    if (!uno && filtro.baseId !== undefined) exigirBase(usuario, filtro.baseId);
+    const enRango = uno ? {} : { fecha: { gte: filtro.desde, lte: filtro.hasta } };
+    const encontrados = await this.prisma.servicio.findMany({
+      where: {
+        ...filtroBase(usuario),
+        ...(uno
+          ? { id: filtro.servicioId }
+          : {
+              // Sin base pedida, manda el filtro del usuario: un `undefined` lo pisaría.
+              ...(filtro.baseId !== undefined && { baseId: filtro.baseId }),
+              dias: { some: { ...enRango, estado: { in: DIAS_VIGENTES } } },
+              anuladoEn: null,
+              // REQ-084: un servicio ya ejecutado no pide materiales; lo que no se llegó a pedir
+              // sobra.
+              estado: { notIn: ['CANCELADO', 'EJECUTADO'] },
+              culminadoEn: null,
+            }),
+      },
+      select: {
+        id: true,
+        codigoActa: true,
+        actividadId: true,
+        instalacionId: true,
+        tanqueId: true,
+        dias: {
+          where: { ...enRango, estado: { in: DIAS_VIGENTES } },
+          orderBy: { fecha: 'asc' },
+          select: { fecha: true, horaInicio: true },
+        },
+        instalacion: { select: { numero: true, razonSocial: true } },
+        baseId: true,
+        base: { select: { codigo: true } },
+        versiones: {
+          where: { cerradoEn: { not: null } },
+          orderBy: { numero: 'desc' },
+          take: 1,
+          select: {
+            numero: true,
+            lineas: {
+              where: { seccion: 'SUMINISTRO' },
+              orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+              select: {
+                materialId: true,
+                descripcion: true,
+                unidad: true,
+                cantidad: true,
+                material: { select: { codigo: true, descripcion: true, unidad: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // Por el primer día en el rango (un servicio de varios días puede empezar antes).
+    // El mismo orden reparte el stock (REQ-113): a igual día, por hora; sin hora, al final.
+    const servicios = encontrados
+      .map((s) => ({
+        ...s,
+        horaInicio: s.dias[0]?.horaInicio ?? '99:99',
+        dias: s.dias.map((d) => aDia(d.fecha)),
+      }))
+      .sort(
+        (a, b) =>
+          (a.dias[0] ?? '').localeCompare(b.dias[0] ?? '') ||
+          a.horaInicio.localeCompare(b.horaInicio) ||
+          a.id - b.id,
+      );
+
+    const kits = await this.kit.proponerParaServicios(this.prisma, servicios);
+    // Solo cuentan las decisiones de versiones cerradas: lo aceptado en un borrador todavía no está
+    // en las líneas que se leen arriba, y el material del kit no debe desaparecer mientras tanto.
+    const revisadas = await this.prisma.sugerenciaMaterial.findMany({
+      where: {
+        aceptada: { not: null },
+        version: { servicioId: { in: servicios.map((s) => s.id) }, cerradoEn: { not: null } },
+      },
+      select: { materialId: true, version: { select: { servicioId: true } } },
+    });
+    const revisadosPorServicio = new Map<number, Set<number>>();
+    for (const r of revisadas) {
+      const conjunto = revisadosPorServicio.get(r.version.servicioId) ?? new Set<number>();
+      conjunto.add(r.materialId);
+      revisadosPorServicio.set(r.version.servicioId, conjunto);
+    }
+
+    const grupos = new Map<string, ItemRequerimiento>();
+    const sumar = (
+      servicio: (typeof servicios)[number],
+      material: {
+        materialId: number | null;
+        codigo: string | null;
+        descripcion: string;
+        unidad: string | null;
+      },
+      cantidad: Prisma.Decimal,
+      origen: OrigenRequerimiento,
+    ) => {
+      const clave = material.materialId
+        ? `M:${material.materialId}:${normalizar(material.unidad ?? '')}`
+        : `D:${normalizar(material.descripcion)}:${normalizar(material.unidad ?? '')}`;
+      let item = grupos.get(clave);
+      if (!item) {
+        item = {
+          ...material,
+          cantidadTotal: new Prisma.Decimal(0),
+          cantidadKit: new Prisma.Decimal(0),
+          servicios: [],
+          stockBase: null,
+          faltante: null,
+          valorFaltanteUsd: null,
+          solicitar: false,
+          porBase: [],
+        };
+        grupos.set(clave, item);
+      }
+      item.cantidadTotal = item.cantidadTotal.add(cantidad);
+      if (origen === 'KIT') item.cantidadKit = item.cantidadKit.add(cantidad);
+      const previo = item.servicios.find(
+        (s) => s.servicioId === servicio.id && s.origen === origen,
+      );
+      if (previo) {
+        previo.cantidad = previo.cantidad.add(cantidad);
+        return;
+      }
+      item.servicios.push({
+        servicioId: servicio.id,
+        codigoActa: servicio.codigoActa,
+        instalacion: servicio.instalacion.numero,
+        razonSocial: servicio.instalacion.razonSocial,
+        baseId: servicio.baseId,
+        base: servicio.base.codigo,
+        fechaProgramada: servicio.dias[0] ?? null,
+        dias: servicio.dias,
+        versionNumero: servicio.versiones[0]?.numero ?? null,
+        origen,
+        cantidad,
+        entregado: new Prisma.Decimal(0),
+      });
+    };
+
+    let sinValorizacion = 0;
+    for (const servicio of servicios) {
+      const version = servicio.versiones[0];
+      if (!version) sinValorizacion++;
+      const lineas = version?.lineas ?? [];
+      for (const linea of lineas) {
+        sumar(
+          servicio,
+          {
+            materialId: linea.materialId,
+            codigo: linea.material?.codigo ?? null,
+            descripcion: linea.material?.descripcion ?? linea.descripcion,
+            unidad: linea.unidad ?? linea.material?.unidad ?? null,
+          },
+          linea.cantidad,
+          'FICHA',
+        );
+      }
+      const enFicha = new Set(lineas.flatMap((l) => (l.materialId ? [l.materialId] : [])));
+      const delKit = kitPorSumar(
+        kits.get(servicio.id) ?? [],
+        enFicha,
+        revisadosPorServicio.get(servicio.id) ?? new Set(),
+      );
+      for (const material of delKit) {
+        sumar(
+          servicio,
+          {
+            materialId: material.materialId,
+            codigo: material.codigo,
+            descripcion: material.descripcion,
+            unidad: material.unidad,
+          },
+          material.cantidad,
+          'KIT',
+        );
+      }
+    }
+
+    await this.descontarEntregado(
+      [...grupos.values()],
+      servicios.map((s) => s.id),
+    );
+
+    const items = [...grupos.values()].sort(
+      (a, b) =>
+        a.descripcion.localeCompare(b.descripcion, 'es') ||
+        (a.unidad ?? '').localeCompare(b.unidad ?? '', 'es'),
+    );
+    return {
+      servicios: servicios.map((s) => ({
+        id: s.id,
+        codigoActa: s.codigoActa,
+        razonSocial: s.instalacion.razonSocial,
+        dias: s.dias,
+      })),
+      sinValorizacion,
+      items,
+    };
+  }
+
+  /** REQ-116: pasa de `cantidad` a `entregado` lo que el almacén ya sacó para cada servicio. */
+  private async descontarEntregado(items: ItemRequerimiento[], servicioIds: number[]) {
+    const entregado = await entregadoPorServicio(this.prisma, servicioIds);
+    if (entregado.size === 0) return;
+    for (const item of items) {
+      if (item.materialId === null) continue;
+      for (const servicio of item.servicios) {
+        const clave = `${servicio.servicioId}|${item.materialId}`;
+        const queda = entregado.get(clave);
+        if (!queda || queda.lte(0)) continue;
+        const cubierto = Prisma.Decimal.min(queda, servicio.cantidad);
+        entregado.set(clave, queda.sub(cubierto));
+        servicio.entregado = cubierto;
+        servicio.cantidad = servicio.cantidad.sub(cubierto);
+        item.cantidadTotal = item.cantidadTotal.sub(cubierto);
+        if (servicio.origen === 'KIT') item.cantidadKit = item.cantidadKit.sub(cubierto);
+      }
+    }
+  }
+
+  /**
+   * REQ-113: a qué servicios del día les alcanza el material de la base. Empieza a repartir desde
+   * hoy: lo que usan los servicios de los días anteriores ya no está para este día.
+   */
+  async delDia(baseId: number, fecha: Date, usuario: UsuarioSesion): Promise<MaterialDeServicio[]> {
+    const inicio = hoy();
+    const desde = fecha > inicio ? inicio : fecha;
+    const demanda = await this.calcular({ baseId, desde, hasta: fecha }, usuario);
+    const dia = aDia(fecha);
+    const delDia = new Set(demanda.servicios.filter((s) => s.dias.includes(dia)).map((s) => s.id));
+    return (await this.repartir(demanda)).filter((s) => delDia.has(s.servicioId));
+  }
+
+  /**
+   * Reparte el stock de cada base entre los servicios en el orden de la programación: el primero
+   * toma lo que necesita y el siguiente, lo que queda. Nada se cuenta dos veces.
+   */
+  async repartir({
+    servicios,
+    items,
+  }: {
+    servicios: { id: number }[];
+    items: ItemRequerimiento[];
+  }): Promise<MaterialDeServicio[]> {
+    const resultado = new Map<number, MaterialDeServicio>(
+      servicios.map(({ id }) => [
+        id,
+        { servicioId: id, estado: 'SIN_LISTA', faltantes: [], porVerificar: [] },
+      ]),
+    );
+    const materialIds = [...new Set(items.flatMap((i) => (i.materialId ? [i.materialId] : [])))];
+    const baseIds = [...new Set(items.flatMap((i) => i.servicios.map((s) => s.baseId)))];
+    const existencias = materialIds.length
+      ? await leerExistencias(this.prisma, { materialIds, baseIds })
+      : [];
+    const saldo = new Map(
+      existencias.map((e) => [`${e.materialId}|${e.baseId}`, e.stock?.toString() ?? '0']),
+    );
+    for (const item of items) {
+      for (const { servicioId } of item.servicios) {
+        const servicio = resultado.get(servicioId)!;
+        if (servicio.estado === 'SIN_LISTA') servicio.estado = 'COMPLETO';
+        if (item.materialId === null) servicio.porVerificar.push(item.descripcion);
+      }
+      if (item.materialId === null) continue;
+      for (const baseId of new Set(item.servicios.map((s) => s.baseId))) {
+        // El mismo material puede venir en otra unidad: sigue con lo que quedó.
+        const clave = `${item.materialId}|${baseId}`;
+        const reparto = repartirStock(
+          saldo.get(clave) ?? '0',
+          item.servicios
+            .filter((s) => s.baseId === baseId)
+            .map((s) => ({ servicioId: s.servicioId, cantidad: s.cantidad.toString() })),
+        );
+        saldo.set(clave, reparto.saldo.toString());
+        for (const { servicioId, cantidad, falta } of reparto.demandas) {
+          if (falta.isZero()) continue;
+          const servicio = resultado.get(servicioId)!;
+          servicio.estado = 'FALTA';
+          servicio.faltantes.push({
+            materialId: item.materialId,
+            codigo: item.codigo,
+            descripcion: item.descripcion,
+            unidad: item.unidad,
+            requerido: aPrisma(cantidad),
+            falta: aPrisma(falta),
+          });
+        }
+      }
+    }
+    return [...resultado.values()];
+  }
+}

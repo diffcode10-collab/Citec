@@ -62,6 +62,7 @@ import { esErrorR1 } from '@/lib/ejecucion';
 import { formatearFecha, hoyISO } from '@/lib/formato';
 import { type Integrante, useDisponibilidad } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
+import { AntesDeProgramar } from './contacto-cliente';
 import { CampoAccionTomada, esquemaAccionTomada, PlanDelMotivo } from './accion-reprogramacion';
 import { CalendarioDias, nombreDia } from './calendario-dias';
 import { SelectorPersonal } from './selector-personal';
@@ -891,8 +892,13 @@ export function DialogoProgramar({
           };
         }),
         prioridad: valores.prioridad || null,
-        // Sin marcar, decide la API: si algún horario cae fuera de contrato, la marca sola.
-        coordinadoConCliente: valores.coordinadoConCliente ? true : undefined,
+        // Sin marcar, decide la API: vale lo que confirmó el cliente y, si algún horario cae fuera
+        // de contrato, la marca sola. Si estaba marcada y se quitó, se dice.
+        coordinadoConCliente: valores.coordinadoConCliente
+          ? true
+          : servicio.coordinadoConCliente
+            ? false
+            : undefined,
         personal: porDia ? undefined : valores.personal,
       });
       toast.success('Servicio programado');
@@ -921,6 +927,7 @@ export function DialogoProgramar({
             no tienen que ser seguidos.
           </DialogDescription>
         </DialogHeader>
+        <AntesDeProgramar servicioId={servicio.id} />
         {avisos ? (
           <div className="flex flex-col gap-4">
             <div

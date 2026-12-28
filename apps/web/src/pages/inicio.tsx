@@ -41,8 +41,11 @@ import {
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
 import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
+import { ServiciosPorAtender } from './inicio-atencion';
 import { ReportesPorAtender } from './inicio-campo';
 import { CumplimientoDelMes } from './inicio-cumplimiento';
+import { DocumentosPorVencer } from './inicio-documentos';
+import { VencimientosDeInstalaciones } from './inicio-instalaciones';
 import { GestionDelMes } from './inicio-gestion';
 import { HorasTrabajadas } from './inicio-horas';
 import { LiquidacionPendiente } from './inicio-liquidacion';
@@ -553,6 +556,7 @@ export function PaginaInicio() {
       ) : (
         <div className="flex flex-col gap-5">
           <ReportesPorAtender />
+          <ServiciosPorAtender baseId={filtro.baseId} />
           <TarjetasDelDia tablero={tablero.data} onAbrir={setTarjetaAbierta} />
           <GestionDelMes filtro={filtro} textoLote={textoLote} />
           <CumplimientoDelMes filtro={filtro} textoLote={textoLote} />
@@ -573,6 +577,8 @@ export function PaginaInicio() {
             <TendenciaValorizacion tendencia={tablero.data.tendencia} />
           </div>
           <HorasTrabajadas horas={tablero.data.horas} periodo={textoFiltro} />
+          <DocumentosPorVencer baseId={filtro.baseId} />
+          <VencimientosDeInstalaciones baseId={filtro.baseId} />
           <PanelAlertas
             alertas={alertas.data ?? []}
             cargando={alertas.isLoading}

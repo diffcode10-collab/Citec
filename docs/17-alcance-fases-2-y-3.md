@@ -29,55 +29,55 @@ La Fase 1 está cerrada: CITEC la validó y está en producción desde el 23/12/
 
 ## Fase 2: programación de servicios y materiales
 
-Estado al 23/12/2026, cruzado con el código. «Hecho» significa que existe en producción; no que cumpla cada detalle de la propuesta: eso se revisa en la semana 1.
+Estado al 28/12/2026. «Hecho»: existe en producción. «En pruebas»: desplegado en el ambiente de pruebas. «En `dev`»: terminado y con pruebas automáticas, sin desplegar. Nada de esto pasa a producción hasta que CITEC valide todo.
 
 | Alcance de la propuesta | Estado | Qué hay y qué falta |
 |---|---|---|
 | Bolsa de servicios, una fila por servicio | Hecho | REQ-016, REQ-082 |
-| Migración de los 511 servicios del planificador y reporte de incompletos | Falta | Del planificador solo se cargaron maestros (instalaciones, cuadrillas, kits, stock), sin servicios. Hasta ahora la indicación era no cargar servicios históricos: hay que confirmarla |
-| Semáforo y backlog por fecha límite | Hecho, por revisar | REQ-024, REQ-089. Falta comprobar que las cinco categorías de la propuesta coincidan con las del sistema |
+| Migración de los 511 servicios del planificador y reporte de incompletos | En pausa | Decisión del 27/12/2026: no se cargan servicios por ahora |
+| Semáforo y backlog por fecha límite | En `dev` | REQ-024, REQ-089, REQ-112 (categorías de la propuesta) |
 | Cuadrillas por base con líder y vehículo; capacidad editable y sobrecarga | Hecho | REQ-007, REQ-065, REQ-083, REQ-087 |
 | Programación semanal (FO-OP-07) y diaria (FO-OP-08) en Excel y PDF | Hecho | REQ-041, REQ-057, REQ-080 |
-| Plan semanal propuesto por reglas | Falta | No hay propuesta automática; el analista programa a mano |
-| Motivos con plan de acción, contador y escalamiento con 2 y 3 reprogramaciones | Hecho, por revisar | REQ-064. Falta comprobar a quién llega el aviso (supervisor de Solgas con 2, gerencia con 3) |
+| Plan semanal propuesto por reglas | En `dev` | REQ-115. Nada se programa hasta que el analista lo confirma |
+| Motivos con plan de acción, contador y escalamiento con 2 y 3 reprogramaciones | En `dev` | REQ-064; REQ-110 escribe además al supervisor de Solgas si la base tiene su correo |
 | Técnicos: SCTR, examen médico e inducción con vencimiento; no programar con documentos vencidos | Hecho | Fechas en el maestro de personal y bloqueo al programar (REQ-059) |
-| Avisos de vencimiento de documentos a 30 y 7 días | Falta | No existe esa alerta |
-| Contacto con el usuario: requisitos de acceso, intentos y confirmación de cita por correo y WhatsApp | Falta | Solo se guarda el contacto de la instalación |
+| Avisos de vencimiento de documentos a 30 y 7 días | En `dev` | REQ-111 |
+| Contacto con el usuario: requisitos de acceso, intentos y confirmación de cita por correo y WhatsApp | En `dev` | REQ-117 |
 | Kit estándar por actividad y capacidad | Hecho | REQ-063 |
-| Requerimiento de materiales por servicio | Hecho, por revisar | REQ-030, REQ-060, REQ-084. La propuesta lo pide generado al programar |
-| Stock por base | Hecho | REQ-067, por conteos y mínimos |
-| Salida de almacén contra el servicio | Falta | No hay movimientos de almacén |
-| Faltantes marcados en la programación diaria | Parcial | Los faltantes se ven en el requerimiento, no en la programación diaria |
+| Requerimiento de materiales por servicio | Hecho | REQ-030, REQ-060, REQ-084 |
+| Stock por base | En `dev` | REQ-067 (conteos y mínimos); REQ-116 lo actualiza con cada movimiento y sugiere el pedido |
+| Salida de almacén contra el servicio | En `dev` | REQ-116 |
+| Faltantes marcados en la programación diaria | En `dev` | REQ-113 |
 | Importación de asignaciones de Solgas desde Excel | Hecho | REQ-050 |
-| Marca de grúa según tipo y capacidad del tanque | Falta | |
-| Cuadro comparativo de cotizaciones de grúa | Falta | |
+| Marca de grúa según tipo y capacidad del tanque | En `dev` | REQ-118. Falta que CITEC indique las reglas: se registran en Maestros → Actividades y partidas → Grúa |
+| Cuadro comparativo de cotizaciones de grúa | En `dev` | REQ-118 |
 
 ## Fase 3: app de campo Android y cierre documentario
 
-No existe ninguna app Android: el repositorio solo tiene la API y la web. Varias funciones ya están en la web para el analista; la propuesta las pide en la app para el líder de cuadrilla.
+La app Android (Flutter, `apps/movil`) es para el líder de cuadrilla; el analista sigue trabajando en la web.
 
 | Alcance de la propuesta | Estado | Qué hay y qué falta |
 |---|---|---|
-| App Android con base local, trabajo sin señal y sincronización | Falta | Es el trabajo más grande de las dos fases |
-| Programación del día para el líder, con instalación, tanques, contactos y mapa | Falta en la app | En la web existen la programación diaria y la nota por servicio (REQ-093) |
-| Resultado del servicio con hora real de inicio y culminación; reloj de 12 horas | Falta en la app | En la web: culminación, no ejecutado con motivo y registro diario (REQ-015, REQ-027, REQ-058) |
-| Evidencias válidas: fotos con fecha, hora y GPS, mínimas por actividad, aviso por distancia, cierre bloqueado sin evidencias | Falta | La web solo adjunta archivos (REQ-029) |
-| Partidas realizadas y adicionales con fotos de sustento | Falta en la app | En la web: REQ-027, REQ-028, REQ-058 |
-| Incidentes con reloj de 12 horas para el informe | Falta | |
+| App Android con base local, trabajo sin señal y sincronización | En pruebas | REQ-101, REQ-102, REQ-107. CITEC la valida desde el 28/12/2026. Falta el APK firmado definitivo (REQ-108) y el aviso de versión nueva (REQ-123) |
+| Programación del día para el líder, con instalación, tanques, contactos y mapa | En pruebas | REQ-102 |
+| Resultado del servicio con hora real de inicio y culminación; reloj de 12 horas | En pruebas | REQ-105 |
+| Evidencias válidas: fotos con fecha, hora y GPS, mínimas por actividad, aviso por distancia, cierre bloqueado sin evidencias | En pruebas | REQ-103 |
+| Partidas realizadas y adicionales con fotos de sustento | En pruebas | REQ-104 |
+| Incidentes con reloj de 12 horas para el informe | En pruebas | REQ-105 |
 | Informe técnico y acta generados con plantillas | Parcial | Módulo «Acta de liquidación» (REQ-099): arma el expediente con cotización, informe con fotos y Acta de Entrega Operativa. Plantillas de informe por actividad con su lista de fotos (REQ-100). Falta alimentarlo con las fotos de la app |
-| Plazo de 7 días con alertas; Acta de Entrega Operativa en 5 días hábiles; garantía de 12 meses | Falta | |
-| Estado en ManttOne con fecha | Parcial | El módulo Administrativo (REQ-097) guarda el estado, sin fecha ni importación desde Excel |
+| Plazo de 7 días con alertas; Acta de Entrega Operativa en 5 días hábiles; garantía de 12 meses | Parcial, en `dev` | REQ-119: plazo de 7 días. El Acta de Entrega Operativa y la garantía esperan el formato de CITEC |
+| Estado en ManttOne con fecha | Parcial | REQ-097 guarda el estado. La fecha y la importación desde Excel esperan un archivo de ejemplo |
 | Ficha de la instalación: ubicación, tanques, contactos | Hecho | REQ-008, REQ-073 |
-| Ficha de la instalación: historial de servicios y montos, documentos, garantía, vencimientos con avisos e indicadores | Falta | |
+| Ficha de la instalación: historial de servicios y montos, documentos, garantía, vencimientos con avisos e indicadores | En `dev` | REQ-121. La garantía depende del Acta de Entrega Operativa |
 | Alertas de valorización vencida y fecha límite | Hecho | REQ-033 |
-| Alertas de servicio sin inicio, sin evidencias y acta pendiente | Falta | |
-| Marca de riesgo de reprogramación | Falta | El contador de reprogramaciones ya existe (REQ-064) |
-| Avisos de estado al cliente en cada etapa | Falta | |
-| Fotos y documentos en Backblaze B2 | Falta | Hoy los archivos están en el disco del VPS |
+| Alertas de servicio sin inicio, sin evidencias y acta pendiente | En `dev` | REQ-120 |
+| Marca de riesgo de reprogramación | En `dev` | REQ-114 |
+| Avisos de estado al cliente en cada etapa | En `dev` | REQ-122. Desactivados hasta que CITEC los active |
+| Fotos y documentos en Backblaze B2 | En espera | Falta la cuenta de CITEC. Hoy los archivos están en el disco del VPS |
 
 ## Puntos por aclarar antes de empezar
 
-1. **Migración de los 511 servicios**: contradice la indicación de no cargar servicios históricos. Hay que decidir si entran todos, solo los pendientes o ninguno.
+1. **Migración de los 511 servicios**: contradice la indicación de no cargar servicios históricos. En pausa desde el 27/12/2026: no se carga ninguno.
 2. **Qué va en la app y qué queda en la web**: lo que ya hace el analista en la web, ¿se repite en la app o la app reemplaza ese registro?
 3. **Destinatario de los avisos al cliente y del escalamiento a Solgas**: hacen falta los correos y la aprobación de CITEC para escribirle a terceros.
 4. **Módulos del 23/12** (Administrativo, Gastos, Acta de liquidación, REQ-096 a 099): se construyeron antes de esta propuesta. Hay que decidir si se cobran dentro de la Fase 3, como adenda de la Fase 1 (`docs/16`) o aparte.

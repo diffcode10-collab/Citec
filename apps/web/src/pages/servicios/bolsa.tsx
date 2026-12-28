@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
+  type CategoriaSemaforo,
   ESTADOS_HOMOLOGACION,
   ESTADOS_LIQUIDACION,
   ESTADOS_SERVICIO,
@@ -8,7 +9,6 @@ import {
   type EstadoLiquidacion,
 } from '@citec/shared';
 import {
-  CalendarOffIcon,
   CalendarPlusIcon,
   FileDiffIcon,
   FilePlus2Icon,
@@ -22,6 +22,8 @@ import {
   BaseSinConfirmarBadge,
   EstadoBadge,
   RevisarImportacionBadge,
+  GruaBadge,
+  RiesgoBadge,
 } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -57,6 +59,7 @@ import { esRolGlobal, puedeEliminar, puedeOperar, puedeVerMontos } from '@/lib/p
 import { cn } from '@/lib/utils';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { DialogoServicio } from './formulario-servicio';
+import { FiltroSemaforo } from './semaforo';
 import {
   bloqueadoPorHomologacion,
   esActionable,
@@ -74,6 +77,8 @@ interface PaginaBolsa {
   total: number;
   pagina: number;
   porPagina: number;
+  /** Servicios abiertos por categoría, con los demás filtros aplicados (REQ-112). */
+  semaforo?: Record<CategoriaSemaforo, number>;
   datos: ServicioLista[];
 }
 
@@ -246,8 +251,9 @@ export function PaginaBolsa({
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [listos, setListos] = useState(false);
-  // REQ-054: servicios que Solgas asignó sin fecha límite, para que el analista la complete.
-  const [sinFechaLimite, setSinFechaLimite] = useState(false);
+  // REQ-112: categoría del semáforo. «Sin fecha límite» son los que el analista debe completar.
+  const [semaforo, setSemaforo] = useState<CategoriaSemaforo | null>(null);
+  const sinFechaLimite = semaforo === 'SIN_FECHA_LIMITE';
   // REQ-050: marcas de la importación de Solgas.
   const [lote, setLote] = useState<string>(TODOS);
   const [porRevisar, setPorRevisar] = useState(false);
@@ -275,7 +281,7 @@ export function PaginaBolsa({
         hasta,
         q: busqueda,
         listos,
-        sinFechaLimite,
+        semaforo,
         lote,
         porRevisar,
         baseSinConfirmar,
@@ -295,7 +301,7 @@ export function PaginaBolsa({
           hasta: hasta || undefined,
           q: busqueda || undefined,
           listos: listos ? true : undefined,
-          sinFechaLimite: sinFechaLimite ? true : undefined,
+          semaforo: semaforo ?? undefined,
           loteId: lote === TODOS ? undefined : Number(lote),
           revisarImportacion: porRevisar ? true : undefined,
           baseSinConfirmar: baseSinConfirmar ? true : undefined,
@@ -338,7 +344,7 @@ export function PaginaBolsa({
     hasta !== '' ||
     busqueda !== '' ||
     listos ||
-    sinFechaLimite ||
+    semaforo !== null ||
     lote !== TODOS ||
     porRevisar ||
     baseSinConfirmar ||
@@ -407,7 +413,7 @@ export function PaginaBolsa({
                   setDesde('');
                   setHasta('');
                   setListos(false);
-                  setSinFechaLimite(false);
+                  setSemaforo(null);
                   setLote(TODOS);
                   setPorRevisar(false);
                   setBaseSinConfirmar(false);
@@ -594,26 +600,6 @@ export function PaginaBolsa({
             <Button
               type="button"
               size="sm"
-              variant={sinFechaLimite ? 'default' : 'outline'}
-              aria-pressed={sinFechaLimite}
-              onClick={() =>
-                aplicarFiltro(() => {
-                  const nuevo = !sinFechaLimite;
-                  setSinFechaLimite(nuevo);
-                  // El rango de fechas límite no aplica a quien no la tiene.
-                  if (nuevo) {
-                    setDesde('');
-                    setHasta('');
-                  }
-                })
-              }
-            >
-              <CalendarOffIcon aria-hidden="true" />
-              Sin fecha límite
-            </Button>
-            <Button
-              type="button"
-              size="sm"
               variant={porRevisar ? 'default' : 'outline'}
               aria-pressed={porRevisar}
               onClick={() => aplicarFiltro(() => setPorRevisar(!porRevisar))}
@@ -651,6 +637,20 @@ export function PaginaBolsa({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
+          <FiltroSemaforo
+            conteo={consulta.data?.semaforo}
+            elegida={semaforo}
+            onElegir={(categoria) =>
+              aplicarFiltro(() => {
+                setSemaforo(categoria);
+                // El rango de fechas límite no aplica a quien no la tiene.
+                if (categoria === 'SIN_FECHA_LIMITE') {
+                  setDesde('');
+                  setHasta('');
+                }
+              })
+            }
+          />
           <div
             role="region"
             aria-label="Bolsa de servicios"
@@ -739,6 +739,10 @@ export function PaginaBolsa({
                         <span className="block max-w-52 text-xs text-muted-foreground">
                           {servicio.instalacion.razonSocial}
                         </span>
+                        {servicio.riesgo ? (
+                          <RiesgoBadge riesgo={servicio.riesgo} className="mt-1" />
+                        ) : null}
+                        {servicio.necesitaGrua ? <GruaBadge className="mt-1" /> : null}
                       </TableCell>
                       <TableCell
                         className="max-w-40 min-w-28 px-3 align-top whitespace-normal"
