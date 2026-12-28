@@ -244,12 +244,11 @@ describe('Módulo Administrativo (REQ-097)', { timeout: 60_000 }, () => {
     expect(await total({ mes: '2026-12' })).toBe(0);
     expect(await total({ baseId: bases.CTS })).toBe(0);
 
-    await guardar(administracion, servicio.id, { numeroFactura: 'E001-99' }).expect(200);
+    const numeroFactura = unico('E001-');
+    await guardar(administracion, servicio.id, { numeroFactura }).expect(200);
     expect(await total({ facturacion: 'FACTURADO', pago: 'PENDIENTE' })).toBe(1);
     // También se busca por número de factura.
-    expect((await listar(administracion, { q: 'E001-99' }).expect(200)).body.total).toBe(
-      await prisma.controlAdministrativo.count({ where: { numeroFactura: 'E001-99' } }),
-    );
+    expect((await listar(administracion, { q: numeroFactura }).expect(200)).body.total).toBe(1);
 
     // Un servicio anulado no aparece.
     await prisma.servicio.update({
