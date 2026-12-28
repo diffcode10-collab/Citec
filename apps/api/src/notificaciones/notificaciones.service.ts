@@ -3,6 +3,7 @@ import {
   NOMBRE_CATEGORIA_MOTIVO,
   type NivelEscalamiento,
   semaforoFechaLimite,
+  separarCorreos,
   TEXTO_ESCALAMIENTO,
 } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
@@ -19,6 +20,7 @@ import {
   lineasServicio,
   textoAHtml,
 } from './plantillas.js';
+import { ConfiguracionCorreoService } from './configuracion.service.js';
 import { TRANSPORTE_CORREO, type TransporteCorreo } from './transporte-correo.js';
 
 const HORA_MS = 3_600_000;
@@ -39,6 +41,7 @@ export const TIPOS_NOTIFICACION = {
   FECHA_LIMITE: 'FECHA_LIMITE',
   STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
   ESCALAMIENTO: 'ESCALAMIENTO',
+  ESCALAMIENTO_SOLGAS: 'ESCALAMIENTO_SOLGAS',
   PRUEBA: 'PRUEBA',
 } as const;
 
@@ -108,6 +111,7 @@ export class NotificacionesService {
     private readonly prisma: PrismaService,
     private readonly bitacora: BitacoraService,
     private readonly parametros: ParametrosService,
+    private readonly configuracion: ConfiguracionCorreoService,
     @Inject(TRANSPORTE_CORREO) private readonly transporte: TransporteCorreo,
   ) {}
 
@@ -143,7 +147,8 @@ export class NotificacionesService {
 
   /**
    * Guarda la notificación y luego intenta enviarla. Devuelve `null` si su clave ya existía
-   * (no se repite). Sin destinatarios o sin SMTP queda OMITIDA; si el envío falla, ERROR.
+   * (no se repite). Sin destinatarios, sin correo configurado o con el aviso desactivado queda
+   * OMITIDA (así, al activarlo, no salen de golpe los avisos viejos); si el envío falla, ERROR.
    * Con `enSegundoPlano`, el envío no se espera: quien llama responde sin depender del SMTP
    * (la notificación ya quedó guardada y un error se reintenta como cualquier otro).
    */
@@ -156,6 +161,10 @@ export class NotificacionesService {
       select: { id: true },
     });
     if (existe) return null;
+    const ajustes = await this.configuracion.deAviso(nueva.tipo);
+    const destinatarios = separarCorreos(
+      [...nueva.destinatarios, ...ajustes.adicionales].join(','),
+    ).correos;
 
     let creada: Notificacion;
     try {
@@ -165,9 +174,13 @@ export class NotificacionesService {
           tipo: nueva.tipo,
           asunto: nueva.asunto.slice(0, 300),
           cuerpo: cuerpoTexto(nueva.parrafos),
-          destinatarios: nueva.destinatarios.join(', '),
+          destinatarios: destinatarios.join(', '),
           entidad: nueva.entidad ?? null,
           entidadId: nueva.entidadId === undefined ? null : String(nueva.entidadId),
+          ...(!ajustes.activo && {
+            estado: EstadoNotificacion.OMITIDA,
+            error: 'Aviso desactivado',
+          }),
         },
       });
     } catch (error) {
@@ -177,6 +190,7 @@ export class NotificacionesService {
       }
       throw error;
     }
+    if (!ajustes.activo) return creada;
     if (enSegundoPlano) {
       void this.intentarEnvio(creada).catch((error: unknown) =>
         this.logger.error(
@@ -194,8 +208,8 @@ export class NotificacionesService {
       .map((c) => c.trim())
       .filter(Boolean);
 
-    if (para.length === 0 || !this.transporte.configurado) {
-      const motivo = para.length === 0 ? 'Sin destinatarios' : 'SMTP no configurado';
+    if (para.length === 0 || !(await this.transporte.estaConfigurado())) {
+      const motivo = para.length === 0 ? 'Sin destinatarios' : 'Correo no configurado';
       this.logger.log(
         `Notificación ${notificacion.clave} OMITIDA (${motivo}): «${notificacion.asunto}»` +
           (para.length ? ` para ${para.length} destinatario(s)` : ''),
@@ -518,14 +532,16 @@ export class NotificacionesService {
   /**
    * Avisa que un servicio alcanzó un umbral de escalamiento por sus reprogramaciones. El supervisor
    * de Solgas no es usuario del sistema: desde su umbral se avisa a Coordinación (y a los
-   * analistas de la base) para que escalen; desde el de Gerencia, también a Gerencia. Un aviso por
-   * servicio y nivel (la clave no se repite).
+   * analistas de la base) para que escalen y, si la base tiene su correo (REQ-110), se le escribe
+   * con un texto propio; desde el de Gerencia, también a Gerencia. Un aviso por servicio y nivel
+   * (la clave no se repite).
    */
   async avisarEscalamiento(servicioId: number, nivel: NivelEscalamiento) {
     const servicio = await this.prisma.servicio.findUnique({
       where: { id: servicioId },
       select: {
         ...seleccionServicio,
+        base: { select: { codigo: true, nombre: true, correoSupervisorSolgas: true } },
         reprogramaciones: true,
         historial: {
           where: { tipo: 'REPROGRAMACION' },
@@ -559,10 +575,40 @@ export class NotificacionesService {
             })
           ).map((u) => u.id)
         : [];
+    const nuevaFecha =
+      typeof despues.fechaProgramada === 'string'
+        ? `Nueva fecha programada: ${formatoDia(new Date(`${despues.fechaProgramada}T00:00:00Z`))}`
+        : null;
+    const correoSupervisor = servicio.base.correoSupervisorSolgas;
+    if (nivel === 'SUPERVISOR_SOLGAS' && correoSupervisor) {
+      // Sale de CITEC: solo lo que Solgas ya conoce del servicio, sin acciones ni datos internos.
+      await this.notificar(
+        {
+          clave: `ESCALAMIENTO_SOLGAS:${servicio.id}`,
+          tipo: TIPOS_NOTIFICACION.ESCALAMIENTO_SOLGAS,
+          asunto: `Servicio reprogramado ${servicio.reprogramaciones} veces: acta ${servicio.codigoActa}`,
+          parrafos: [
+            `El siguiente servicio lleva ${servicio.reprogramaciones} reprogramaciones y necesita ` +
+              'su apoyo para poder ejecutarse.',
+            lineasServicio(servicio),
+            [`Último motivo: ${ultima?.motivo?.nombre ?? 'sin motivo'}`, nuevaFecha]
+              .filter(Boolean)
+              .join('\n'),
+            'Para coordinarlo, comuníquese con Coordinación de CITEC.',
+          ],
+          destinatarios: [correoSupervisor],
+          entidad: 'Servicio',
+          entidadId: servicio.id,
+        },
+        { enSegundoPlano: true },
+      );
+    }
     const quien =
       nivel === 'GERENCIA'
         ? 'Corresponde escalarlo a Gerencia.'
-        : 'Coordinación debe escalarlo al supervisor de Solgas.';
+        : correoSupervisor
+          ? 'Se avisó por correo al supervisor de Solgas.'
+          : 'Coordinación debe escalarlo al supervisor de Solgas.';
     return this.notificar(
       {
         clave: `ESCALAMIENTO:${servicio.id}:${nivel}`,
@@ -580,9 +626,7 @@ export class NotificacionesService {
             typeof despues.accionTomada === 'string'
               ? `Acción tomada o compromiso: ${despues.accionTomada}`
               : null,
-            typeof despues.fechaProgramada === 'string'
-              ? `Nueva fecha programada: ${formatoDia(new Date(`${despues.fechaProgramada}T00:00:00Z`))}`
-              : null,
+            nuevaFecha,
           ]
             .filter(Boolean)
             .join('\n'),
@@ -630,7 +674,7 @@ export class NotificacionesService {
     return { total, pagina: consulta.pagina, porPagina: consulta.porPagina, datos };
   }
 
-  /** Envía un correo de prueba con el SMTP configurado. Queda registrado como cualquier otro. */
+  /** Envía un correo de prueba con la configuración vigente. Queda registrado como cualquier otro. */
   async enviarPrueba(correo: string, solicitante: { id: number; nombre: string }) {
     const ahora = new Date();
     const notificacion = await this.notificar({

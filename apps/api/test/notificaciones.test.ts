@@ -25,6 +25,7 @@ const diaLima = (fecha: Date) =>
 /** Transporte simulado: nunca sale a la red. */
 class TransporteSimulado implements TransporteCorreo {
   configurado = true;
+  estaConfigurado = async () => this.configurado;
   fallar = false;
   enviados: MensajeCorreo[] = [];
   async enviar(mensaje: MensajeCorreo) {
@@ -142,7 +143,7 @@ describe('Notificaciones por correo (REQ-033) y reloj de 12 h (R3)', { timeout: 
       parrafos: ['Hola'],
       destinatarios: [`alguien@${dominio}`],
     });
-    expect(sinSmtp).toMatchObject({ estado: 'OMITIDA', error: 'SMTP no configurado' });
+    expect(sinSmtp).toMatchObject({ estado: 'OMITIDA', error: 'Correo no configurado' });
 
     transporte.configurado = true;
     const sinDestinatarios = await servicio.notificar({

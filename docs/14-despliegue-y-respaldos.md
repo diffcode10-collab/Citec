@@ -85,6 +85,8 @@ Las imágenes se publican en GHCR (`ghcr.io/<owner>/citec-api` y `citec-web`) co
 
 Los secretos de la aplicación (claves de la base, `JWT_SECRET`, SMTP) **no** van a GitHub: viven solo en el `.env` del VPS.
 
+La contraseña del correo que se configura desde el sistema (REQ-110) se cifra con una llave derivada de `JWT_SECRET`. Si se cambia `JWT_SECRET`, hay que volver a escribirla en Notificaciones → Servidor de correo.
+
 ## 4. Primer arranque
 
 1. En el VPS, como `despliegue`, crea `/opt/citec/.env` a partir de `infra/env.prod.example` (se copia sola en el primer despliegue; también puedes subirla a mano). Genera cada contraseña y secreto con `openssl rand -hex 32` (sin caracteres especiales: van dentro de `DATABASE_URL`). `chmod 600 /opt/citec/.env`.

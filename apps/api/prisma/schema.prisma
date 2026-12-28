@@ -163,10 +163,12 @@ enum TipoParametro {
 // ───────────────────────────── Acceso ─────────────────────────────
 
 model Base {
-  id     Int     @id @default(autoincrement())
-  codigo String  @unique @db.VarChar(10) // CTN, CTL, CTS
-  nombre String  @db.VarChar(60)
-  activo Boolean @default(true)
+  id                     Int     @id @default(autoincrement())
+  codigo                 String  @unique @db.VarChar(10) // CTN, CTL, CTS
+  nombre                 String  @db.VarChar(60)
+  activo                 Boolean @default(true)
+  /// Correo del supervisor de Solgas de la base (REQ-110): recibe el escalamiento. Sin correo, no se le escribe.
+  correoSupervisorSolgas String? @db.VarChar(160)
 
   usuarios         UsuarioBase[]
   cuadrillas       Cuadrilla[]
@@ -226,6 +228,7 @@ model Usuario {
   lecturasOdometro     LecturaOdometro[]
   expedientesGenerados ExpedienteVersion[]
   rendicionesCreadas   RendicionGasto[]        @relation("RendicionCreadaPor")
+  correoConfigurado    ConfiguracionCorreo[]
 
   @@map("usuario")
 }
@@ -1345,6 +1348,37 @@ enum EstadoNotificacion {
 }
 
 /// Registro de correos enviados (REQ-033). La clave única evita repetir el mismo aviso.
+/// Servidor de correo configurado desde el sistema (REQ-110). Una sola fila (id = 1). Si no existe o
+/// está inactiva rigen las variables SMTP_* del servidor.
+model ConfiguracionCorreo {
+  id               Int      @id @default(1)
+  activo           Boolean  @default(true)
+  host             String   @db.VarChar(200)
+  puerto           Int      @default(587)
+  usuario          String?  @db.VarChar(160)
+  /// Contraseña cifrada (AES-256-GCM). Nunca sale por la API ni a la bitácora.
+  claveCifrada     String?
+  remitenteNombre  String   @db.VarChar(120)
+  remitenteCorreo  String   @db.VarChar(160)
+  actualizadoPorId Int?
+  actualizadoEn    DateTime @updatedAt
+
+  actualizadoPor Usuario? @relation(fields: [actualizadoPorId], references: [id], onDelete: SetNull)
+
+  @@map("configuracion_correo")
+}
+
+/// Ajustes de cada aviso por correo (REQ-110). Un aviso sin fila usa su valor por defecto.
+model AvisoCorreo {
+  tipo               String   @id @db.VarChar(60)
+  activo             Boolean  @default(true)
+  /// Correos que se suman a los destinatarios del aviso, separados por coma.
+  correosAdicionales String   @default("")
+  actualizadoEn      DateTime @updatedAt
+
+  @@map("aviso_correo")
+}
+
 model Notificacion {
   id            Int                @id @default(autoincrement())
   clave         String             @unique @db.VarChar(200)

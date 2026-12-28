@@ -1,8 +1,28 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { z } from 'zod';
 import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { EstadoNotificacion } from '../generated/prisma/enums.js';
+import {
+  ConfiguracionCorreoService,
+  EditarAviso,
+  editarAviso,
+  EditarSupervisor,
+  editarSupervisor,
+  GuardarServidor,
+  guardarServidor,
+} from './configuracion.service.js';
 import { NotificacionesService } from './notificaciones.service.js';
 
 const dia = z
@@ -43,7 +63,51 @@ const prueba = z.object({
 @Controller('notificaciones')
 @Roles(...ROLES_ADMIN)
 export class NotificacionesController {
-  constructor(private readonly notificaciones: NotificacionesService) {}
+  constructor(
+    private readonly notificaciones: NotificacionesService,
+    private readonly configuracion: ConfiguracionCorreoService,
+  ) {}
+
+  // ───────────── Configuración (REQ-110) ─────────────
+
+  @Get('servidor')
+  servidor() {
+    return this.configuracion.leer();
+  }
+
+  @Put('servidor')
+  guardarServidor(
+    @Body(new ZodPipe(guardarServidor)) datos: GuardarServidor,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.configuracion.guardar(datos, autor);
+  }
+
+  @Get('avisos')
+  avisos() {
+    return this.configuracion.avisos();
+  }
+
+  @Patch('avisos/:tipo')
+  editarAviso(
+    @Param('tipo') tipo: string,
+    @Body(new ZodPipe(editarAviso)) datos: EditarAviso,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.configuracion.editarAviso(tipo, datos, autor);
+  }
+
+  /** Correo del supervisor de Solgas de una base: recibe el escalamiento. */
+  @Patch('supervisores/:baseId')
+  editarSupervisor(
+    @Param('baseId', ParseIntPipe) baseId: number,
+    @Body(new ZodPipe(editarSupervisor)) datos: EditarSupervisor,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.configuracion.editarSupervisor(baseId, datos, autor);
+  }
+
+  // ───────────── Registro y procesos ─────────────
 
   @Get()
   listar(
