@@ -22,6 +22,7 @@ import type {
   TramoSeguimiento,
   Turno,
   UmbralesEscalamiento,
+  TipoAtencion,
 } from '@citec/shared';
 import { api } from './api';
 import type { PersonalDia } from './personal-dia';
@@ -751,6 +752,30 @@ export function useDocumentosPorVencer(baseId?: number) {
   return useQuery({
     queryKey: ['alertas', 'documentos', baseId ?? null],
     queryFn: () => api.get<PersonaPorVencer[]>('/alertas/documentos', { query: { baseId } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Servicio que necesita atención, de `GET /api/alertas/atencion` (REQ-120). */
+export interface AlertaAtencion {
+  tipo: TipoAtencion;
+  /** `AAAA-MM-DD`: el día programado o el de la culminación. */
+  desde: string | null;
+  hora: string | null;
+  detalle: string;
+  servicio: {
+    id: number;
+    codigoActa: string;
+    instalacion: { numero: string; razonSocial: string };
+    base: { id: number; codigo: string; nombre: string };
+    actividad: { nombre: string };
+  };
+}
+
+export function useAtencion(baseId?: number) {
+  return useQuery({
+    queryKey: ['alertas', 'atencion', baseId ?? null],
+    queryFn: () => api.get<AlertaAtencion[]>('/alertas/atencion', { query: { baseId } }),
     placeholderData: keepPreviousData,
   });
 }

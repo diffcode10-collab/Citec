@@ -340,6 +340,16 @@ export const PROCESOS_NOTIFICACION = [
     descripcion: 'Avisa del SCTR, examen médico e inducción por vencer.',
   },
   {
+    codigo: 'sin-inicio',
+    nombre: 'Servicios sin inicio',
+    descripcion: 'Avisa de los trabajos de hoy que pasaron su hora sin inicio registrado.',
+  },
+  {
+    codigo: 'sin-evidencias',
+    nombre: 'Servicios sin evidencias',
+    descripcion: 'Avisa de los ejecutados sin las fotos obligatorias.',
+  },
+  {
     codigo: 'cierre-documentario',
     nombre: 'Cierre documentario',
     descripcion: 'Avisa de los ejecutados con el informe y el acta por vencer.',

@@ -7,6 +7,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { ParametrosModule, ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
+import { leerAtencion } from './atencion.js';
 
 // Estados en los que el trabajo aún no se concluye: la fecha límite sigue en juego.
 // «Ejecutado» ya cumplió y «Cancelado» queda fuera.
@@ -122,6 +123,16 @@ export class AlertasService {
     return resultado;
   }
 
+  /** Sin inicio, sin evidencias y acta pendiente, en las bases del usuario (REQ-120). */
+  atencion(baseId: number | undefined, usuario: UsuarioSesion, ahora = new Date()) {
+    return leerAtencion(
+      this.prisma,
+      this.parametros,
+      { AND: [filtroBase(usuario), { baseId }] },
+      ahora,
+    );
+  }
+
   /** Documentos del personal vencidos o por vencer, en las bases del usuario (REQ-111). */
   async documentos(baseId: number | undefined, usuario: UsuarioSesion) {
     const umbrales = await this.parametros.listaNumeros('DIAS_AVISO_DOCUMENTOS');
@@ -144,6 +155,14 @@ export class AlertasController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     return this.alertas.listar(filtro, usuario);
+  }
+
+  @Get('atencion')
+  atencion(
+    @Query(new ZodPipe(filtroDocumentos)) filtro: z.infer<typeof filtroDocumentos>,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.alertas.atencion(filtro.baseId, usuario);
   }
 
   @Get('documentos')

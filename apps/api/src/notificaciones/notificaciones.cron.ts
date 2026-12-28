@@ -60,6 +60,26 @@ export class NotificacionesCron {
     );
   }
 
+  /** REQ-120: cada 15 minutos. Los trabajos nocturnos también cuentan. */
+  @Cron('0 3,18,33,48 * * * *', {
+    name: 'notificaciones-sin-inicio',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  sinInicio() {
+    return this.ejecutar('sin inicio', () => this.notificaciones.avisarSinInicio());
+  }
+
+  /** REQ-120: todos los días a las 07:50. */
+  @Cron('0 50 7 * * *', {
+    name: 'notificaciones-sin-evidencias',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  sinEvidencias() {
+    return this.ejecutar('sin evidencias', () => this.notificaciones.avisarSinEvidencias());
+  }
+
   /** REQ-119: todos los días a las 07:40. */
   @Cron('0 40 7 * * *', {
     name: 'notificaciones-cierre-documentario',

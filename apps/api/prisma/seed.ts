@@ -253,6 +253,15 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     '2',
     'Días antes de que venza el plazo en que se avisa; también se avisa al vencer',
   ],
+  // REQ-120. La migración 20261228170000_alertas_de_atencion lo crea en las bases ya desplegadas.
+  [
+    'MINUTOS_TOLERANCIA_INICIO',
+    'alertas',
+    'Tolerancia para la alerta «Sin inicio» (minutos)',
+    'NUMERO',
+    '30',
+    'Minutos después de la hora programada en que un servicio sin inicio registrado empieza a avisar',
+  ],
   [
     'CAPACIDAD_CUADRILLA_DIA',
     'programacion',

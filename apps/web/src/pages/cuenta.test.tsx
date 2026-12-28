@@ -71,6 +71,7 @@ describe('Mi cuenta', () => {
       },
       'GET /tablero': { status: 200, cuerpo: TABLERO },
       'GET /alertas': { status: 200, cuerpo: [] },
+      'GET /alertas/atencion': { status: 200, cuerpo: [] },
     });
     const router = abrirApp('/');
     const teclado = userEvent.setup();

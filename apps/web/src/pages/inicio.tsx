@@ -41,6 +41,7 @@ import {
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
 import { puedeAdministrar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
+import { ServiciosPorAtender } from './inicio-atencion';
 import { ReportesPorAtender } from './inicio-campo';
 import { CumplimientoDelMes } from './inicio-cumplimiento';
 import { DocumentosPorVencer } from './inicio-documentos';
@@ -554,6 +555,7 @@ export function PaginaInicio() {
       ) : (
         <div className="flex flex-col gap-5">
           <ReportesPorAtender />
+          <ServiciosPorAtender baseId={filtro.baseId} />
           <TarjetasDelDia tablero={tablero.data} onAbrir={setTarjetaAbierta} />
           <GestionDelMes filtro={filtro} textoLote={textoLote} />
           <CumplimientoDelMes filtro={filtro} textoLote={textoLote} />

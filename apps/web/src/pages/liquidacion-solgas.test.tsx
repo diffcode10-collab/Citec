@@ -149,6 +149,7 @@ function abrirInicio(cuerpo: unknown) {
     },
     'GET /tablero': { status: 200, cuerpo },
     'GET /alertas': { status: 200, cuerpo: [] },
+    'GET /alertas/atencion': { status: 200, cuerpo: [] },
     'GET /bases': { status: 200, cuerpo: BASES },
   });
   const router = crearRouter({ history: createMemoryHistory({ initialEntries: ['/'] }) });
