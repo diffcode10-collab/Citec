@@ -1,11 +1,16 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
+  esCorreo,
+  ETAPAS_CLIENTE,
+  type EtapaCliente,
+  mensajeEstadoCliente,
   NOMBRE_CATEGORIA_MOTIVO,
   NOMBRE_VENCIMIENTO_INSTALACION,
   type NivelEscalamiento,
   semaforoFechaLimite,
   separarCorreos,
   TEXTO_ESCALAMIENTO,
+  tipoAvisoCliente,
   tocaAvisarDocumento,
 } from '@citec/shared';
 import { ajustesCierre, leerCierresPendientes } from '../acta-liquidacion/cierre.js';
@@ -38,6 +43,13 @@ export const MAX_INTENTOS = 3;
 /** Un vencido se avisa solo si venció hace pocos días: evita una avalancha en la primera corrida. */
 export const VENTANA_AVISO_VENCIDO_DIAS = 7;
 
+/** Espera antes de avisar al cliente: si el analista corrige enseguida, sale un solo correo. */
+const ESPERA_CLIENTE_MIN = 10;
+/** Cambios más antiguos no se avisan: al activar un aviso no salen de golpe los viejos. */
+const VENTANA_CLIENTE_HORAS = 3;
+/** Una culminación registrada mucho después (carga atrasada) ya no es noticia para el cliente. */
+const VENTANA_CLIENTE_EJECUTADO_DIAS = 3;
+
 /** Un cierre documentario vencido hace más días ya no se repite en el correo; sigue en la lista. */
 const VENTANA_CIERRE_VENCIDO_DIAS = 30;
 
@@ -57,6 +69,10 @@ export const TIPOS_NOTIFICACION = {
   ESCALAMIENTO: 'ESCALAMIENTO',
   ESCALAMIENTO_SOLGAS: 'ESCALAMIENTO_SOLGAS',
   CITA_CLIENTE: 'CITA_CLIENTE',
+  CLIENTE_PROGRAMADO: 'CLIENTE_PROGRAMADO',
+  CLIENTE_REPROGRAMADO: 'CLIENTE_REPROGRAMADO',
+  CLIENTE_EJECUTADO: 'CLIENTE_EJECUTADO',
+  CLIENTE_CANCELADO: 'CLIENTE_CANCELADO',
   PRUEBA: 'PRUEBA',
 } as const;
 
@@ -923,6 +939,95 @@ export class NotificacionesService {
       // La reprogramación ya se guardó: el usuario no espera al servidor de correo.
       { enSegundoPlano: true },
     );
+  }
+
+  // ───────────────────────────── Avisos de estado al cliente (REQ-122) ─────────────────────────────
+
+  /**
+   * Avisa al contacto de la instalación que su servicio se programó, se reprogramó, se ejecutó o
+   * se canceló. Lee el historial, así cubre todos los lugares donde cambia el estado, y avisa del
+   * estado vigente cuando pasan unos minutos sin cambios. Cada etapa se activa por separado; una
+   * desactivada o sin correo del contacto no registra nada.
+   */
+  async avisarClientes(ahora: Date = new Date()) {
+    const resumen = resumenVacio();
+    const activas = new Set<EtapaCliente>();
+    for (const etapa of ETAPAS_CLIENTE) {
+      if ((await this.configuracion.deAviso(tipoAvisoCliente(etapa))).activo) activas.add(etapa);
+    }
+    if (activas.size === 0) return { cambios: 0, notificaciones: resumen };
+
+    const cambios = await this.prisma.historialServicio.groupBy({
+      by: ['servicioId'],
+      where: {
+        tipo: { in: ['PROGRAMACION', 'REPROGRAMACION', 'CULMINACION', 'CANCELACION'] },
+        fecha: { gte: new Date(ahora.getTime() - VENTANA_CLIENTE_HORAS * HORA_MS) },
+      },
+      _max: { fecha: true },
+    });
+    const listos = cambios.filter(
+      (c) => c._max.fecha!.getTime() <= ahora.getTime() - ESPERA_CLIENTE_MIN * 60_000,
+    );
+    const servicios = await this.prisma.servicio.findMany({
+      where: {
+        id: { in: listos.map((c) => c.servicioId) },
+        anuladoEn: null,
+        estado: { in: [...activas] },
+        instalacion: { contactoCorreo: { not: null } },
+      },
+      select: {
+        id: true,
+        estado: true,
+        culminadoEn: true,
+        actividad: { select: { nombre: true } },
+        instalacion: { select: { numero: true, razonSocial: true, contactoCorreo: true } },
+        dias: {
+          where: { estado: 'PROGRAMADO' },
+          orderBy: { fecha: 'asc' },
+          select: { fecha: true, horaInicio: true },
+        },
+      },
+    });
+    const hoy = diaLima(ahora);
+    for (const { id, estado, culminadoEn, actividad, instalacion, dias } of servicios) {
+      const etapa = estado as EtapaCliente;
+      const correo = instalacion.contactoCorreo?.trim() ?? '';
+      if (!esCorreo(correo)) continue;
+      const fechas = dias.map((d) => d.fecha.toISOString().slice(0, 10));
+      const horaInicio = dias[0]?.horaInicio ?? null;
+      const culminado = culminadoEn ? diaLima(culminadoEn) : null;
+      let marca = '';
+      if (etapa === 'PROGRAMADO' || etapa === 'REPROGRAMADO') {
+        // Sin días por trabajar, o registrado cuando la fecha ya pasó, no hay nada que anunciar.
+        if (!fechas[0] || fechas[0] < hoy) continue;
+        marca = `:${fechas[0]}:${horaInicio ?? ''}:${fechas.length}`;
+      } else if (etapa === 'EJECUTADO') {
+        const desde = ahora.getTime() - VENTANA_CLIENTE_EJECUTADO_DIAS * DIA_MS;
+        if (!culminadoEn || culminadoEn.getTime() < desde) continue;
+      }
+      const { asunto, parrafos } = mensajeEstadoCliente(etapa, {
+        razonSocial: instalacion.razonSocial,
+        numeroInstalacion: instalacion.numero,
+        actividad: actividad.nombre,
+        dias: fechas,
+        horaInicio,
+        culminado,
+      });
+      const tipo = tipoAvisoCliente(etapa);
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `${tipo}:${id}${marca}`,
+          tipo,
+          asunto,
+          parrafos,
+          destinatarios: [correo],
+          entidad: 'Servicio',
+          entidadId: id,
+        }),
+      );
+    }
+    return { cambios: listos.length, notificaciones: resumen };
   }
 
   // ───────────────────────────── Consulta y prueba ─────────────────────────────
