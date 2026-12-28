@@ -180,6 +180,7 @@ function abrir(
     'GET /programacion/seguimiento': { status: 200, cuerpo: seguimiento },
     'GET /programacion/capacidad': capacidad,
     'GET /programacion/formatos/semanal.pdf': { status: 200, cuerpo: 'pdf' },
+    'GET /programacion/formatos/semanal.xlsx': { status: 200, cuerpo: 'xlsx' },
   });
   const router = crearRouter({
     history: createMemoryHistory({ initialEntries: ['/programacion'] }),
@@ -494,6 +495,13 @@ describe('Gantt de programación', () => {
     );
     expect(new Headers(llamada?.[1]?.headers).get('Authorization')).toBe('Bearer token');
     expect(crearUrl).toHaveBeenCalledTimes(1);
+
+    // REQ-126: el mismo formato en Excel.
+    await userEvent.click(screen.getByRole('button', { name: 'Programación semanal (Excel)' }));
+    await waitFor(() => expect(clic).toHaveBeenCalledTimes(2));
+    expect(fetchSimulado.mock.calls.map(([url]) => String(url))).toContain(
+      `/api/programacion/formatos/semanal.xlsx?baseId=2&semana=${lunesDeHoy()}`,
+    );
   });
   it('REQ-065: muestra los servicios por día frente a la capacidad y resalta la sobrecarga', async () => {
     const fetchSimulado = abrir(USUARIO_DE_PRUEBA, AGENDA, BASES, {
@@ -798,7 +806,9 @@ describe('Gantt de programación', () => {
     expect(sinBase('/programacion/seguimiento')).toBe(true);
     expect(sinBase('/cuadrillas')).toBe(true);
     expect(screen.getByText(/son por base: elige una para verlos/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Programación semanal/ })).toBeDisabled();
+    for (const boton of screen.getAllByRole('button', { name: /Programación semanal/ })) {
+      expect(boton).toBeDisabled();
+    }
     expect(screen.queryByText(/Uso de la capacidad en la semana/)).not.toBeInTheDocument();
   });
 

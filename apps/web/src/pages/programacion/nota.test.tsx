@@ -99,6 +99,7 @@ function abrir(
       ],
     },
     'GET /programacion/formatos/diaria.pdf': { status: 200, cuerpo: 'pdf' },
+    'GET /programacion/formatos/diaria.xlsx': { status: 200, cuerpo: 'xlsx' },
   });
   const router = crearRouter({
     history: createMemoryHistory({ initialEntries: ['/programacion/nota'] }),
@@ -253,6 +254,13 @@ describe('Nota diaria para WhatsApp', () => {
       `/api/programacion/formatos/diaria.pdf?baseId=2&fecha=${HOY}`,
     );
     expect(new Headers(llamada?.[1]?.headers).get('Authorization')).toBe('Bearer token');
+
+    // REQ-126: el mismo formato en Excel.
+    fireEvent.click(screen.getByRole('button', { name: 'Programación diaria (Excel)' }));
+    await waitFor(() => expect(clic).toHaveBeenCalledTimes(2));
+    expect(fetchSimulado.mock.calls.map(([url]) => String(url))).toContain(
+      `/api/programacion/formatos/diaria.xlsx?baseId=2&fecha=${HOY}`,
+    );
   });
 });
 

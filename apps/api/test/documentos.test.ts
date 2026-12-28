@@ -438,11 +438,65 @@ describe(
       expect(diaria.headers['content-disposition']).toContain('FO-OP-08-CTN-2026-12-07');
       expect((diaria.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
 
+      // REQ-126: los mismos servicios en Excel.
+      const libroDe = async (formato: string, query: object) => {
+        const respuesta = await request(app.getHttpServer())
+          .get(`/api/programacion/formatos/${formato}.xlsx`)
+          .query(query)
+          .set(coordinacion.auth)
+          .responseType('blob')
+          .expect(200);
+        const libro = new ExcelJS.Workbook();
+        await libro.xlsx.load(respuesta.body);
+        return { libro, disposicion: respuesta.headers['content-disposition'] };
+      };
+      const { codigoActa } = await prisma.servicio.findUniqueOrThrow({ where: { id: servicioId } });
+      const celdas = (hoja: ExcelJS.Worksheet, texto: string) => {
+        const encontradas: ExcelJS.Cell[] = [];
+        hoja.eachRow((fila) =>
+          fila.eachCell((celda) => {
+            if (String(celda.value).includes(texto)) encontradas.push(celda);
+          }),
+        );
+        return encontradas;
+      };
+      const semana = await libroDe('semanal', { baseId: bases.CTN, semana: '2026-12-09' });
+      expect(semana.disposicion).toContain('FO-OP-07-CTN-2026-12-07.xlsx');
+      const grilla = semana.libro.getWorksheet('Semana')!;
+      expect(grilla.getCell('B4').value).toBe('Lunes 07/12');
+      // Lunes (B) y miércoles (D), en la fila de su cuadrilla.
+      const enGrilla = celdas(grilla, codigoActa);
+      expect(enGrilla.map((c) => c.address[0])).toEqual(['B', 'D']);
+      expect(String(enGrilla[1]!.value)).toContain('09:30–13:30');
+      expect(String(enGrilla[1]!.value)).toContain('Día 2/2');
+      const detalle = semana.libro.getWorksheet('Detalle')!;
+      expect(
+        celdas(detalle, codigoActa).map((c) =>
+          (detalle.getCell(`A${c.row}`).value as Date).toISOString().slice(0, 10),
+        ),
+      ).toEqual(['2026-12-07', '2026-12-09']);
+
+      const delDia = await libroDe('diaria', { baseId: bases.CTN, fecha: '2026-12-07' });
+      expect(delDia.disposicion).toContain('FO-OP-08-CTN-2026-12-07.xlsx');
+      const hojaDia = delDia.libro.getWorksheet('Día')!;
+      expect(String(hojaDia.getCell('A1').value)).toContain('FO-OP-08');
+      expect(hojaDia.getCell('A4').value).toBe('Cuadrilla');
+      expect(celdas(hojaDia, codigoActa)).toHaveLength(1);
+      expect(celdas(hojaDia, 'Sin lista')).not.toHaveLength(0);
+      // Un día sin servicios también se descarga.
+      const vacio = await libroDe('diaria', { baseId: bases.CTN, fecha: '2030-01-06' });
+      expect(celdas(vacio.libro.getWorksheet('Día')!, 'No hay servicios')).toHaveLength(1);
+
       // Analista de otra base: 403. Sin base: 400.
       const analistaLima = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
       await request(app.getHttpServer())
         .get('/api/programacion/formatos/diaria.pdf')
         .query({ baseId: bases.CTN, fecha: '2026-12-07' })
+        .set(analistaLima.auth)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/api/programacion/formatos/semanal.xlsx')
+        .query({ baseId: bases.CTN, semana: '2026-12-07' })
         .set(analistaLima.auth)
         .expect(403);
       await request(app.getHttpServer())
