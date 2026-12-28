@@ -291,6 +291,7 @@ Se desarrolla en `dev` y se valida en `test`; no pasa a producción hasta que CI
 - **Avisos de estado al cliente (REQ-122)**: el contacto de la instalación recibe un correo cuando su servicio se programa, se reprograma, se ejecuta o se cancela. Vienen **desactivados**; cada etapa se activa en Notificaciones → Avisos. El correo sale 10 minutos después del último cambio, para que una corrección inmediata no genere dos. No lleva montos, código de acta ni motivos. Sin correo del contacto no se envía nada.
 
 - **Ubicación con las coordenadas de Solgas (REQ-124)**: si la instalación no tiene latitud y longitud en el maestro, la app de campo y el acta de liquidación usan las de la base de Solgas. Con eso funcionan «Cómo llegar» y la distancia de las fotos. El maestro no cambia y, si tiene coordenadas, manda.
+- **Fotos obligatorias al culminar (REQ-125)**: al culminar desde la web, si faltan fotos obligatorias de la plantilla de la actividad, el sistema dice cuáles y exige un motivo, que queda en el historial y en la bitácora. Solo se pide en el último día y en las actividades que tienen plantilla. El cierre desde la app no se rechaza en el servidor: la app ya las exigió y las sube después; si no llegan, sale la alerta «Sin evidencias». En las fotos del acta se ve cuándo y a qué distancia de la instalación se tomó cada una, y se resaltan las de más de 150 m o sin ubicación.
 
 ## Cuadrilla armada al programar (REQ-087)
 

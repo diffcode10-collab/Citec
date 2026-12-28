@@ -7,6 +7,7 @@ import type {
   ParteExpediente,
   PlazoCierre,
   TipoAnexo,
+  UbicacionDeFoto,
 } from '@citec/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError, refrescarSesion } from './api';
@@ -98,7 +99,12 @@ export interface GrupoDeFotosApi {
   completo: boolean;
   /** Lo que falta si es obligatorio («faltan 2 fotos»); `null` si nada. */
   falta: string | null;
-  fotos: { id: number; archivo: ArchivoExpediente }[];
+  fotos: {
+    id: number;
+    archivo: ArchivoExpediente;
+    /** Cuándo y a qué distancia se tomó con la app de campo; `null` si se subió desde la web. */
+    campo?: ({ tomadaEn: string | null } & UbicacionDeFoto) | null;
+  }[];
 }
 
 export interface Expediente {

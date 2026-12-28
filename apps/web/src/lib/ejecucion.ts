@@ -552,6 +552,8 @@ export function culminarServicio(
   dia?: { realizado?: string; horasEjecutadas?: string },
   /** REQ-083: odómetro del vehículo de la cuadrilla, en kilómetros. */
   odometroKm?: number,
+  /** REQ-125: por qué se culmina sin las fotos obligatorias. */
+  motivoSinFotos?: string,
 ) {
   return api.post<ResultadoCulminar>(`/servicios/${servicioId}/culminar`, {
     fechaHora,
@@ -559,6 +561,26 @@ export function culminarServicio(
     realizado: dia?.realizado || undefined,
     horasEjecutadas: dia?.horasEjecutadas || undefined,
     odometroKm,
+    motivoSinFotos: motivoSinFotos || undefined,
+  });
+}
+
+export interface EvidenciaPendiente {
+  descripcion: string;
+  /** «falta 1 foto», «falta verificar el video»… */
+  falta: string;
+}
+
+/** REQ-125: fotos obligatorias que faltan si el próximo cierre culmina el servicio. */
+export function useEvidenciasPendientes(servicioId: number, habilitado = true) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'evidencias'],
+    queryFn: () =>
+      api.get<{ faltan: EvidenciaPendiente[] }>(`/servicios/${servicioId}/evidencias-pendientes`),
+    enabled: habilitado,
+    // El líder puede estar enviándolas: se mira de nuevo cada vez que se abre.
+    staleTime: 0,
+    select: (datos) => datos.faltan,
   });
 }
 

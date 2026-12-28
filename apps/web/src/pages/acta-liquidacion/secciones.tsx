@@ -1,6 +1,7 @@
 import {
   ACCESORIOS_TANQUE,
   DATOS_ACCESORIO,
+  DISTANCIA_MAXIMA_FOTO_M,
   GRUPOS_COTIZACION,
   NOMBRE_MODO_ITEM,
   NOMBRE_TIPO_ANEXO,
@@ -21,6 +22,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
   SparklesIcon,
+  TriangleAlertIcon,
   UploadIcon,
   XIcon,
 } from 'lucide-react';
@@ -50,6 +52,7 @@ import {
   type Expediente,
   type Firmante,
 } from '@/lib/expediente-acta';
+import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import { conAccesorio, lineasDeConclusiones, type Borrador } from './borrador';
 import { CLASE_FALTA } from './comun';
@@ -738,19 +741,34 @@ function GrupoDeFotos({
       {grupo.fotos.length > 0 ? (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2">
           {grupo.fotos.map((foto, i) => (
-            <li
-              key={foto.id}
-              className="relative aspect-[4/3] overflow-hidden rounded-md border bg-muted"
-            >
-              <Miniatura adjuntoId={foto.id} nombre={`Foto ${i + 1} del grupo ${numero}`} />
-              <button
-                type="button"
-                className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                aria-label={`Quitar la foto ${i + 1} del grupo ${numero}`}
-                onClick={() => void retirarFoto(foto.id)}
-              >
-                <XIcon className="size-3.5" aria-hidden="true" />
-              </button>
+            <li key={foto.id}>
+              <div className="relative aspect-[4/3] overflow-hidden rounded-md border bg-muted">
+                <Miniatura adjuntoId={foto.id} nombre={`Foto ${i + 1} del grupo ${numero}`} />
+                <button
+                  type="button"
+                  className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  aria-label={`Quitar la foto ${i + 1} del grupo ${numero}`}
+                  onClick={() => void retirarFoto(foto.id)}
+                >
+                  <XIcon className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              {foto.campo ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  <span className="cifras block">{formatearFechaHora(foto.campo.tomadaEn)}</span>
+                  <span
+                    className={cn(
+                      'flex items-start gap-1',
+                      foto.campo.revisar && 'font-medium text-advertencia',
+                    )}
+                  >
+                    {foto.campo.revisar ? (
+                      <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                    ) : null}
+                    {foto.campo.texto}
+                  </span>
+                </p>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -841,6 +859,10 @@ export function Fotos({
   const casilleros = expediente.grupos.filter((g) => g.modo !== 'LIBRE');
   const completos = casilleros.filter((g) => g.completo).length;
   const conFalta = expediente.grupos.filter((g) => g.falta).length;
+  // REQ-125: tomadas lejos de la instalación o sin que el teléfono diera su ubicación.
+  const porRevisar = expediente.grupos
+    .flatMap((g) => g.fotos)
+    .filter((f) => f.campo?.revisar).length;
   const visibles = expediente.grupos
     .map((grupo, i) => ({ grupo, numero: i + 1 }))
     .filter(({ grupo }) => !soloPendientes || grupo.falta !== null);
@@ -903,6 +925,17 @@ export function Fotos({
             {casilleros.length === 0 ? 'Aplicar plantilla' : 'Agregar lo nuevo'}
           </Button>
         </div>
+      ) : null}
+      {porRevisar > 0 ? (
+        <p className="flex items-start gap-2 rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia">
+          <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {porRevisar === 1
+              ? 'Revisa 1 foto de la app: se tomó'
+              : `Revisa ${porRevisar} fotos de la app: se tomaron`}{' '}
+            a más de {DISTANCIA_MAXIMA_FOTO_M} m de la instalación o sin ubicación.
+          </span>
+        </p>
       ) : null}
       {casilleros.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
