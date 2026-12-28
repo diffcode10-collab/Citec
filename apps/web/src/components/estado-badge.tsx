@@ -16,6 +16,7 @@ import {
   FileDiffIcon,
   MapPinIcon,
   type LucideIcon,
+  ForkliftIcon,
   RepeatIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -112,6 +113,16 @@ export function RiesgoBadge({
       <RepeatIcon aria-hidden="true" />
       Riesgo de reprogramación
       <span className="sr-only">: {riesgo.causas.join('. ')}</span>
+    </span>
+  );
+}
+
+/** El trabajo necesita grúa, según la regla o lo que corrigió el analista (REQ-118). */
+export function GruaBadge({ className }: { className?: string }) {
+  return (
+    <span className={cn(BASE_INSIGNIA, 'border text-foreground', className)}>
+      <ForkliftIcon aria-hidden="true" />
+      Necesita grúa
     </span>
   );
 }

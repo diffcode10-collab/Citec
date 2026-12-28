@@ -18,6 +18,7 @@ import {
   UsuarioSesion,
 } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { GruaModule } from '../grua/grua.module.js';
 import { InstalacionesModule } from '../instalaciones/instalaciones.module.js';
 import { ProgramacionModule } from '../programacion/programacion.module.js';
 import {
@@ -147,7 +148,7 @@ export class ServiciosController {
 }
 
 @Module({
-  imports: [ProgramacionModule, InstalacionesModule],
+  imports: [ProgramacionModule, InstalacionesModule, GruaModule],
   controllers: [ServiciosController],
   providers: [ServiciosService],
   exports: [ServiciosService],

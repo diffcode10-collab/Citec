@@ -27,6 +27,7 @@ import {
   Rol,
   TipoCatalogo,
 } from '../generated/prisma/enums.js';
+import { GruaService } from '../grua/grua.service.js';
 import { DatosSolgasService } from '../instalaciones/datos-solgas.service.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
@@ -129,6 +130,7 @@ export class ServiciosService {
     private readonly bitacora: BitacoraService,
     private readonly programacion: ProgramacionService,
     private readonly datosSolgas: DatosSolgasService,
+    private readonly grua: GruaService,
   ) {}
 
   // ───────────── Registro ─────────────
@@ -586,6 +588,7 @@ export class ServiciosService {
                 lecturasOdometro: true,
                 movimientosStock: true,
                 contactos: true,
+                cotizacionesGrua: true,
                 historial: true,
               },
             },
@@ -604,6 +607,7 @@ export class ServiciosService {
           [usos.lecturasOdometro, 'lectura de odómetro', 'lecturas de odómetro'],
           [usos.movimientosStock, 'movimiento de almacén', 'movimientos de almacén'],
           [usos.contactos, 'contacto con el cliente', 'contactos con el cliente'],
+          [usos.cotizacionesGrua, 'cotización de grúa', 'cotizaciones de grúa'],
           [controlSolgas ? 1 : 0, 'registro en el control de Solgas', 'registros en el control'],
         ]);
         if (texto) noSePuedeEliminar(`el servicio ${servicio.codigoActa}`, texto, alternativa);
@@ -839,6 +843,10 @@ export class ServiciosService {
         categoria === null ? [] : [porId.get(id)?.instalacion.id ?? 0],
       ),
     );
+    // REQ-118: igual, la grúa se prevé antes de ejecutar.
+    const gruas = await this.grua.necesidades(
+      pagina.flatMap(({ id, categoria }) => (categoria === null ? [] : [id])),
+    );
     return {
       total: elegidos.length,
       pagina: filtro.pagina,
@@ -849,7 +857,8 @@ export class ServiciosService {
         const servicio = porId.get(id);
         if (!servicio) return [];
         const riesgo = categoria === null ? null : (riesgos.get(servicio.instalacion.id) ?? null);
-        return [{ ...servicio, semaforo: categoria, riesgo }];
+        const necesitaGrua = gruas.get(id)?.necesidad === 'SI';
+        return [{ ...servicio, semaforo: categoria, riesgo, necesitaGrua }];
       }),
     };
   }
@@ -906,6 +915,8 @@ export class ServiciosService {
               servicio.instalacion.id,
             ) ?? null)
           : null,
+      necesitaGrua:
+        (await this.grua.necesidades([servicio.id])).get(servicio.id)?.necesidad === 'SI',
     };
   }
 

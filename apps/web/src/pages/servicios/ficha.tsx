@@ -29,6 +29,7 @@ import { toast } from 'sonner';
 import {
   BaseSinConfirmarBadge,
   EstadoBadge,
+  GruaBadge,
   RevisarImportacionBadge,
   SinFechaLimiteBadge,
   VencidoBadge,
@@ -67,6 +68,7 @@ import { DiasDeTrabajo } from './dias-servicio';
 import { PestanaEjecucion } from './detalle/ejecucion';
 import { PestanaValorizacion } from './detalle/valorizacion';
 import { DialogoServicio } from './formulario-servicio';
+import { GruaDelServicioSeccion } from './grua';
 import {
   bloqueadoPorHomologacion,
   diasHastaLimite,
@@ -368,11 +370,14 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
 function Resumen({
   servicio,
   verHomologacion,
+  verMontos,
   operar,
 }: {
   servicio: ServicioDetalle;
   /** El rol puede abrir el módulo de Homologación (REQ-056). */
   verHomologacion: boolean;
+  /** El SOMA no ve cotizaciones. */
+  verMontos: boolean;
   /** El rol puede cambiar la programación (días de trabajo, REQ-057). */
   operar: boolean;
 }) {
@@ -498,6 +503,8 @@ function Resumen({
         <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
 
         <ContactoConCliente servicio={servicio} operar={operar} />
+
+        {verMontos ? <GruaDelServicioSeccion servicio={servicio} operar={operar} /> : null}
 
         {servicio.lote || servicio.servicioSolgas || servicio.clasificacion || servicio.alcance ? (
           <Bloque titulo="Datos de Solgas">
@@ -917,6 +924,7 @@ export function PaginaFichaServicio({
         <AlertaLimite servicio={servicio} />
         {servicio.revisarImportacion ? <RevisarImportacionBadge /> : null}
         {homologacionLista(servicio) ? <HomologacionListaBadge /> : null}
+        {servicio.necesitaGrua ? <GruaBadge /> : null}
         <Badge variant="outline">{servicio.base.nombre}</Badge>
         {servicio.baseConfirmada === false ? <BaseSinConfirmarBadge /> : null}
         <span className="text-sm text-muted-foreground">
@@ -959,7 +967,12 @@ export function PaginaFichaServicio({
             </TabsTrigger>
           </TabsList>
           <TabsContent value="resumen">
-            <Resumen servicio={servicio} verHomologacion={verHomologacion} operar={operar} />
+            <Resumen
+              servicio={servicio}
+              verHomologacion={verHomologacion}
+              verMontos={verMontos}
+              operar={operar}
+            />
           </TabsContent>
           <TabsContent value="ejecucion">
             <PestanaEjecucion servicioId={servicio.id} />
@@ -969,7 +982,12 @@ export function PaginaFichaServicio({
           </TabsContent>
         </Tabs>
       ) : (
-        <Resumen servicio={servicio} verHomologacion={verHomologacion} operar={operar} />
+        <Resumen
+          servicio={servicio}
+          verHomologacion={verHomologacion}
+          verMontos={verMontos}
+          operar={operar}
+        />
       )}
 
       {editar ? (

@@ -9,6 +9,7 @@ export * from './control-solgas';
 export * from './cumplimiento';
 export * from './datos-solgas';
 export * from './estados-servicio';
+export * from './grua';
 export * from './homologacion';
 export * from './horas-trabajadas';
 export * from './importacion-asignados';
