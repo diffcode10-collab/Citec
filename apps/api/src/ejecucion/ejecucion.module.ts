@@ -112,6 +112,15 @@ export class EjecucionController {
     return this.ejecucion.vehiculo(id, usuario);
   }
 
+  /** REQ-125: fotos obligatorias que faltan para culminar. */
+  @Get('servicios/:id/evidencias-pendientes')
+  evidenciasPendientes(
+    @Param('id', ParseIntPipe) id: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.ejecucion.evidenciasPendientes(id, usuario);
+  }
+
   @Post('servicios/:id/culminar')
   @Roles(...ROLES_OPERACION)
   culminar(

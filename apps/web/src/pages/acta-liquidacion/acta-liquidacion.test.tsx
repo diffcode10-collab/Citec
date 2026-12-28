@@ -321,6 +321,47 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
     ],
   };
 
+  it('REQ-125: dice cuándo y a qué distancia se tomó cada foto de la app', async () => {
+    const foto = (id: number, campo: object | null) => ({
+      id,
+      archivo: { id, nombre: `foto-${id}.jpg`, mime: 'image/jpeg' },
+      campo,
+    });
+    const tomadaEn = '2026-12-28T15:30:00.000Z';
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'GET /expedientes-acta/5': {
+        status: 200,
+        cuerpo: {
+          ...EXPEDIENTE,
+          plantilla: null,
+          grupos: [
+            grupo(21, 'Fachada demo', {
+              completo: true,
+              falta: null,
+              fotos: [
+                foto(1, { tomadaEn, texto: 'A 18 m', revisar: false }),
+                foto(2, { tomadaEn, texto: 'A 2.4 km', revisar: true }),
+                foto(3, null),
+              ],
+            }),
+          ],
+        },
+      },
+      ...Object.fromEntries(
+        [1, 2, 3].map((id) => [
+          `GET /expedientes-acta/adjuntos/${id}/archivo`,
+          { status: 200, cuerpo: 'jpg' },
+        ]),
+      ),
+    });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Fotos' }));
+
+    expect(await screen.findByText('A 18 m')).toBeInTheDocument();
+    expect(screen.getByText('A 2.4 km')).toBeInTheDocument();
+    expect(screen.getAllByText(/28\/12\/2026/)).toHaveLength(2);
+    expect(screen.getByText(/Revisa 1 foto de la app/)).toHaveTextContent('más de 150 m');
+  });
+
   it('aplica la plantilla en el acta y deja verificar el video', async () => {
     const CON_CASILLEROS = {
       ...EXPEDIENTE,
