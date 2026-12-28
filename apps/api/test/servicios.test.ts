@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { hoyEnLima } from '../src/tipo-cambio/tipo-cambio.module.js';
 import { asegurarBases, crearApp, crearItemCatalogo, crearUsuarioConToken, unico } from './util.js';
 
 describe('Servicios (registro, estados y bolsa)', () => {
@@ -480,6 +481,93 @@ describe('Servicios (registro, estados y bolsa)', () => {
     expect(await ids('&sinFechaLimite=false')).toEqual([conFecha]);
     // El rango de fechas límite no incluye a los que no la tienen.
     expect(await ids('&desde=2027-01-01&hasta=2027-12-31')).toEqual([conFecha]);
+  });
+
+  it('la bolsa clasifica los abiertos en una sola categoría y los ordena por urgencia (REQ-112)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const dia = (n: number) => new Date(Date.parse(`${hoyEnLima()}T00:00:00Z`) + n * 86_400_000);
+    const crear = async (datos: {
+      limite?: number;
+      estado?: 'PENDIENTE' | 'PROGRAMADO' | 'EJECUTADO';
+      dias?: number[];
+      anulado?: number;
+    }) => {
+      const dias = datos.dias ?? [];
+      const servicio = await prisma.servicio.create({
+        data: {
+          instalacionId: e.instalacionId,
+          actividadId: e.actividadId,
+          baseId: bases.CTL,
+          codigoActa: unico('ACTA'),
+          fechaAsignacion: dia(-30),
+          fechaLimite: datos.limite === undefined ? null : dia(datos.limite),
+          estado: datos.estado ?? 'PENDIENTE',
+          fechaProgramada: dias[0] === undefined ? null : dia(dias[0]),
+          dias: {
+            create: dias.map((n, i) => ({
+              numero: i + 1,
+              fecha: dia(n),
+              estado: n === datos.anulado ? ('ANULADO' as const) : ('PROGRAMADO' as const),
+            })),
+          },
+        },
+      });
+      return servicio.id;
+    };
+    const sinFecha = await crear({});
+    const enPlazo = await crear({ limite: 90 });
+    const ejecutado = await crear({ limite: -5, estado: 'EJECUTADO' });
+    const hasta30 = await crear({ limite: 20 });
+    // Le queda un día por delante: su programación sigue vigente.
+    const hasta7 = await crear({ limite: 6, estado: 'PROGRAMADO', dias: [-1, 1] });
+    // El único día que le quedaba está anulado: la programación venció.
+    const planVencido = await crear({
+      limite: 40,
+      estado: 'PROGRAMADO',
+      dias: [-2, 3],
+      anulado: 3,
+    });
+    const vencido = await crear({ limite: -1 });
+
+    const pedir = async (consulta = '') =>
+      (
+        await request(app.getHttpServer())
+          .get(`/api/servicios?actividadId=${e.actividadId}${consulta}`)
+          .set(coordinacion.auth)
+          .expect(200)
+      ).body;
+    const todos = await pedir();
+    expect(todos.datos.map((s: { id: number }) => s.id)).toEqual([
+      vencido,
+      planVencido,
+      hasta7,
+      hasta30,
+      enPlazo,
+      sinFecha,
+      ejecutado,
+    ]);
+    expect(todos.semaforo).toEqual({
+      VENCIDO: 1,
+      PROGRAMACION_VENCIDA: 1,
+      HASTA_7_DIAS: 1,
+      HASTA_30_DIAS: 1,
+      EN_PLAZO: 1,
+      SIN_FECHA_LIMITE: 1,
+    });
+    expect(todos.datos.at(-1).semaforo).toBeNull();
+
+    const filtrado = await pedir('&semaforo=PROGRAMACION_VENCIDA');
+    expect(filtrado).toMatchObject({ total: 1, semaforo: { VENCIDO: 1 } });
+    expect(filtrado.datos[0]).toMatchObject({ id: planVencido, semaforo: 'PROGRAMACION_VENCIDA' });
+    expect((await pedir('&porPagina=2&pagina=2')).datos.map((s: { id: number }) => s.id)).toEqual([
+      hasta7,
+      hasta30,
+    ]);
+    await request(app.getHttpServer())
+      .get('/api/servicios?semaforo=OTRO')
+      .set(coordinacion.auth)
+      .expect(400);
   });
 
   it('no registra servicios en una instalación inactiva', async () => {
