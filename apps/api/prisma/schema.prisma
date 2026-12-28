@@ -233,6 +233,8 @@ model Usuario {
   rendicionesCreadas   RendicionGasto[]        @relation("RendicionCreadaPor")
   correoConfigurado    ConfiguracionCorreo[]
   contactosCliente     ContactoCliente[]
+  cotizacionesGrua     CotizacionGrua[]        @relation("CotizacionRegistradaPor")
+  gruasElegidas        CotizacionGrua[]        @relation("CotizacionElegidaPor")
 
   @@map("usuario")
 }
@@ -320,6 +322,7 @@ model CatalogoItem {
   gastosDiaTipoOtro      GastoDia[]              @relation("GastoDiaTipoOtro")
   /// Solo en MOTIVO_REPROGRAMACION: su plan de acción (REQ-064).
   accion                 MotivoAccion?
+  reglasGrua             ReglaGrua[]
 
   @@unique([tipo, codigo])
   @@map("catalogo_item")
@@ -581,6 +584,7 @@ model ActividadPrincipal {
   kitMateriales    KitMaterial[]
   servicios        Servicio[]
   serviciosSolgas  CatalogoItem[]     @relation("ServicioSolgasActividad")
+  reglasGrua       ReglaGrua[]
 
   @@map("actividad_principal")
 }
@@ -926,6 +930,8 @@ model Servicio {
   expedienteActa         ExpedienteActa?
   movimientosStock       MovimientoStock[] // REQ-116
   contactos              ContactoCliente[] // REQ-117
+  grua                   GruaServicio? // REQ-118
+  cotizacionesGrua       CotizacionGrua[] // REQ-118
 
   @@index([instalacionId])
   @@index([instalacionId, actividadId])
@@ -1094,6 +1100,70 @@ model LoteImportacion {
 }
 
 /// Historial de fechas y estados. La fecha anterior nunca se pierde.
+/// Regla que marca los servicios que necesitan grúa (REQ-118). Lo vacío vale para cualquiera.
+model ReglaGrua {
+  id              Int      @id @default(autoincrement())
+  actividadId     Int?
+  /// Catálogo TIPO_TANQUE.
+  tipoTanqueId    Int?
+  capacidadMinGal Decimal? @db.Decimal(10, 2)
+  capacidadMaxGal Decimal? @db.Decimal(10, 2)
+  activo          Boolean  @default(true)
+  creadoEn        DateTime @default(now())
+
+  actividad  ActividadPrincipal? @relation(fields: [actividadId], references: [id], onDelete: Restrict)
+  tipoTanque CatalogoItem?       @relation(fields: [tipoTanqueId], references: [id], onDelete: Restrict)
+
+  @@map("regla_grua")
+}
+
+/// Lo que el analista indica sobre la grúa de un servicio (REQ-118).
+model GruaServicio {
+  servicioId Int      @id
+  /// Corrección de la marca; nulo sigue la regla.
+  necesita   Boolean?
+  motivo     String?  @db.VarChar(300)
+  /// Horas del trabajo con grúa, para comparar cotizaciones; nulo usa las del servicio.
+  horas      Decimal? @db.Decimal(6, 2)
+
+  servicio Servicio @relation(fields: [servicioId], references: [id], onDelete: Cascade)
+
+  @@map("grua_servicio")
+}
+
+/// Cotización de grúa recibida para un servicio (REQ-118). No se edita: una errada se anula.
+model CotizacionGrua {
+  id                  Int       @id @default(autoincrement())
+  servicioId          Int
+  proveedor           String    @db.VarChar(160)
+  moneda              Moneda
+  precioHora          Decimal   @db.Decimal(14, 4)
+  horasMinimas        Decimal   @default(0) @db.Decimal(6, 2)
+  /// Movilización y desmovilización, en la misma moneda.
+  movilizacion        Decimal   @default(0) @db.Decimal(14, 4)
+  certOperatividad    Boolean   @default(false)
+  operadorCertificado Boolean   @default(false)
+  riggerCertificado   Boolean   @default(false)
+  planIzaje           Boolean   @default(false)
+  soat                Boolean   @default(false)
+  poliza              Boolean   @default(false)
+  observaciones       String?   @db.VarChar(500)
+  registradoPorId     Int?
+  creadoEn            DateTime  @default(now())
+  elegidaEn           DateTime?
+  elegidaPorId        Int?
+  motivoEleccion      String?   @db.VarChar(300)
+  anuladoEn           DateTime?
+  motivoAnulacion     String?   @db.VarChar(300)
+
+  servicio      Servicio @relation(fields: [servicioId], references: [id])
+  registradoPor Usuario? @relation("CotizacionRegistradaPor", fields: [registradoPorId], references: [id], onDelete: SetNull)
+  elegidaPor    Usuario? @relation("CotizacionElegidaPor", fields: [elegidaPorId], references: [id], onDelete: SetNull)
+
+  @@index([servicioId])
+  @@map("cotizacion_grua")
+}
+
 enum MedioContacto {
   LLAMADA
   WHATSAPP

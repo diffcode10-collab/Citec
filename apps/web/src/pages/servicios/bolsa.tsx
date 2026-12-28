@@ -22,6 +22,7 @@ import {
   BaseSinConfirmarBadge,
   EstadoBadge,
   RevisarImportacionBadge,
+  GruaBadge,
   RiesgoBadge,
 } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
@@ -741,6 +742,7 @@ export function PaginaBolsa({
                         {servicio.riesgo ? (
                           <RiesgoBadge riesgo={servicio.riesgo} className="mt-1" />
                         ) : null}
+                        {servicio.necesitaGrua ? <GruaBadge className="mt-1" /> : null}
                       </TableCell>
                       <TableCell
                         className="max-w-40 min-w-28 px-3 align-top whitespace-normal"

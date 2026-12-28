@@ -18,6 +18,7 @@ import { PrismaErrorFilter } from './comun/prisma-error.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { DocumentosModule } from './documentos/documentos.module.js';
 import { EjecucionModule } from './ejecucion/ejecucion.module.js';
+import { GruaModule } from './grua/grua.module.js';
 import { HomologacionModule } from './homologacion/homologacion.module.js';
 import { ImportacionAsignadosModule } from './importacion-asignados/importacion-asignados.module.js';
 import { InstalacionesModule } from './instalaciones/instalaciones.module.js';
@@ -60,6 +61,7 @@ import { VehiculosModule } from './vehiculos/vehiculos.module.js';
     StockModule,
     ServiciosModule,
     ContactoClienteModule,
+    GruaModule,
     ImportacionAsignadosModule,
     ValorizacionModule,
     OperacionesModule,
