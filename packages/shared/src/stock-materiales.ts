@@ -73,6 +73,24 @@ export function calcularFaltante(entrada: EntradaFaltante): ResultadoFaltante {
 }
 
 /**
+ * Reparte el stock entre las demandas en el orden recibido (REQ-113): la primera toma lo que
+ * necesita y la siguiente, lo que queda. `falta` es lo que cada una no alcanzó a cubrir.
+ */
+export function repartirStock<T extends { cantidad: Numero }>(
+  stock: Numero,
+  demandas: readonly T[],
+): { demandas: (T & { falta: Decimal })[]; saldo: Decimal } {
+  let saldo = Decimal.max(0, stock);
+  const repartidas = demandas.map((demanda) => {
+    const pedido = D(demanda.cantidad);
+    const tomado = Decimal.min(saldo, pedido);
+    saldo = saldo.minus(tomado);
+    return { ...demanda, falta: pedido.minus(tomado) };
+  });
+  return { demandas: repartidas, saldo };
+}
+
+/**
  * Un material está bajo el mínimo si tiene mínimo mayor que cero y su stock vigente es menor.
  * Sin conteo, el stock cuenta como cero.
  */

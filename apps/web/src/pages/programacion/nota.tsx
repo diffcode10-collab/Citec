@@ -12,8 +12,10 @@ import {
   etiquetaPrioridad,
   homologacionLista,
   lineasNotaServicio,
+  textoMaterial,
   textoNumeroDia,
 } from '@citec/shared';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -30,7 +32,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
 import { useDescarga } from '@/lib/control';
-import { useAgenda, type ServicioAgenda } from '@/lib/datos';
+import {
+  useAgenda,
+  useMaterialDelDia,
+  type MaterialDelDia,
+  type ServicioAgenda,
+} from '@/lib/datos';
 import { textoHorarioDia } from '@/lib/dias';
 import { hoyISO } from '@/lib/formato';
 import { textoPersonal } from '@/lib/personal-dia';
@@ -104,8 +111,11 @@ function agruparPorCuadrilla(servicios: ServicioAgenda[]): GrupoCuadrilla[] {
   return grupos;
 }
 
+/** REQ-113: material de cada servicio del día, por su id. */
+type Materiales = ReadonlyMap<number, MaterialDelDia>;
+
 /** Líneas de un servicio en la nota: horario, instalación, actividad, personal, vehículo y marcas. */
-function lineasDeServicio(servicio: ServicioAgenda): string[] {
+function lineasDeServicio(servicio: ServicioAgenda, material?: Materiales): string[] {
   const lineas: string[] = [];
   // REQ-080: con varios turnos, «08:00–12:00 y 14:00–18:00».
   const hora = textoHorarioDia({
@@ -131,6 +141,11 @@ function lineasDeServicio(servicio: ServicioAgenda): string[] {
   if (servicio.vehiculo) {
     const { placa, marca, modelo } = servicio.vehiculo;
     lineas.push(`   Vehículo: ${placa} · ${marca} ${modelo}`);
+  }
+  const suyo = material?.get(servicio.id);
+  if (suyo) {
+    const texto = textoMaterial(suyo);
+    lineas.push(suyo.estado === 'FALTA' ? `   ⚠️ ${texto}` : `   📦 Material: ${texto}`);
   }
   const marcas: string[] = [];
   const prioridad = etiquetaPrioridad(servicio.prioridad);
@@ -162,13 +177,14 @@ export function construirNotaServicio(
   servicio: ServicioAgenda,
   baseNombre: string,
   fecha: string,
+  material?: Materiales,
 ): string {
   return [
     `📋 Programación — ${baseNombre || 'Base'}`,
     `📅 ${capitalizar(fmtFechaLarga.format(fechaUTC(fecha)))}`,
     `👥 ${nombreDeCuadrilla(servicio)}`,
     '',
-    ...lineasDeServicio(servicio),
+    ...lineasDeServicio(servicio, material),
   ].join('\n');
 }
 
@@ -185,6 +201,7 @@ export function construirNota(
   servicios: ServicioAgenda[],
   baseNombre: string,
   fecha: string,
+  material?: Materiales,
 ): string {
   const encabezado = [
     `📋 Programación diaria — ${baseNombre || 'Base'}`,
@@ -214,7 +231,7 @@ export function construirNota(
     );
     for (const servicio of grupo.servicios) {
       lineas.push('');
-      lineas.push(...lineasDeServicio(servicio));
+      lineas.push(...lineasDeServicio(servicio, material));
     }
   }
 
@@ -246,9 +263,16 @@ export function PaginaNotaDiaria() {
   const baseNombre = baseActual?.nombre ?? '';
   const { descargar, enCurso, error: errorDescarga } = useDescarga();
   const descargandoDiaria = enCurso === 'diaria';
+  const materialDelDia = useMaterialDelDia(baseId, fecha);
+  const material = useMemo(
+    () => new Map((materialDelDia.data ?? []).map((m) => [m.servicioId, m])),
+    [materialDelDia.data],
+  );
+  // La agenda repite el servicio por cada día suyo: aquí se cuenta una vez.
+  const conFaltantes = [...material.values()].filter((m) => m.estado === 'FALTA').length;
   const nota = useMemo(
-    () => construirNota(servicios, baseNombre, fecha),
-    [servicios, baseNombre, fecha],
+    () => construirNota(servicios, baseNombre, fecha, material),
+    [servicios, baseNombre, fecha, material],
   );
 
   // ── Copiar al portapapeles con confirmación accesible (región role="status") ──
@@ -308,10 +332,10 @@ export function PaginaNotaDiaria() {
         grupo.servicios.map((servicio) => ({
           clave: claveDeNota(servicio),
           servicio,
-          texto: construirNotaServicio(servicio, baseNombre, fecha),
+          texto: construirNotaServicio(servicio, baseNombre, fecha, material),
         })),
       ),
-    [servicios, baseNombre, fecha],
+    [servicios, baseNombre, fecha, material],
   );
   const [copiaServicio, setCopiaServicio] = useState<{ clave: string; ok: boolean } | null>(null);
   const temporizadorServicio = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -334,7 +358,8 @@ export function PaginaNotaDiaria() {
   }
 
   const sinBases = !bases.isLoading && basesLista.length === 0;
-  const cargando = bases.isLoading || agenda.isLoading;
+  // Espera también el material: una nota copiada antes saldría sin sus faltantes.
+  const cargando = bases.isLoading || agenda.isLoading || materialDelDia.isLoading;
   const error = bases.isError ? bases.error : agenda.isError ? agenda.error : null;
   const vacio = !cargando && !error && baseId !== null && servicios.length === 0;
 
@@ -431,6 +456,25 @@ export function PaginaNotaDiaria() {
               {baseNombre ? ` en ${baseNombre}` : ''}. Igual puedes copiar la nota: avisa que el día
               está libre.
             </div>
+          ) : null}
+
+          {materialDelDia.isError ? (
+            <p role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+              La nota salió sin el material: {mensajeDeError(materialDelDia.error)}
+            </p>
+          ) : conFaltantes > 0 ? (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-advertencia-fondo px-4 py-3 text-sm text-advertencia">
+              <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+              {conFaltantes === 1
+                ? 'A 1 servicio le falta material.'
+                : `A ${conFaltantes} servicios les falta material.`}
+              <Link
+                to="/programacion/requerimiento"
+                className="font-medium underline underline-offset-4"
+              >
+                Ver el requerimiento
+              </Link>
+            </p>
           ) : null}
 
           <div className="grid gap-1.5">

@@ -1,10 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { claveCuadrillaArmada } from '@citec/shared';
+import { claveCuadrillaArmada, textoMaterial } from '@citec/shared';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { presentarPersonal, seleccionPersonalDia } from '../programacion/personal.js';
 import { DIAS_VIGENTES } from '../programacion/resumen.js';
+import { DemandaMaterialesService } from '../ejecucion/demanda-materiales.service.js';
 import { D } from './formato.js';
 import { PdfService } from './pdf.service.js';
 import {
@@ -116,6 +117,7 @@ export class DocumentosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly pdf: PdfService,
+    private readonly demanda: DemandaMaterialesService,
   ) {}
 
   // ───────────── REQ-021: prevalorización ─────────────
@@ -164,7 +166,21 @@ export class DocumentosService {
   async pdfDiaria(baseId: number, fecha: Date, usuario: UsuarioSesion) {
     const base = await this.baseConPermiso(baseId, usuario);
     const cuadrillas = await this.cuadrillasConServicios(baseId, fecha, fecha, usuario, false);
-    const html = htmlDiaria({ base: base.etiqueta, fecha, cuadrillas, generadoEn: new Date() });
+    const material = new Map(
+      (await this.demanda.delDia(baseId, fecha, usuario)).map((m) => [
+        m.servicioId,
+        textoMaterial(m),
+      ]),
+    );
+    const html = htmlDiaria({
+      base: base.etiqueta,
+      fecha,
+      cuadrillas: cuadrillas.map((c) => ({
+        ...c,
+        servicios: c.servicios.map((s) => ({ ...s, material: material.get(s.id) })),
+      })),
+      generadoEn: new Date(),
+    });
     const archivo = await this.pdf.generar(html, {
       horizontal: true,
       pie: `${FO_OP_08} · Programación diaria · Base ${base.etiqueta}`,
