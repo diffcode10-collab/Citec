@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { filtroBase, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { leerVencimientosInstalacion } from '../instalaciones/vencimientos.js';
 import { ParametrosModule, ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
@@ -133,6 +134,16 @@ export class AlertasService {
     );
   }
 
+  /** Preventivos, recertificaciones e inspecciones por vencer (REQ-121). */
+  async instalaciones(baseId: number | undefined, usuario: UsuarioSesion) {
+    return leerVencimientosInstalacion(
+      this.prisma,
+      { AND: [filtroBase(usuario), { baseId }] },
+      hoyEnLima(),
+      await this.parametros.listaNumeros('DIAS_AVISO_INSTALACIONES'),
+    );
+  }
+
   /** Documentos del personal vencidos o por vencer, en las bases del usuario (REQ-111). */
   async documentos(baseId: number | undefined, usuario: UsuarioSesion) {
     const umbrales = await this.parametros.listaNumeros('DIAS_AVISO_DOCUMENTOS');
@@ -163,6 +174,14 @@ export class AlertasController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     return this.alertas.atencion(filtro.baseId, usuario);
+  }
+
+  @Get('instalaciones')
+  instalaciones(
+    @Query(new ZodPipe(filtroDocumentos)) filtro: z.infer<typeof filtroDocumentos>,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.alertas.instalaciones(filtro.baseId, usuario);
   }
 
   @Get('documentos')

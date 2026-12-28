@@ -203,38 +203,39 @@ model Usuario {
   /// Ficha de personal del usuario de campo (REQ-101): dice qué servicios son suyos.
   personaId        Int?      @unique
 
-  persona              Persona?                @relation(fields: [personaId], references: [id])
-  operacionesCampo     OperacionCampo[]
-  trabajosCampo        TrabajoCampo[]
-  reportesCampo        ReporteCampo[]          @relation("ReporteCampoAutor")
-  reportesAtendidos    ReporteCampo[]          @relation("ReporteCampoAtendidoPor")
-  bases                UsuarioBase[]
-  sesiones             Sesion[]
-  bitacora             Bitacora[]
-  historial            HistorialServicio[]
-  lotes                LoteImportacion[]
-  versiones            VersionValorizacion[]   @relation("VersionCreadaPor")
-  validaciones         VersionValorizacion[]   @relation("VersionValidadaPor")
-  archivos             Archivo[]
-  tiposDeCambio        TipoCambio[]
-  culminaciones        Servicio[]              @relation("ServicioCulminadoPor")
-  sugerencias          SugerenciaPartida[]
-  requisitosCreados    RequisitoHomologacion[] @relation("RequisitoCreadoPor")
-  requisitosSubsanados RequisitoHomologacion[] @relation("RequisitoSubsanadoPor")
-  diasCerrados         ServicioDia[]           @relation("DiaCerradoPor")
-  diasCreados          ServicioDia[]           @relation("DiaCreadoPor")
-  asignacionesCreadas  AsignacionPersonal[]
-  gastosDia            GastoDia[]              @relation("GastoDiaCreadoPor")
-  sugerenciasMaterial  SugerenciaMaterial[]
-  conteosStock         ConteoStock[]
-  movimientosStock     MovimientoStock[]
-  lecturasOdometro     LecturaOdometro[]
-  expedientesGenerados ExpedienteVersion[]
-  rendicionesCreadas   RendicionGasto[]        @relation("RendicionCreadaPor")
-  correoConfigurado    ConfiguracionCorreo[]
-  contactosCliente     ContactoCliente[]
-  cotizacionesGrua     CotizacionGrua[]        @relation("CotizacionRegistradaPor")
-  gruasElegidas        CotizacionGrua[]        @relation("CotizacionElegidaPor")
+  persona                 Persona?                 @relation(fields: [personaId], references: [id])
+  operacionesCampo        OperacionCampo[]
+  trabajosCampo           TrabajoCampo[]
+  reportesCampo           ReporteCampo[]           @relation("ReporteCampoAutor")
+  reportesAtendidos       ReporteCampo[]           @relation("ReporteCampoAtendidoPor")
+  bases                   UsuarioBase[]
+  sesiones                Sesion[]
+  bitacora                Bitacora[]
+  historial               HistorialServicio[]
+  lotes                   LoteImportacion[]
+  versiones               VersionValorizacion[]    @relation("VersionCreadaPor")
+  validaciones            VersionValorizacion[]    @relation("VersionValidadaPor")
+  archivos                Archivo[]
+  tiposDeCambio           TipoCambio[]
+  culminaciones           Servicio[]               @relation("ServicioCulminadoPor")
+  sugerencias             SugerenciaPartida[]
+  requisitosCreados       RequisitoHomologacion[]  @relation("RequisitoCreadoPor")
+  requisitosSubsanados    RequisitoHomologacion[]  @relation("RequisitoSubsanadoPor")
+  diasCerrados            ServicioDia[]            @relation("DiaCerradoPor")
+  diasCreados             ServicioDia[]            @relation("DiaCreadoPor")
+  asignacionesCreadas     AsignacionPersonal[]
+  gastosDia               GastoDia[]               @relation("GastoDiaCreadoPor")
+  sugerenciasMaterial     SugerenciaMaterial[]
+  conteosStock            ConteoStock[]
+  movimientosStock        MovimientoStock[]
+  lecturasOdometro        LecturaOdometro[]
+  expedientesGenerados    ExpedienteVersion[]
+  rendicionesCreadas      RendicionGasto[]         @relation("RendicionCreadaPor")
+  correoConfigurado       ConfiguracionCorreo[]
+  contactosCliente        ContactoCliente[]
+  cotizacionesGrua        CotizacionGrua[]         @relation("CotizacionRegistradaPor")
+  gruasElegidas           CotizacionGrua[]         @relation("CotizacionElegidaPor")
+  vencimientosInstalacion VencimientoInstalacion[]
 
   @@map("usuario")
 }
@@ -506,14 +507,41 @@ model Instalacion {
   creadoEn         DateTime @default(now())
   actualizadoEn    DateTime @updatedAt
 
-  tipo      CatalogoItem? @relation("InstalacionTipo", fields: [tipoId], references: [id])
-  rubro     CatalogoItem? @relation("InstalacionRubro", fields: [rubroId], references: [id])
-  base      Base          @relation(fields: [baseId], references: [id])
-  tanques   Tanque[]
-  servicios Servicio[]
+  tipo         CatalogoItem?            @relation("InstalacionTipo", fields: [tipoId], references: [id])
+  rubro        CatalogoItem?            @relation("InstalacionRubro", fields: [rubroId], references: [id])
+  base         Base                     @relation(fields: [baseId], references: [id])
+  tanques      Tanque[]
+  servicios    Servicio[]
+  vencimientos VencimientoInstalacion[] // REQ-121
 
   @@index([baseId])
   @@map("instalacion")
+}
+
+/// Cuándo toca el preventivo, la recertificación o la inspección (REQ-121). Al realizarse se cierra
+/// con su fecha y, si corresponde, se registra el siguiente; uno errado se anula.
+model VencimientoInstalacion {
+  id              Int       @id @default(autoincrement())
+  instalacionId   Int
+  /// Nulo: es de toda la instalación.
+  tanqueId        Int?
+  /// PREVENTIVO, RECERTIFICACION o INSPECCION
+  tipo            String    @db.VarChar(20)
+  vence           DateTime  @db.Date
+  nota            String?   @db.VarChar(300)
+  realizadoEn     DateTime? @db.Date
+  anuladoEn       DateTime?
+  motivoAnulacion String?   @db.VarChar(300)
+  registradoPorId Int?
+  creadoEn        DateTime  @default(now())
+
+  instalacion   Instalacion @relation(fields: [instalacionId], references: [id])
+  tanque        Tanque?     @relation(fields: [tanqueId], references: [id], onDelete: Restrict)
+  registradoPor Usuario?    @relation(fields: [registradoPorId], references: [id], onDelete: SetNull)
+
+  @@index([instalacionId])
+  @@index([vence])
+  @@map("vencimiento_instalacion")
 }
 
 /// Datos de referencia de Solgas por instalación (base B2B, REQ-073). No dependen de que la
@@ -552,10 +580,11 @@ model Tanque {
   activo          Boolean  @default(true)
   creadoEn        DateTime @default(now())
 
-  instalacion Instalacion           @relation(fields: [instalacionId], references: [id])
-  tipo        CatalogoItem?         @relation("TanqueTipo", fields: [tipoId], references: [id])
-  servicios   Servicio[]
-  gruposFoto  ExpedienteGrupoFoto[]
+  instalacion  Instalacion              @relation(fields: [instalacionId], references: [id])
+  tipo         CatalogoItem?            @relation("TanqueTipo", fields: [tipoId], references: [id])
+  servicios    Servicio[]
+  gruposFoto   ExpedienteGrupoFoto[]
+  vencimientos VencimientoInstalacion[]
 
   @@unique([instalacionId, serie])
   @@map("tanque")

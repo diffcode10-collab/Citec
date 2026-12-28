@@ -355,6 +355,11 @@ export const PROCESOS_NOTIFICACION = [
     descripcion: 'Avisa de los ejecutados con el informe y el acta por vencer.',
   },
   {
+    codigo: 'vencimientos-instalacion',
+    nombre: 'Vencimientos de instalaciones',
+    descripcion: 'Avisa del preventivo, la recertificación y la inspección por vencer.',
+  },
+  {
     codigo: 'stock-bajo-minimo',
     nombre: 'Stock bajo el mínimo',
     descripcion: 'Avisa a cada base de sus materiales bajo el stock mínimo.',

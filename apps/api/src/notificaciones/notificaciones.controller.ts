@@ -55,6 +55,7 @@ const PROCESOS = [
   'sin-inicio',
   'sin-evidencias',
   'cierre-documentario',
+  'vencimientos-instalacion',
   'stock-bajo-minimo',
   'reintentos',
 ] as const;
@@ -139,6 +140,8 @@ export class NotificacionesController {
         return this.notificaciones.avisarSinEvidencias();
       case 'cierre-documentario':
         return this.notificaciones.avisarCierreDocumentario();
+      case 'vencimientos-instalacion':
+        return this.notificaciones.avisarVencimientosInstalacion();
       case 'stock-bajo-minimo':
         return this.notificaciones.avisarStockBajoMinimo();
       case 'reintentos':

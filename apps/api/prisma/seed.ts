@@ -262,6 +262,15 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     '30',
     'Minutos después de la hora programada en que un servicio sin inicio registrado empieza a avisar',
   ],
+  // REQ-121. La migración 20261228180000_vencimientos_de_instalacion lo crea en las desplegadas.
+  [
+    'DIAS_AVISO_INSTALACIONES',
+    'alertas',
+    'Aviso de vencimientos de las instalaciones (días)',
+    'LISTA_NUMEROS',
+    '30,7',
+    'Días antes del preventivo, la recertificación o la inspección en que se avisa',
+  ],
   [
     'CAPACIDAD_CUADRILLA_DIA',
     'programacion',

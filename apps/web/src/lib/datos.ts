@@ -23,6 +23,7 @@ import type {
   Turno,
   UmbralesEscalamiento,
   TipoAtencion,
+  TipoVencimientoInstalacion,
 } from '@citec/shared';
 import { api } from './api';
 import type { PersonalDia } from './personal-dia';
@@ -752,6 +753,27 @@ export function useDocumentosPorVencer(baseId?: number) {
   return useQuery({
     queryKey: ['alertas', 'documentos', baseId ?? null],
     queryFn: () => api.get<PersonaPorVencer[]>('/alertas/documentos', { query: { baseId } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Vencimiento de una instalación, de `GET /api/alertas/instalaciones` (REQ-121). */
+export interface VencimientoInstalacionAlerta {
+  id: number;
+  tipo: TipoVencimientoInstalacion;
+  /** `AAAA-MM-DD`. */
+  vence: string;
+  nivel: 'VENCIDO' | 'ALERTA';
+  dias: number;
+  tanque: { serie: string } | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+}
+
+export function useVencimientosInstalacion(baseId?: number) {
+  return useQuery({
+    queryKey: ['alertas', 'instalaciones', baseId ?? null],
+    queryFn: () =>
+      api.get<VencimientoInstalacionAlerta[]>('/alertas/instalaciones', { query: { baseId } }),
     placeholderData: keepPreviousData,
   });
 }
