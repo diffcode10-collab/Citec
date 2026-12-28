@@ -120,7 +120,7 @@ export class MovimientosStockService {
     });
     if (!servicio) throw new NotFoundException('No se encontró el servicio');
     const [{ items }, neto, movimientos] = await Promise.all([
-      this.demanda.calcular({ servicioId }, usuario),
+      this.demanda.calcular({ servicioIds: [servicioId] }, usuario),
       entregadoPorServicio(this.prisma, [servicioId]),
       this.listar({ servicioId }, usuario),
     ]);

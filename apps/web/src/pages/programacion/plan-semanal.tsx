@@ -7,6 +7,7 @@ import {
   revisarPlanSemanal,
   sumarDias,
   TEXTO_FUERA_DEL_PLAN,
+  textoMaterialDelPlan,
 } from '@citec/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -64,6 +65,7 @@ interface Fila {
   servicioId: number;
   servicio: ServicioPlanSemanal;
   razones: string[];
+  material: FilaPlanPropuesta['material'];
   fecha: string;
   cuadrillaId: number;
   horaInicio: string;
@@ -137,6 +139,14 @@ function FilaDelPlan({
           {fila.razones.map((razon) => (
             <li key={razon}>{razon}</li>
           ))}
+          {fila.material.estado === 'FALTA' ? (
+            <li className="flex items-start gap-1 font-medium text-advertencia">
+              <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+              {textoMaterialDelPlan(fila.material)}
+            </li>
+          ) : (
+            <li>{textoMaterialDelPlan(fila.material)}</li>
+          )}
           {fila.ajustada ? <li className="font-medium text-foreground">Cambiado por ti</li> : null}
         </ul>
       </td>
@@ -285,6 +295,7 @@ function EditorDelPlan({
     plan.cuadrillas,
   );
   const conErrores = incluidas.filter((f) => revision.get(f.servicioId)!.errores.length > 0);
+  const sinMaterial = incluidas.filter((f) => f.material.estado === 'FALTA').length;
   const conAvisos = incluidas.filter((f) => revision.get(f.servicioId)!.avisos.length > 0);
 
   const confirmar = useMutation({
@@ -354,6 +365,7 @@ function EditorDelPlan({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {incluidas.length} de {nServicios(filas.length)} en el plan
+          {sinMaterial > 0 ? ` · ${sinMaterial} sin material suficiente` : ''}
           {conAvisos.length > 0 ? ` · ${conAvisos.length} con avisos` : ''}
           {conErrores.length > 0 ? ` · ${conErrores.length} por corregir` : ''}
         </p>
