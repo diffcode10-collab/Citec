@@ -39,6 +39,20 @@ export const AVISOS_CORREO: readonly DefinicionAviso[] = [
     activoPorDefecto: true,
   },
   {
+    tipo: 'SIN_INICIO',
+    nombre: 'Servicio sin inicio',
+    descripcion:
+      'Pasó la hora programada y no se registró el inicio. A la base y a Coordinación, una vez por día de trabajo.',
+    activoPorDefecto: true,
+  },
+  {
+    tipo: 'SIN_EVIDENCIAS',
+    nombre: 'Servicio sin evidencias',
+    descripcion:
+      'Ejecutado sin las fotos obligatorias al día siguiente. A la base y a Coordinación, una vez por servicio.',
+    activoPorDefecto: true,
+  },
+  {
     tipo: 'CIERRE_DOCUMENTARIO',
     nombre: 'Cierre documentario',
     descripcion:

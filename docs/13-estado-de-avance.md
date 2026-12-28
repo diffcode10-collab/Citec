@@ -286,6 +286,7 @@ Se desarrolla en `dev` y se valida en `test`; no pasa a producción hasta que CI
 ## Cierre y seguimiento (Fase 3, 28/12)
 
 - **Plazo del cierre documentario (REQ-119)**: desde la culminación corren 7 días para completar el informe y el acta. La lista de Acta de liquidación muestra los días que quedan. Se cumple al generar el PDF definitivo o al registrar el envío a Solgas. Sale un correo por base 2 días antes, al vencer y los lunes si queda algo pendiente. El plazo y los días de aviso están en Parámetros.
+- **Alertas de atención (REQ-120)**: panel «Servicios por atender» en el inicio, con tres grupos: «Sin inicio» (pasaron 30 minutos de la hora programada y no se registró el inicio), «Sin evidencias» (ejecutado sin las fotos obligatorias o sin ninguna) y «Acta pendiente» (ejecutado sin PDF definitivo ni envío a Solgas). Cada una abre su servicio. Por correo, el sin inicio sale el mismo día y las evidencias al día siguiente; el del acta es el del plazo de cierre. La tolerancia está en Parámetros.
 
 ## Cuadrilla armada al programar (REQ-087)
 

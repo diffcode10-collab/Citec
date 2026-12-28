@@ -9,6 +9,7 @@ import {
 } from '@citec/shared';
 import { ajustesCierre, leerCierresPendientes } from '../acta-liquidacion/cierre.js';
 import { leerDocumentosPorVencer } from '../alertas/alertas.module.js';
+import { leerSinEvidencias, leerSinInicio } from '../alertas/atencion.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Notificacion, Prisma } from '../generated/prisma/client.js';
 import { EstadoNotificacion, Rol } from '../generated/prisma/enums.js';
@@ -46,6 +47,8 @@ export const TIPOS_NOTIFICACION = {
   ADICIONAL_PENDIENTE: 'ADICIONAL_PENDIENTE',
   FECHA_LIMITE: 'FECHA_LIMITE',
   DOCUMENTO_PERSONAL: 'DOCUMENTO_PERSONAL',
+  SIN_INICIO: 'SIN_INICIO',
+  SIN_EVIDENCIAS: 'SIN_EVIDENCIAS',
   CIERRE_DOCUMENTARIO: 'CIERRE_DOCUMENTARIO',
   STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
   ESCALAMIENTO: 'ESCALAMIENTO',
@@ -577,6 +580,75 @@ export class NotificacionesService {
       );
     }
     return { hoy, personas: personas.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Alertas de atención (REQ-120) ─────────────────────────────
+
+  /**
+   * Avisa de los trabajos de hoy que ya debieron empezar y no tienen inicio registrado. Uno por
+   * día de trabajo y hora: si se reprograma, vuelve a contar. Los de días anteriores solo se ven
+   * en el inicio.
+   */
+  async avisarSinInicio(ahora: Date = new Date()) {
+    const hoy = diaLima(ahora);
+    const dias = (await leerSinInicio(this.prisma, this.parametros, {}, ahora)).filter(
+      (d) => d.fecha === hoy,
+    );
+    const resumen = resumenVacio();
+    for (const { id, horaInicio, servicio } of dias) {
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `SIN_INICIO:${id}:${hoy}:${horaInicio ?? ''}`,
+          tipo: TIPOS_NOTIFICACION.SIN_INICIO,
+          asunto: `Servicio sin inicio: acta ${servicio.codigoActa}`,
+          parrafos: [
+            `El servicio estaba programado para hoy a las ${horaInicio} y no se registró su inicio.`,
+            lineasServicio(servicio),
+            'Comunícate con la cuadrilla; si no se va a ejecutar, reprográmalo con su motivo.',
+          ],
+          destinatarios: await this.destinatarios(servicio.baseId),
+          entidad: 'Servicio',
+          entidadId: servicio.id,
+        }),
+      );
+    }
+    return { sinInicio: dias.length, notificaciones: resumen };
+  }
+
+  /**
+   * Avisa de los servicios ejecutados que al día siguiente siguen sin las fotos obligatorias. Una
+   * vez por servicio, y solo de los culminados en los últimos días: evita una avalancha en la
+   * primera corrida.
+   */
+  async avisarSinEvidencias(hoy: string = hoyEnLima()) {
+    const inicioDeHoy = new Date(`${hoy}T00:00:00-05:00`);
+    const servicios = await leerSinEvidencias(this.prisma, {
+      culminadoEn: {
+        lt: inicioDeHoy,
+        gte: new Date(inicioDeHoy.getTime() - VENTANA_AVISO_VENCIDO_DIAS * DIA_MS),
+      },
+    });
+    const resumen = resumenVacio();
+    for (const servicio of servicios) {
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `SIN_EVIDENCIAS:${servicio.id}`,
+          tipo: TIPOS_NOTIFICACION.SIN_EVIDENCIAS,
+          asunto: `Servicio sin evidencias: acta ${servicio.codigoActa}`,
+          parrafos: [
+            `El servicio culminó el ${formatoFechaHora(servicio.culminadoEn as Date)}. ${servicio.falta}.`,
+            lineasServicio(servicio),
+            'Pide las fotos a la cuadrilla y agrégalas en Acta de liquidación.',
+          ],
+          destinatarios: await this.destinatarios(servicio.baseId),
+          entidad: 'Servicio',
+          entidadId: servicio.id,
+        }),
+      );
+    }
+    return { hoy, sinEvidencias: servicios.length, notificaciones: resumen };
   }
 
   // ───────────────────────────── Cierre documentario (REQ-119) ─────────────────────────────

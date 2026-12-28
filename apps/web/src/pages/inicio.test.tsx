@@ -320,6 +320,7 @@ function abrir(
       cuerpo: { tarjeta: 'EJECUTADOS_HOY', total: 0, servicios: [] },
     },
     'GET /alertas': { status: 200, cuerpo: [] },
+    'GET /alertas/atencion': { status: 200, cuerpo: [] },
     'GET /alertas/documentos': { status: 200, cuerpo: [] },
     'GET /reportes-campo/pendientes': { status: 200, cuerpo: reportes },
   });

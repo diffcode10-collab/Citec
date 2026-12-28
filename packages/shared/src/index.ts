@@ -1,4 +1,5 @@
 export * from './alertas';
+export * from './atencion';
 export * from './avisos';
 export * from './documentos-personal';
 export * from './bases';

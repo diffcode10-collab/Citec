@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { NotificacionesService } from '../src/notificaciones/notificaciones.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { aFecha, hoyEnLima } from '../src/tipo-cambio/tipo-cambio.module.js';
 import { asegurarBases, crearApp, crearUsuarioConToken, unico } from './util.js';
@@ -100,6 +101,94 @@ describe('Alertas de fecha límite (semáforo)', () => {
         .expect(200);
       expect(respuesta.body.map((s: { id: number }) => s.id)).not.toContain(sinFecha);
     }
+  });
+
+  it('avisa sin inicio, sin evidencias y acta pendiente (REQ-120)', async () => {
+    const base = await prisma.base.create({
+      data: { codigo: unico('AT').toUpperCase().slice(-10), nombre: 'Base atención ficticia' },
+    });
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [base.id]);
+    const correo = `${unico('atencion').toLowerCase()}@ejemplo.test`;
+    await prisma.usuario.update({ where: { id: analista.id }, data: { correo } });
+    const instalacion = await prisma.instalacion.create({
+      data: { numero: unico('INS'), razonSocial: 'Cliente ficticio', baseId: base.id },
+    });
+    const actividad = await prisma.actividadPrincipal.create({
+      data: { codigo: unico('ACT').toUpperCase(), nombre: 'Actividad ficticia' },
+    });
+    const crear = (extra: object) =>
+      prisma.servicio.create({
+        data: {
+          instalacionId: instalacion.id,
+          baseId: base.id,
+          actividadId: actividad.id,
+          codigoActa: unico('ACTA').toUpperCase(),
+          fechaAsignacion: diaRelativo(-20),
+          ...extra,
+        },
+        include: { dias: true },
+      });
+    const programado = (dias: number, horaInicio: string) =>
+      crear({
+        estado: 'PROGRAMADO',
+        dias: {
+          create: { numero: 1, fecha: diaRelativo(dias), horaInicio },
+        },
+      });
+    const atrasado = await programado(-1, '08:00');
+    const manana = await programado(1, '08:00');
+    const ayer = new Date(Date.now() - 86_400_000);
+    const sinNada = await crear({ estado: 'EJECUTADO', culminadoEn: ayer });
+    const grupo = { descripcion: 'Placa', modo: 'FOTO', fotosMinimas: 1, obligatorio: true };
+    const incompleto = await crear({
+      estado: 'EJECUTADO',
+      culminadoEn: ayer,
+      expedienteActa: { create: { grupos: { create: [grupo] } } },
+    });
+    const enviado = await crear({
+      estado: 'EJECUTADO',
+      culminadoEn: ayer,
+      controlSolgas: { create: { fechaEnvio: ayer } },
+    });
+
+    const leer = async (usuario = analista) =>
+      (
+        await request(app.getHttpServer())
+          .get(`/api/alertas/atencion?baseId=${base.id}`)
+          .set(usuario.auth)
+          .expect(200)
+      ).body as { tipo: string; detalle: string; servicio: { id: number } }[];
+    const alertas = await leer();
+    const ids = (tipo: string) =>
+      alertas
+        .filter((a) => a.tipo === tipo)
+        .map((a) => a.servicio.id)
+        .sort((a, b) => a - b);
+    expect(ids('SIN_INICIO')).toEqual([atrasado.id]);
+    expect(ids('SIN_EVIDENCIAS')).toEqual([sinNada.id, incompleto.id]);
+    expect(ids('ACTA_PENDIENTE')).toEqual([sinNada.id, incompleto.id]);
+    expect(JSON.stringify(alertas)).not.toContain(manana.codigoActa);
+    expect(JSON.stringify(alertas)).not.toContain(enviado.codigoActa);
+    const ajeno = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
+    expect(await leer(ajeno)).toEqual([]);
+
+    // Correos: el sin inicio, el mismo día; las evidencias, al día siguiente. Uno solo de cada uno.
+    const notificaciones = app.get(NotificacionesService);
+    const dia = atrasado.dias[0]!;
+    const diaDeAyer = dia.fecha.toISOString().slice(0, 10);
+    const alas9 = new Date(`${diaDeAyer}T09:00:00-05:00`);
+    await notificaciones.avisarSinInicio(new Date(`${diaDeAyer}T08:10:00-05:00`));
+    const avisos = (clave: string) =>
+      prisma.notificacion.findMany({ where: { clave: { startsWith: clave } } });
+    expect(await avisos(`SIN_INICIO:${dia.id}:`)).toHaveLength(0);
+    await notificaciones.avisarSinInicio(alas9);
+    await notificaciones.avisarSinInicio(alas9);
+    const [aviso, ...repetidos] = await avisos(`SIN_INICIO:${dia.id}:`);
+    expect(aviso?.destinatarios).toContain(correo);
+    expect(repetidos).toHaveLength(0);
+    await notificaciones.avisarSinEvidencias();
+    expect((await avisos(`SIN_EVIDENCIAS:${sinNada.id}`))[0]?.cuerpo).toContain('ninguna foto');
+    expect(await avisos(`SIN_EVIDENCIAS:${enviado.id}`)).toHaveLength(0);
   });
 
   it('filtra por lote de importación para el panel de inicio (REQ-042)', async () => {
