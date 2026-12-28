@@ -1,7 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { calcularFaltante, detalleMaterial, ETIQUETA_MATERIAL } from '@citec/shared';
+import {
+  calcularFaltante,
+  costoEnUsd,
+  detalleMaterial,
+  ETIQUETA_MATERIAL,
+  pedidoSugerido,
+} from '@citec/shared';
 import ExcelJS from 'exceljs';
-import { UsuarioSesion } from '../comun/sesion.js';
+import { esGlobal, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { MaterialesService } from '../materiales/materiales.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -48,7 +54,18 @@ export class RequerimientoMaterialesService {
    * marca «Solicitar» (ver `calcularFaltante`).
    */
   async calcular(filtro: ConsultaRequerimiento, usuario: UsuarioSesion) {
-    const { servicios, sinValorizacion, items } = await this.demanda.calcular(filtro, usuario);
+    const {
+      servicios,
+      sinValorizacion,
+      items: demandados,
+    } = await this.demanda.calcular(filtro, usuario);
+    // REQ-116: lo que el almacén ya entregó no se vuelve a pedir.
+    const items = demandados
+      .map((item) => ({
+        ...item,
+        servicios: item.servicios.filter((s) => !(s.cantidad.isZero() && s.entregado.gt(0))),
+      }))
+      .filter((item) => item.servicios.length > 0);
     const stock = await this.compararConStock(items);
     return {
       desde: aDia(filtro.desde),
@@ -76,15 +93,7 @@ export class RequerimientoMaterialesService {
       this.materiales.preciosVigentes(materialIds, fecha),
     ]);
     const existenciaDe = new Map(existencias.map((e) => [`${e.materialId}|${e.baseId}`, e]));
-    let tipoCambio: Prisma.Decimal | null = null;
-    if ([...precios.values()].some((p) => p.moneda === 'PEN')) {
-      try {
-        tipoCambio = (await this.tipoCambio.vigente(fecha)).venta;
-      } catch (error) {
-        // Sin tipo de cambio registrado, lo que cuesta en soles queda sin valorizar.
-        if (!(error instanceof NotFoundException)) throw error;
-      }
-    }
+    const tipoCambio = await this.ventaVigente(precios.values());
 
     let valorTotal = new Prisma.Decimal(0);
     let sinPrecio = 0;
@@ -141,6 +150,119 @@ export class RequerimientoMaterialesService {
       valorFaltanteUsd: valorTotal,
       materialesSinPrecio: sinPrecio,
     };
+  }
+
+  /**
+   * Pedido sugerido (REQ-116): por material y base, lo que falta para atender los servicios del
+   * rango y dejar el stock en su mínimo. Incluye los que están bajo el mínimo aunque ningún
+   * servicio los pida. Las líneas escritas a mano no tienen stock: van aparte, en `porVerificar`.
+   */
+  async pedido(filtro: ConsultaRequerimiento, usuario: UsuarioSesion) {
+    const { items, tipoCambio, fechaCosto } = await this.calcular(filtro, usuario);
+    const baseIds =
+      filtro.baseId !== undefined
+        ? [filtro.baseId]
+        : esGlobal(usuario)
+          ? undefined
+          : usuario.baseIds;
+    const existencias = await leerExistencias(this.prisma, { baseIds });
+    interface Linea {
+      materialId: number;
+      codigo: string | null;
+      descripcion: string;
+      unidad: string | null;
+      baseId: number;
+      base: string;
+      requerido: Prisma.Decimal;
+      stock: Prisma.Decimal | null;
+      minimo: Prisma.Decimal | null;
+    }
+    const lineas = new Map<string, Linea>();
+    for (const e of existencias) {
+      if (!e.material.activo) continue;
+      lineas.set(`${e.materialId}|${e.baseId}`, {
+        materialId: e.materialId,
+        codigo: e.material.codigo,
+        descripcion: e.material.descripcion,
+        unidad: e.material.unidad,
+        baseId: e.baseId,
+        base: e.base.codigo,
+        requerido: new Prisma.Decimal(0),
+        stock: e.stock,
+        minimo: e.minimo,
+      });
+    }
+    for (const item of items) {
+      if (item.materialId === null) continue;
+      for (const b of item.porBase) {
+        const clave = `${item.materialId}|${b.baseId}`;
+        const linea = lineas.get(clave) ?? {
+          materialId: item.materialId,
+          codigo: item.codigo,
+          descripcion: item.descripcion,
+          unidad: item.unidad,
+          baseId: b.baseId,
+          base: b.base,
+          requerido: new Prisma.Decimal(0),
+          stock: b.stock,
+          minimo: b.minimo,
+        };
+        linea.requerido = linea.requerido.add(b.requerido);
+        lineas.set(clave, linea);
+      }
+    }
+    const aPedir = [...lineas.values()].flatMap((linea) => {
+      const pedir = pedidoSugerido({
+        requerido: linea.requerido.toString(),
+        stock: linea.stock?.toString() ?? null,
+        minimo: linea.minimo?.toString() ?? null,
+      });
+      return pedir.isZero() ? [] : [{ ...linea, pedir: aPrisma(pedir) }];
+    });
+    const precios = await this.materiales.preciosVigentes(
+      [...new Set(aPedir.map((l) => l.materialId))],
+      hoy(),
+    );
+    const cambio = tipoCambio ?? (await this.ventaVigente(precios.values()));
+    const pedido = aPedir
+      .map((linea) => {
+        const precio = precios.get(linea.materialId);
+        const unitario = costoEnUsd(
+          precio?.costo.toString() ?? null,
+          precio?.moneda ?? null,
+          cambio?.toString() ?? null,
+        );
+        return {
+          ...linea,
+          valorUsd: unitario && aPrisma(unitario.times(linea.pedir.toString()).toDecimalPlaces(2)),
+        };
+      })
+      .sort(
+        (a, b) => a.descripcion.localeCompare(b.descripcion, 'es') || a.base.localeCompare(b.base),
+      );
+    return {
+      desde: aDia(filtro.desde),
+      hasta: aDia(filtro.hasta),
+      fechaCosto,
+      lineas: pedido,
+      valorUsd: pedido.reduce((suma, l) => suma.add(l.valorUsd ?? 0), new Prisma.Decimal(0)),
+      sinPrecio: pedido.filter((l) => l.valorUsd === null).length,
+      porVerificar: items.filter((i) => i.materialId === null).map((i) => i.descripcion),
+    };
+  }
+
+  /** Tipo de cambio de venta de hoy si algún precio está en soles; `null` si no hace falta o no hay. */
+  private async ventaVigente(
+    precios: Iterable<{ moneda: 'USD' | 'PEN' }>,
+  ): Promise<Prisma.Decimal | null> {
+    if (![...precios].some((p) => p.moneda === 'PEN')) return null;
+    try {
+      return (await this.tipoCambio.vigente(hoy())).venta;
+    } catch (error) {
+      // Sin tipo de cambio registrado, lo que cuesta en soles queda sin valorizar.
+      if (!(error instanceof NotFoundException)) throw error;
+      return null;
+    }
   }
 
   /** REQ-084: el mismo requerimiento de la pantalla, en PDF (A4 horizontal). */
@@ -322,6 +444,40 @@ export class RequerimientoMaterialesService {
       (ancho, i) => (stock.getColumn(i + 1).width = ancho),
     );
     stock.views = [{ state: 'frozen', ySplit: 1 }];
+
+    // REQ-116: qué pedir para atender el rango y reponer el mínimo.
+    const pedido = await this.pedido(filtro, usuario);
+    const hojaPedido = libro.addWorksheet('Pedido sugerido');
+    hojaPedido.addRow([
+      'Código',
+      'Material',
+      'Unidad',
+      'Base',
+      'Requerido',
+      'Stock',
+      'Stock mínimo',
+      'Pedir',
+      'Valor (USD)',
+    ]).font = { bold: true };
+    for (const l of pedido.lineas) {
+      hojaPedido.addRow([
+        l.codigo ?? '',
+        l.descripcion,
+        l.unidad ?? '',
+        l.base,
+        numero(l.requerido),
+        opcional(l.stock),
+        opcional(l.minimo),
+        numero(l.pedir),
+        opcional(l.valorUsd),
+      ]);
+    }
+    for (const columna of [5, 6, 7, 8]) hojaPedido.getColumn(columna).numFmt = '#,##0.####';
+    hojaPedido.getColumn(9).numFmt = '#,##0.00';
+    [16, 50, 10, 8, 12, 12, 14, 12, 14].forEach(
+      (ancho, i) => (hojaPedido.getColumn(i + 1).width = ancho),
+    );
+    hojaPedido.views = [{ state: 'frozen', ySplit: 1 }];
 
     return Buffer.from((await libro.xlsx.writeBuffer()) as unknown as ArrayBuffer);
   }

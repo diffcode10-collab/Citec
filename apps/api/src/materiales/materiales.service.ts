@@ -435,6 +435,7 @@ export class MaterialesService {
                 lineas: true,
                 gastosDia: true,
                 conteos: true,
+                movimientos: true,
                 sugerencias: true,
                 kits: true,
               },
@@ -447,6 +448,7 @@ export class MaterialesService {
           [usos.lineas, 'línea de valorización', 'líneas de valorización'],
           [usos.gastosDia, 'gasto registrado', 'gastos registrados'],
           [usos.conteos, 'conteo de stock', 'conteos de stock'],
+          [usos.movimientos, 'movimiento de almacén', 'movimientos de almacén'],
           [usos.sugerencias, 'sugerencia en valorizaciones', 'sugerencias en valorizaciones'],
           [usos.kits, 'kit de actividad', 'kits de actividad'],
         ]);

@@ -177,6 +177,7 @@ model Base {
   servicios        Servicio[]
   asignaciones     AsignacionPersonal[]
   conteosStock     ConteoStock[]
+  movimientosStock MovimientoStock[]
   stockMinimos     StockMinimo[]
   vehiculos        Vehiculo[]
   rendicionesGasto RendicionGasto[]
@@ -225,6 +226,7 @@ model Usuario {
   gastosDia            GastoDia[]              @relation("GastoDiaCreadoPor")
   sugerenciasMaterial  SugerenciaMaterial[]
   conteosStock         ConteoStock[]
+  movimientosStock     MovimientoStock[]
   lecturasOdometro     LecturaOdometro[]
   expedientesGenerados ExpedienteVersion[]
   rendicionesCreadas   RendicionGasto[]        @relation("RendicionCreadaPor")
@@ -655,6 +657,7 @@ model Material {
   kits        KitMaterial[]
   sugerencias SugerenciaMaterial[]
   conteos     ConteoStock[]
+  movimientos MovimientoStock[]
   minimos     StockMinimo[]
 
   @@map("material")
@@ -682,6 +685,43 @@ model ConteoStock {
   @@index([materialId, baseId, fechaConteo])
   @@index([baseId])
   @@map("conteo_stock")
+}
+
+enum TipoMovimientoStock {
+  INGRESO // compra o traslado que llega a la base
+  SALIDA // material que se lleva un servicio
+  DEVOLUCION // lo que el servicio no usó y vuelve a la base
+}
+
+/// Movimiento de almacén (REQ-116). El stock vigente es el último conteo más los ingresos y las
+/// devoluciones y menos las salidas posteriores a él. No se edita: uno errado se anula con motivo.
+model MovimientoStock {
+  id              Int                 @id @default(autoincrement())
+  tipo            TipoMovimientoStock
+  materialId      Int
+  baseId          Int
+  /// Servicio que se lleva o devuelve el material; nulo en un ingreso.
+  servicioId      Int?
+  cantidad        Decimal             @db.Decimal(14, 4)
+  fecha           DateTime            @db.Date
+  /// Guía, factura u otra referencia.
+  referencia      String?             @db.VarChar(120)
+  /// Por qué se sacó más de lo que había en la base.
+  motivo          String?             @db.VarChar(300)
+  registradoPorId Int?
+  creadoEn        DateTime            @default(now())
+  anuladoEn       DateTime?
+  motivoAnulacion String?             @db.VarChar(300)
+
+  material      Material  @relation(fields: [materialId], references: [id])
+  base          Base      @relation(fields: [baseId], references: [id])
+  servicio      Servicio? @relation(fields: [servicioId], references: [id])
+  registradoPor Usuario?  @relation(fields: [registradoPorId], references: [id], onDelete: SetNull)
+
+  @@index([materialId, baseId, fecha])
+  @@index([baseId, fecha])
+  @@index([servicioId])
+  @@map("movimiento_stock")
 }
 
 /// Stock mínimo de un material en una base (REQ-067). `minimo = null`: sin mínimo (se quitó;
@@ -880,6 +920,7 @@ model Servicio {
   controlAdministrativo  ControlAdministrativo?
   lecturasOdometro       LecturaOdometro[]
   expedienteActa         ExpedienteActa?
+  movimientosStock       MovimientoStock[] // REQ-116
 
   @@index([instalacionId])
   @@index([instalacionId, actividadId])

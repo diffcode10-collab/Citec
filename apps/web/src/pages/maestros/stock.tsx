@@ -2,7 +2,8 @@
  * Stock de materiales por base (REQ-067). Cada conteo físico queda en el historial y el último
  * (por fecha de conteo) es el stock vigente; un conteo errado se corrige con otro o se anula con
  * motivo. Cada material puede tener un stock mínimo por base: los que están por debajo se marcan
- * aquí y llegan como aviso por correo. No es un kardex: no descuenta lo que usan los servicios.
+ * aquí y llegan como aviso por correo. Los movimientos de almacén posteriores al conteo ya están
+ * sumados en el stock (REQ-116); se registran en «Almacén».
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -80,6 +81,8 @@ interface Existencia {
   base: Base;
   /** Decimal como texto; `null` si la base nunca contó el material. */
   stock: string | null;
+  /** Ingresos y devoluciones menos salidas desde el último conteo (REQ-116). */
+  movimientos?: string;
   fechaConteo: string | null;
   conteoId: number | null;
   minimo: string | null;
@@ -670,6 +673,12 @@ export function PaginaStock() {
             <span className="cifras">
               {formatearCantidad(e.stock)}{' '}
               <span className="text-xs text-muted-foreground">{e.material.unidad}</span>
+              {Number(e.movimientos ?? 0) !== 0 ? (
+                <span className="block text-xs text-muted-foreground">
+                  {Number(e.movimientos) > 0 ? '+' : '−'}
+                  {formatearCantidad(Math.abs(Number(e.movimientos)))} desde el conteo
+                </span>
+              ) : null}
             </span>
           );
         },
@@ -755,7 +764,7 @@ export function PaginaStock() {
     <>
       <PageHeader
         titulo="Stock por base"
-        descripcion="Stock contado de cada material en cada base y su mínimo. El último conteo es el stock vigente; los anteriores quedan en el historial."
+        descripcion="Stock contado de cada material en cada base y su mínimo. El stock vigente es el último conteo más los movimientos de almacén posteriores."
         acciones={
           operar ? (
             <div className="flex flex-wrap gap-2">

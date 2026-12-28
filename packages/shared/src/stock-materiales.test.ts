@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { calcularFaltante, conteoVigente, costoEnUsd, stockBajoMinimo } from './stock-materiales';
+import {
+  calcularFaltante,
+  conteoVigente,
+  costoEnUsd,
+  estadoEntrega,
+  pedidoSugerido,
+  stockBajoMinimo,
+} from './stock-materiales';
 
 const base = {
   requerido: '10',
@@ -89,5 +96,30 @@ describe('stock de materiales por base (REQ-067)', () => {
       conteoVigente([{ id: 9, fechaConteo: new Date('2026-12-01T00:00:00Z'), anulado: true }]),
     ).toBeNull();
     expect(conteoVigente([])).toBeNull();
+  });
+});
+
+describe('Pedido sugerido y entregas (REQ-116)', () => {
+  it('cubre lo requerido y repone el mínimo; un stock negativo cuenta como cero', () => {
+    const pedir = (requerido: number, stock: number | null, minimo: number | null) =>
+      pedidoSugerido({ requerido, stock, minimo }).toString();
+    expect(pedir(6, 4, 3)).toBe('5');
+    expect(pedir(0, 1, 5)).toBe('4');
+    expect(pedir(2, 9, 3)).toBe('0');
+    expect(pedir(2, null, null)).toBe('2');
+    expect(pedir(2, -3, null)).toBe('2');
+  });
+
+  it('dice cómo va la entrega de un servicio', () => {
+    expect(estadoEntrega([])).toBe('SIN_LISTA');
+    expect(estadoEntrega([{ pendiente: '2', entregado: '0' }])).toBe('POR_ENTREGAR');
+    expect(estadoEntrega([{ pendiente: '2', entregado: '1' }])).toBe('PARCIAL');
+    expect(
+      estadoEntrega([
+        { pendiente: '0', entregado: '2' },
+        { pendiente: '1', entregado: '0' },
+      ]),
+    ).toBe('PARCIAL');
+    expect(estadoEntrega([{ pendiente: '0', entregado: '3' }])).toBe('ENTREGADO');
   });
 });

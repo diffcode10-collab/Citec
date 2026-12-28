@@ -37,6 +37,7 @@ import { PaginaInicio } from '@/pages/inicio';
 import { PaginaAltaGuiada } from '@/pages/operaciones/alta-guiada';
 import { NoEncontrada } from '@/pages/no-encontrada';
 import { PaginaImportarAsignados } from '@/pages/operaciones/importar-asignados';
+import { PaginaAlmacen } from '@/pages/almacen/almacen';
 import { PaginaProgramacion } from '@/pages/programacion/gantt';
 import { PaginaNotaDiaria } from '@/pages/programacion/nota';
 import { PaginaPlanAccion } from '@/pages/programacion/plan-accion';
@@ -280,6 +281,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
     pantalla('/programacion/plan-semanal', PaginaPlanSemanal),
     pantalla('/programacion/plan-accion', PaginaPlanAccion),
     pantalla('/programacion/nota', PaginaNotaDiaria),
+    pantalla('/almacen', PaginaAlmacen),
     pantalla('/programacion/requerimiento', PaginaRequerimientoMateriales),
     pantalla('/reportes', PaginaReportes),
     pantalla('/administrativo', PaginaAdministrativo),

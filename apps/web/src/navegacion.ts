@@ -155,6 +155,8 @@ export const MENU: GrupoMenu[] = [
         icono: PackageOpenIcon,
         roles: SIN_SOMA,
       },
+      // REQ-116: entregas a los servicios, movimientos y pedido sugerido.
+      { titulo: 'Almacén', ruta: '/almacen', icono: WarehouseIcon, roles: SIN_SOMA },
     ],
   },
   {
