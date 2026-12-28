@@ -755,7 +755,10 @@ function GrupoDeFotos({
               </div>
               {foto.campo ? (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  <span className="cifras block">{formatearFechaHora(foto.campo.tomadaEn)}</span>
+                  {/* Solo se parte entre la fecha y la hora: «a. m.» no queda suelto. */}
+                  <span className="cifras block">
+                    {formatearFechaHora(foto.campo.tomadaEn).replace(/(?<!,)\s/g, '\u00a0')}
+                  </span>
                   <span
                     className={cn(
                       'flex items-start gap-1',

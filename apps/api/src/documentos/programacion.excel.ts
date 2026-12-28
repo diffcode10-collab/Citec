@@ -22,6 +22,15 @@ const CELESTE = 'FFEEF2F6';
 const LINEA = { style: 'thin', color: { argb: 'FF9AA5B1' } } as const;
 const BORDE: Partial<ExcelJS.Borders> = { top: LINEA, bottom: LINEA, left: LINEA, right: LINEA };
 
+/** A4 horizontal, con todas las columnas en el ancho de la hoja. */
+const IMPRESION: Partial<ExcelJS.PageSetup> = {
+  paperSize: 9,
+  orientation: 'landscape',
+  fitToPage: true,
+  fitToWidth: 1,
+  fitToHeight: 0,
+};
+
 const relleno = (argb: string): ExcelJS.Fill => ({
   type: 'pattern',
   pattern: 'solid',
@@ -89,13 +98,7 @@ const lineas = (texto: string, ancho: number) =>
 function hojaSemana(libro: ExcelJS.Workbook, datos: DatosSemanal) {
   const hoja = libro.addWorksheet('Semana', {
     views: [{ state: 'frozen', xSplit: 1, ySplit: 4 }],
-    pageSetup: {
-      paperSize: 9,
-      orientation: 'landscape',
-      fitToPage: true,
-      fitToWidth: 1,
-      fitToHeight: 0,
-    },
+    pageSetup: IMPRESION,
   });
   const titulo = hoja.addRow([`${FO_OP_07} · PROGRAMACIÓN SEMANAL DE SERVICIOS`]);
   titulo.font = { bold: true, size: 14, color: { argb: AZUL } };
@@ -151,7 +154,7 @@ export async function excelSemanal(datos: DatosSemanal): Promise<Buffer> {
   const filas: Fila[] = datos.cuadrillas
     .flatMap((cuadrilla) => cuadrilla.servicios.map((servicio) => ({ cuadrilla, servicio })))
     .sort((a, b) => a.servicio.fecha.getTime() - b.servicio.fecha.getTime());
-  agregarHojaTabla<Fila>(
+  const detalle = agregarHojaTabla<Fila>(
     libro,
     'Detalle',
     [
@@ -164,6 +167,7 @@ export async function excelSemanal(datos: DatosSemanal): Promise<Buffer> {
     ],
     filas,
   );
+  detalle.pageSetup = { ...detalle.pageSetup, ...IMPRESION };
   return libroABuffer(libro);
 }
 
@@ -201,5 +205,6 @@ export async function excelDiaria(datos: DatosDiaria): Promise<Buffer> {
     ],
   );
   if (filas.length === 0) hoja.addRow(['No hay servicios programados para este día']);
+  hoja.pageSetup = { ...hoja.pageSetup, ...IMPRESION };
   return libroABuffer(libro);
 }

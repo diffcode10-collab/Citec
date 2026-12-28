@@ -569,7 +569,7 @@ export function PaginaPlanSemanal() {
     <>
       <PageHeader
         titulo="Plan semanal"
-        descripcion="El sistema propone qué servicios pendientes atender en la semana, por fecha límite, prioridad, zona y capacidad. Nada se programa hasta que lo confirmes."
+        descripcion="El sistema propone qué servicios pendientes atender en la semana, por fecha límite, prioridad, zona, capacidad y material. Nada se programa hasta que lo confirmes."
         acciones={
           bases.lista.length > 1 && baseId !== null ? (
             <Select value={String(baseId)} onValueChange={(valor) => setBaseElegida(Number(valor))}>
