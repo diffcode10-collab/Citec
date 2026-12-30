@@ -1932,7 +1932,7 @@ export function PaginaProgramacion() {
                 }
               >
                 Programación semanal
-                {porSemana ? '' : ` del ${fmtRango.format(fechaUTC(semanaPdf))}`} (
+                {porSemana ? '' : ` del ${formatearFecha(semanaPdf)}`} (
                 {formato === 'pdf' ? 'PDF' : 'Excel'})
               </DescargaPorBase>
             ))}
@@ -2042,13 +2042,16 @@ export function PaginaProgramacion() {
 
       {conCapacidad && !error && !cargando && filas.length > 0 ? (
         <div className="mb-3 flex flex-col gap-1">
-          {capacidades.map(({ base, datos }) => (
-            <ResumenCapacidad
-              key={base.id}
-              datos={datos}
-              base={todasLasBases ? base.nombre : undefined}
-            />
-          ))}
+          {capacidades
+            // Con todas las bases, las que no tienen cuadrillas no suman una línea.
+            .filter(({ datos }) => !todasLasBases || datos.cuadrillas.length > 0)
+            .map(({ base, datos }) => (
+              <ResumenCapacidad
+                key={base.id}
+                datos={datos}
+                base={todasLasBases ? base.nombre : undefined}
+              />
+            ))}
         </div>
       ) : null}
       {capacidad.error && !error ? (
@@ -2096,7 +2099,7 @@ export function PaginaProgramacion() {
           >
             <table
               className="w-full table-fixed border-collapse text-left"
-              style={{ minWidth: `${10 + dias.length * (dias.length > 7 ? 6.5 : 8.5)}rem` }}
+              style={{ minWidth: `${10 + dias.length * (dias.length > 7 ? 7.5 : 8.5)}rem` }}
             >
               <caption id={tituloAgendaId} className="sr-only">
                 Agenda de {baseNombre}: cuadrillas por día, del {fmtRango.format(fechaUTC(desde))}{' '}

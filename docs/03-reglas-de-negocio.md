@@ -90,6 +90,7 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
 - Costo estimado = mano de obra + equipos + todos los materiales + C + D (Otros no cobrables).
 - Margen = ingreso − costo.
 - La versión 1 (PRELIMINAR) es de solo lectura. Cada cambio posterior crea una versión nueva.
+- **Eliminar una versión que sobra (REQ-142):** a pedido de CITEC, Operaciones puede eliminarla con motivo; la bitácora guarda la copia completa. No se elimina una FINAL ni una por validar, ni la que tiene gastos de días trabajados o avances de la app, ni si ya hay monto presentado. La PRELIMINAR solo se elimina si es la única y el servicio no está programado ni iniciado (R1).
 - **Estados:** BORRADOR → PRELIMINAR → EN EJECUCIÓN → EN ACTUALIZACIÓN → POR VALIDAR → FINAL (o OBSERVADA, con comentario obligatorio) → PRESENTADA / APROBADA / FACTURADA (las de Administración son de la Fase 4).
 - **Tolerancia** estimado vs. final configurable (10 % por defecto). Si se supera, el servicio se marca para revisión. El uso exacto del «10 %» (margen, contingencia o tolerancia) **está por confirmar con la Jefatura**.
 
@@ -240,6 +241,8 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
   - La nota diaria, el detalle del Gantt y los formatos FO-OP-07/08 muestran el **personal asignado ese día**, no la plantilla de la cuadrilla.
 - **Gantt por base:** Norte, Lima y Sur. Al hacer clic en la fecha de asignación se abre el Gantt de los servicios programados, en ejecución, vencidos o retrasados y reprogramados. Debe indicar si la instalación o el proyecto requiere **documentación de homologación**.
 - **Gantt de seguimiento (REQ-089):** muestra los servicios de **cualquier estado** (filtro rápido por estado; por defecto, programados y reprogramados), de una base o de todas. Cada servicio lleva su **rango** (del inicio al fin tentativos) y sus días de trabajo. Un pendiente sin programar se ubica en su fecha límite. El **plazo** es el fin del rango o la fecha límite, lo que llegue primero; un servicio abierto con el plazo pasado se arrastra como **vencido** desde el día siguiente hasta hoy, hasta que se ejecute, se cancele o se reprograme.
+  - **Fechas (REQ-144):** se ve por día, semana o mes, o en un rango propio de hasta 186 días. La capacidad y los servicios por asignar son por semana.
+- **Base por defecto (REQ-143):** toda pantalla con filtro de base arranca en «Todas las bases»; quien tiene una sola base arranca en la suya.
 - **Nota diaria para WhatsApp:** por cada acta y fecha registrada por el analista de cada base, se genera el texto de «PROGRAMACIÓN DIARIA». La estructura sale del correo de ejemplo: resumen por cuadrilla y, por servicio, hora, prioridad / duración, N.° de instalación, dirección, ubigeo, enlace de Maps, contacto, tanque (serie y capacidad), indicaciones, requerimiento de compra o alquiler, y alcance.
 - **Técnicos habilitados:** no se programa a un técnico con SCTR, examen médico (más de 6 meses) o inducción Solgas vencidos.
 - **Indicadores de cumplimiento en el panel de inicio (REQ-066, fuera del contrato):** por mes (el elegido en el panel; sin él, el actual) y base, con los filtros del panel (base y lote) y las bases del usuario. El mes es el de la **programación y la ejecución**, no el de asignación. Las fórmulas están en `packages/shared` (`cumplimiento.ts`):
