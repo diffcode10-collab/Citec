@@ -138,12 +138,14 @@ describe('Plan semanal propuesto (REQ-115)', () => {
     ]);
   });
 
-  it('no deja confirmar un día fuera del plazo', async () => {
+  it('un día que pasa la fecha límite se avisa; uno antes de la asignación no se confirma', async () => {
     const { enviados } = abrir();
     const user = userEvent.setup();
     const dia = await screen.findByLabelText('Día de ACTA-0001');
     fireEvent.change(dia, { target: { value: '2030-01-10' } });
     expect(screen.getByText('Pasa su fecha límite (09/01/2030)')).toBeInTheDocument();
+    expect(dia).not.toHaveAttribute('aria-invalid');
+    fireEvent.change(dia, { target: { value: '2000-01-01' } });
     expect(dia).toHaveAttribute('aria-invalid', 'true');
     await user.click(screen.getByRole('button', { name: 'Programar 2 servicios' }));
     expect(screen.getByRole('alert')).toHaveTextContent('ACTA-0001');

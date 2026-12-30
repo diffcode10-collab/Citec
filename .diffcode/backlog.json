@@ -1982,6 +1982,91 @@
         "Se ven aunque la base de Solgas no tenga la instalación",
         "Es la misma ubicación que usan la app, la nota diaria y el acta"
       ]
+    },
+    {
+      "codigo": "REQ-132",
+      "nombre": "Aviso de ubicación dudosa de una instalación",
+      "descripcion": "Al revisar las coordenadas de producción aparecieron instalaciones sin el signo menos, que caen fuera del Perú, y otras lejos de la ubicación que tiene Solgas. El sistema avisa para que CITEC las corrija.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "Avisa si la ubicación cae fuera del Perú y dice si falta el signo menos o si las coordenadas están intercambiadas",
+        "Avisa si está a más de 5 km de la ubicación que tiene Solgas",
+        "El aviso sale al editar la instalación, en su detalle y en la ficha del servicio, y no impide guardar",
+        "En Maestros → Instalaciones se filtran las que tienen la ubicación por revisar"
+      ]
+    },
+    {
+      "codigo": "REQ-133",
+      "nombre": "Buscar instalaciones mientras se escribe",
+      "descripcion": "Observación de CITEC (29/12/2026). En Maestros → Instalaciones, al borrar la búsqueda no volvían a salir todas las instalaciones.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La lista se reduce mientras se escribe el número o la razón social",
+        "Al borrar el texto vuelven a salir todas las instalaciones",
+        "«Limpiar» quita la búsqueda y los demás filtros"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-134",
+      "nombre": "Documentos para Solgas sin costos internos",
+      "descripcion": "Observación de CITEC (29/12/2026). El PDF de la prevalorización y de la valorización mostraba el costo de compra, que es interno de CITEC.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "El PDF de la prevalorización y el de la valorización no muestran costos",
+        "El Excel del mismo documento tampoco los lleva",
+        "Los precios, los totales y el IGV no cambian",
+        "La pantalla del sistema sigue mostrando los costos"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-135",
+      "nombre": "Nuevos bloques de la prevalorización",
+      "descripcion": "Observación de CITEC (29/12/2026). La ficha queda con suministros, mano de obra, actividades, y facilidades y otras actividades. Cambian los nombres y el orden; los cálculos son los mismos.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La ficha muestra A. Suministros, B.1 Mano de obra, B.2 Actividades y B.3 Facilidades y otras actividades",
+        "Ya no aparecen los bloques de transporte y facilidades ni de grúa y maniobras",
+        "La movilización y la grúa que ya estén registradas se ven en B.3 con su monto",
+        "El PDF y el Excel llevan los mismos bloques y los mismos totales"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-136",
+      "nombre": "Programar servicios con la fecha límite vencida",
+      "descripcion": "Observación de CITEC (29/12/2026). Un servicio que pasa su fecha límite sigue saliendo como vencido, pero se puede programar. La fecha límite es una referencia, no un tope.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Un servicio vencido se programa con sus fechas, personal y vehículo",
+        "Al elegir días después de la fecha límite se avisa y el aviso queda en el historial",
+        "No se puede elegir un día anterior a la asignación",
+        "El plan semanal también propone los servicios vencidos",
+        "El semáforo «Vencido» no cambia"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-137",
+      "nombre": "Ver y reactivar servicios anulados",
+      "descripcion": "Observación de CITEC (29/12/2026). Al anular un servicio, desaparecía de la bolsa y ninguna pantalla lo listaba. Se necesita verlo y poder reactivarlo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "El filtro «Anulados» de Servicios lista los anulados con su fecha y motivo",
+        "Un servicio anulado se reactiva con motivo, desde la lista o desde su ficha",
+        "Al reactivarlo, el que estaba programado y sin iniciar vuelve a pendiente; el ejecutado sigue ejecutado",
+        "La reactivación queda en el historial y en la bitácora",
+        "Al anular, el sistema indica dónde encontrarlo"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

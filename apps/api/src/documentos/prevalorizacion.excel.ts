@@ -1,6 +1,5 @@
 import ExcelJS from 'exceljs';
 import { Prisma } from '../generated/prisma/client.js';
-import { SeccionLinea } from '../generated/prisma/enums.js';
 import { dia, diaLima, numero } from './formato.js';
 import { LEYENDA_IGV } from './plantillas/prevalorizacion.html.js';
 import type { FichaPrevalorizacion } from './prevalorizacion.js';
@@ -52,20 +51,18 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
     { width: 8 },
     { width: 14 },
     { width: 48 },
-    { width: 8 },
-    { width: 10 },
-    { width: 14 },
-    { width: 13 },
-    { width: 14 },
+    { width: 11 },
+    { width: 12 },
+    { width: 15 },
     { width: 16 },
   ];
 
   const c = ficha.cabecera;
-  hoja.mergeCells('A1:H1');
+  hoja.mergeCells('A1:G1');
   hoja.getCell('A1').value = `${ficha.titulo}${ficha.cerrada ? '' : ' — BORRADOR'}`;
   hoja.getCell('A1').font = { bold: true, size: 14, color: { argb: AZUL } };
   hoja.getCell('A1').alignment = { horizontal: 'center' };
-  hoja.mergeCells('A2:H2');
+  hoja.mergeCells('A2:G2');
   hoja.getCell('A2').value =
     `N.° de cotización: ${ficha.numeroCotizacion ?? '—'} · Versión ${ficha.numeroVersion} (${ficha.estado})`;
   hoja.getCell('A2').alignment = { horizontal: 'right' };
@@ -102,9 +99,9 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
     hoja.mergeCells(`A${r}:B${r}`);
     hoja.getCell(`C${r}`).value = etiquetaIzq ? (valorIzq ?? '—') : '';
     hoja.getCell(`D${r}`).value = etiquetaDer;
-    hoja.mergeCells(`D${r}:F${r}`);
-    hoja.getCell(`G${r}`).value = etiquetaDer ? valorDer || '—' : '';
-    hoja.mergeCells(`G${r}:H${r}`);
+    hoja.mergeCells(`D${r}:E${r}`);
+    hoja.getCell(`F${r}`).value = etiquetaDer ? valorDer || '—' : '';
+    hoja.mergeCells(`F${r}:G${r}`);
     for (const col of ['A', 'D']) {
       hoja.getCell(`${col}${r}`).font = { bold: true };
       hoja.getCell(`${col}${r}`).fill = relleno('FFEEF2F6');
@@ -117,13 +114,11 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
   cabecera.values = [
     'Ítem',
     'Código',
-    'Actividad secundaria (partida)',
+    'Actividad (partida)',
     'Und.',
     'Cant.',
-    'Costo compra USD',
     'P. unit. USD',
     'Total USD',
-    'Costo propuesto supervisor USD',
   ];
   cabecera.eachCell((celda) => {
     celda.font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -135,7 +130,7 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
   filaActual++;
 
   const filaTitulo = (texto: string, color: string, blanco = false) => {
-    hoja.mergeCells(`A${filaActual}:H${filaActual}`);
+    hoja.mergeCells(`A${filaActual}:G${filaActual}`);
     const celda = hoja.getCell(`A${filaActual}`);
     celda.value = texto;
     celda.font = { bold: true, color: { argb: blanco ? 'FFFFFFFF' : 'FF1A1A1A' } };
@@ -143,11 +138,11 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
     filaActual++;
   };
   const filaTotal = (etiqueta: string, valor: Prisma.Decimal, color: string, blanco = false) => {
-    hoja.mergeCells(`A${filaActual}:G${filaActual}`);
+    hoja.mergeCells(`A${filaActual}:F${filaActual}`);
     const celda = hoja.getCell(`A${filaActual}`);
     celda.value = etiqueta;
     celda.alignment = { horizontal: 'right' };
-    const monto = hoja.getCell(`H${filaActual}`);
+    const monto = hoja.getCell(`G${filaActual}`);
     monto.value = n(valor);
     monto.numFmt = FORMATO_DINERO;
     for (const x of [celda, monto]) {
@@ -171,14 +166,12 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
         linea.descripcion,
         linea.unidad ?? '',
         n(linea.cantidad),
-        n(linea.costoUnitarioUsd),
         n(linea.precioUnitarioUsd),
         n(linea.totalUsd),
-        seccion.seccion === SeccionLinea.GRUA ? n(linea.montoPropuestoUsd) : null,
       ];
       fila.getCell(5).numFmt = FORMATO_CANTIDAD;
-      for (const col of [6, 7, 8, 9]) fila.getCell(col).numFmt = FORMATO_DINERO;
-      for (let col = 1; col <= 8; col++) fila.getCell(col).border = borde;
+      for (const col of [6, 7]) fila.getCell(col).numFmt = FORMATO_DINERO;
+      for (let col = 1; col <= 7; col++) fila.getCell(col).border = borde;
       fila.getCell(3).alignment = { wrapText: true, vertical: 'top' };
       filaActual++;
     }
@@ -191,12 +184,11 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
         '%',
         null,
         null,
-        null,
         n(seccion.recargo.montoUsd),
       ];
-      fila.getCell(8).numFmt = FORMATO_DINERO;
+      fila.getCell(7).numFmt = FORMATO_DINERO;
       fila.getCell(3).font = { italic: true };
-      for (let col = 1; col <= 8; col++) fila.getCell(col).border = borde;
+      for (let col = 1; col <= 7; col++) fila.getCell(col).border = borde;
       filaActual++;
     }
     filaTotal(`SUBTOTAL ${seccion.codigo}`, seccion.subtotalUsd, 'FFF4F6F8');

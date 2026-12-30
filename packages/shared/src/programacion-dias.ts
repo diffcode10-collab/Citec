@@ -243,13 +243,6 @@ export interface ResultadoPlan {
   advertencias: string[];
 }
 
-/** «del 02/02/2026 al 10/02/2026» o «desde el 02/02/2026» (sin fecha límite). */
-export function textoRango(desde: string, hasta: string | null): string {
-  return hasta === null
-    ? `desde el ${fechaLarga(desde)}`
-    : `del ${fechaLarga(desde)} al ${fechaLarga(hasta)}`;
-}
-
 /** «02/02/2026» de un `AAAA-MM-DD`. */
 export function fechaLarga(fecha: string): string {
   return `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}`;
@@ -258,17 +251,17 @@ export function fechaLarga(fecha: string): string {
 /**
  * Valida el plan de días al programar (REQ-057):
  * - la cantidad de días coincide con los días elegidos (1 a 60) y no hay fechas repetidas;
- * - cada día y el inicio y fin tentativos están dentro de asignación – fecha límite (estricto);
+ * - ningún día, ni el inicio o fin tentativos, es anterior a la asignación;
  * - el fin tentativo es posterior al inicio, cada turno termina después de empezar y los turnos
  *   de un día no se cruzan (REQ-080).
  *
- * Un día fuera del inicio y fin tentativos no es error: se avisa.
+ * Un día fuera del inicio y fin tentativos no es error: se avisa. La fecha límite es una
+ * referencia (REQ-136): pasarla tampoco es error, y se avisa.
  */
 export function validarPlan(plan: PlanProgramacion): ResultadoPlan {
   const errores: string[] = [];
   const advertencias: string[] = [];
-  const { fechaAsignacion: desde, fechaLimite: hasta } = plan;
-  const rango = textoRango(desde, hasta);
+  const { fechaAsignacion: desde } = plan;
 
   if (
     !Number.isInteger(plan.diasRequeridos) ||
@@ -285,8 +278,8 @@ export function validarPlan(plan: PlanProgramacion): ResultadoPlan {
   if (plan.finTentativo <= plan.inicioTentativo) {
     errores.push('El fin tentativo debe ser posterior al inicio tentativo');
   }
-  if (!dentroDelRango(inicioDia, desde, hasta) || !dentroDelRango(finDia, desde, hasta)) {
-    errores.push(`El inicio y el fin tentativos deben estar ${rango}`);
+  if (inicioDia < desde || finDia < desde) {
+    errores.push(`El inicio y el fin tentativos deben ser desde el ${fechaLarga(desde)}`);
   }
 
   const vistas = new Set<string>();
@@ -296,8 +289,10 @@ export function validarPlan(plan: PlanProgramacion): ResultadoPlan {
       continue;
     }
     vistas.add(dia.fecha);
-    if (!dentroDelRango(dia.fecha, desde, hasta)) {
-      errores.push(`El día ${diaCorto(dia.fecha)} está fuera del plazo: elige días ${rango}`);
+    if (dia.fecha < desde) {
+      errores.push(
+        `El día ${diaCorto(dia.fecha)} no se puede elegir: elige días desde el ${fechaLarga(desde)}`,
+      );
     } else if (!dentroDelRango(dia.fecha, inicioDia, finDia)) {
       advertencias.push(`El día ${diaCorto(dia.fecha)} está fuera del inicio y fin tentativos`);
     }
@@ -314,7 +309,29 @@ export function validarPlan(plan: PlanProgramacion): ResultadoPlan {
       );
     }
   }
+  const pasados = avisoFechaLimite([...vistas], plan.fechaLimite);
+  if (pasados) advertencias.push(pasados);
   return { errores, advertencias };
+}
+
+/**
+ * Aviso de los días que pasan la fecha límite, o `null` si ninguno la pasa: «El día 12/02 pasa la
+ * fecha límite (10/02/2027)» o «Los días 11/02 y 12/02 pasan la fecha límite (10/02/2027)».
+ */
+export function avisoFechaLimite(
+  fechas: readonly string[],
+  fechaLimite: string | null,
+): string | null {
+  if (fechaLimite === null) return null;
+  const pasados = fechas
+    .filter((f) => f > fechaLimite)
+    .sort()
+    .map(diaCorto);
+  if (pasados.length === 0) return null;
+  const limite = `la fecha límite (${fechaLarga(fechaLimite)})`;
+  return pasados.length === 1
+    ? `El día ${pasados[0]} pasa ${limite}`
+    : `Los días ${pasados.slice(0, -1).join(', ')} y ${pasados.at(-1)} pasan ${limite}`;
 }
 
 /**
@@ -339,11 +356,8 @@ export function validarCambioDeDia(datos: {
   if (datos.ocupadas.includes(datos.fecha)) {
     errores.push(`El servicio ya tiene programado el día ${diaCorto(datos.fecha)}`);
   }
-  if (datos.fechaLimite !== null && datos.fecha > datos.fechaLimite) {
-    advertencias.push(
-      `El día ${diaCorto(datos.fecha)} pasa la fecha límite (${fechaLarga(datos.fechaLimite)})`,
-    );
-  }
+  const pasado = avisoFechaLimite([datos.fecha], datos.fechaLimite);
+  if (pasado) advertencias.push(pasado);
   return { errores, advertencias };
 }
 

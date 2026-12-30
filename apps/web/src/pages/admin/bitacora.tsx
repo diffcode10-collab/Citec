@@ -91,6 +91,7 @@ const NOMBRE_ACCION: Record<string, string> = {
   INACTIVAR: 'Inactivación',
   ANULAR: 'Anulación',
   ANULACION: 'Anulación',
+  REACTIVAR: 'Reactivación',
   CANCELAR: 'Cancelación',
   CANCELACION: 'Cancelación',
   CAMBIO_ESTADO: 'Cambio de estado',
@@ -143,7 +144,7 @@ const ACCIONES_DESTRUCTIVAS = new Set([
   'RECHAZAR',
   'BLOQUEO',
 ]);
-const ACCIONES_DE_ALTA = new Set(['CREAR', 'CREACION', 'ACTIVAR']);
+const ACCIONES_DE_ALTA = new Set(['CREAR', 'CREACION', 'ACTIVAR', 'REACTIVAR']);
 
 /**
  * Respaldo para un nombre sin traducción: separa «PascalCase» y «SNAKE_CASE» en palabras

@@ -394,12 +394,10 @@ describe('Ficha de prevalorización', () => {
     const usuario = userEvent.setup();
 
     const seccion = within(
-      (await screen.findByRole('heading', { name: 'B.3 Actividades secundarias' })).closest(
-        'section',
-      )!,
+      (await screen.findByRole('heading', { name: 'B.2 Actividades' })).closest('section')!,
     );
     expect(await seccion.findByRole('status')).toHaveTextContent(
-      'Esta actividad no tiene actividades secundarias predeterminadas: agrégalas manualmente',
+      'Esta actividad principal no tiene actividades predeterminadas: agrégalas manualmente',
     );
     // No hay nada que sugerir: no se ofrece el botón.
     expect(seccion.queryByRole('button', { name: /Sugerir partidas/ })).not.toBeInTheDocument();
@@ -640,7 +638,7 @@ describe('Ficha de prevalorización', () => {
     expect(linea.getByLabelText('Unidad')).toHaveValue('UND');
   });
 
-  it('REQ-090: crea una actividad secundaria desde B.3 y queda en el tarifario como no contractual', async () => {
+  it('REQ-090: crea una actividad desde B.2 y queda en el tarifario como no contractual', async () => {
     const partidas: Record<string, unknown>[] = [];
     let creada: Record<string, unknown> | undefined;
     abrir(
@@ -664,28 +662,24 @@ describe('Ficha de prevalorización', () => {
     );
     const usuario = userEvent.setup();
 
-    const seccion = (
-      await screen.findByRole('heading', { name: 'B.3 Actividades secundarias' })
-    ).closest('section')!;
+    const seccion = (await screen.findByRole('heading', { name: 'B.2 Actividades' })).closest(
+      'section',
+    )!;
     await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
     const dialogo = within(await screen.findByRole('dialog'));
     await usuario.type(dialogo.getByRole('searchbox'), 'Pintado ficticio');
-    await usuario.click(
-      dialogo.getByRole('button', { name: /Agregar nueva actividad secundaria/ }),
-    );
+    await usuario.click(dialogo.getByRole('button', { name: /Agregar nueva actividad/ }));
 
-    const nueva = within(await screen.findByRole('dialog', { name: 'Nueva actividad secundaria' }));
+    const nueva = within(await screen.findByRole('dialog', { name: 'Nueva actividad' }));
     expect(nueva.getByLabelText('Descripción')).toHaveValue('Pintado ficticio');
     await usuario.type(nueva.getByLabelText('Código'), 'sec-nueva');
-    // Sin tarifa no se crea: el precio de B.3 sale del tarifario.
+    // Sin tarifa no se crea: el precio de B.2 sale del tarifario.
     await usuario.click(nueva.getByRole('button', { name: 'Crear actividad' }));
     expect(await nueva.findByText('Indica la tarifa')).toBeInTheDocument();
     await usuario.type(nueva.getByLabelText('Tarifa (precio al cliente)'), '25');
     await usuario.click(nueva.getByRole('button', { name: 'Crear actividad' }));
 
-    expect(
-      await screen.findByText('Actividad secundaria creada en el tarifario'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Actividad creada en el tarifario')).toBeInTheDocument();
     expect(creada).toMatchObject({
       codigo: 'SEC-NUEVA',
       descripcion: 'Pintado ficticio',
@@ -759,7 +753,7 @@ describe('Ficha de prevalorización', () => {
     vi.unstubAllGlobals();
   });
 
-  it('REQ-077: B.5 muestra los adicionales usados en la actividad y elegir uno llena descripción y unidad', async () => {
+  it('REQ-077: B.3 muestra los adicionales usados en la actividad y elegir uno llena descripción y unidad', async () => {
     let cuerpo: Record<string, unknown> | undefined;
     abrir({
       'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
@@ -789,9 +783,9 @@ describe('Ficha de prevalorización', () => {
     });
     const usuario = userEvent.setup();
 
-    const seccion = (await screen.findByRole('heading', { name: 'B.5 Otros adicionales' })).closest(
-      'section',
-    )!;
+    const seccion = (
+      await screen.findByRole('heading', { name: 'B.3 Facilidades y otras actividades' })
+    ).closest('section')!;
     await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
     const dialogo = within(await screen.findByRole('dialog'));
 

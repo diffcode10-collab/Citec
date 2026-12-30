@@ -51,7 +51,7 @@ export interface PerfilCreado {
   moneda: 'USD' | 'PEN';
 }
 
-/** Actividad secundaria creada en el tarifario (`POST /partidas`). */
+/** Actividad creada en el tarifario (`POST /partidas`). */
 export interface PartidaCreada {
   id: number;
   codigo: string;
@@ -81,7 +81,7 @@ const TEXTOS: Record<
     guardar: 'Crear perfil',
   },
   partida: {
-    titulo: 'Nueva actividad secundaria',
+    titulo: 'Nueva actividad',
     descripcion:
       'Se guarda en el tarifario como partida no contractual y queda disponible para todas las prevalorizaciones.',
     nombre: 'Descripción',

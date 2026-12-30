@@ -309,6 +309,8 @@ describe('Ficha del servicio', () => {
         latitud: '-12.1200000',
         longitud: '-77.0300000',
         solgas: {
+          latitud: '-13.1200000',
+          longitud: '-77.0300000',
           nombreInstalacion: 'CONT-CLIENTE FICTICIO',
           canal: 'DC',
           fichaSap: '00000-400-2020',
@@ -341,6 +343,8 @@ describe('Ficha del servicio', () => {
     const enlace = bloque.getByRole('link', { name: /Ver en Google Maps/ });
     expect(enlace).toHaveAttribute('href', 'https://www.google.com/maps?q=-12.12,-77.03');
     expect(enlace).toHaveAttribute('target', '_blank');
+    // REQ-132: Solgas la tiene en otro lugar.
+    expect(bloque.getByText(/Está a 111 km de la ubicación que tiene Solgas/)).toBeInTheDocument();
   });
 
   it('REQ-131: la ubicación de la instalación se ve aunque Solgas no la tenga', async () => {
@@ -359,6 +363,7 @@ describe('Ficha del servicio', () => {
       'href',
       'https://www.google.com/maps?q=-16.4,-71.5',
     );
+    expect(bloque.queryByText(/Revisa/)).not.toBeInTheDocument();
   });
 
   it('REQ-073: sin datos de Solgas lo indica en una línea', async () => {
@@ -555,7 +560,7 @@ describe('Ficha del servicio', () => {
     expect(dialogo.queryByRole('combobox', { name: 'Cuadrilla' })).not.toBeInTheDocument();
     expect(dialogo.getByLabelText('Inicio tentativo')).toHaveValue('');
     expect(dialogo.getByLabelText('Cantidad de días')).toHaveValue('1');
-    // El calendario solo deja marcar días del plazo (aquí, desde hoy hasta la fecha límite).
+    // El calendario deja marcar días desde hoy.
     expect(dialogo.getByRole('group', { name: /\d{4}/ })).toBeInTheDocument();
     // Sin días programados no aparece la lista de días.
     expect(screen.queryByRole('heading', { name: 'Días de trabajo' })).not.toBeInTheDocument();

@@ -11,6 +11,7 @@ import {
   LoaderCircleIcon,
   MapPinIcon,
   PencilIcon,
+  RotateCcwIcon,
   ShuffleIcon,
   Trash2Icon,
   XCircleIcon,
@@ -34,6 +35,7 @@ import {
   SinFechaLimiteBadge,
   VencidoBadge,
 } from '@/components/estado-badge';
+import { AvisoUbicacion } from '@/components/aviso-ubicacion';
 import { PageHeader } from '@/components/page-header';
 import { PrioridadBadge } from '@/components/prioridad-badge';
 import { Badge } from '@/components/ui/badge';
@@ -95,7 +97,7 @@ export const PESTANAS_FICHA: readonly PestanaFicha[] = ['resumen', 'ejecucion', 
 
 /** REQ-131: la ubicación registrada en la instalación o, si le falta, la de Solgas. */
 function Ubicacion({
-  instalacion: { latitud, longitud },
+  instalacion: { latitud, longitud, solgas },
 }: {
   instalacion: ServicioDetalle['instalacion'];
 }) {
@@ -116,6 +118,7 @@ function Ubicacion({
             Ver en Google Maps
             <span className="sr-only"> (se abre en otra pestaña)</span>
           </a>
+          <AvisoUbicacion registrada={{ latitud, longitud }} solgas={solgas} />
         </span>
       ) : null}
     </Dato>
@@ -955,11 +958,24 @@ export function PaginaFichaServicio({
       <AvisosImportacion servicio={servicio} operar={operar} />
 
       {servicio.anuladoEn ? (
-        <div role="status" className="mb-5 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
-          <p className="font-medium">
-            Servicio anulado el {formatearFechaHora(servicio.anuladoEn)}.
-          </p>
-          {servicio.motivoAnulacion ? <p>Motivo: {servicio.motivoAnulacion}</p> : null}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          <div role="status">
+            <p className="font-medium">
+              Servicio anulado el {formatearFechaHora(servicio.anuladoEn)}
+            </p>
+            {servicio.motivoAnulacion ? <p>Motivo: {servicio.motivoAnulacion}</p> : null}
+          </div>
+          {operar ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-foreground"
+              onClick={() => setAccion({ tipo: 'reactivar', servicio: ref })}
+            >
+              <RotateCcwIcon aria-hidden="true" />
+              Reactivar
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

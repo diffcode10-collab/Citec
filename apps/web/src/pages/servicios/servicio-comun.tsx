@@ -50,6 +50,8 @@ export interface ServicioLista {
   /** ISO. Inicio real de la ejecución; con él ya no se quita la programación. */
   inicioReal?: string | null;
   anuladoEn: string | null;
+  /** REQ-137: solo si está anulado. */
+  motivoAnulacion?: string | null;
   /** REQ-112: categoría del semáforo; `null` si ya no está abierto. Solo en la bolsa. */
   semaforo?: CategoriaSemaforo | null;
   /** REQ-114: riesgo de reprogramación de su instalación; `null` si no hay o ya está cerrado. */
@@ -85,6 +87,8 @@ export interface DatosSolgas {
   distritoOsinergmin: string | null;
   provinciaOsinergmin: string | null;
   departamentoOsinergmin: string | null;
+  latitud?: string | null;
+  longitud?: string | null;
   tanquesSap: TanqueSap[];
 }
 
