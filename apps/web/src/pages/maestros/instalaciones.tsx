@@ -1,3 +1,4 @@
+import { avisoDeUbicacion, type UbicacionRegistrada } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -7,6 +8,7 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
+import { AvisoUbicacion } from '@/components/aviso-ubicacion';
 import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -86,6 +88,8 @@ export interface InstalacionBase {
   ubigeo: string | null;
   latitud: string | null;
   longitud: string | null;
+  /** REQ-132: la que tiene Solgas, para compararla. */
+  ubicacionSolgas?: { latitud: string; longitud: string } | null;
   enlaceMapa: string | null;
   zonaMovilizacion: string | null;
   contactoNombre: string | null;
@@ -203,6 +207,7 @@ export function DialogoInstalacion({
 
   useEffect(() => {
     if (abierto) {
+      setUbicacion(instalacion);
       form.reset({
         numero: instalacion?.numero ?? '',
         razonSocial: instalacion?.razonSocial ?? '',
@@ -223,6 +228,10 @@ export function DialogoInstalacion({
       });
     }
   }, [abierto, instalacion, baseSugerida, form]);
+
+  // Se revisa al salir del campo: mientras se escribe, una coordenada a medias siempre cae lejos.
+  const [ubicacion, setUbicacion] = useState<UbicacionRegistrada | null>(null);
+  const revisarUbicacion = () => setUbicacion(form.getValues());
 
   async function enviar(valores: ValoresInstalacion) {
     const cuerpo = {
@@ -445,6 +454,10 @@ export function DialogoInstalacion({
                         autoComplete="off"
                         disabled={enviando}
                         {...field}
+                        onBlur={() => {
+                          field.onBlur();
+                          revisarUbicacion();
+                        }}
                       />
                     </FormControl>
                     <FormMessage />
@@ -463,11 +476,21 @@ export function DialogoInstalacion({
                         autoComplete="off"
                         disabled={enviando}
                         {...field}
+                        onBlur={() => {
+                          field.onBlur();
+                          revisarUbicacion();
+                        }}
                       />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
+              />
+            </div>
+            <div role="status" className="empty:hidden">
+              <AvisoUbicacion
+                registrada={ubicacion}
+                solgas={instalacion?.ubicacionSolgas ?? null}
               />
             </div>
 
@@ -850,6 +873,7 @@ function SheetDetalle({
                 <Dato etiqueta="Teléfono" valor={instalacion.contactoTelefono} />
                 <Dato etiqueta="Correo del contacto" valor={instalacion.contactoCorreo ?? null} />
               </div>
+              <AvisoUbicacion registrada={instalacion} solgas={instalacion.ubicacionSolgas} />
               {instalacion.requisitosAcceso ? (
                 <Dato etiqueta="Requisitos de acceso" valor={instalacion.requisitosAcceso} />
               ) : null}
@@ -1152,6 +1176,7 @@ export function PaginaInstalaciones() {
   const [base, setBase] = useState<string>(TODAS);
   const [tipo, setTipo] = useState<string>(TODAS);
   const [estado, setEstado] = useState<Estado>('activos');
+  const [porRevisar, setPorRevisar] = useState(false);
   const [pagina, setPagina] = useState(1);
 
   const [dialogo, setDialogo] = useState<{ abierto: boolean; instalacion: InstalacionBase | null }>(
@@ -1169,7 +1194,7 @@ export function PaginaInstalaciones() {
   } | null>(null);
 
   const consulta = useQuery({
-    queryKey: ['instalaciones', { q: busqueda, base, tipo, estado, pagina }],
+    queryKey: ['instalaciones', { q: busqueda, base, tipo, estado, porRevisar, pagina }],
     queryFn: () =>
       api.get<PaginaInstalaciones>('/instalaciones', {
         query: {
@@ -1177,6 +1202,7 @@ export function PaginaInstalaciones() {
           baseId: base === TODAS ? undefined : Number(base),
           tipoId: tipo === TODAS ? undefined : Number(tipo),
           activo: PARAM_ACTIVO[estado],
+          ubicacionPorRevisar: porRevisar || undefined,
           pagina,
           porPagina: POR_PAGINA,
         },
@@ -1302,6 +1328,21 @@ export function PaginaInstalaciones() {
             </SelectContent>
           </Select>
         </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="inst-ubicacion">Ubicación</Label>
+          <Select
+            value={porRevisar ? 'revisar' : TODAS}
+            onValueChange={(valor) => aplicarFiltro(() => setPorRevisar(valor === 'revisar'))}
+          >
+            <SelectTrigger id="inst-ubicacion" className="w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={TODAS}>Todas</SelectItem>
+              <SelectItem value="revisar">Por revisar</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <Button type="submit" variant="outline">
           Buscar
         </Button>
@@ -1357,7 +1398,14 @@ export function PaginaInstalaciones() {
                           {instalacion.numero}
                         </Link>
                       </TableCell>
-                      <TableCell className="px-3">{instalacion.razonSocial}</TableCell>
+                      <TableCell className="px-3">
+                        {instalacion.razonSocial}
+                        {avisoDeUbicacion(instalacion, instalacion.ubicacionSolgas) ? (
+                          <span className="block text-xs text-advertencia">
+                            Ubicación por revisar
+                          </span>
+                        ) : null}
+                      </TableCell>
                       <TableCell className="px-3">{instalacion.base.nombre}</TableCell>
                       <TableCell className="px-3">{instalacion.tipo?.nombre ?? '—'}</TableCell>
                       <TableCell className="cifras px-3 text-right">
@@ -1411,7 +1459,7 @@ export function PaginaInstalaciones() {
             <p role="status" className="cifras text-sm text-muted-foreground">
               {consulta.isLoading
                 ? 'Cargando…'
-                : `${total.toLocaleString('es-PE')} instalación${total === 1 ? '' : 'es'}`}
+                : `${total.toLocaleString('es-PE')} ${total === 1 ? 'instalación' : 'instalaciones'}`}
             </p>
             <nav aria-label="Paginación de instalaciones" className="flex items-center gap-2">
               <span className="cifras text-sm text-muted-foreground">

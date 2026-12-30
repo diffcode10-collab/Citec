@@ -65,6 +65,45 @@ describe('Instalaciones', () => {
       .expect(409);
   });
 
+  it('REQ-132: filtra las que tienen la ubicación por revisar y trae la de Solgas para compararla', async () => {
+    const base = await prisma.base.create({
+      data: { codigo: unico('U').toUpperCase().slice(-10), nombre: 'Base ficticia' },
+    });
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [base.id]);
+    const crear = async (
+      ubicacion: { latitud?: string; longitud?: string },
+      solgas?: { latitud: string; longitud: string },
+    ) => {
+      const numero = unico('UB');
+      if (solgas) await prisma.instalacionSolgas.create({ data: { numero, ...solgas } });
+      return prisma.instalacion.create({
+        data: { numero, razonSocial: 'Cliente ficticio', baseId: base.id, ...ubicacion },
+      });
+    };
+    const lima = { latitud: '-12.05', longitud: '-77.05' };
+    await crear(lima, lima);
+    await crear({}, lima);
+    const sinSigno = await crear({ latitud: '12.05', longitud: '-77.05' });
+    const lejos = await crear({ latitud: '-13.05', longitud: '-77.05' }, lima);
+    const listar = async (ubicacionPorRevisar?: boolean) =>
+      (
+        await request(app.getHttpServer())
+          .get('/api/instalaciones')
+          .query({ ubicacionPorRevisar })
+          .set(analista.auth)
+          .expect(200)
+      ).body;
+    expect((await listar()).total).toBe(4);
+    const { total, datos } = await listar(true);
+    expect(total).toBe(2);
+    expect(datos.map((i: { id: number }) => i.id).sort()).toEqual([sinSigno.id, lejos.id].sort());
+    const detalle = await request(app.getHttpServer())
+      .get(`/api/instalaciones/${lejos.id}`)
+      .set(analista.auth)
+      .expect(200);
+    expect(Number(detalle.body.ubicacionSolgas.latitud)).toBe(-12.05);
+  });
+
   it('la importación reporta errores y no carga ninguna fila buena si alguna falla', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const numeroBueno = unico('IMP');
