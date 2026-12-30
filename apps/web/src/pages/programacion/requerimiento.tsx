@@ -11,16 +11,11 @@ import { useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -31,11 +26,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { mensajeDeError } from '@/lib/api';
-import { useBases } from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
 import {
   descargarRequerimiento,
   formatearCantidad,
   useRequerimientoMateriales,
+  type ActividadRequerida,
   type FiltroRequerimiento,
   type ItemRequerimiento,
 } from '@/lib/ejecucion';
@@ -45,13 +41,23 @@ import { cn } from '@/lib/utils';
 /** Valor del selector para sumar todas las bases que el usuario puede ver. */
 const TODAS = 'todas';
 
-/** Lunes y domingo de la semana de `dia` (`AAAA-MM-DD`), sin saltos de zona horaria. */
-function semanaDe(dia: string): { desde: string; hasta: string } {
+/** Del lunes de la semana de `dia` (`AAAA-MM-DD`) al domingo, `semanas` completas. */
+function semanasDesde(dia: string, semanas: number): { desde: string; hasta: string } {
   const fecha = new Date(`${dia}T00:00:00.000Z`);
   const desdeLunes = (fecha.getUTCDay() + 6) % 7;
   const lunes = new Date(fecha.getTime() - desdeLunes * 86_400_000);
-  const domingo = new Date(lunes.getTime() + 6 * 86_400_000);
+  const domingo = new Date(lunes.getTime() + (semanas * 7 - 1) * 86_400_000);
   return { desde: lunes.toISOString().slice(0, 10), hasta: domingo.toISOString().slice(0, 10) };
+}
+
+/** Días del servicio en el rango; los que aún no se programan lo dicen (REQ-141). */
+function textoDias(servicio: { dias?: string[]; fechaProgramada: string | null }): string {
+  if (servicio.dias?.length) return servicio.dias.map((dia) => formatearFecha(dia)).join(', ');
+  return servicio.fechaProgramada ? formatearFecha(servicio.fechaProgramada) : 'Sin fecha';
+}
+
+function textoFicha(servicio: { versionNumero: number | null; borrador?: boolean }): string {
+  return `Ficha v${servicio.versionNumero}${servicio.borrador ? ' (borrador)' : ''}`;
 }
 
 function contar(n: number, singular: string, plural: string): string {
@@ -255,16 +261,14 @@ function FilaMaterial({
                       <td className="px-2 py-1">{servicio.base}</td>
                       <td className="cifras px-2 py-1">
                         {/* REQ-057: los días del servicio dentro del rango. */}
-                        {servicio.dias?.length
-                          ? servicio.dias.map((dia) => formatearFecha(dia)).join(', ')
-                          : formatearFecha(servicio.fechaProgramada)}
+                        {textoDias(servicio)}
                       </td>
                       <td className="px-2 py-1 whitespace-nowrap">
                         {/* REQ-063: lo que la ficha aún no refleja sale del kit de materiales. */}
                         {servicio.origen === 'KIT' ? (
                           'Kit de materiales'
                         ) : (
-                          <span className="cifras">Ficha v{servicio.versionNumero}</span>
+                          <span className="cifras">{textoFicha(servicio)}</span>
                         )}
                       </td>
                       <td className="cifras px-2 py-1 text-right">
@@ -282,17 +286,91 @@ function FilaMaterial({
   );
 }
 
+/** Lo escrito como actividad o facilidad en las fichas, con los servicios que lo piden (REQ-141). */
+function TablaActividades({ actividades }: { actividades: ActividadRequerida[] }) {
+  const titulo = useId();
+  return (
+    <section aria-labelledby={titulo} className="mt-3 flex flex-col gap-2">
+      <div>
+        <h2 id={titulo} className="text-sm font-semibold">
+          Actividades y facilidades por atender
+        </h2>
+        <p className="max-w-[80ch] text-sm text-muted-foreground">
+          Lo que cada ficha pide en B.2 y B.3. No tiene stock con qué compararse: para controlar un
+          material, regístralo en «A. Suministros».
+        </p>
+      </div>
+      <div className="overflow-x-auto rounded-lg border">
+        <Table>
+          <caption className="sr-only">Actividades y facilidades por atender</caption>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Actividad o facilidad</TableHead>
+              <TableHead>Unidad</TableHead>
+              <TableHead className="text-right">Cantidad</TableHead>
+              <TableHead>Servicios</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {actividades.map((actividad) => (
+              <TableRow
+                key={`${actividad.bloque}|${actividad.descripcion}|${actividad.unidad ?? ''}`}
+                className="align-top"
+              >
+                <TableCell className="min-w-64 whitespace-normal">
+                  {actividad.descripcion}
+                  <span className="block text-xs text-muted-foreground">{actividad.bloque}</span>
+                </TableCell>
+                <TableCell>{actividad.unidad ?? '—'}</TableCell>
+                <TableCell className="cifras text-right font-medium">
+                  {formatearCantidad(actividad.cantidadTotal)}
+                </TableCell>
+                <TableCell className="min-w-72 whitespace-normal">
+                  <ul className="flex flex-col gap-1.5">
+                    {actividad.servicios.map((servicio) => (
+                      <li key={servicio.servicioId}>
+                        <Link
+                          to="/servicios/$servicioId"
+                          params={{ servicioId: String(servicio.servicioId) }}
+                          className="cifras break-all underline-offset-2 hover:underline"
+                        >
+                          {servicio.codigoActa}
+                        </Link>
+                        <span className="block text-xs text-muted-foreground">
+                          {servicio.razonSocial} · {servicio.base} · {textoDias(servicio)} ·{' '}
+                          {textoFicha(servicio)}
+                          {actividad.servicios.length > 1
+                            ? ` · ${formatearCantidad(servicio.cantidad)} ${actividad.unidad ?? ''}`
+                            : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
+  );
+}
+
 /**
- * Requerimiento de materiales (REQ-030): suma los suministros de la prevalorización cerrada
- * de los servicios programados en el rango, por material, para preparar el pedido a almacén.
+ * Requerimiento (REQ-030, REQ-141): todo lo que piden las fichas de los servicios por ejecutar del
+ * rango y de los que aún no tienen fecha. Los materiales, comparados con el stock; las actividades
+ * y facilidades, en su propia lista.
  */
 export function PaginaRequerimientoMateriales() {
-  const bases = useBases();
-  const basesLista = useMemo(() => bases.data ?? [], [bases.data]);
-  const semana = useMemo(() => semanaDe(hoyISO()), []);
+  const bases = useBasesVisibles();
+  const basesLista = bases.lista;
+  const { semana, mes } = useMemo(() => {
+    const hoy = hoyISO();
+    return { semana: semanasDesde(hoy, 1), mes: semanasDesde(hoy, 4) };
+  }, []);
   const [base, setBase] = useState<string>(TODAS);
-  const [desde, setDesde] = useState(semana.desde);
-  const [hasta, setHasta] = useState(semana.hasta);
+  const [desde, setDesde] = useState(mes.desde);
+  const [hasta, setHasta] = useState(mes.hasta);
   const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(() => new Set());
   const [descargando, setDescargando] = useState<'excel' | 'pdf' | null>(null);
   const tituloTabla = useId();
@@ -306,6 +384,13 @@ export function PaginaRequerimientoMateriales() {
   const consulta = useRequerimientoMateriales(filtro);
   const datos = consulta.data;
   const items = datos?.items ?? [];
+  const actividades = datos?.actividades ?? [];
+  const fuera = datos?.fueraDeRango ?? null;
+
+  function elegirRango(rango: { desde: string; hasta: string }) {
+    setDesde(rango.desde);
+    setHasta(rango.hasta);
+  }
   const aSolicitar = items.filter((i) => i.solicitar).length;
 
   function alternar(clave: string) {
@@ -335,7 +420,7 @@ export function PaginaRequerimientoMateriales() {
     <>
       <PageHeader
         titulo="Requerimiento de materiales"
-        descripcion="Suministros de la prevalorización cerrada y kit de materiales de los servicios programados en el rango que aún no se ejecutan, agrupados por material y comparados con el stock de cada base."
+        descripcion="Todo lo que piden las fichas de los servicios por ejecutar: los programados en el rango y los que aún no tienen fecha. Los materiales se comparan con el stock de cada base."
         acciones={
           <>
             <Button
@@ -381,12 +466,7 @@ export function PaginaRequerimientoMateriales() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={TODAS}>Todas mis bases</SelectItem>
-                {basesLista.map((opcion) => (
-                  <SelectItem key={opcion.id} value={String(opcion.id)}>
-                    {opcion.nombre}
-                  </SelectItem>
-                ))}
+                <OpcionesBase bases={basesLista} todas={TODAS} />
               </SelectContent>
             </Select>
           </div>
@@ -416,16 +496,11 @@ export function PaginaRequerimientoMateriales() {
               className="h-8 w-40"
             />
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setDesde(semana.desde);
-              setHasta(semana.hasta);
-            }}
-          >
+          <Button type="button" variant="outline" size="sm" onClick={() => elegirRango(semana)}>
             Esta semana
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => elegirRango(mes)}>
+            Próximas 4 semanas
           </Button>
         </form>
         {rangoInvalido ? (
@@ -448,10 +523,20 @@ export function PaginaRequerimientoMateriales() {
       ) : (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            {contar(datos.totalServicios, 'servicio programado', 'servicios programados')} del{' '}
-            <span className="cifras">{formatearFecha(datos.desde)}</span> al{' '}
-            <span className="cifras">{formatearFecha(datos.hasta)}</span> ·{' '}
-            {contar(items.length, 'material', 'materiales')}
+            {contar(
+              datos.totalServicios - datos.serviciosSinProgramar,
+              'servicio programado',
+              'servicios programados',
+            )}{' '}
+            del <span className="cifras">{formatearFecha(datos.desde)}</span> al{' '}
+            <span className="cifras">{formatearFecha(datos.hasta)}</span>
+            {datos.serviciosSinProgramar > 0
+              ? ` y ${contar(datos.serviciosSinProgramar, 'sin fecha', 'sin fecha')}`
+              : ''}{' '}
+            · {contar(items.length, 'material', 'materiales')}
+            {actividades.length > 0
+              ? ` · ${contar(actividades.length, 'actividad', 'actividades')}`
+              : ''}
             {aSolicitar > 0 ? (
               <>
                 {' · '}
@@ -468,6 +553,32 @@ export function PaginaRequerimientoMateriales() {
             ) : null}
           </p>
 
+          {fuera ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border px-3 py-2 text-sm">
+              <p>
+                {fuera.cantidad === 1
+                  ? 'Hay 1 servicio con prevalorización programado'
+                  : `Hay ${fuera.cantidad} servicios con prevalorización programados`}{' '}
+                fuera de este rango (del{' '}
+                <span className="cifras">{formatearFecha(fuera.desde)}</span> al{' '}
+                <span className="cifras">{formatearFecha(fuera.hasta)}</span>).
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  elegirRango({
+                    desde: fuera.desde < desde ? fuera.desde : desde,
+                    hasta: fuera.hasta > hasta ? fuera.hasta : hasta,
+                  })
+                }
+              >
+                Incluirlos
+              </Button>
+            </div>
+          ) : null}
+
           {datos.serviciosSinValorizacion > 0 ? (
             <div
               role="status"
@@ -478,13 +589,13 @@ export function PaginaRequerimientoMateriales() {
                 <span className="font-medium">
                   {contar(
                     datos.serviciosSinValorizacion,
-                    'servicio sin valorización',
-                    'servicios sin valorización',
+                    'servicio sin prevalorización',
+                    'servicios sin prevalorización',
                   )}
                 </span>
                 <span className="text-foreground/80">
-                  : no tienen la prevalorización cerrada; de ellos solo se suma el kit de materiales
-                  de su actividad. Ciérrala para incluir sus demás suministros.
+                  : de ellos solo se suma el kit de materiales de su actividad. Crea la
+                  prevalorización para incluir lo demás.
                 </span>
               </p>
             </div>
@@ -493,7 +604,7 @@ export function PaginaRequerimientoMateriales() {
           {items.length === 0 ? (
             <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
               <PackageIcon aria-hidden="true" className="size-5" />
-              No hay materiales de suministro para los servicios programados en el rango.
+              Ningún servicio por ejecutar pide materiales en este rango.
             </div>
           ) : (
             <div
@@ -538,6 +649,8 @@ export function PaginaRequerimientoMateriales() {
               </Table>
             </div>
           )}
+
+          {actividades.length > 0 ? <TablaActividades actividades={actividades} /> : null}
         </div>
       )}
     </>

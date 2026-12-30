@@ -16,6 +16,7 @@ import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -47,13 +48,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import {
-  useBases,
-  useCatalogoItems,
-  useParametroNumero,
-  type Base,
-  type RefCatalogo,
-} from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
+import { useCatalogoItems, useParametroNumero, type Base, type RefCatalogo } from '@/lib/datos';
 import { puedeOperar, puedeVerMontos } from '@/lib/permisos';
 import { usePerfilesActivos } from '@/lib/registro-diario';
 import { cn } from '@/lib/utils';
@@ -1286,12 +1282,7 @@ function FiltrosBaseEstado({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={TODAS_BASES}>Todas las bases</SelectItem>
-          {bases.map((b) => (
-            <SelectItem key={b.id} value={String(b.id)}>
-              {b.nombre}
-            </SelectItem>
-          ))}
+          <OpcionesBase bases={bases} todas={TODAS_BASES} />
         </SelectContent>
       </Select>
       <Select value={estado} onValueChange={(valor) => onEstado(valor as Estado)}>
@@ -1311,8 +1302,8 @@ function FiltrosBaseEstado({
 export function PaginaCuadrillas() {
   const { usuario } = useAuth();
   const operar = puedeOperar(usuario?.rol);
-  const bases = useBases();
-  const basesLista = bases.data ?? [];
+  const bases = useBasesVisibles();
+  const basesLista = bases.lista;
 
   return (
     <>

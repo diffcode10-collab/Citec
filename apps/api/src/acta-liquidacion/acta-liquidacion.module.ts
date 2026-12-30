@@ -26,6 +26,7 @@ import { ArchivoGrandeFilter, ArchivosModule } from '../archivos/archivos.module
 import { Modulo, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { DocumentosModule } from '../documentos/documentos.module.js';
+import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
   actualizarTanque,
   ActualizarTanque,
@@ -37,6 +38,8 @@ import {
   GuardarExpediente,
   guardarFirmante,
   GuardarFirmante,
+  guardarPlantilla,
+  GuardarPlantilla,
   ordenar,
   Ordenar,
   subirAnexo,
@@ -44,6 +47,7 @@ import {
 } from './esquemas.js';
 import { ExpedienteService } from './expediente.service.js';
 import { FirmantesService } from './firmantes.service.js';
+import { PlantillasInformeService } from './plantillas-informe.service.js';
 
 const unArchivo = () =>
   FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_ARCHIVO, files: 1, fields: 5 } });
@@ -189,6 +193,15 @@ export class ExpedienteController {
     return this.expedientes.crearGrupo(servicioId, datos, autor);
   }
 
+  /** Crea los casilleros de foto de la plantilla de informe de la actividad (REQ-100). */
+  @Post(':servicioId/aplicar-plantilla')
+  aplicarPlantilla(
+    @Param('servicioId', ParseIntPipe) servicioId: number,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.expedientes.aplicarPlantilla(servicioId, autor);
+  }
+
   @Put(':servicioId/grupos/orden')
   ordenarGrupos(
     @Param('servicioId', ParseIntPipe) servicioId: number,
@@ -319,9 +332,39 @@ export class FirmantesController {
   }
 }
 
+/** Maestro de plantillas de informe por actividad (REQ-100). */
+@Controller('plantillas-informe')
+@Modulo('ACTA_LIQUIDACION')
+export class PlantillasInformeController {
+  constructor(private readonly plantillas: PlantillasInformeService) {}
+
+  @Get()
+  listar() {
+    return this.plantillas.listar();
+  }
+
+  @Post()
+  crear(
+    @Body(new ZodPipe(guardarPlantilla)) datos: GuardarPlantilla,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.plantillas.crear(datos, autor);
+  }
+
+  @Put(':id')
+  editar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(guardarPlantilla)) datos: GuardarPlantilla,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.plantillas.editar(id, datos, autor);
+  }
+}
+
 @Module({
-  imports: [DocumentosModule, ArchivosModule],
-  controllers: [ExpedienteController, FirmantesController],
-  providers: [ExpedienteService, FirmantesService],
+  imports: [DocumentosModule, ArchivosModule, ParametrosModule],
+  controllers: [ExpedienteController, FirmantesController, PlantillasInformeController],
+  providers: [ExpedienteService, FirmantesService, PlantillasInformeService],
+  exports: [ExpedienteService],
 })
 export class ActaLiquidacionModule {}

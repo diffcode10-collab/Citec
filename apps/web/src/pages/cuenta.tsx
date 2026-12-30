@@ -12,6 +12,7 @@ import { useState, type ComponentProps } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { ListaSesiones } from '@/components/lista-sesiones';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -25,6 +26,7 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
+import { nombreEquipo, useCerrarMisSesiones, useMisSesiones } from '@/lib/accesos';
 import { ApiError, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import {
@@ -263,6 +265,67 @@ function FormularioClave({
   );
 }
 
+/** Equipos donde la cuenta sigue abierta (REQ-128). */
+function SesionesAbiertas() {
+  const consulta = useMisSesiones(true);
+  const cerrar = useCerrarMisSesiones();
+  const sesiones = consulta.data ?? [];
+  const otras = sesiones.filter((s) => !s.actual).length;
+
+  function alCerrar(id: string | null) {
+    cerrar.mutate(id, {
+      onSuccess: () => toast.success(id ? 'Sesión cerrada' : 'Se cerraron tus otras sesiones'),
+      onError: (error) => toast.error(mensajeDeError(error)),
+    });
+  }
+
+  return (
+    <Card className="gap-3">
+      <CardHeader>
+        <CardTitle className="text-base">Sesiones abiertas</CardTitle>
+        <CardDescription>Si no reconoces alguna, ciérrala y cambia tu contraseña.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {consulta.isError ? (
+          <p role="alert" className="text-sm text-error">
+            {mensajeDeError(consulta.error)}
+          </p>
+        ) : consulta.isLoading ? (
+          <p className="text-sm text-muted-foreground">Cargando sesiones…</p>
+        ) : (
+          <ListaSesiones
+            sesiones={sesiones}
+            accion={(sesion) =>
+              sesion.actual ? null : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={cerrar.isPending}
+                  aria-label={`Cerrar la sesión de ${nombreEquipo(sesion.agente)}`}
+                  onClick={() => alCerrar(sesion.id)}
+                >
+                  Cerrar
+                </Button>
+              )
+            }
+          />
+        )}
+        {otras > 1 ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-2"
+            disabled={cerrar.isPending}
+            onClick={() => alCerrar(null)}
+          >
+            Cerrar las otras {otras}
+          </Button>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 /** «Mi cuenta»: datos del usuario y cambio de contraseña. */
 export function PaginaCuenta({ destino }: { destino?: string }) {
   const { usuario } = useAuth();
@@ -286,14 +349,17 @@ export function PaginaCuenta({ destino }: { destino?: string }) {
           <ShieldAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-advertencia" />
           <span>
             <span className="font-medium">Cambia tu contraseña para continuar.</span> Es tu primer
-            ingreso o te asignaron una contraseña temporal. Hasta que la cambies no podrás usar el
+            ingreso o entraste con una contraseña temporal. Hasta que la cambies no podrás usar el
             resto del sistema.
           </span>
         </div>
       ) : null}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <DatosUsuario usuario={usuario} />
-        <FormularioClave usuario={usuario} obligatorio={obligatorio} onCambiada={alCambiar} />
+        <div className="grid gap-4">
+          <FormularioClave usuario={usuario} obligatorio={obligatorio} onCambiada={alCambiar} />
+          {obligatorio ? null : <SesionesAbiertas />}
+        </div>
       </div>
     </>
   );

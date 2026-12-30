@@ -1,15 +1,19 @@
+import { avisoDeUbicacion, type UbicacionRegistrada } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { DownloadIcon, LoaderCircleIcon, PlusIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
+import { AvisoUbicacion } from '@/components/aviso-ubicacion';
 import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -22,6 +26,7 @@ import {
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -55,9 +60,10 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
+import { useBasesVisibles } from '@/lib/bases';
 import { descargarArchivo, importarArchivo, type ResultadoImportacion } from '@/lib/archivos';
 import { useAuth } from '@/lib/auth';
-import { useBases, useCatalogoItems, type Base, type RefCatalogo } from '@/lib/datos';
+import { useCatalogoItems, type Base, type RefCatalogo } from '@/lib/datos';
 import { puedeAdministrar, puedeOperar } from '@/lib/permisos';
 
 export interface Tanque {
@@ -84,11 +90,15 @@ export interface InstalacionBase {
   ubigeo: string | null;
   latitud: string | null;
   longitud: string | null;
+  /** REQ-132: la que tiene Solgas, para compararla. */
+  ubicacionSolgas?: { latitud: string; longitud: string } | null;
   enlaceMapa: string | null;
   zonaMovilizacion: string | null;
   contactoNombre: string | null;
   contactoTelefono: string | null;
   contactoCorreo?: string | null;
+  /** REQ-117: qué piden para dejar entrar. */
+  requisitosAcceso?: string | null;
   observaciones: string | null;
   activo: boolean;
   tipo: RefCatalogo | null;
@@ -150,6 +160,7 @@ const esquemaInstalacion = z.object({
     .trim()
     .max(120)
     .refine((v) => v === '' || z.email().safeParse(v).success, 'El correo no es válido'),
+  requisitosAcceso: z.string().trim().max(1000),
   observaciones: z.string().trim().max(2000),
 });
 type ValoresInstalacion = z.infer<typeof esquemaInstalacion>;
@@ -191,12 +202,14 @@ export function DialogoInstalacion({
       contactoNombre: '',
       contactoTelefono: '',
       contactoCorreo: '',
+      requisitosAcceso: '',
       observaciones: '',
     },
   });
 
   useEffect(() => {
     if (abierto) {
+      setUbicacion(instalacion);
       form.reset({
         numero: instalacion?.numero ?? '',
         razonSocial: instalacion?.razonSocial ?? '',
@@ -212,10 +225,15 @@ export function DialogoInstalacion({
         contactoNombre: instalacion?.contactoNombre ?? '',
         contactoTelefono: instalacion?.contactoTelefono ?? '',
         contactoCorreo: instalacion?.contactoCorreo ?? '',
+        requisitosAcceso: instalacion?.requisitosAcceso ?? '',
         observaciones: instalacion?.observaciones ?? '',
       });
     }
   }, [abierto, instalacion, baseSugerida, form]);
+
+  // Se revisa al salir del campo: mientras se escribe, una coordenada a medias siempre cae lejos.
+  const [ubicacion, setUbicacion] = useState<UbicacionRegistrada | null>(null);
+  const revisarUbicacion = () => setUbicacion(form.getValues());
 
   async function enviar(valores: ValoresInstalacion) {
     const cuerpo = {
@@ -233,6 +251,7 @@ export function DialogoInstalacion({
       contactoNombre: valores.contactoNombre || null,
       contactoTelefono: valores.contactoTelefono || null,
       contactoCorreo: valores.contactoCorreo || null,
+      requisitosAcceso: valores.requisitosAcceso || null,
       observaciones: valores.observaciones || null,
     };
     try {
@@ -437,6 +456,10 @@ export function DialogoInstalacion({
                         autoComplete="off"
                         disabled={enviando}
                         {...field}
+                        onBlur={() => {
+                          field.onBlur();
+                          revisarUbicacion();
+                        }}
                       />
                     </FormControl>
                     <FormMessage />
@@ -455,11 +478,21 @@ export function DialogoInstalacion({
                         autoComplete="off"
                         disabled={enviando}
                         {...field}
+                        onBlur={() => {
+                          field.onBlur();
+                          revisarUbicacion();
+                        }}
                       />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
+              />
+            </div>
+            <div role="status" className="empty:hidden">
+              <AvisoUbicacion
+                registrada={ubicacion}
+                solgas={instalacion?.ubicacionSolgas ?? null}
               />
             </div>
 
@@ -510,6 +543,23 @@ export function DialogoInstalacion({
                 )}
               />
             </div>
+
+            <FormField
+              control={form.control}
+              name="requisitosAcceso"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Requisitos de acceso</FormLabel>
+                  <FormControl>
+                    <Textarea rows={2} maxLength={1000} disabled={enviando} {...field} />
+                  </FormControl>
+                  <FormDescription>
+                    SCTR, inducción, EPP, horario de ingreso… Se ven al programar el servicio.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             <FormField
               control={form.control}
@@ -825,6 +875,10 @@ function SheetDetalle({
                 <Dato etiqueta="Teléfono" valor={instalacion.contactoTelefono} />
                 <Dato etiqueta="Correo del contacto" valor={instalacion.contactoCorreo ?? null} />
               </div>
+              <AvisoUbicacion registrada={instalacion} solgas={instalacion.ubicacionSolgas} />
+              {instalacion.requisitosAcceso ? (
+                <Dato etiqueta="Requisitos de acceso" valor={instalacion.requisitosAcceso} />
+              ) : null}
               {instalacion.observaciones ? (
                 <Dato etiqueta="Observaciones" valor={instalacion.observaciones} />
               ) : null}
@@ -1115,7 +1169,7 @@ export function PaginaInstalaciones() {
   const admin = puedeAdministrar(usuario?.rol);
   const queryClient = useQueryClient();
 
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const tipos = useCatalogoItems('TIPO_INSTALACION');
   const tiposTanque = useCatalogoItems('TIPO_TANQUE');
 
@@ -1124,6 +1178,7 @@ export function PaginaInstalaciones() {
   const [base, setBase] = useState<string>(TODAS);
   const [tipo, setTipo] = useState<string>(TODAS);
   const [estado, setEstado] = useState<Estado>('activos');
+  const [porRevisar, setPorRevisar] = useState(false);
   const [pagina, setPagina] = useState(1);
 
   const [dialogo, setDialogo] = useState<{ abierto: boolean; instalacion: InstalacionBase | null }>(
@@ -1140,8 +1195,17 @@ export function PaginaInstalaciones() {
     activar: boolean;
   } | null>(null);
 
+  // Busca mientras se escribe: espera a que la persona haga una pausa para no consultar cada letra.
+  useEffect(() => {
+    const espera = setTimeout(() => {
+      setBusqueda(q.trim());
+      setPagina(1);
+    }, 300);
+    return () => clearTimeout(espera);
+  }, [q]);
+
   const consulta = useQuery({
-    queryKey: ['instalaciones', { q: busqueda, base, tipo, estado, pagina }],
+    queryKey: ['instalaciones', { q: busqueda, base, tipo, estado, porRevisar, pagina }],
     queryFn: () =>
       api.get<PaginaInstalaciones>('/instalaciones', {
         query: {
@@ -1149,6 +1213,7 @@ export function PaginaInstalaciones() {
           baseId: base === TODAS ? undefined : Number(base),
           tipoId: tipo === TODAS ? undefined : Number(tipo),
           activo: PARAM_ACTIVO[estado],
+          ubicacionPorRevisar: porRevisar || undefined,
           pagina,
           porPagina: POR_PAGINA,
         },
@@ -1178,6 +1243,9 @@ export function PaginaInstalaciones() {
     cambio();
     setPagina(1);
   }
+
+  const filtrosActivos =
+    q !== '' || base !== TODAS || tipo !== TODAS || estado !== 'activos' || porRevisar;
 
   return (
     <>
@@ -1212,7 +1280,7 @@ export function PaginaInstalaciones() {
         className="mb-4 flex flex-wrap items-end gap-3"
         onSubmit={(evento) => {
           evento.preventDefault();
-          aplicarFiltro(() => setBusqueda(q));
+          aplicarFiltro(() => setBusqueda(q.trim()));
         }}
       >
         <div className="grid gap-1.5">
@@ -1223,6 +1291,7 @@ export function PaginaInstalaciones() {
             value={q}
             onChange={(evento) => setQ(evento.target.value)}
             placeholder="Número o razón social"
+            autoComplete="off"
             className="w-64"
           />
         </div>
@@ -1233,12 +1302,7 @@ export function PaginaInstalaciones() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={TODAS}>Todas las bases</SelectItem>
-              {(bases.data ?? []).map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  {b.nombre}
-                </SelectItem>
-              ))}
+              <OpcionesBase bases={bases.lista} todas={TODAS} />
             </SelectContent>
           </Select>
         </div>
@@ -1274,9 +1338,39 @@ export function PaginaInstalaciones() {
             </SelectContent>
           </Select>
         </div>
-        <Button type="submit" variant="outline">
-          Buscar
-        </Button>
+        <div className="grid gap-1.5">
+          <Label htmlFor="inst-ubicacion">Ubicación</Label>
+          <Select
+            value={porRevisar ? 'revisar' : TODAS}
+            onValueChange={(valor) => aplicarFiltro(() => setPorRevisar(valor === 'revisar'))}
+          >
+            <SelectTrigger id="inst-ubicacion" className="w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={TODAS}>Todas</SelectItem>
+              <SelectItem value="revisar">Por revisar</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {filtrosActivos ? (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() =>
+              aplicarFiltro(() => {
+                setQ('');
+                setBusqueda('');
+                setBase(TODAS);
+                setTipo(TODAS);
+                setEstado('activos');
+                setPorRevisar(false);
+              })
+            }
+          >
+            Limpiar
+          </Button>
+        ) : null}
       </form>
 
       {consulta.isError ? (
@@ -1320,10 +1414,23 @@ export function PaginaInstalaciones() {
                 ) : (
                   datos.map((instalacion) => (
                     <TableRow key={instalacion.id} className="hover:bg-accent/60">
-                      <TableCell className="cifras px-3 font-medium">
-                        {instalacion.numero}
+                      <TableCell className="px-3">
+                        <Link
+                          to="/instalaciones/$instalacionId"
+                          params={{ instalacionId: String(instalacion.id) }}
+                          className="cifras font-medium text-primary underline-offset-2 hover:underline"
+                        >
+                          {instalacion.numero}
+                        </Link>
                       </TableCell>
-                      <TableCell className="px-3">{instalacion.razonSocial}</TableCell>
+                      <TableCell className="px-3">
+                        {instalacion.razonSocial}
+                        {avisoDeUbicacion(instalacion, instalacion.ubicacionSolgas) ? (
+                          <span className="block text-xs text-advertencia">
+                            Ubicación por revisar
+                          </span>
+                        ) : null}
+                      </TableCell>
                       <TableCell className="px-3">{instalacion.base.nombre}</TableCell>
                       <TableCell className="px-3">{instalacion.tipo?.nombre ?? '—'}</TableCell>
                       <TableCell className="cifras px-3 text-right">
@@ -1377,7 +1484,7 @@ export function PaginaInstalaciones() {
             <p role="status" className="cifras text-sm text-muted-foreground">
               {consulta.isLoading
                 ? 'Cargando…'
-                : `${total.toLocaleString('es-PE')} instalación${total === 1 ? '' : 'es'}`}
+                : `${total.toLocaleString('es-PE')} ${total === 1 ? 'instalación' : 'instalaciones'}`}
             </p>
             <nav aria-label="Paginación de instalaciones" className="flex items-center gap-2">
               <span className="cifras text-sm text-muted-foreground">
@@ -1406,7 +1513,7 @@ export function PaginaInstalaciones() {
 
       <DialogoInstalacion
         instalacion={dialogo.instalacion}
-        bases={bases.data ?? []}
+        bases={bases.lista}
         tipos={tipos.data ?? []}
         baseSugerida={base === TODAS ? null : Number(base)}
         abierto={dialogo.abierto}

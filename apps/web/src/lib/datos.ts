@@ -1,21 +1,31 @@
 import { claveCuadrillaArmada } from '@citec/shared';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import type {
   CategoriaMotivo,
   CausaReprogramacion,
+  CuadrillaPlan,
   DatosNotaServicio,
+  DocumentoPorVencer,
   EstadoDia,
   EstadoHomologacion,
   EstadoServicio,
   EstadoDelMes,
+  MaterialServicio,
+  MaterialDelPlan,
+  MotivoFueraDelPlan,
   NivelCarga,
   NivelEscalamiento,
   Prioridad,
   ResumenHoras,
+  RiesgoReprogramacion,
   SituacionPlan,
   TotalesPlanAccion,
   TramoSeguimiento,
+  Turno,
   UmbralesEscalamiento,
+  TipoAtencion,
+  TipoVencimientoInstalacion,
 } from '@citec/shared';
 import { api } from './api';
 import type { PersonalDia } from './personal-dia';
@@ -221,6 +231,22 @@ export interface ServicioAgenda {
   personal?: PersonalDia[];
   /** REQ-086: datos de la instalación y del servicio para la nota diaria. */
   nota?: DatosNotaServicio;
+}
+
+/** REQ-113: material de un servicio del día frente al stock de su base. */
+export interface MaterialDelDia extends MaterialServicio {
+  servicioId: number;
+}
+
+export function useMaterialDelDia(baseId: number | null, fecha: string) {
+  return useQuery({
+    queryKey: ['programacion', 'material-del-dia', { baseId, fecha }],
+    queryFn: () =>
+      api.get<MaterialDelDia[]>('/programacion/material-del-dia', {
+        query: { baseId: baseId ?? undefined, fecha },
+      }),
+    enabled: baseId !== null && fecha !== '',
+  });
 }
 
 /** Filtro del Gantt de programación. `baseId = null` deja la consulta en pausa. */
@@ -716,6 +742,68 @@ export function useAlertas({
   });
 }
 
+/** Persona con SCTR, examen médico o inducción vencidos o por vencer (REQ-111). */
+export interface PersonaPorVencer {
+  id: number;
+  nombres: string;
+  apellidos: string;
+  base: { id: number; codigo: string; nombre: string };
+  documentos: (DocumentoPorVencer & { vence: string })[];
+}
+
+export function useDocumentosPorVencer(baseId?: number) {
+  return useQuery({
+    queryKey: ['alertas', 'documentos', baseId ?? null],
+    queryFn: () => api.get<PersonaPorVencer[]>('/alertas/documentos', { query: { baseId } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Vencimiento de una instalación, de `GET /api/alertas/instalaciones` (REQ-121). */
+export interface VencimientoInstalacionAlerta {
+  id: number;
+  tipo: TipoVencimientoInstalacion;
+  /** `AAAA-MM-DD`. */
+  vence: string;
+  nivel: 'VENCIDO' | 'ALERTA';
+  dias: number;
+  tanque: { serie: string } | null;
+  instalacion: { id: number; numero: string; razonSocial: string };
+}
+
+export function useVencimientosInstalacion(baseId?: number) {
+  return useQuery({
+    queryKey: ['alertas', 'instalaciones', baseId ?? null],
+    queryFn: () =>
+      api.get<VencimientoInstalacionAlerta[]>('/alertas/instalaciones', { query: { baseId } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Servicio que necesita atención, de `GET /api/alertas/atencion` (REQ-120). */
+export interface AlertaAtencion {
+  tipo: TipoAtencion;
+  /** `AAAA-MM-DD`: el día programado o el de la culminación. */
+  desde: string | null;
+  hora: string | null;
+  detalle: string;
+  servicio: {
+    id: number;
+    codigoActa: string;
+    instalacion: { numero: string; razonSocial: string };
+    base: { id: number; codigo: string; nombre: string };
+    actividad: { nombre: string };
+  };
+}
+
+export function useAtencion(baseId?: number) {
+  return useQuery({
+    queryKey: ['alertas', 'atencion', baseId ?? null],
+    queryFn: () => api.get<AlertaAtencion[]>('/alertas/atencion', { query: { baseId } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** Lote de importación del Excel de asignados de Solgas (REQ-050), de `GET /api/importaciones/lotes`. */
 export interface LoteImportacion {
   id: number;
@@ -804,6 +892,67 @@ export function usePlanAccion(baseId: number | null, habilitado = true) {
   });
 }
 
+// ───────────── Plan semanal propuesto (REQ-115) ─────────────
+
+export interface ServicioPlanSemanal {
+  id: number;
+  codigoActa: string;
+  instalacion: { id: number; numero: string; razonSocial: string };
+  actividad: { codigo: string; nombre: string };
+  prioridad: Prioridad | null;
+  zona: string | null;
+  /** `AAAA-MM-DD`. */
+  fechaAsignacion: string;
+  fechaLimite: string | null;
+  riesgo?: RiesgoReprogramacion | null;
+}
+
+export interface FilaPlanPropuesta {
+  servicio: ServicioPlanSemanal;
+  fecha: string;
+  cuadrillaId: number;
+  horaInicio: string;
+  horaFin: string;
+  razones: string[];
+  /** Si a la base le alcanza el material del servicio (REQ-127). */
+  material: MaterialDelPlan;
+}
+
+export interface PlanSemanal {
+  semana: { desde: string; hasta: string };
+  /** Días en que se propone: laborables y por venir. */
+  dias: string[];
+  horario: Turno;
+  cuadrillas: (CuadrillaPlan & { nombre: string | null })[];
+  propuestos: FilaPlanPropuesta[];
+  fuera: { motivo: MotivoFueraDelPlan; servicio: ServicioPlanSemanal }[];
+}
+
+export interface ResultadoPlanConfirmado {
+  programados: { servicioId: number; codigoActa: string; advertencias: string[] }[];
+  rechazados: { servicioId: number; mensaje: string }[];
+}
+
+/**
+ * Propuesta de la semana. No se vuelve a pedir sola (al volver a la ventana, por ejemplo): los
+ * ajustes del analista se perderían. Se renueva al confirmar.
+ */
+export function usePlanSemanal(baseId: number | null, semana: string | null) {
+  return useQuery({
+    queryKey: ['programacion', 'plan-semanal', { baseId, semana }],
+    queryFn: () =>
+      api.get<PlanSemanal>('/programacion/plan-semanal', {
+        query: { baseId: baseId ?? undefined, semana: semana ?? undefined },
+      }),
+    enabled: baseId !== null,
+    // Al entrar de nuevo se arma otra vez; con la pantalla abierta no se renueva sola.
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
+  });
+}
+
 // ───────────── Capacidad de las cuadrillas (REQ-065) ─────────────
 
 export interface CargaDiaCuadrilla {
@@ -862,15 +1011,24 @@ export interface CapacidadSemanal {
  * Capacidad de las cuadrillas de una base en la semana (lunes a domingo) que contiene `semana`.
  * Su clave empieza con «programacion»: se actualiza con cada cambio de la programación.
  */
-export function useCapacidadSemanal(baseId: number | null, semana: string) {
-  return useQuery({
-    queryKey: ['programacion', 'capacidad', { baseId, semana }],
-    queryFn: () =>
-      api.get<CapacidadSemanal>('/programacion/capacidad', {
-        query: { baseId: baseId ?? undefined, semana },
+export function useCapacidades(bases: Base[], semana: string) {
+  return useQueries({
+    queries: bases.map(({ id }) => ({
+      queryKey: ['programacion', 'capacidad', { baseId: id, semana }],
+      queryFn: () =>
+        api.get<CapacidadSemanal>('/programacion/capacidad', { query: { baseId: id, semana } }),
+      placeholderData: keepPreviousData,
+    })),
+    combine: useCallback(
+      (consultas: UseQueryResult<CapacidadSemanal>[]) => ({
+        datos: consultas.flatMap(({ data }, indice) => {
+          const base = bases[indice];
+          return data && base ? [{ base, datos: data }] : [];
+        }),
+        error: consultas.find((c) => c.isError)?.error ?? null,
       }),
-    enabled: baseId !== null,
-    placeholderData: keepPreviousData,
+      [bases],
+    ),
   });
 }
 

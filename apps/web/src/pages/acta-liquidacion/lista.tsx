@@ -1,8 +1,9 @@
 import { ESTADOS_EXPEDIENTE, NOMBRE_ESTADO_EXPEDIENTE } from '@citec/shared';
 import { Link } from '@tanstack/react-router';
-import { UsersIcon } from 'lucide-react';
+import { ListChecksIcon, UsersIcon } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,21 +24,21 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { mensajeDeError } from '@/lib/api';
-import { useBases } from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
 import { useExpedientes } from '@/lib/expediente-acta';
 import { formatearDinero, formatearFecha } from '@/lib/formato';
-import { EstadoExpedienteBadge } from './comun';
+import { EstadoExpedienteBadge, TextoPlazoCierre } from './comun';
 
 const TODAS = '__todas__';
 const TODOS = '__todos__';
-const COLUMNAS = 6;
+const COLUMNAS = 7;
 
 /**
  * Módulo «Acta de liquidación» (REQ-099): servicios ya ejecutados, con el estado del expediente
  * que se envía a Solgas. Entran los roles con permiso del módulo.
  */
 export function PaginaActasLiquidacion() {
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const [q, setQ] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [base, setBase] = useState<string>(TODAS);
@@ -62,12 +63,20 @@ export function PaginaActasLiquidacion() {
         titulo="Acta de liquidación"
         descripcion="Servicios ejecutados. Abre uno para armar el expediente que se envía a Solgas: acta, cotización, informe con fotos, anexos y legajo."
         acciones={
-          <Button asChild variant="outline">
-            <Link to="/acta-liquidacion/firmantes">
-              <UsersIcon aria-hidden="true" />
-              Firmantes
-            </Link>
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link to="/acta-liquidacion/plantillas">
+                <ListChecksIcon aria-hidden="true" />
+                Plantillas de informe
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/acta-liquidacion/firmantes">
+                <UsersIcon aria-hidden="true" />
+                Firmantes
+              </Link>
+            </Button>
+          </>
         }
       />
 
@@ -113,12 +122,7 @@ export function PaginaActasLiquidacion() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={TODAS}>Todas las bases</SelectItem>
-              {(bases.data ?? []).map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  {b.nombre}
-                </SelectItem>
-              ))}
+              <OpcionesBase bases={bases.lista} todas={TODAS} />
             </SelectContent>
           </Select>
         </div>
@@ -189,6 +193,7 @@ export function PaginaActasLiquidacion() {
                     Monto final
                   </TableHead>
                   <TableHead className="h-9 px-3 text-xs font-semibold">Expediente</TableHead>
+                  <TableHead className="h-9 px-3 text-xs font-semibold">Plazo</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -258,6 +263,9 @@ export function PaginaActasLiquidacion() {
                             v{fila.ultimaVersion}
                           </span>
                         ) : null}
+                      </TableCell>
+                      <TableCell className="cifras px-3 align-top">
+                        <TextoPlazoCierre cierre={fila.cierre} />
                       </TableCell>
                     </TableRow>
                   ))

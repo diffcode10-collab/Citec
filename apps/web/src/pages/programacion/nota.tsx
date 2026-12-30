@@ -1,41 +1,37 @@
-import {
-  CheckIcon,
-  CircleAlertIcon,
-  CopyIcon,
-  FileDownIcon,
-  LoaderCircleIcon,
-  Share2Icon,
-} from 'lucide-react';
+import { CheckIcon, CircleAlertIcon, CopyIcon, Share2Icon } from 'lucide-react';
 import {
   compararPrioridad,
   ETIQUETA_HOMOLOGACION_LISTA,
   etiquetaPrioridad,
   homologacionLista,
   lineasNotaServicio,
+  textoMaterial,
   textoNumeroDia,
 } from '@citec/shared';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { BotonDescarga } from '@/components/boton-descarga';
 import { PageHeader } from '@/components/page-header';
+import { SelectorBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
+import { useFiltroBase } from '@/lib/bases';
 import { useDescarga } from '@/lib/control';
-import { useAgenda, type ServicioAgenda } from '@/lib/datos';
+import {
+  useAgenda,
+  useMaterialDelDia,
+  type Base,
+  type MaterialDelDia,
+  type ServicioAgenda,
+} from '@/lib/datos';
 import { textoHorarioDia } from '@/lib/dias';
 import { hoyISO } from '@/lib/formato';
 import { textoPersonal } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
-import { useBasesVisibles } from './gantt';
 
 // ───────────── Armado del texto de la nota ─────────────
 
@@ -104,8 +100,11 @@ function agruparPorCuadrilla(servicios: ServicioAgenda[]): GrupoCuadrilla[] {
   return grupos;
 }
 
+/** REQ-113: material de cada servicio del día, por su id. */
+type Materiales = ReadonlyMap<number, MaterialDelDia>;
+
 /** Líneas de un servicio en la nota: horario, instalación, actividad, personal, vehículo y marcas. */
-function lineasDeServicio(servicio: ServicioAgenda): string[] {
+function lineasDeServicio(servicio: ServicioAgenda, material?: Materiales): string[] {
   const lineas: string[] = [];
   // REQ-080: con varios turnos, «08:00–12:00 y 14:00–18:00».
   const hora = textoHorarioDia({
@@ -131,6 +130,11 @@ function lineasDeServicio(servicio: ServicioAgenda): string[] {
   if (servicio.vehiculo) {
     const { placa, marca, modelo } = servicio.vehiculo;
     lineas.push(`   Vehículo: ${placa} · ${marca} ${modelo}`);
+  }
+  const suyo = material?.get(servicio.id);
+  if (suyo) {
+    const texto = textoMaterial(suyo);
+    lineas.push(suyo.estado === 'FALTA' ? `   ⚠️ ${texto}` : `   📦 Material: ${texto}`);
   }
   const marcas: string[] = [];
   const prioridad = etiquetaPrioridad(servicio.prioridad);
@@ -162,13 +166,14 @@ export function construirNotaServicio(
   servicio: ServicioAgenda,
   baseNombre: string,
   fecha: string,
+  material?: Materiales,
 ): string {
   return [
     `📋 Programación — ${baseNombre || 'Base'}`,
     `📅 ${capitalizar(fmtFechaLarga.format(fechaUTC(fecha)))}`,
     `👥 ${nombreDeCuadrilla(servicio)}`,
     '',
-    ...lineasDeServicio(servicio),
+    ...lineasDeServicio(servicio, material),
   ].join('\n');
 }
 
@@ -185,6 +190,7 @@ export function construirNota(
   servicios: ServicioAgenda[],
   baseNombre: string,
   fecha: string,
+  material?: Materiales,
 ): string {
   const encabezado = [
     `📋 Programación diaria — ${baseNombre || 'Base'}`,
@@ -214,7 +220,7 @@ export function construirNota(
     );
     for (const servicio of grupo.servicios) {
       lineas.push('');
-      lineas.push(...lineasDeServicio(servicio));
+      lineas.push(...lineasDeServicio(servicio, material));
     }
   }
 
@@ -225,30 +231,25 @@ export function construirNota(
 
 type EstadoCopia = 'inactivo' | 'ok' | 'error';
 
-export function PaginaNotaDiaria() {
-  const bases = useBasesVisibles();
-  const basesLista = bases.lista;
-
-  const [baseId, setBaseId] = useState<number | null>(null);
-  const [fecha, setFecha] = useState<string>(() => hoyISO());
-
+/** La nota de una base: su descarga, el texto para WhatsApp y una nota por servicio. */
+function NotaDeBase({ base, fecha, conTitulo }: { base: Base; fecha: string; conTitulo: boolean }) {
   const notaId = useId();
-
-  // Arranca en la base del usuario (la primera de las suyas).
-  useEffect(() => {
-    if (baseId === null && bases.inicial) setBaseId(bases.inicial.id);
-  }, [baseId, bases.inicial]);
-
+  const baseId = base.id;
+  const baseNombre = base.nombre;
   const agenda = useAgenda({ desde: fecha, hasta: fecha, baseId });
   const servicios = useMemo(() => agenda.data ?? [], [agenda.data]);
 
-  const baseActual = basesLista.find((base) => base.id === baseId);
-  const baseNombre = baseActual?.nombre ?? '';
   const { descargar, enCurso, error: errorDescarga } = useDescarga();
-  const descargandoDiaria = enCurso === 'diaria';
+  const materialDelDia = useMaterialDelDia(baseId, fecha);
+  const material = useMemo(
+    () => new Map((materialDelDia.data ?? []).map((m) => [m.servicioId, m])),
+    [materialDelDia.data],
+  );
+  // La agenda repite el servicio por cada día suyo: aquí se cuenta una vez.
+  const conFaltantes = [...material.values()].filter((m) => m.estado === 'FALTA').length;
   const nota = useMemo(
-    () => construirNota(servicios, baseNombre, fecha),
-    [servicios, baseNombre, fecha],
+    () => construirNota(servicios, baseNombre, fecha, material),
+    [servicios, baseNombre, fecha, material],
   );
 
   // ── Copiar al portapapeles con confirmación accesible (región role="status") ──
@@ -308,10 +309,10 @@ export function PaginaNotaDiaria() {
         grupo.servicios.map((servicio) => ({
           clave: claveDeNota(servicio),
           servicio,
-          texto: construirNotaServicio(servicio, baseNombre, fecha),
+          texto: construirNotaServicio(servicio, baseNombre, fecha, material),
         })),
       ),
-    [servicios, baseNombre, fecha],
+    [servicios, baseNombre, fecha, material],
   );
   const [copiaServicio, setCopiaServicio] = useState<{ clave: string; ok: boolean } | null>(null);
   const temporizadorServicio = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -333,93 +334,56 @@ export function PaginaNotaDiaria() {
     temporizadorServicio.current = setTimeout(() => setCopiaServicio(null), 2500);
   }
 
-  const sinBases = !bases.isLoading && basesLista.length === 0;
-  const cargando = bases.isLoading || agenda.isLoading;
-  const error = bases.isError ? bases.error : agenda.isError ? agenda.error : null;
-  const vacio = !cargando && !error && baseId !== null && servicios.length === 0;
+  // Espera también el material: una nota copiada antes saldría sin sus faltantes.
+  const cargando = agenda.isLoading || materialDelDia.isLoading;
+  const vacio = !cargando && !agenda.isError && servicios.length === 0;
 
   return (
-    <>
-      <PageHeader
-        titulo="Nota diaria"
-        descripcion="Genera el texto de la programación del día, por base, para copiarlo o compartirlo por WhatsApp."
-        acciones={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={baseId === null || descargandoDiaria}
-            onClick={() =>
-              void descargar(
-                'diaria',
-                '/programacion/formatos/diaria.pdf',
-                { baseId, fecha },
-                `FO-OP-08-programacion-diaria-${baseActual?.codigo ?? 'base'}-${fecha}.pdf`,
-              )
-            }
-          >
-            {descargandoDiaria ? (
-              <LoaderCircleIcon aria-hidden="true" className="animate-spin" />
-            ) : (
-              <FileDownIcon aria-hidden="true" />
-            )}
-            Programación diaria (PDF)
-          </Button>
-        }
-      />
+    <section
+      aria-labelledby={conTitulo ? `${notaId}-titulo` : undefined}
+      className={cn(
+        'flex flex-col gap-3',
+        conTitulo && 'border-t pt-4 first:border-t-0 first:pt-0',
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {conTitulo ? (
+          <h2 id={`${notaId}-titulo`} className="text-lg font-semibold">
+            {baseNombre}
+          </h2>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {(['pdf', 'xlsx'] as const).map((formato) => (
+            <BotonDescarga
+              key={formato}
+              descargando={enCurso === `diaria-${formato}`}
+              onClick={() =>
+                void descargar(
+                  `diaria-${formato}`,
+                  `/programacion/formatos/diaria.${formato}`,
+                  { baseId, fecha },
+                  `FO-OP-08-programacion-diaria-${base.codigo}-${fecha}.${formato}`,
+                )
+              }
+            >
+              Programación diaria ({formato === 'pdf' ? 'PDF' : 'Excel'})
+            </BotonDescarga>
+          ))}
+        </div>
+      </div>
 
       {errorDescarga ? (
-        <div role="alert" className="mb-4 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
           No se pudo descargar la programación diaria: {errorDescarga.mensaje}
         </div>
       ) : null}
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <div className="grid gap-1.5">
-          <Label htmlFor="nota-base">Base</Label>
-          <Select
-            value={baseId === null ? '' : String(baseId)}
-            onValueChange={(valor) => setBaseId(Number(valor))}
-            disabled={basesLista.length === 0}
-          >
-            <SelectTrigger id="nota-base" size="sm" className="w-44" aria-label="Base">
-              <SelectValue placeholder="Elige la base" />
-            </SelectTrigger>
-            <SelectContent>
-              {basesLista.map((base) => (
-                <SelectItem key={base.id} value={String(base.id)}>
-                  {base.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="grid gap-1.5">
-          <Label htmlFor="nota-fecha">Fecha</Label>
-          <Input
-            id="nota-fecha"
-            type="date"
-            value={fecha}
-            onChange={(evento) => setFecha(evento.target.value || hoyISO())}
-            className="w-44"
-          />
-        </div>
-
-        <Button variant="outline" size="sm" onClick={() => setFecha(hoyISO())}>
-          Hoy
-        </Button>
-      </div>
-
-      {error ? (
+      {agenda.isError ? (
         <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
-          {mensajeDeError(error)}
+          {mensajeDeError(agenda.error)}
         </div>
       ) : cargando ? (
         <Skeleton className="h-72 w-full" />
-      ) : sinBases ? (
-        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
-          Tu usuario no tiene bases asignadas para ver la programación.
-        </div>
       ) : (
         <div className="flex flex-col gap-3">
           {vacio ? (
@@ -433,6 +397,25 @@ export function PaginaNotaDiaria() {
             </div>
           ) : null}
 
+          {materialDelDia.isError ? (
+            <p role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+              La nota salió sin el material: {mensajeDeError(materialDelDia.error)}
+            </p>
+          ) : conFaltantes > 0 ? (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-advertencia-fondo px-4 py-3 text-sm text-advertencia">
+              <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+              {conFaltantes === 1
+                ? 'A 1 servicio le falta material.'
+                : `A ${conFaltantes} servicios les falta material.`}
+              <Link
+                to="/programacion/requerimiento"
+                className="font-medium underline underline-offset-4"
+              >
+                Ver el requerimiento
+              </Link>
+            </p>
+          ) : null}
+
           <div className="grid gap-1.5">
             <Label htmlFor={notaId}>Nota para WhatsApp</Label>
             <Textarea
@@ -440,7 +423,7 @@ export function PaginaNotaDiaria() {
               readOnly
               spellCheck={false}
               value={nota}
-              rows={12}
+              rows={vacio ? 5 : 12}
               className="max-h-[65vh] overflow-auto font-mono text-sm leading-relaxed"
             />
           </div>
@@ -547,6 +530,60 @@ export function PaginaNotaDiaria() {
               </span>
             </section>
           ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function PaginaNotaDiaria() {
+  const { bases, elegida, mostradas, setBaseId } = useFiltroBase();
+  const [fecha, setFecha] = useState<string>(() => hoyISO());
+
+  return (
+    <>
+      <PageHeader
+        titulo="Nota diaria"
+        descripcion="Genera el texto de la programación del día, por base, para copiarlo o compartirlo por WhatsApp."
+      />
+
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor="nota-base">Base</Label>
+          <SelectorBase id="nota-base" bases={bases.lista} elegida={elegida} onElegir={setBaseId} />
+        </div>
+
+        <div className="grid gap-1.5">
+          <Label htmlFor="nota-fecha">Fecha</Label>
+          <Input
+            id="nota-fecha"
+            type="date"
+            value={fecha}
+            onChange={(evento) => setFecha(evento.target.value || hoyISO())}
+            className="w-44"
+          />
+        </div>
+
+        <Button variant="outline" size="sm" onClick={() => setFecha(hoyISO())}>
+          Hoy
+        </Button>
+      </div>
+
+      {bases.isError ? (
+        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          {mensajeDeError(bases.error)}
+        </div>
+      ) : bases.isLoading ? (
+        <Skeleton className="h-72 w-full" />
+      ) : mostradas.length === 0 ? (
+        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
+          Tu usuario no tiene bases asignadas para ver la programación.
+        </div>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {mostradas.map((base) => (
+            <NotaDeBase key={base.id} base={base} fecha={fecha} conTitulo={mostradas.length > 1} />
+          ))}
         </div>
       )}
     </>

@@ -17,7 +17,9 @@ import {
   type FilaAsignado,
   type MotivoOmision,
   type ValoresFila,
+  separarContacto,
 } from '@citec/shared';
+import { z } from 'zod';
 import { BitacoraService, EntradaBitacora } from '../bitacora/bitacora.service.js';
 import { ArchivoSubido, leerExcel } from '../comun/excel.js';
 import { UsuarioSesion } from '../comun/sesion.js';
@@ -156,6 +158,43 @@ const OPCIONALES = Object.values(COLUMNAS_ASIGNADOS)
 
 /** Hasta ~2000 filas en una sola transacción. */
 const OPCIONES_TRANSACCION = { timeout: 180_000, maxWait: 10_000 };
+
+interface ContactoInstalacion {
+  contactoNombre: string | null;
+  contactoTelefono: string | null;
+  contactoCorreo: string | null;
+}
+
+/**
+ * REQ-130: Solgas a veces escribe el nombre, el teléfono y el correo en una sola celda. Si la
+ * instalación ya tiene contacto no se agrega nada: el teléfono podría ser de otra persona. Lo que
+ * no entra en su campo se deja junto en el nombre, para corregirlo en la ficha del servicio.
+ */
+function contactoDelArchivo(
+  celda: string | null,
+  existente: ContactoInstalacion | undefined,
+): ContactoInstalacion {
+  const junto = {
+    contactoNombre: recortar(celda, 120),
+    contactoTelefono: null,
+    contactoCorreo: null,
+  };
+  if (!celda || existente?.contactoNombre) return junto;
+  const { nombre, telefono, correo } = separarContacto({
+    nombre: celda,
+    telefono: existente?.contactoTelefono ?? '',
+    correo: existente?.contactoCorreo ?? '',
+  });
+  const cabe =
+    telefono.length <= 60 &&
+    (correo === '' || (correo.length <= 120 && z.email().safeParse(correo).success));
+  if (!cabe) return junto;
+  return {
+    contactoNombre: recortar(nombre || null, 120),
+    contactoTelefono: telefono || null,
+    contactoCorreo: correo || null,
+  };
+}
 
 const recortar = (texto: string | null, max: number) =>
   texto === null ? null : texto.length > max ? texto.slice(0, max) : texto;
@@ -324,6 +363,8 @@ export class ImportacionAsignadosService {
         provincia: true,
         departamento: true,
         contactoNombre: true,
+        contactoTelefono: true,
+        contactoCorreo: true,
         rubroId: true,
         tanques: { where: { activo: true }, select: { id: true, serie: true } },
       },
@@ -650,7 +691,7 @@ export class ImportacionAsignadosService {
         direccion: recortar(fila.direccion, 300),
         provincia: recortar(fila.provincia, 80),
         departamento: recortar(fila.departamento, 80),
-        contactoNombre: recortar(fila.contacto, 120),
+        ...contactoDelArchivo(fila.contacto, existente),
         rubroId: idCatalogo('RUBRO', fila.rubro),
       };
       if (!existente) {

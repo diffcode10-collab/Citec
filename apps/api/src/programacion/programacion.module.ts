@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Module,
   Param,
   ParseIntPipe,
@@ -11,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { Roles, ROLES_OPERACION, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { DemandaMaterialesModule } from '../ejecucion/demanda-materiales.module.js';
 import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
@@ -18,6 +20,8 @@ import {
   agregarDia,
   AnularDia,
   anularDia,
+  ConfirmarPlanSemanal,
+  confirmarPlanSemanal,
   Desprogramar,
   desprogramar,
   EditarPersonalDia,
@@ -40,6 +44,7 @@ import {
 import { CapacidadService } from './capacidad.service.js';
 import { SeguimientoService } from './seguimiento.service.js';
 import { PlanAccionService } from './plan-accion.service.js';
+import { PlanSemanalService } from './plan-semanal.service.js';
 import { ProgramacionService } from './programacion.service.js';
 
 @Controller()
@@ -49,6 +54,7 @@ export class ProgramacionController {
     private readonly planAccion: PlanAccionService,
     private readonly capacidad: CapacidadService,
     private readonly seguimiento: SeguimientoService,
+    private readonly planSemanal: PlanSemanalService,
   ) {}
 
   /**
@@ -85,6 +91,30 @@ export class ProgramacionController {
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
     return this.seguimiento.listar(filtro, usuario);
+  }
+
+  /**
+   * Plan semanal propuesto por reglas (REQ-115): qué programar, qué día y con qué cuadrilla, y
+   * por qué. Sin `semana`, la actual o la siguiente si ya no le quedan días. No guarda nada.
+   */
+  @Get('programacion/plan-semanal')
+  @Roles(...ROLES_OPERACION)
+  proponerPlanSemanal(
+    @Query(new ZodPipe(filtroCapacidad)) filtro: FiltroCapacidad,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.planSemanal.proponer(filtro, usuario);
+  }
+
+  /** Programa los servicios del plan que el analista confirma (REQ-115). */
+  @Post('programacion/plan-semanal')
+  @HttpCode(200)
+  @Roles(...ROLES_OPERACION)
+  confirmarPlanSemanal(
+    @Body(new ZodPipe(confirmarPlanSemanal)) datos: ConfirmarPlanSemanal,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.planSemanal.confirmar(datos, autor);
   }
 
   /** Un elemento por día programado en el rango (REQ-057). */
@@ -179,9 +209,15 @@ export class ProgramacionController {
 }
 
 @Module({
-  imports: [ParametrosModule, NotificacionesModule],
+  imports: [ParametrosModule, NotificacionesModule, DemandaMaterialesModule],
   controllers: [ProgramacionController],
-  providers: [ProgramacionService, PlanAccionService, CapacidadService, SeguimientoService],
+  providers: [
+    ProgramacionService,
+    PlanAccionService,
+    PlanSemanalService,
+    CapacidadService,
+    SeguimientoService,
+  ],
   exports: [ProgramacionService],
 })
 export class ProgramacionModule {}

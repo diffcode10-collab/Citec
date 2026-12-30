@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon } from 'lucide-react';
+import { LoaderCircleIcon, Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -31,7 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { ApiError, mensajeDeError } from '@/lib/api';
+import { api, ApiError, mensajeDeError } from '@/lib/api';
 import { useCatalogoItems } from '@/lib/datos';
 import { formatearDinero } from '@/lib/formato';
 import {
@@ -41,6 +41,7 @@ import {
   diferenciaEntre,
   ETIQUETA_DIFERENCIA,
   refrescarValorizacion,
+  type ResumenVersion,
   type TipoDiferencia,
 } from '@/lib/valorizacion';
 import { ErrorRaiz, FilaMonto } from './piezas';
@@ -549,5 +550,71 @@ export function DialogoNuevaVersion({
         onCreada();
       }}
     />
+  );
+}
+
+// ───────────── Eliminar una versión que sobra (REQ-142) ─────────────
+
+/**
+ * Botón y confirmación con motivo para eliminar una versión. Si no se puede, el botón sigue
+ * visible y al pulsarlo dice por qué.
+ */
+export function BotonEliminarVersion({
+  servicioId,
+  version,
+  tamano = 'xs',
+  onEliminada,
+}: {
+  servicioId: number;
+  version: ResumenVersion;
+  tamano?: 'xs' | 'sm';
+  onEliminada?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [abierto, setAbierto] = useState(false);
+  const esPreliminar = version.estado === 'PRELIMINAR';
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size={tamano}
+        className="text-muted-foreground hover:text-error"
+        aria-label={`Eliminar la versión ${version.numero}`}
+        onClick={() => {
+          if (version.noEliminable) {
+            toast.warning(`La versión ${version.numero} no se puede eliminar`, {
+              description: `${version.noEliminable}.`,
+            });
+          } else {
+            setAbierto(true);
+          }
+        }}
+      >
+        <Trash2Icon aria-hidden="true" />
+        Eliminar
+      </Button>
+      <MotivoDialog
+        abierto={abierto}
+        onAbiertoChange={setAbierto}
+        titulo={`Eliminar la versión ${version.numero}`}
+        descripcion={`Se elimina con todas sus líneas (${formatearDinero(version.ingresoUsd, 'USD')} sin IGV) y no se puede deshacer.${
+          esPreliminar ? ' El servicio vuelve a quedar sin prevalorización.' : ''
+        } Quién la eliminó, el motivo y una copia completa quedan en la bitácora.`}
+        etiqueta="Motivo de la eliminación"
+        textoConfirmar="Eliminar versión"
+        onConfirmar={async (motivo) => {
+          try {
+            await api.post(`/valorizaciones/${version.id}/eliminar`, { motivo });
+          } catch (error) {
+            toast.error(mensajeDeError(error));
+            throw error;
+          }
+          toast.success(`Versión ${version.numero} eliminada`);
+          onEliminada?.();
+          await refrescarValorizacion(queryClient, servicioId);
+        }}
+      />
+    </>
   );
 }

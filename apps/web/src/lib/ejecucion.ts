@@ -130,9 +130,11 @@ export interface ServicioRequerimiento {
   fechaProgramada: string | null;
   /** Días programados del servicio dentro del rango (`AAAA-MM-DD`, REQ-057). */
   dias?: string[];
-  /** Versión cerrada de la ficha (`null` si el servicio no tiene ninguna). */
+  /** Última versión de la ficha (`null` si el servicio no tiene ninguna). */
   versionNumero: number | null;
-  /** `FICHA`: suministros de la versión cerrada; `KIT`: kit de materiales (REQ-063). */
+  /** REQ-141: esa versión todavía no se cierra. */
+  borrador?: boolean;
+  /** `FICHA`: suministros de la última versión; `KIT`: kit de materiales (REQ-063). */
   origen: 'FICHA' | 'KIT';
   /** Decimal como texto. */
   cantidad: string;
@@ -159,6 +161,16 @@ export interface ItemRequerimiento {
   porBase: StockBaseRequerimiento[];
 }
 
+/** Actividad o facilidad de las fichas que alguien tiene que atender (REQ-141). */
+export interface ActividadRequerida {
+  descripcion: string;
+  unidad: string | null;
+  /** «Actividades» o «Facilidades y otras actividades». */
+  bloque: string;
+  cantidadTotal: string;
+  servicios: Omit<ServicioRequerimiento, 'origen'>[];
+}
+
 /** Lo requerido de un material en una base frente a su stock (REQ-067). Decimales como texto. */
 export interface StockBaseRequerimiento {
   baseId: number;
@@ -180,6 +192,10 @@ export interface RequerimientoMateriales {
   baseId: number | null;
   totalServicios: number;
   serviciosSinValorizacion: number;
+  /** REQ-141: con prevalorización pero todavía sin fecha. */
+  serviciosSinProgramar: number;
+  /** Con prevalorización y programados solo fuera del rango. */
+  fueraDeRango: { cantidad: number; desde: string; hasta: string } | null;
   /** `AAAA-MM-DD` del costo y tipo de cambio con que se valoriza el faltante. */
   fechaCosto: string;
   /** Tipo de cambio de venta usado para lo que cuesta en soles (null si no hizo falta o no hay). */
@@ -189,6 +205,7 @@ export interface RequerimientoMateriales {
   /** Materiales con faltante que no tienen precio vigente. */
   materialesSinPrecio: number;
   items: ItemRequerimiento[];
+  actividades: ActividadRequerida[];
 }
 
 export interface FiltroRequerimiento {
@@ -401,6 +418,77 @@ export function useHorasValorizacion() {
  * Claves bajo `['servicio', id]`: al invalidar la ficha del servicio se refrescan también
  * sus documentos y adicionales.
  */
+/** Partida cotizada con la marca que puso el líder en la app (`null`: sin marcar). */
+export interface TrabajoCampo {
+  lineaId: number;
+  descripcion: string;
+  /** Decimal como texto. */
+  cantidad: string;
+  unidad: string | null;
+  realizado: boolean | null;
+  marcadoEn: string | null;
+  marcadoPor: string | null;
+}
+
+/** Lo que el líder informó desde la app para que la oficina lo resuelva (REQ-104, REQ-105). */
+export interface ReporteCampo {
+  id: number;
+  servicioId: number;
+  tipo: 'ADICIONAL' | 'INCIDENTE' | 'NO_EJECUTADO' | 'REPROGRAMAR';
+  descripcion: string;
+  /** Decimal como texto. */
+  cantidad: string | null;
+  estado: 'PENDIENTE' | 'ATENDIDO' | 'DESCARTADO';
+  respuesta: string | null;
+  ocurridoEn: string;
+  atendidoEn: string | null;
+  archivo: ArchivoResumen | null;
+  /** Incidentes: hasta cuándo se debe enviar el informe escrito (contrato con Solgas). */
+  limiteInforme: string | null;
+  creadoPor: { id: number; nombre: string };
+  atendidoPor: { id: number; nombre: string } | null;
+}
+
+export interface ReportesCampo {
+  trabajos: TrabajoCampo[];
+  reportes: ReporteCampo[];
+}
+
+export function useReportesCampo(servicioId: number) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'reportes-campo'],
+    queryFn: () => api.get<ReportesCampo>(`/servicios/${servicioId}/reportes-campo`),
+  });
+}
+
+/** Reporte por atender, con el servicio al que pertenece. */
+export interface ReportePendiente extends ReporteCampo {
+  servicio: { id: number; codigoActa: string; instalacion: { razonSocial: string } };
+}
+
+/** Todo lo que el líder informó y la oficina aún no resuelve, en las bases del usuario. */
+export function useReportesPendientes() {
+  return useQuery({
+    queryKey: ['reportes-campo', 'pendientes'],
+    queryFn: () => api.get<ReportePendiente[]>('/reportes-campo/pendientes'),
+  });
+}
+
+export const TITULO_REPORTE: Record<ReporteCampo['tipo'], string> = {
+  ADICIONAL: 'Adicional',
+  INCIDENTE: 'Incidente',
+  NO_EJECUTADO: 'No ejecutado',
+  REPROGRAMAR: 'Pide reprogramar',
+};
+
+export function atenderReporteCampo(id: number, nota: string) {
+  return api.post<ReporteCampo>(`/reportes-campo/${id}/atender`, { nota });
+}
+
+export function descartarReporteCampo(id: number, motivo: string) {
+  return api.post<ReporteCampo>(`/reportes-campo/${id}/descartar`, { motivo });
+}
+
 export const claveArchivos = (servicioId: number, incluirAnulados: boolean) =>
   ['servicio', servicioId, 'archivos', { incluirAnulados }] as const;
 
@@ -459,6 +547,7 @@ export async function refrescarServicio(queryClient: QueryClient, servicioId: nu
     queryClient.invalidateQueries({ queryKey: ['servicios'] }),
     queryClient.invalidateQueries({ queryKey: ['programacion'] }),
     queryClient.invalidateQueries({ queryKey: ['alertas'] }),
+    queryClient.invalidateQueries({ queryKey: ['reportes-campo'] }),
     queryClient.invalidateQueries({ queryKey: ['tablero'] }),
     queryClient.invalidateQueries({ queryKey: ['requerimiento-materiales'] }),
     // REQ-058: al cerrar un día o registrar un gasto cambia la valorización.
@@ -480,6 +569,8 @@ export function culminarServicio(
   dia?: { realizado?: string; horasEjecutadas?: string },
   /** REQ-083: odómetro del vehículo de la cuadrilla, en kilómetros. */
   odometroKm?: number,
+  /** REQ-125: por qué se culmina sin las fotos obligatorias. */
+  motivoSinFotos?: string,
 ) {
   return api.post<ResultadoCulminar>(`/servicios/${servicioId}/culminar`, {
     fechaHora,
@@ -487,6 +578,26 @@ export function culminarServicio(
     realizado: dia?.realizado || undefined,
     horasEjecutadas: dia?.horasEjecutadas || undefined,
     odometroKm,
+    motivoSinFotos: motivoSinFotos || undefined,
+  });
+}
+
+export interface EvidenciaPendiente {
+  descripcion: string;
+  /** «falta 1 foto», «falta verificar el video»… */
+  falta: string;
+}
+
+/** REQ-125: fotos obligatorias que faltan si el próximo cierre culmina el servicio. */
+export function useEvidenciasPendientes(servicioId: number, habilitado = true) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'evidencias'],
+    queryFn: () =>
+      api.get<{ faltan: EvidenciaPendiente[] }>(`/servicios/${servicioId}/evidencias-pendientes`),
+    enabled: habilitado,
+    // El líder puede estar enviándolas: se mira de nuevo cada vez que se abre.
+    staleTime: 0,
+    select: (datos) => datos.faltan,
   });
 }
 
@@ -524,6 +635,8 @@ export interface DatosAdicional {
   motivoId: number;
   requiereAutorizacion: boolean;
   sustentoArchivoId: number;
+  /** Propuesta del líder de la que sale el adicional (REQ-104). */
+  reporteCampoId?: number;
 }
 
 export function crearAdicional(servicioId: number, datos: DatosAdicional) {

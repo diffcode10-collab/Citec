@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { calcularDiferencias } from '@citec/shared';
+import { bloqueDeSeccion, calcularDiferencias } from '@citec/shared';
 import { api } from './api';
 import { descargarArchivo } from './archivos';
 import { formatearMonto, redondearDecimal } from './formato';
@@ -93,6 +93,8 @@ export interface ResumenVersion {
   cerradoEn: string | null;
   validadoEn: string | null;
   validadoPor?: { id: number; nombre: string } | null;
+  /** REQ-142: por qué no se puede eliminar; `null` si se puede. */
+  noEliminable?: string | null;
 }
 
 export type TipoDiferencia = 'D1' | 'D2' | 'D3';
@@ -222,14 +224,8 @@ export const ETIQUETA_ORIGEN: Record<string, string> = {
   REGISTRO_DIARIO: 'Registro diario',
 };
 
-export const ETIQUETA_SECCION: Record<SeccionLinea, string> = {
-  SUMINISTRO: 'Suministros',
-  MANO_OBRA: 'Mano de obra',
-  FACILIDAD: 'Transporte y facilidades',
-  ACTIVIDAD_SECUNDARIA: 'Actividades secundarias',
-  GRUA: 'Grúa y maniobras',
-  OTRO: 'Otros adicionales',
-};
+/** Nombre del bloque en que se ve cada línea (REQ-135). */
+export const etiquetaSeccion = (seccion: SeccionLinea): string => bloqueDeSeccion(seccion).nombre;
 
 export const ETIQUETA_CAMPO: Record<CampoComparado, string> = {
   cantidad: 'Cantidad',
@@ -381,6 +377,8 @@ export async function refrescarValorizacion(queryClient: QueryClient, servicioId
     queryClient.invalidateQueries({ queryKey: ['servicio', servicioId] }),
     queryClient.invalidateQueries({ queryKey: ['servicios'] }),
     queryClient.invalidateQueries({ queryKey: ['alertas'] }),
+    // REQ-141: el requerimiento sale de la última versión de cada ficha.
+    queryClient.invalidateQueries({ queryKey: ['requerimiento-materiales'] }),
     // REQ-068: validar o registrar montos cambia el estado de liquidación y el acta.
     queryClient.invalidateQueries({ queryKey: ['control-solgas', servicioId] }),
   ]);

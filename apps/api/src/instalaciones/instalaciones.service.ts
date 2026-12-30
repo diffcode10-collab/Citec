@@ -13,7 +13,7 @@ import {
   marcarRepetidos,
   ResultadoImportacion,
 } from '../comun/excel.js';
-import { leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
+import { avisoDeUbicacion, leerCodigoActa, tanquePorIdentificador } from '@citec/shared';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
@@ -59,6 +59,7 @@ const camposInstalacion = {
   contactoNombre: true,
   contactoTelefono: true,
   contactoCorreo: true,
+  requisitosAcceso: true,
   observaciones: true,
   activo: true,
   creadoEn: true,
@@ -118,6 +119,9 @@ export class InstalacionesService {
           : {},
       ],
     };
+    if (filtro.ubicacionPorRevisar) {
+      where.id = { in: await this.conUbicacionPorRevisar(where) };
+    }
     const [total, filas] = await Promise.all([
       this.prisma.instalacion.count({ where }),
       this.prisma.instalacion.findMany({
@@ -128,12 +132,40 @@ export class InstalacionesService {
         take: filtro.porPagina,
       }),
     ]);
+    const datos = await this.conUbicacionSolgas(filas);
     return {
       total,
       pagina: filtro.pagina,
       porPagina: filtro.porPagina,
-      datos: filas.map(({ _count, ...resto }) => ({ ...resto, tanquesActivos: _count.tanques })),
+      datos: datos.map(({ _count, ...resto }) => ({ ...resto, tanquesActivos: _count.tanques })),
     };
+  }
+
+  /** REQ-132: agrega la ubicación que tiene Solgas, para compararla con la registrada. */
+  private async conUbicacionSolgas<T extends { numero: string }>(instalaciones: readonly T[]) {
+    const solgas = new Map(
+      (
+        await this.prisma.instalacionSolgas.findMany({
+          where: {
+            numero: { in: instalaciones.map((i) => i.numero) },
+            latitud: { not: null },
+            longitud: { not: null },
+          },
+          select: { numero: true, latitud: true, longitud: true },
+        })
+      ).map(({ numero, ...ubicacion }) => [numero, ubicacion]),
+    );
+    return instalaciones.map((i) => ({ ...i, ubicacionSolgas: solgas.get(i.numero) ?? null }));
+  }
+
+  private async conUbicacionPorRevisar(where: Prisma.InstalacionWhereInput): Promise<number[]> {
+    const ubicadas = await this.prisma.instalacion.findMany({
+      where: { AND: [where, { latitud: { not: null }, longitud: { not: null } }] },
+      select: { id: true, numero: true, latitud: true, longitud: true },
+    });
+    return (await this.conUbicacionSolgas(ubicadas))
+      .filter((i) => avisoDeUbicacion(i, i.ubicacionSolgas) !== null)
+      .map((i) => i.id);
   }
 
   async obtener(id: number, usuario: UsuarioSesion) {
@@ -142,7 +174,8 @@ export class InstalacionesService {
       select: seleccionDetalle,
     });
     if (!instalacion) throw new NotFoundException('No se encontró la instalación');
-    return instalacion;
+    const [conSolgas] = await this.conUbicacionSolgas([instalacion]);
+    return conSolgas!;
   }
 
   async obtenerPorNumero(numero: string, usuario: UsuarioSesion) {

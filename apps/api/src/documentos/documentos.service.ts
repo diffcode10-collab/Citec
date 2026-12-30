@@ -1,10 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { claveCuadrillaArmada } from '@citec/shared';
+import { claveCuadrillaArmada, textoMaterial } from '@citec/shared';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { presentarPersonal, seleccionPersonalDia } from '../programacion/personal.js';
 import { DIAS_VIGENTES } from '../programacion/resumen.js';
+import { DemandaMaterialesService } from '../ejecucion/demanda-materiales.service.js';
 import { D } from './formato.js';
 import { PdfService } from './pdf.service.js';
 import {
@@ -17,6 +18,7 @@ import {
 } from './plantillas/programacion.html.js';
 import { htmlPrevalorizacion } from './plantillas/prevalorizacion.html.js';
 import { excelPrevalorizacion } from './prevalorizacion.excel.js';
+import { excelDiaria, excelSemanal } from './programacion.excel.js';
 import { armarFicha, FichaPrevalorizacion, seleccionFicha } from './prevalorizacion.js';
 
 const UN_DIA_MS = 24 * 60 * 60 * 1000;
@@ -116,6 +118,7 @@ export class DocumentosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly pdf: PdfService,
+    private readonly demanda: DemandaMaterialesService,
   ) {}
 
   // ───────────── REQ-021: prevalorización ─────────────
@@ -148,28 +151,68 @@ export class DocumentosService {
 
   /** FO-OP-07: grilla de lunes a sábado por cuadrilla. */
   async pdfSemanal(baseId: number, semana: Date, usuario: UsuarioSesion) {
-    const base = await this.baseConPermiso(baseId, usuario);
-    const lunes = lunesDeLaSemana(semana);
-    const dias = Array.from({ length: 6 }, (_, i) => new Date(lunes.getTime() + i * UN_DIA_MS));
-    const cuadrillas = await this.cuadrillasConServicios(baseId, dias[0]!, dias[5]!, usuario, true);
-    const html = htmlSemanal({ base: base.etiqueta, dias, cuadrillas, generadoEn: new Date() });
-    const archivo = await this.pdf.generar(html, {
+    const { datos, nombre } = await this.datosSemanal(baseId, semana, usuario);
+    const archivo = await this.pdf.generar(htmlSemanal(datos), {
       horizontal: true,
-      pie: `${FO_OP_07} · Programación semanal · Base ${base.etiqueta}`,
+      pie: `${FO_OP_07} · Programación semanal · Base ${datos.base}`,
     });
-    return { archivo, nombre: `${FO_OP_07}-${base.codigo}-${lunes.toISOString().slice(0, 10)}` };
+    return { archivo, nombre };
+  }
+
+  /** FO-OP-07 en Excel, con lo mismo que el PDF (REQ-126). */
+  async excelSemanal(baseId: number, semana: Date, usuario: UsuarioSesion) {
+    const { datos, nombre } = await this.datosSemanal(baseId, semana, usuario);
+    return { archivo: await excelSemanal(datos), nombre };
   }
 
   /** FO-OP-08: detalle del día por cuadrilla (equipo y servicios). */
   async pdfDiaria(baseId: number, fecha: Date, usuario: UsuarioSesion) {
+    const { datos, nombre } = await this.datosDiaria(baseId, fecha, usuario);
+    const archivo = await this.pdf.generar(htmlDiaria(datos), {
+      horizontal: true,
+      pie: `${FO_OP_08} · Programación diaria · Base ${datos.base}`,
+    });
+    return { archivo, nombre };
+  }
+
+  /** FO-OP-08 en Excel, con lo mismo que el PDF (REQ-126). */
+  async excelDiaria(baseId: number, fecha: Date, usuario: UsuarioSesion) {
+    const { datos, nombre } = await this.datosDiaria(baseId, fecha, usuario);
+    return { archivo: await excelDiaria(datos), nombre };
+  }
+
+  private async datosSemanal(baseId: number, semana: Date, usuario: UsuarioSesion) {
+    const base = await this.baseConPermiso(baseId, usuario);
+    const lunes = lunesDeLaSemana(semana);
+    const dias = Array.from({ length: 6 }, (_, i) => new Date(lunes.getTime() + i * UN_DIA_MS));
+    const cuadrillas = await this.cuadrillasConServicios(baseId, dias[0]!, dias[5]!, usuario, true);
+    return {
+      datos: { base: base.etiqueta, dias, cuadrillas, generadoEn: new Date() },
+      nombre: `${FO_OP_07}-${base.codigo}-${lunes.toISOString().slice(0, 10)}`,
+    };
+  }
+
+  private async datosDiaria(baseId: number, fecha: Date, usuario: UsuarioSesion) {
     const base = await this.baseConPermiso(baseId, usuario);
     const cuadrillas = await this.cuadrillasConServicios(baseId, fecha, fecha, usuario, false);
-    const html = htmlDiaria({ base: base.etiqueta, fecha, cuadrillas, generadoEn: new Date() });
-    const archivo = await this.pdf.generar(html, {
-      horizontal: true,
-      pie: `${FO_OP_08} · Programación diaria · Base ${base.etiqueta}`,
-    });
-    return { archivo, nombre: `${FO_OP_08}-${base.codigo}-${fecha.toISOString().slice(0, 10)}` };
+    const material = new Map(
+      (await this.demanda.delDia(baseId, fecha, usuario)).map((m) => [
+        m.servicioId,
+        textoMaterial(m),
+      ]),
+    );
+    return {
+      datos: {
+        base: base.etiqueta,
+        fecha,
+        cuadrillas: cuadrillas.map((c) => ({
+          ...c,
+          servicios: c.servicios.map((s) => ({ ...s, material: material.get(s.id) })),
+        })),
+        generadoEn: new Date(),
+      },
+      nombre: `${FO_OP_08}-${base.codigo}-${fecha.toISOString().slice(0, 10)}`,
+    };
   }
 
   private async baseConPermiso(baseId: number, usuario: UsuarioSesion) {

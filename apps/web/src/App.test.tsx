@@ -36,7 +36,7 @@ describe('acceso a la app', () => {
     simularApi({
       'POST /auth/login': {
         status: 401,
-        cuerpo: { statusCode: 401, message: 'Credenciales inválidas' },
+        cuerpo: { statusCode: 401, message: 'Usuario o contraseña incorrectos. Espera' },
       },
     });
 

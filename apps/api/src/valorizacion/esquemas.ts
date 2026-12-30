@@ -146,3 +146,14 @@ export const resolverSugerencias = z.object({
     ),
 });
 export type ResolverSugerencias = z.infer<typeof resolverSugerencias>;
+
+// ───────────── Eliminar una versión que sobra (REQ-142) ─────────────
+
+export const eliminarVersion = z.object({
+  motivo: z
+    .string({ error: 'Indica el motivo' })
+    .trim()
+    .min(3, 'Indica el motivo (al menos 3 caracteres)')
+    .max(500, 'El motivo no puede pasar de 500 caracteres'),
+});
+export type EliminarVersion = z.infer<typeof eliminarVersion>;

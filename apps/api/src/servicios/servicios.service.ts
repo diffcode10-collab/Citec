@@ -6,9 +6,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  CATEGORIAS_SEMAFORO,
+  categoriaSemaforo,
+  type CategoriaSemaforo,
   ESTADO_INICIAL_HOMOLOGACION,
+  ESTADOS_ABIERTOS,
   leerCodigoActa,
   nivelEscalamiento,
+  ordenSemaforo,
   tanquePorIdentificador,
 } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
@@ -22,12 +27,19 @@ import {
   Rol,
   TipoCatalogo,
 } from '../generated/prisma/enums.js';
+import { GruaService } from '../grua/grua.service.js';
+import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { DatosSolgasService } from '../instalaciones/datos-solgas.service.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
 import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
-import { anularDiasPendientes, MOTIVO_SERVICIO_CANCELADO } from '../programacion/resumen.js';
+import {
+  anularDiasPendientes,
+  MOTIVO_SERVICIO_CANCELADO,
+  sincronizarResumen,
+} from '../programacion/resumen.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import {
   Anular,
   Cancelar,
@@ -35,6 +47,7 @@ import {
   CrearServicio,
   EditarServicio,
   FiltroBolsa,
+  Reactivar,
   Reasignar,
   Reprogramar,
 } from './esquemas.js';
@@ -59,6 +72,7 @@ const seleccionLista = {
   // La bolsa no ofrece «Quitar programación» a un servicio ya iniciado.
   inicioReal: true,
   anuladoEn: true,
+  motivoAnulacion: true,
   // REQ-050: marcas de la importación de Solgas.
   baseConfirmada: true,
   revisarImportacion: true,
@@ -123,6 +137,7 @@ export class ServiciosService {
     private readonly bitacora: BitacoraService,
     private readonly programacion: ProgramacionService,
     private readonly datosSolgas: DatosSolgasService,
+    private readonly grua: GruaService,
   ) {}
 
   // ───────────── Registro ─────────────
@@ -557,6 +572,79 @@ export class ServiciosService {
   }
 
   /**
+   * Reactiva un servicio anulado (REQ-137). Al anularlo se liberaron sus días por trabajar y su
+   * personal: si nunca se inició, vuelve sin programación (pendiente, u observado si lo estaba).
+   * El iniciado, el ejecutado y el cancelado conservan su estado y lo ya trabajado.
+   */
+  async reactivar(id: number, datos: Reactivar, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const antes = await tx.servicio.findUnique({
+        where: { id },
+        select: {
+          baseId: true,
+          estado: true,
+          anuladoEn: true,
+          motivoAnulacion: true,
+          inicioReal: true,
+          _count: { select: { dias: { where: { estado: 'EJECUTADO' } } } },
+        },
+      });
+      if (!antes) throw new NotFoundException('No se encontró el servicio');
+      exigirBase(autor, antes.baseId);
+      if (!antes.anuladoEn) throw new ConflictException('El servicio no está anulado');
+      const sinIniciar =
+        ESTADOS_ABIERTOS.includes(antes.estado) && !antes.inicioReal && antes._count.dias === 0;
+      await tx.servicio.update({
+        where: { id },
+        data: {
+          anuladoEn: null,
+          motivoAnulacion: null,
+          ...(sinIniciar && {
+            estado: antes.estado === 'OBSERVADO' ? 'OBSERVADO' : 'PENDIENTE',
+            cuadrillaId: null,
+            inicioTentativo: null,
+            finTentativo: null,
+          }),
+        },
+      });
+      await sincronizarResumen(tx, id);
+      const despues = await tx.servicio.findUniqueOrThrow({
+        where: { id },
+        select: seleccionDetalle,
+      });
+      const cambio = {
+        antes: {
+          estado: antes.estado,
+          anuladoEn: antes.anuladoEn.toISOString(),
+          motivoAnulacion: antes.motivoAnulacion,
+        },
+        despues: { estado: despues.estado, anuladoEn: null },
+      };
+      await tx.historialServicio.create({
+        data: {
+          servicioId: id,
+          tipo: 'CAMBIO_ESTADO',
+          comentario: `Servicio reactivado: ${datos.motivo}`,
+          ...cambio,
+          usuarioId: autor.id,
+        },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'REACTIVAR',
+          motivo: datos.motivo,
+          ...cambio,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return despues;
+    });
+  }
+
+  /**
    * Elimina un servicio que nunca se trabajó (REQ-094): sin programación, ejecución,
    * valorización, adicionales, archivos, homologación ni control de Solgas. Lo que tiene historia
    * se anula. Su historial se va con él y el servicio completo queda en la bitácora.
@@ -578,6 +666,10 @@ export class ServiciosService {
                 requisitosHomologacion: true,
                 diferencias: true,
                 lecturasOdometro: true,
+                movimientosStock: true,
+                contactos: true,
+                cotizacionesGrua: true,
+                rendiciones: true,
                 historial: true,
               },
             },
@@ -594,6 +686,10 @@ export class ServiciosService {
           [usos.requisitosHomologacion, 'requisito de homologación', 'requisitos de homologación'],
           [usos.diferencias, 'diferencia registrada', 'diferencias registradas'],
           [usos.lecturasOdometro, 'lectura de odómetro', 'lecturas de odómetro'],
+          [usos.movimientosStock, 'movimiento de almacén', 'movimientos de almacén'],
+          [usos.contactos, 'contacto con el cliente', 'contactos con el cliente'],
+          [usos.cotizacionesGrua, 'cotización de grúa', 'cotizaciones de grúa'],
+          [usos.rendiciones, 'gasto asociado', 'gastos asociados'],
           [controlSolgas ? 1 : 0, 'registro en el control de Solgas', 'registros en el control'],
         ]);
         if (texto) noSePuedeEliminar(`el servicio ${servicio.codigoActa}`, texto, alternativa);
@@ -736,7 +832,11 @@ export class ServiciosService {
       AND: [
         filtroBase(usuario),
         { baseId: filtro.baseId, actividadId: filtro.actividadId, estado: filtro.estado },
-        filtro.incluirAnulados ? {} : { anuladoEn: null },
+        filtro.soloAnulados
+          ? { anuladoEn: { not: null } }
+          : filtro.incluirAnulados
+            ? {}
+            : { anuladoEn: null },
         filtro.listos ? { estado: 'PENDIENTE', cuadrillaId: null } : {},
         filtro.sinFechaLimite === undefined
           ? {}
@@ -772,18 +872,81 @@ export class ServiciosService {
           : {},
       ],
     };
-    const [total, datos] = await Promise.all([
-      this.prisma.servicio.count({ where }),
-      this.prisma.servicio.findMany({
+    // REQ-112: la categoría se calcula con el último día del plan, así que se clasifica aquí y
+    // solo se leen completos los servicios de la página.
+    const hoy = hoyEnLima();
+    const clasificados = (
+      await this.prisma.servicio.findMany({
         where,
-        select: seleccionLista,
+        select: {
+          id: true,
+          estado: true,
+          anuladoEn: true,
+          fechaLimite: true,
+          fechaProgramada: true,
+          dias: {
+            // Un día reprogramado se movió a otra fecha: vale el nuevo.
+            where: { estado: { notIn: ['REPROGRAMADO', 'ANULADO'] } },
+            orderBy: { fecha: 'desc' },
+            take: 1,
+            select: { fecha: true },
+          },
+        },
         // Los que no tienen fecha límite van al final (REQ-054).
         orderBy: [{ fechaLimite: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
-        skip: (filtro.pagina - 1) * filtro.porPagina,
-        take: filtro.porPagina,
+      })
+    ).map((s) => ({
+      id: s.id,
+      categoria: s.anuladoEn
+        ? null
+        : categoriaSemaforo(
+            { ...s, ultimoDiaProgramado: s.dias[0]?.fecha ?? s.fechaProgramada },
+            hoy,
+          ),
+    }));
+    const semaforo = Object.fromEntries(
+      CATEGORIAS_SEMAFORO.map((c) => [c, clasificados.filter((s) => s.categoria === c).length]),
+    ) as Record<CategoriaSemaforo, number>;
+    const elegidos = clasificados
+      .filter((s) => !filtro.semaforo || s.categoria === filtro.semaforo)
+      // Orden estable: dentro de cada categoría se conserva el de la fecha límite.
+      .sort((a, b) => ordenSemaforo(a.categoria) - ordenSemaforo(b.categoria));
+    const pagina = elegidos.slice(
+      (filtro.pagina - 1) * filtro.porPagina,
+      filtro.pagina * filtro.porPagina,
+    );
+    const porId = new Map(
+      (
+        await this.prisma.servicio.findMany({
+          where: { id: { in: pagina.map((s) => s.id) } },
+          select: seleccionLista,
+        })
+      ).map((s) => [s.id, s]),
+    );
+    // REQ-114: solo importa en los servicios abiertos, que todavía se van a programar.
+    const riesgos = await this.programacion.riesgosDeReprogramacion(
+      pagina.flatMap(({ id, categoria }) =>
+        categoria === null ? [] : [porId.get(id)?.instalacion.id ?? 0],
+      ),
+    );
+    // REQ-118: igual, la grúa se prevé antes de ejecutar.
+    const gruas = await this.grua.necesidades(
+      pagina.flatMap(({ id, categoria }) => (categoria === null ? [] : [id])),
+    );
+    return {
+      total: elegidos.length,
+      pagina: filtro.pagina,
+      porPagina: filtro.porPagina,
+      /** Servicios abiertos por categoría, con los demás filtros aplicados. */
+      semaforo,
+      datos: pagina.flatMap(({ id, categoria }) => {
+        const servicio = porId.get(id);
+        if (!servicio) return [];
+        const riesgo = categoria === null ? null : (riesgos.get(servicio.instalacion.id) ?? null);
+        const necesitaGrua = gruas.get(id)?.necesidad === 'SI';
+        return [{ ...servicio, semaforo: categoria, riesgo, necesitaGrua }];
       }),
-    ]);
-    return { total, pagina: filtro.pagina, porPagina: filtro.porPagina, datos };
+    };
   }
 
   /**
@@ -807,6 +970,9 @@ export class ServiciosService {
       where: { id, ...filtroBase(usuario) },
       select: {
         ...seleccionDetalle,
+        instalacion: {
+          select: { ...seleccionDetalle.instalacion.select, latitud: true, longitud: true },
+        },
         historial: {
           orderBy: { fecha: 'desc' },
           select: {
@@ -827,10 +993,21 @@ export class ServiciosService {
     const umbrales = await this.programacion.umbralesEscalamiento();
     // REQ-073: datos de referencia de Solgas de la instalación (base B2B), si los hay.
     const solgas = await this.datosSolgas.porNumero(servicio.instalacion.numero);
+    // REQ-131: la ubicación registrada en la instalación o, si le falta, la de Solgas.
+    const [instalacion] = await conCoordenadas(this.prisma, [servicio.instalacion]);
     return {
       ...servicio,
-      instalacion: { ...servicio.instalacion, solgas },
+      instalacion: { ...instalacion!, solgas },
       escalamiento: nivelEscalamiento(servicio.reprogramaciones, umbrales),
+      // REQ-114: solo en un servicio abierto; en uno cerrado ya no hay nada que prevenir.
+      riesgo:
+        ESTADOS_ABIERTOS.includes(servicio.estado) && !servicio.anuladoEn
+          ? ((await this.programacion.riesgosDeReprogramacion([servicio.instalacion.id])).get(
+              servicio.instalacion.id,
+            ) ?? null)
+          : null,
+      necesitaGrua:
+        (await this.grua.necesidades([servicio.id])).get(servicio.id)?.necesidad === 'SI',
     };
   }
 
@@ -879,9 +1056,15 @@ export class ServiciosService {
   private async exigirActaLibre(tx: Tx, codigoActa: string) {
     const repetido = await tx.servicio.findUnique({
       where: { codigoActa },
-      select: { id: true },
+      select: { anuladoEn: true },
     });
-    if (repetido) throw new ConflictException(mensajeActaRepetida(codigoActa));
+    if (!repetido) return;
+    const mensaje = mensajeActaRepetida(codigoActa);
+    throw new ConflictException(
+      repetido.anuladoEn
+        ? `${mensaje}. Está anulado: reactívalo desde Servicios, con el filtro «Anulados»`
+        : mensaje,
+    );
   }
 
   /**

@@ -1,13 +1,25 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
+  esCorreo,
+  ETAPAS_CLIENTE,
+  type EtapaCliente,
+  mensajeEstadoCliente,
   NOMBRE_CATEGORIA_MOTIVO,
+  NOMBRE_VENCIMIENTO_INSTALACION,
   type NivelEscalamiento,
   semaforoFechaLimite,
+  separarCorreos,
   TEXTO_ESCALAMIENTO,
+  tipoAvisoCliente,
+  tocaAvisarDocumento,
 } from '@citec/shared';
+import { ajustesCierre, leerCierresPendientes } from '../acta-liquidacion/cierre.js';
+import { leerDocumentosPorVencer } from '../alertas/alertas.module.js';
+import { leerSinEvidencias, leerSinInicio } from '../alertas/atencion.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Notificacion, Prisma } from '../generated/prisma/client.js';
 import { EstadoNotificacion, Rol } from '../generated/prisma/enums.js';
+import { leerVencimientosInstalacion } from '../instalaciones/vencimientos.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { leerExistencias } from '../stock/stock.service.js';
@@ -19,6 +31,7 @@ import {
   lineasServicio,
   textoAHtml,
 } from './plantillas.js';
+import { ConfiguracionCorreoService } from './configuracion.service.js';
 import { TRANSPORTE_CORREO, type TransporteCorreo } from './transporte-correo.js';
 
 const HORA_MS = 3_600_000;
@@ -30,6 +43,16 @@ export const MAX_INTENTOS = 3;
 /** Un vencido se avisa solo si venció hace pocos días: evita una avalancha en la primera corrida. */
 export const VENTANA_AVISO_VENCIDO_DIAS = 7;
 
+/** Espera antes de avisar al cliente: si el analista corrige enseguida, sale un solo correo. */
+const ESPERA_CLIENTE_MIN = 10;
+/** Cambios más antiguos no se avisan: al activar un aviso no salen de golpe los viejos. */
+const VENTANA_CLIENTE_HORAS = 3;
+/** Una culminación registrada mucho después (carga atrasada) ya no es noticia para el cliente. */
+const VENTANA_CLIENTE_EJECUTADO_DIAS = 3;
+
+/** Un cierre documentario vencido hace más días ya no se repite en el correo; sigue en la lista. */
+const VENTANA_CIERRE_VENCIDO_DIAS = 30;
+
 /** Estados en los que la fecha límite sigue en juego (igual que el módulo de alertas). */
 const ESTADOS_ABIERTOS = ['PENDIENTE', 'PROGRAMADO', 'REPROGRAMADO', 'OBSERVADO'] as const;
 
@@ -37,8 +60,19 @@ export const TIPOS_NOTIFICACION = {
   VALORIZACION_12H: 'VALORIZACION_12H',
   ADICIONAL_PENDIENTE: 'ADICIONAL_PENDIENTE',
   FECHA_LIMITE: 'FECHA_LIMITE',
+  DOCUMENTO_PERSONAL: 'DOCUMENTO_PERSONAL',
+  SIN_INICIO: 'SIN_INICIO',
+  SIN_EVIDENCIAS: 'SIN_EVIDENCIAS',
+  CIERRE_DOCUMENTARIO: 'CIERRE_DOCUMENTARIO',
+  VENCIMIENTO_INSTALACION: 'VENCIMIENTO_INSTALACION',
   STOCK_BAJO_MINIMO: 'STOCK_BAJO_MINIMO',
   ESCALAMIENTO: 'ESCALAMIENTO',
+  ESCALAMIENTO_SOLGAS: 'ESCALAMIENTO_SOLGAS',
+  CITA_CLIENTE: 'CITA_CLIENTE',
+  CLIENTE_PROGRAMADO: 'CLIENTE_PROGRAMADO',
+  CLIENTE_REPROGRAMADO: 'CLIENTE_REPROGRAMADO',
+  CLIENTE_EJECUTADO: 'CLIENTE_EJECUTADO',
+  CLIENTE_CANCELADO: 'CLIENTE_CANCELADO',
   PRUEBA: 'PRUEBA',
 } as const;
 
@@ -108,6 +142,7 @@ export class NotificacionesService {
     private readonly prisma: PrismaService,
     private readonly bitacora: BitacoraService,
     private readonly parametros: ParametrosService,
+    private readonly configuracion: ConfiguracionCorreoService,
     @Inject(TRANSPORTE_CORREO) private readonly transporte: TransporteCorreo,
   ) {}
 
@@ -143,7 +178,8 @@ export class NotificacionesService {
 
   /**
    * Guarda la notificación y luego intenta enviarla. Devuelve `null` si su clave ya existía
-   * (no se repite). Sin destinatarios o sin SMTP queda OMITIDA; si el envío falla, ERROR.
+   * (no se repite). Sin destinatarios, sin correo configurado o con el aviso desactivado queda
+   * OMITIDA (así, al activarlo, no salen de golpe los avisos viejos); si el envío falla, ERROR.
    * Con `enSegundoPlano`, el envío no se espera: quien llama responde sin depender del SMTP
    * (la notificación ya quedó guardada y un error se reintenta como cualquier otro).
    */
@@ -156,6 +192,10 @@ export class NotificacionesService {
       select: { id: true },
     });
     if (existe) return null;
+    const ajustes = await this.configuracion.deAviso(nueva.tipo);
+    const destinatarios = separarCorreos(
+      [...nueva.destinatarios, ...ajustes.adicionales].join(','),
+    ).correos;
 
     let creada: Notificacion;
     try {
@@ -165,9 +205,13 @@ export class NotificacionesService {
           tipo: nueva.tipo,
           asunto: nueva.asunto.slice(0, 300),
           cuerpo: cuerpoTexto(nueva.parrafos),
-          destinatarios: nueva.destinatarios.join(', '),
+          destinatarios: destinatarios.join(', '),
           entidad: nueva.entidad ?? null,
           entidadId: nueva.entidadId === undefined ? null : String(nueva.entidadId),
+          ...(!ajustes.activo && {
+            estado: EstadoNotificacion.OMITIDA,
+            error: 'Aviso desactivado',
+          }),
         },
       });
     } catch (error) {
@@ -177,6 +221,7 @@ export class NotificacionesService {
       }
       throw error;
     }
+    if (!ajustes.activo) return creada;
     if (enSegundoPlano) {
       void this.intentarEnvio(creada).catch((error: unknown) =>
         this.logger.error(
@@ -188,14 +233,46 @@ export class NotificacionesService {
     return this.intentarEnvio(creada);
   }
 
+  /**
+   * Correo que una persona envía desde la pantalla y espera el resultado (REQ-117). A diferencia
+   * de un aviso automático, si no se puede enviar no se guarda para después: la persona lo sabe
+   * y decide. `motivo` dice por qué no salió.
+   */
+  async enviarAhora(
+    nueva: NuevaNotificacion,
+  ): Promise<{ enviado: true } | { enviado: false; motivo: string }> {
+    const motivo = await this.porQueNoSePuedeEnviar(nueva.tipo);
+    if (motivo) return { enviado: false, motivo };
+    const creada = await this.notificar(nueva);
+    if (creada?.estado === 'ENVIADA') return { enviado: true };
+    if (creada?.estado === 'ERROR') {
+      // Sin reintentos automáticos: saldría más tarde sin que nadie lo sepa.
+      await this.prisma.notificacion.update({
+        where: { id: creada.id },
+        data: { intentos: MAX_INTENTOS },
+      });
+    }
+    return { enviado: false, motivo: 'El servidor de correo no aceptó el mensaje' };
+  }
+
+  /** Por qué no se puede enviar ese aviso ahora, o `null` si se puede. */
+  async porQueNoSePuedeEnviar(tipo: string): Promise<string | null> {
+    if (!(await this.configuracion.deAviso(tipo)).activo) {
+      return 'Ese correo está desactivado en Notificaciones';
+    }
+    return (await this.transporte.estaConfigurado())
+      ? null
+      : 'Falta configurar el servidor de correo en Notificaciones';
+  }
+
   private async intentarEnvio(notificacion: Notificacion): Promise<Notificacion> {
     const para = notificacion.destinatarios
       .split(',')
       .map((c) => c.trim())
       .filter(Boolean);
 
-    if (para.length === 0 || !this.transporte.configurado) {
-      const motivo = para.length === 0 ? 'Sin destinatarios' : 'SMTP no configurado';
+    if (para.length === 0 || !(await this.transporte.estaConfigurado())) {
+      const motivo = para.length === 0 ? 'Sin destinatarios' : 'Correo no configurado';
       this.logger.log(
         `Notificación ${notificacion.clave} OMITIDA (${motivo}): «${notificacion.asunto}»` +
           (para.length ? ` para ${para.length} destinatario(s)` : ''),
@@ -468,6 +545,243 @@ export class NotificacionesService {
     return { hoy, revisados: servicios.length, notificaciones: resumen };
   }
 
+  // ───────────────────────────── Documentos del personal (REQ-111) ─────────────────────────────
+
+  /**
+   * Un correo por base con el SCTR, el examen médico o la inducción por vencer o vencidos. Sale el
+   * día en que algún documento cruza un umbral de `DIAS_AVISO_DOCUMENTOS` (30 y 7), vence o acaba
+   * de vencer; los lunes sale siempre que quede algo pendiente, por si un día no corrió.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarDocumentosPersonal(hoy: string = hoyEnLima()) {
+    const umbrales = await this.parametros.listaNumeros('DIAS_AVISO_DOCUMENTOS');
+    const personas = await leerDocumentosPorVencer(this.prisma, {}, hoy, umbrales);
+    const esLunes = new Date(`${hoy}T00:00:00Z`).getUTCDay() === 1;
+    const porBase = new Map<number, typeof personas>();
+    for (const p of personas) porBase.set(p.baseId, [...(porBase.get(p.baseId) ?? []), p]);
+
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      const toca =
+        esLunes ||
+        lista.some((p) => p.documentos.some((d) => tocaAvisarDocumento(d.dias, umbrales)));
+      if (!toca) continue;
+      const base = lista[0]!.base;
+      const items = lista.flatMap((p) =>
+        p.documentos.map((d) => {
+          const dia = formatoDia(new Date(`${d.vence}T00:00:00Z`));
+          const situacion =
+            d.nivel === 'VENCIDO'
+              ? `venció el ${dia}`
+              : d.dias === 0
+                ? `vence hoy (${dia})`
+                : `vence en ${d.dias} día(s), el ${dia}`;
+          return `- ${p.nombres} ${p.apellidos}: ${d.nombre} ${situacion}`;
+        }),
+      );
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `DOCUMENTO_PERSONAL:${baseId}:${hoy}`,
+          tipo: TIPOS_NOTIFICACION.DOCUMENTO_PERSONAL,
+          asunto: `Documentos del personal por vencer: base ${base.nombre} (${items.length})`,
+          parrafos: [
+            `Hay ${items.length} documento(s) del personal de la base ${base.nombre} ` +
+              `(${base.codigo}) vencidos o por vencer. Con un documento vencido, la persona no se ` +
+              'puede programar.',
+            items.join('\n'),
+            'Renuévalos y registra la nueva fecha en Maestros > Cuadrillas y personal.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { hoy, personas: personas.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Alertas de atención (REQ-120) ─────────────────────────────
+
+  /**
+   * Avisa de los trabajos de hoy que ya debieron empezar y no tienen inicio registrado. Uno por
+   * día de trabajo y hora: si se reprograma, vuelve a contar. Los de días anteriores solo se ven
+   * en el inicio.
+   */
+  async avisarSinInicio(ahora: Date = new Date()) {
+    const hoy = diaLima(ahora);
+    const dias = (await leerSinInicio(this.prisma, this.parametros, {}, ahora)).filter(
+      (d) => d.fecha === hoy,
+    );
+    const resumen = resumenVacio();
+    for (const { id, horaInicio, servicio } of dias) {
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `SIN_INICIO:${id}:${hoy}:${horaInicio ?? ''}`,
+          tipo: TIPOS_NOTIFICACION.SIN_INICIO,
+          asunto: `Servicio sin inicio: acta ${servicio.codigoActa}`,
+          parrafos: [
+            `El servicio estaba programado para hoy a las ${horaInicio} y no se registró su inicio.`,
+            lineasServicio(servicio),
+            'Comunícate con la cuadrilla; si no se va a ejecutar, reprográmalo con su motivo.',
+          ],
+          destinatarios: await this.destinatarios(servicio.baseId),
+          entidad: 'Servicio',
+          entidadId: servicio.id,
+        }),
+      );
+    }
+    return { sinInicio: dias.length, notificaciones: resumen };
+  }
+
+  /**
+   * Avisa de los servicios ejecutados que al día siguiente siguen sin las fotos obligatorias. Una
+   * vez por servicio, y solo de los culminados en los últimos días: evita una avalancha en la
+   * primera corrida.
+   */
+  async avisarSinEvidencias(hoy: string = hoyEnLima()) {
+    const inicioDeHoy = new Date(`${hoy}T00:00:00-05:00`);
+    const servicios = await leerSinEvidencias(this.prisma, {
+      culminadoEn: {
+        lt: inicioDeHoy,
+        gte: new Date(inicioDeHoy.getTime() - VENTANA_AVISO_VENCIDO_DIAS * DIA_MS),
+      },
+    });
+    const resumen = resumenVacio();
+    for (const servicio of servicios) {
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `SIN_EVIDENCIAS:${servicio.id}`,
+          tipo: TIPOS_NOTIFICACION.SIN_EVIDENCIAS,
+          asunto: `Servicio sin evidencias: acta ${servicio.codigoActa}`,
+          parrafos: [
+            `El servicio culminó el ${formatoFechaHora(servicio.culminadoEn as Date)}. ${servicio.falta}.`,
+            lineasServicio(servicio),
+            'Pide las fotos a la cuadrilla y agrégalas en Acta de liquidación.',
+          ],
+          destinatarios: await this.destinatarios(servicio.baseId),
+          entidad: 'Servicio',
+          entidadId: servicio.id,
+        }),
+      );
+    }
+    return { hoy, sinEvidencias: servicios.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Cierre documentario (REQ-119) ─────────────────────────────
+
+  /**
+   * Un correo por base con los servicios ejecutados que aún no tienen el informe y el acta. Sale
+   * el día en que alguno cruza un umbral de `DIAS_AVISO_CIERRE`, vence o acaba de vencer; los
+   * lunes sale siempre que quede algo por vencer o vencido.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarCierreDocumentario(hoy: string = hoyEnLima()) {
+    const ajustes = await ajustesCierre(this.parametros);
+    const pendientes = (await leerCierresPendientes(this.prisma, {}, hoy, ajustes)).filter(
+      (s) => -s.cierre.dias <= VENTANA_CIERRE_VENCIDO_DIAS,
+    );
+    const esLunes = new Date(`${hoy}T00:00:00Z`).getUTCDay() === 1;
+    const porBase = new Map<number, typeof pendientes>();
+    for (const s of pendientes) porBase.set(s.baseId, [...(porBase.get(s.baseId) ?? []), s]);
+
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      const toca =
+        esLunes || lista.some((s) => tocaAvisarDocumento(s.cierre.dias, ajustes.umbrales));
+      if (!toca) continue;
+      const base = lista[0]!.base;
+      const items = lista.map(({ codigoActa, instalacion, cierre }) => {
+        const dia = formatoDia(new Date(`${cierre.vence}T00:00:00Z`));
+        const situacion =
+          cierre.nivel === 'VENCIDO'
+            ? `venció el ${dia}`
+            : cierre.dias === 0
+              ? `vence hoy (${dia})`
+              : `vence en ${cierre.dias} día(s), el ${dia}`;
+        return `- Acta ${codigoActa} · instalación ${instalacion.numero}: ${situacion}`;
+      });
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `CIERRE_DOCUMENTARIO:${baseId}:${hoy}`,
+          tipo: TIPOS_NOTIFICACION.CIERRE_DOCUMENTARIO,
+          asunto: `Informe y acta por completar: base ${base.nombre} (${items.length})`,
+          parrafos: [
+            `Hay ${items.length} servicio(s) ejecutado(s) de la base ${base.nombre} ` +
+              `(${base.codigo}) sin el informe y el acta. El plazo es de ${ajustes.plazoDias} ` +
+              'días desde la culminación.',
+            items.join('\n'),
+            'Completa el expediente y genera su PDF en Acta de liquidación.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { hoy, pendientes: pendientes.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Vencimientos de instalaciones (REQ-121) ─────────────────────────────
+
+  /**
+   * Un correo por base con los preventivos, recertificaciones e inspecciones por vencer o vencidos.
+   * Sale el día en que alguno cruza un umbral de `DIAS_AVISO_INSTALACIONES` (30 y 7), vence o acaba
+   * de vencer; los lunes sale siempre que quede algo pendiente.
+   * @param hoy día de Lima `AAAA-MM-DD` (por defecto, hoy).
+   */
+  async avisarVencimientosInstalacion(hoy: string = hoyEnLima()) {
+    const umbrales = await this.parametros.listaNumeros('DIAS_AVISO_INSTALACIONES');
+    const vencimientos = await leerVencimientosInstalacion(this.prisma, {}, hoy, umbrales);
+    const esLunes = new Date(`${hoy}T00:00:00Z`).getUTCDay() === 1;
+    const porBase = new Map<number, typeof vencimientos>();
+    for (const v of vencimientos) {
+      const { baseId } = v.instalacion;
+      porBase.set(baseId, [...(porBase.get(baseId) ?? []), v]);
+    }
+
+    const resumen = resumenVacio();
+    for (const [baseId, lista] of porBase) {
+      if (!esLunes && !lista.some((v) => tocaAvisarDocumento(v.dias, umbrales))) continue;
+      const { base } = lista[0]!.instalacion;
+      const items = lista.map((v) => {
+        const dia = formatoDia(new Date(`${v.vence}T00:00:00Z`));
+        const situacion =
+          v.nivel === 'VENCIDO'
+            ? `venció el ${dia}`
+            : v.dias === 0
+              ? `vence hoy (${dia})`
+              : `vence en ${v.dias} día(s), el ${dia}`;
+        return (
+          `- Instalación ${v.instalacion.numero} (${v.instalacion.razonSocial})` +
+          `${v.tanque ? `, tanque ${v.tanque.serie}` : ''}: ` +
+          `${NOMBRE_VENCIMIENTO_INSTALACION[v.tipo]} ${situacion}`
+        );
+      });
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `VENCIMIENTO_INSTALACION:${baseId}:${hoy}`,
+          tipo: TIPOS_NOTIFICACION.VENCIMIENTO_INSTALACION,
+          asunto: `Vencimientos de instalaciones: base ${base.nombre} (${items.length})`,
+          parrafos: [
+            `Hay ${items.length} vencimiento(s) de instalaciones de la base ${base.nombre} ` +
+              `(${base.codigo}) por atender.`,
+            items.join('\n'),
+            'Coordina el servicio con el cliente. Al realizarlo, regístralo en la ficha de la instalación.',
+          ],
+          destinatarios: await this.destinatarios(baseId),
+          entidad: 'Base',
+          entidadId: baseId,
+        }),
+      );
+    }
+    return { hoy, vencimientos: vencimientos.length, notificaciones: resumen };
+  }
+
   // ───────────────────────────── Stock bajo el mínimo ─────────────────────────────
 
   /**
@@ -518,14 +832,16 @@ export class NotificacionesService {
   /**
    * Avisa que un servicio alcanzó un umbral de escalamiento por sus reprogramaciones. El supervisor
    * de Solgas no es usuario del sistema: desde su umbral se avisa a Coordinación (y a los
-   * analistas de la base) para que escalen; desde el de Gerencia, también a Gerencia. Un aviso por
-   * servicio y nivel (la clave no se repite).
+   * analistas de la base) para que escalen y, si la base tiene su correo (REQ-110), se le escribe
+   * con un texto propio; desde el de Gerencia, también a Gerencia. Un aviso por servicio y nivel
+   * (la clave no se repite).
    */
   async avisarEscalamiento(servicioId: number, nivel: NivelEscalamiento) {
     const servicio = await this.prisma.servicio.findUnique({
       where: { id: servicioId },
       select: {
         ...seleccionServicio,
+        base: { select: { codigo: true, nombre: true, correoSupervisorSolgas: true } },
         reprogramaciones: true,
         historial: {
           where: { tipo: 'REPROGRAMACION' },
@@ -559,10 +875,40 @@ export class NotificacionesService {
             })
           ).map((u) => u.id)
         : [];
+    const nuevaFecha =
+      typeof despues.fechaProgramada === 'string'
+        ? `Nueva fecha programada: ${formatoDia(new Date(`${despues.fechaProgramada}T00:00:00Z`))}`
+        : null;
+    const correoSupervisor = servicio.base.correoSupervisorSolgas;
+    if (nivel === 'SUPERVISOR_SOLGAS' && correoSupervisor) {
+      // Sale de CITEC: solo lo que Solgas ya conoce del servicio, sin acciones ni datos internos.
+      await this.notificar(
+        {
+          clave: `ESCALAMIENTO_SOLGAS:${servicio.id}`,
+          tipo: TIPOS_NOTIFICACION.ESCALAMIENTO_SOLGAS,
+          asunto: `Servicio reprogramado ${servicio.reprogramaciones} veces: acta ${servicio.codigoActa}`,
+          parrafos: [
+            `El siguiente servicio lleva ${servicio.reprogramaciones} reprogramaciones y necesita ` +
+              'su apoyo para poder ejecutarse.',
+            lineasServicio(servicio),
+            [`Último motivo: ${ultima?.motivo?.nombre ?? 'sin motivo'}`, nuevaFecha]
+              .filter(Boolean)
+              .join('\n'),
+            'Para coordinarlo, comuníquese con Coordinación de CITEC.',
+          ],
+          destinatarios: [correoSupervisor],
+          entidad: 'Servicio',
+          entidadId: servicio.id,
+        },
+        { enSegundoPlano: true },
+      );
+    }
     const quien =
       nivel === 'GERENCIA'
         ? 'Corresponde escalarlo a Gerencia.'
-        : 'Coordinación debe escalarlo al supervisor de Solgas.';
+        : correoSupervisor
+          ? 'Se avisó por correo al supervisor de Solgas.'
+          : 'Coordinación debe escalarlo al supervisor de Solgas.';
     return this.notificar(
       {
         clave: `ESCALAMIENTO:${servicio.id}:${nivel}`,
@@ -580,9 +926,7 @@ export class NotificacionesService {
             typeof despues.accionTomada === 'string'
               ? `Acción tomada o compromiso: ${despues.accionTomada}`
               : null,
-            typeof despues.fechaProgramada === 'string'
-              ? `Nueva fecha programada: ${formatoDia(new Date(`${despues.fechaProgramada}T00:00:00Z`))}`
-              : null,
+            nuevaFecha,
           ]
             .filter(Boolean)
             .join('\n'),
@@ -595,6 +939,95 @@ export class NotificacionesService {
       // La reprogramación ya se guardó: el usuario no espera al servidor de correo.
       { enSegundoPlano: true },
     );
+  }
+
+  // ───────────────────────────── Avisos de estado al cliente (REQ-122) ─────────────────────────────
+
+  /**
+   * Avisa al contacto de la instalación que su servicio se programó, se reprogramó, se ejecutó o
+   * se canceló. Lee el historial, así cubre todos los lugares donde cambia el estado, y avisa del
+   * estado vigente cuando pasan unos minutos sin cambios. Cada etapa se activa por separado; una
+   * desactivada o sin correo del contacto no registra nada.
+   */
+  async avisarClientes(ahora: Date = new Date()) {
+    const resumen = resumenVacio();
+    const activas = new Set<EtapaCliente>();
+    for (const etapa of ETAPAS_CLIENTE) {
+      if ((await this.configuracion.deAviso(tipoAvisoCliente(etapa))).activo) activas.add(etapa);
+    }
+    if (activas.size === 0) return { cambios: 0, notificaciones: resumen };
+
+    const cambios = await this.prisma.historialServicio.groupBy({
+      by: ['servicioId'],
+      where: {
+        tipo: { in: ['PROGRAMACION', 'REPROGRAMACION', 'CULMINACION', 'CANCELACION'] },
+        fecha: { gte: new Date(ahora.getTime() - VENTANA_CLIENTE_HORAS * HORA_MS) },
+      },
+      _max: { fecha: true },
+    });
+    const listos = cambios.filter(
+      (c) => c._max.fecha!.getTime() <= ahora.getTime() - ESPERA_CLIENTE_MIN * 60_000,
+    );
+    const servicios = await this.prisma.servicio.findMany({
+      where: {
+        id: { in: listos.map((c) => c.servicioId) },
+        anuladoEn: null,
+        estado: { in: [...activas] },
+        instalacion: { contactoCorreo: { not: null } },
+      },
+      select: {
+        id: true,
+        estado: true,
+        culminadoEn: true,
+        actividad: { select: { nombre: true } },
+        instalacion: { select: { numero: true, razonSocial: true, contactoCorreo: true } },
+        dias: {
+          where: { estado: 'PROGRAMADO' },
+          orderBy: { fecha: 'asc' },
+          select: { fecha: true, horaInicio: true },
+        },
+      },
+    });
+    const hoy = diaLima(ahora);
+    for (const { id, estado, culminadoEn, actividad, instalacion, dias } of servicios) {
+      const etapa = estado as EtapaCliente;
+      const correo = instalacion.contactoCorreo?.trim() ?? '';
+      if (!esCorreo(correo)) continue;
+      const fechas = dias.map((d) => d.fecha.toISOString().slice(0, 10));
+      const horaInicio = dias[0]?.horaInicio ?? null;
+      const culminado = culminadoEn ? diaLima(culminadoEn) : null;
+      let marca = '';
+      if (etapa === 'PROGRAMADO' || etapa === 'REPROGRAMADO') {
+        // Sin días por trabajar, o registrado cuando la fecha ya pasó, no hay nada que anunciar.
+        if (!fechas[0] || fechas[0] < hoy) continue;
+        marca = `:${fechas[0]}:${horaInicio ?? ''}:${fechas.length}`;
+      } else if (etapa === 'EJECUTADO') {
+        const desde = ahora.getTime() - VENTANA_CLIENTE_EJECUTADO_DIAS * DIA_MS;
+        if (!culminadoEn || culminadoEn.getTime() < desde) continue;
+      }
+      const { asunto, parrafos } = mensajeEstadoCliente(etapa, {
+        razonSocial: instalacion.razonSocial,
+        numeroInstalacion: instalacion.numero,
+        actividad: actividad.nombre,
+        dias: fechas,
+        horaInicio,
+        culminado,
+      });
+      const tipo = tipoAvisoCliente(etapa);
+      contar(
+        resumen,
+        await this.notificar({
+          clave: `${tipo}:${id}${marca}`,
+          tipo,
+          asunto,
+          parrafos,
+          destinatarios: [correo],
+          entidad: 'Servicio',
+          entidadId: id,
+        }),
+      );
+    }
+    return { cambios: listos.length, notificaciones: resumen };
   }
 
   // ───────────────────────────── Consulta y prueba ─────────────────────────────
@@ -630,7 +1063,7 @@ export class NotificacionesService {
     return { total, pagina: consulta.pagina, porPagina: consulta.porPagina, datos };
   }
 
-  /** Envía un correo de prueba con el SMTP configurado. Queda registrado como cualquier otro. */
+  /** Envía un correo de prueba con la configuración vigente. Queda registrado como cualquier otro. */
   async enviarPrueba(correo: string, solicitante: { id: number; nombre: string }) {
     const ahora = new Date();
     const notificacion = await this.notificar({

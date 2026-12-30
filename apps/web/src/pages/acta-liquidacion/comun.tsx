@@ -1,4 +1,5 @@
-import { NOMBRE_ESTADO_EXPEDIENTE, type EstadoExpediente } from '@citec/shared';
+import { NOMBRE_ESTADO_EXPEDIENTE, type EstadoExpediente, type PlazoCierre } from '@citec/shared';
+import { formatearFecha } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 
 const CLASES_ESTADO: Record<EstadoExpediente, string> = {
@@ -24,6 +25,30 @@ export function EstadoExpedienteBadge({
       )}
     >
       {NOMBRE_ESTADO_EXPEDIENTE[estado]}
+    </span>
+  );
+}
+
+const dias = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`;
+
+/** Días que quedan para completar el informe y el acta (REQ-119). */
+export function TextoPlazoCierre({ cierre }: { cierre: PlazoCierre | null }) {
+  if (!cierre) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span
+      className={cn(
+        cierre.nivel === 'VENCIDO' && 'font-medium text-error',
+        cierre.nivel === 'ALERTA' && 'font-medium text-advertencia',
+      )}
+    >
+      {cierre.dias < 0
+        ? `Vencido hace ${dias(-cierre.dias)}`
+        : cierre.dias === 0
+          ? 'Vence hoy'
+          : `${cierre.dias === 1 ? 'Queda' : 'Quedan'} ${dias(cierre.dias)}`}
+      <span className="block text-xs font-normal text-muted-foreground">
+        {formatearFecha(cierre.vence)}
+      </span>
     </span>
   );
 }

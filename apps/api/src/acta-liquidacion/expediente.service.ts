@@ -5,10 +5,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  claveCasillero,
   MAXIMO_FOTOS_EXPEDIENTE,
   NOMBRE_TIPO_ANEXO,
   normalizarAccesorios,
   estadoExpediente,
+  plazoCierre,
   type TipoAnexo,
 } from '@citec/shared';
 import { extname } from 'node:path';
@@ -19,8 +21,11 @@ import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { nombreArchivo } from '../documentos/formato.js';
 import { PdfService } from '../documentos/pdf.service.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { ParametrosService } from '../parametros/parametros.module.js';
+import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { hoy } from '../tarifario/utiles.js';
+import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import { leerImagen, wordExpediente, type ImagenWord } from './expediente.docx.js';
 import {
   ActualizarTanque,
@@ -32,10 +37,14 @@ import {
 } from './esquemas.js';
 import {
   armarExpediente,
+  casillerosDelServicio,
+  clavesDeCasilleros,
   conclusionesPropuestas,
+  plantillaDelServicio,
   seleccionExpediente,
   type ExpedienteArmado,
 } from './expediente.js';
+import { ajustesCierre, EJECUTADOS } from './cierre.js';
 import { htmlExpediente } from './expediente.html.js';
 import { MIMES_UNIBLES, unirPdf, type ParteDelExpediente } from './unir-pdf.js';
 
@@ -45,7 +54,7 @@ const MENSAJE_SIN_FINAL =
 /** Peso máximo de una foto del informe (la web la reduce antes de subirla). */
 export const MAX_BYTES_FOTO = 8 * 1024 * 1024;
 const MAXIMO_ANEXOS = 20;
-const MAXIMO_GRUPOS = 40;
+const MAXIMO_GRUPOS = 150;
 
 const EXTENSIONES_FOTO = ['.jpg', '.jpeg', '.png', '.webp'];
 export const EXTENSIONES_UNIBLES = ['.pdf', '.jpg', '.jpeg', '.png'];
@@ -62,13 +71,6 @@ export function exigirExtension(
   }
 }
 
-/** Servicios que ya se ejecutaron: los que entran al módulo. */
-const EJECUTADOS = {
-  anuladoEn: null,
-  estado: { not: 'CANCELADO' },
-  OR: [{ estado: 'EJECUTADO' }, { culminadoEn: { not: null } }],
-} as const satisfies Prisma.ServicioWhereInput;
-
 @Injectable()
 export class ExpedienteService {
   constructor(
@@ -76,6 +78,7 @@ export class ExpedienteService {
     private readonly bitacora: BitacoraService,
     private readonly archivos: ArchivosService,
     private readonly pdf: PdfService,
+    private readonly parametros: ParametrosService,
   ) {}
 
   /** Servicios ejecutados con el estado de su expediente, del más reciente al más antiguo. */
@@ -129,6 +132,7 @@ export class ExpedienteService {
         },
       },
     });
+    const ajustes = { ...(await ajustesCierre(this.parametros)), hoy: hoyEnLima() };
     return servicios.map((s) => ({
       servicioId: s.id,
       codigoActa: s.codigoActa,
@@ -146,6 +150,13 @@ export class ExpedienteService {
         ultimaVersionEn: s.expedienteActa?.versiones[0]?.creadoEn,
         enviadoEn: s.controlSolgas?.fechaEnvio,
       }),
+      cierre: plazoCierre(
+        {
+          culminadoEn: s.culminadoEn,
+          completo: Boolean(s.expedienteActa?.versiones.length || s.controlSolgas?.fechaEnvio),
+        },
+        ajustes,
+      ),
     }));
   }
 
@@ -252,12 +263,51 @@ export class ExpedienteService {
     return this.obtener(servicioId, autor);
   }
 
+  /**
+   * Crea los casilleros de foto que pide la plantilla de la actividad (REQ-100), en su orden y
+   * antes de los grupos agregados a mano. Lo que ya existe (o se retiró) no se duplica.
+   */
+  async aplicarPlantilla(servicioId: number, autor: UsuarioSesion) {
+    await this.prisma.$transaction(async (tx) => {
+      const servicio = await this.leerEditable(tx, servicioId, autor);
+      const plantilla = plantillaDelServicio(servicio);
+      if (!plantilla) {
+        throw new ConflictException(
+          `La actividad «${servicio.actividad.nombre}» no tiene una plantilla de informe activa`,
+        );
+      }
+      const expedienteId = await this.asegurar(tx, servicioId, autor);
+      const nuevos = await this.crearCasilleros(tx, servicio, expedienteId);
+      if (nuevos === 0) return;
+      await this.tocar(tx, expedienteId, autor);
+      await this.bitacora.registrar(
+        {
+          entidad: 'ExpedienteActa',
+          entidadId: expedienteId,
+          accion: 'APLICAR_PLANTILLA',
+          despues: {
+            plantillaId: plantilla.id,
+            plantilla: plantilla.nombre,
+            casilleros: nuevos,
+          },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+    });
+    return this.obtener(servicioId, autor);
+  }
+
   async editarGrupo(grupoId: number, datos: GrupoFoto, autor: UsuarioSesion) {
     const servicioId = await this.prisma.$transaction(async (tx) => {
       const grupo = await this.leerGrupo(tx, grupoId, autor);
       await tx.expedienteGrupoFoto.update({
         where: { id: grupoId },
-        data: { descripcion: datos.descripcion },
+        data: {
+          descripcion: datos.descripcion,
+          // Solo el casillero de video se verifica: su archivo no se sube.
+          verificado: grupo.modo === 'VIDEO' ? (datos.verificado ?? undefined) : undefined,
+        },
       });
       await this.tocar(tx, grupo.expedienteId, autor);
       return grupo.expediente.servicioId;
@@ -343,6 +393,185 @@ export class ExpedienteService {
       await this.tocar(tx, grupo.expedienteId, autor);
     });
     return this.obtener(servicioId, autor);
+  }
+
+  /**
+   * Crea los casilleros de la plantilla que el expediente aún no tiene y los deja en el orden del
+   * informe. Devuelve cuántos creó. La usan la web (REQ-100) y la app de campo (REQ-103).
+   */
+  private async crearCasilleros(
+    tx: Tx,
+    servicio: Prisma.ServicioGetPayload<{ select: typeof seleccionExpediente }>,
+    expedienteId: number,
+  ): Promise<number> {
+    const existentes = await tx.expedienteGrupoFoto.findMany({
+      where: { expedienteId },
+      orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+      select: { id: true, plantillaItemId: true, tanqueId: true, retiradoEn: true },
+    });
+    const creados = clavesDeCasilleros(existentes);
+    const pedidos = casillerosDelServicio(servicio);
+    const nuevos = pedidos.filter(
+      (c) => !creados.has(claveCasillero(c.plantillaItemId, c.tanqueId)),
+    );
+    if (nuevos.length === 0) return 0;
+    const vigentes = existentes.filter((g) => g.retiradoEn === null);
+    if (vigentes.length + nuevos.length > MAXIMO_GRUPOS) {
+      throw new ConflictException(`Máximo ${MAXIMO_GRUPOS} grupos de fotos por expediente`);
+    }
+    // Orden final: los casilleros de la plantilla en su orden; después, los grupos a mano.
+    const porClave = new Map(
+      vigentes
+        .filter((g) => g.plantillaItemId !== null)
+        .map((g) => [claveCasillero(g.plantillaItemId!, g.tanqueId), g.id]),
+    );
+    let orden = 0;
+    for (const casillero of pedidos) {
+      const clave = claveCasillero(casillero.plantillaItemId, casillero.tanqueId);
+      orden += 1;
+      const existente = porClave.get(clave);
+      if (existente !== undefined) {
+        await tx.expedienteGrupoFoto.update({ where: { id: existente }, data: { orden } });
+        porClave.delete(clave);
+      } else if (!creados.has(clave)) {
+        await tx.expedienteGrupoFoto.create({ data: { expedienteId, orden, ...casillero } });
+      }
+    }
+    // Casilleros de ítems que ya no están en la plantilla y grupos a mano: al final.
+    const resto = vigentes.filter(
+      (g) =>
+        g.plantillaItemId === null || porClave.has(claveCasillero(g.plantillaItemId, g.tanqueId)),
+    );
+    for (const grupo of resto) {
+      orden += 1;
+      await tx.expedienteGrupoFoto.update({ where: { id: grupo.id }, data: { orden } });
+    }
+    return nuevos.length;
+  }
+
+  // ───────────── App de campo (REQ-103) ─────────────
+
+  /**
+   * Foto tomada con la app de campo: va al casillero de la plantilla que el líder eligió. A
+   * diferencia de la web, llega **durante** la ejecución, así que no exige que el servicio esté
+   * culminado. `operacionId` la identifica: reenviada, no se duplica.
+   */
+  async fotoDeCampo(
+    servicioId: number,
+    foto: {
+      operacionId: string;
+      plantillaItemId: number;
+      tanqueId: number | null;
+      momento: 'ANTES' | 'DESPUES' | null;
+      tomadaEn: Date;
+      latitud: number | null;
+      longitud: number | null;
+    },
+    archivo: ArchivoRecibido | undefined,
+    autor: UsuarioSesion,
+  ): Promise<{ adjuntoId: number }> {
+    const previa = await this.prisma.expedienteAdjunto.findUnique({
+      where: { operacionCampoId: foto.operacionId },
+      select: { id: true },
+    });
+    if (previa) return { adjuntoId: previa.id };
+    exigirExtension(archivo, ['.jpg', '.jpeg'], 'La foto debe ser JPG');
+    if (archivo && archivo.buffer.length > MAX_BYTES_FOTO) {
+      throw new BadRequestException('La foto supera el máximo de 8 MB');
+    }
+    const servicio = await this.leer(this.prisma, servicioId, autor);
+    if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+    const casillero = casillerosDelServicio(servicio).find(
+      (c) => c.plantillaItemId === foto.plantillaItemId && c.tanqueId === foto.tanqueId,
+    );
+    if (!casillero) {
+      throw new ConflictException('Esa foto ya no está en la lista de fotos del servicio');
+    }
+    if (casillero.modo === 'VIDEO') {
+      throw new ConflictException(`«${casillero.descripcion}» es un video: solo se marca`);
+    }
+    return this.archivos.subirSuelto(archivo, autor, async (tx, archivoId) => {
+      const expedienteId = await this.asegurar(tx, servicioId, autor);
+      await this.crearCasilleros(tx, servicio, expedienteId);
+      const grupo = await this.grupoDeCasillero(tx, expedienteId, casillero);
+      const cuenta = await tx.expedienteAdjunto.count({
+        where: { expedienteId, clase: 'FOTO', retiradoEn: null },
+      });
+      if (cuenta >= MAXIMO_FOTOS_EXPEDIENTE) {
+        throw new ConflictException(`Máximo ${MAXIMO_FOTOS_EXPEDIENTE} fotos por expediente`);
+      }
+      const ultimo = await tx.expedienteAdjunto.aggregate({
+        where: { grupoId: grupo.id, retiradoEn: null },
+        _max: { orden: true },
+      });
+      const adjunto = await tx.expedienteAdjunto.create({
+        data: {
+          expedienteId,
+          archivoId,
+          clase: 'FOTO',
+          grupoId: grupo.id,
+          titulo:
+            foto.momento === 'ANTES' ? 'Antes' : foto.momento === 'DESPUES' ? 'Después' : null,
+          orden: (ultimo._max.orden ?? 0) + 1,
+          operacionCampoId: foto.operacionId,
+          tomadaEn: foto.tomadaEn,
+          latitud: foto.latitud,
+          longitud: foto.longitud,
+        },
+        select: { id: true },
+      });
+      await this.tocar(tx, expedienteId, autor);
+      return { adjuntoId: adjunto.id };
+    });
+  }
+
+  /** El líder marca (o desmarca) que grabó el video de un casillero; el video no se sube. */
+  async videoDeCampo(
+    servicioId: number,
+    video: { plantillaItemId: number; tanqueId: number | null; verificado: boolean },
+    autor: UsuarioSesion,
+  ): Promise<{ grupoId: number }> {
+    return this.prisma.$transaction(async (tx) => {
+      const servicio = await this.leer(tx, servicioId, autor);
+      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+      const casillero = casillerosDelServicio(servicio).find(
+        (c) => c.plantillaItemId === video.plantillaItemId && c.tanqueId === video.tanqueId,
+      );
+      if (!casillero || casillero.modo !== 'VIDEO') {
+        throw new ConflictException('Ese video ya no está en la lista del servicio');
+      }
+      const expedienteId = await this.asegurar(tx, servicioId, autor);
+      await this.crearCasilleros(tx, servicio, expedienteId);
+      const grupo = await this.grupoDeCasillero(tx, expedienteId, casillero);
+      await tx.expedienteGrupoFoto.update({
+        where: { id: grupo.id },
+        data: { verificado: video.verificado },
+      });
+      await this.tocar(tx, expedienteId, autor);
+      return { grupoId: grupo.id };
+    });
+  }
+
+  private async grupoDeCasillero(
+    tx: Tx,
+    expedienteId: number,
+    casillero: { plantillaItemId: number; tanqueId: number | null; descripcion: string },
+  ) {
+    const grupo = await tx.expedienteGrupoFoto.findFirst({
+      where: {
+        expedienteId,
+        plantillaItemId: casillero.plantillaItemId,
+        tanqueId: casillero.tanqueId,
+      },
+      orderBy: { id: 'desc' },
+      select: { id: true, retiradoEn: true },
+    });
+    if (!grupo || grupo.retiradoEn) {
+      throw new ConflictException(
+        `La oficina retiró «${casillero.descripcion}» del informe de este servicio`,
+      );
+    }
+    return grupo;
   }
 
   // ───────────── Anexos ─────────────
@@ -584,7 +813,8 @@ export class ExpedienteService {
     });
     if (!servicio) throw new NotFoundException('No se encontró el servicio');
     exigirBase(usuario, servicio.baseId);
-    return servicio;
+    const [instalacion] = await conCoordenadas(db, [servicio.instalacion]);
+    return { ...servicio, instalacion: instalacion! };
   }
 
   private async leerEditable(db: Tx | PrismaService, servicioId: number, usuario: UsuarioSesion) {
@@ -621,6 +851,7 @@ export class ExpedienteService {
       select: {
         id: true,
         descripcion: true,
+        modo: true,
         expedienteId: true,
         retiradoEn: true,
         expediente: {

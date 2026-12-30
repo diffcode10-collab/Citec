@@ -2,7 +2,11 @@ import {
   accesoriosDelActa,
   CAMPOS_EXPEDIENTE,
   entraEnActa,
+  casilleroCompleto,
+  casillerosDePlantilla,
+  claveCasillero,
   estadoExpediente,
+  faltaEnCasillero,
   grupoCotizacion,
   GRUPOS_COTIZACION,
   marcasDeSustento,
@@ -14,11 +18,16 @@ import {
   type AccesoriosTanque,
   type CampoExpediente,
   type ClaveCampoExpediente,
+  type ItemDePlantilla,
+  type ModoCasillero,
+  type ModoItemInforme,
   type ConclusionPropuesta,
   type EstadoExpediente,
   type GrupoCotizacion,
   type ParteExpediente,
   type TipoAnexo,
+  ubicacionDeFoto,
+  type UbicacionDeFoto,
 } from '@citec/shared';
 import { cantidad, D, dia, diaLima, numero, redondear, sumar } from '../documentos/formato.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -67,7 +76,32 @@ export const seleccionExpediente = {
   fechaProgramada: true,
   ingenieroSolgas: true,
   base: { select: { codigo: true, nombre: true } },
-  actividad: { select: { nombre: true } },
+  actividad: {
+    select: {
+      nombre: true,
+      plantillaInforme: {
+        select: {
+          id: true,
+          nombre: true,
+          titulo: true,
+          conclusiones: true,
+          activo: true,
+          items: {
+            where: { retiradoEn: null },
+            orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+            select: {
+              id: true,
+              descripcion: true,
+              modo: true,
+              fotosMinimas: true,
+              porTanque: true,
+              obligatorio: true,
+            },
+          },
+        },
+      },
+    },
+  },
   tanque: { select: seleccionTanque },
   instalacion: {
     select: {
@@ -149,16 +183,30 @@ export const seleccionExpediente = {
           },
         },
       },
+      // También los retirados: un casillero de plantilla retirado no se vuelve a crear.
       grupos: {
-        where: { retiradoEn: null },
         orderBy: [{ orden: 'asc' }, { id: 'asc' }],
         select: {
           id: true,
           descripcion: true,
+          retiradoEn: true,
+          tanqueId: true,
+          plantillaItemId: true,
+          modo: true,
+          fotosMinimas: true,
+          obligatorio: true,
+          verificado: true,
           fotos: {
             where: { retiradoEn: null },
             orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-            select: { id: true, archivo: { select: seleccionArchivo } },
+            select: {
+              id: true,
+              archivo: { select: seleccionArchivo },
+              operacionCampoId: true,
+              tomadaEn: true,
+              latitud: true,
+              longitud: true,
+            },
           },
         },
       },
@@ -258,6 +306,63 @@ export interface ArchivoArmado {
   mime: string;
 }
 
+/** Grupo de fotos del informe. Si viene de una plantilla es un casillero con su exigencia. */
+export interface GrupoArmado {
+  id: number;
+  descripcion: string;
+  modo: ModoCasillero;
+  fotosMinimas: number;
+  obligatorio: boolean;
+  verificado: boolean;
+  completo: boolean;
+  /** Lo que le falta si es obligatorio («faltan 2 fotos»); `null` si nada. */
+  falta: string | null;
+  fotos: {
+    id: number;
+    archivo: ArchivoArmado;
+    /** Cuándo y dónde se tomó, si vino de la app de campo; `null` si se subió desde la web. */
+    campo: ({ tomadaEn: Date | null } & UbicacionDeFoto) | null;
+  }[];
+}
+
+type RegistroPlantilla = NonNullable<RegistroExpediente['actividad']['plantillaInforme']>;
+
+/** Plantilla de la actividad del servicio, si tiene una activa. */
+export function plantillaDelServicio(servicio: RegistroExpediente): RegistroPlantilla | null {
+  const plantilla = servicio.actividad.plantillaInforme;
+  return plantilla?.activo ? plantilla : null;
+}
+
+/** Tanques que cubre el acta: el del servicio o, si no tiene, los activos de la instalación. */
+export function tanquesDelServicio(servicio: RegistroExpediente) {
+  return servicio.tanque ? [servicio.tanque] : servicio.instalacion.tanques;
+}
+
+/** Claves de los casilleros de plantilla que el expediente ya tiene (vigentes o retirados). */
+export function clavesDeCasilleros(
+  grupos: readonly { plantillaItemId: number | null; tanqueId: number | null }[],
+): Set<string> {
+  return new Set(
+    grupos
+      .filter((g) => g.plantillaItemId !== null)
+      .map((g) => claveCasillero(g.plantillaItemId!, g.tanqueId)),
+  );
+}
+
+/** Casilleros que la plantilla pide para este servicio, en el orden del informe. */
+export function casillerosDelServicio(servicio: RegistroExpediente) {
+  const plantilla = plantillaDelServicio(servicio);
+  if (!plantilla) return [];
+  const items: ItemDePlantilla[] = plantilla.items.map((i) => ({
+    ...i,
+    modo: i.modo as ModoItemInforme,
+  }));
+  return casillerosDePlantilla(
+    items,
+    tanquesDelServicio(servicio).map((t) => t.id),
+  );
+}
+
 export interface ExpedienteArmado {
   servicioId: number;
   baseId: number;
@@ -279,7 +384,14 @@ export interface ExpedienteArmado {
   documentos: ReturnType<typeof marcasDeSustento>;
   /** `null` si todavía no se escribieron. */
   conclusiones: string[] | null;
-  grupos: { id: number; descripcion: string; fotos: { id: number; archivo: ArchivoArmado }[] }[];
+  grupos: GrupoArmado[];
+  /** Plantilla de informe de la actividad (REQ-100); `null` si la actividad no tiene una activa. */
+  plantilla: {
+    id: number;
+    nombre: string;
+    /** Casilleros de la plantilla que este expediente todavía no tiene. */
+    porAplicar: number;
+  } | null;
   anexos: { id: number; tipo: TipoAnexo; titulo: string; archivo: ArchivoArmado }[];
   responsable: FirmanteArmado | null;
   cotizador: FirmanteArmado | null;
@@ -302,6 +414,17 @@ export interface ExpedienteArmado {
   /** Lo que falta, en palabras, para la lista del formulario. */
   faltantes: string[];
 }
+
+const punto = ({
+  latitud,
+  longitud,
+}: {
+  latitud: Prisma.Decimal | null;
+  longitud: Prisma.Decimal | null;
+}) =>
+  latitud !== null && longitud !== null
+    ? { latitud: latitud.toNumber(), longitud: longitud.toNumber() }
+    : null;
 
 const aTexto = (valor: string | null | undefined) => (valor ?? '').trim();
 
@@ -360,7 +483,9 @@ function valoresAutomaticos(
     cotCorreo: '',
     numeroCotizacion: aTexto(version?.numeroCotizacion),
     fechaCotizacion: version?.validadoEn ? diaLima(version.validadoEn) : dia(hoy),
-    tituloInforme: `INFORME DE ${servicio.actividad.nombre.toUpperCase()}`,
+    tituloInforme:
+      plantillaDelServicio(servicio)?.titulo ??
+      `INFORME DE ${servicio.actividad.nombre.toUpperCase()}`,
     fechaEjecucion: fechaEjecucion(servicio),
     direccion: aTexto(inst.direccion),
     ruc: aTexto(inst.ruc),
@@ -464,6 +589,12 @@ function armarCotizacion(
 
 /** Conclusiones propuestas con las frases de las partidas de la valorización FINAL (sin IA). */
 export function conclusionesPropuestas(servicio: RegistroExpediente): ConclusionPropuesta[] {
+  // La plantilla de la actividad manda si trae sus conclusiones (REQ-100).
+  const dePlantilla = plantillaDelServicio(servicio)?.conclusiones;
+  if (Array.isArray(dePlantilla)) {
+    const frases = dePlantilla.filter((f): f is string => typeof f === 'string' && f.trim() !== '');
+    if (frases.length > 0) return frases.map((texto) => ({ texto, pendiente: false }));
+  }
   const lineas = servicio.versiones[0]?.lineas ?? [];
   return proponerConclusiones(
     lineas
@@ -500,15 +631,50 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
     };
   });
 
-  const registrosTanque = servicio.tanque ? [servicio.tanque] : servicio.instalacion.tanques;
+  const registrosTanque = tanquesDelServicio(servicio);
   const tanques = registrosTanque.map((t) => armarTanque(t, datos.tanques[String(t.id)]));
   const cotizacion = armarCotizacion(servicio, datos.gruposLinea);
 
-  const grupos = (expediente?.grupos ?? []).map((g) => ({
-    id: g.id,
-    descripcion: g.descripcion,
-    fotos: g.fotos.map((f) => ({ id: f.id, archivo: archivo(f.archivo) })),
-  }));
+  const todosLosGrupos = expediente?.grupos ?? [];
+  const grupos: GrupoArmado[] = todosLosGrupos
+    .filter((g) => g.retiradoEn === null)
+    .map((g) => {
+      const estado = {
+        modo: g.modo as ModoCasillero,
+        fotosMinimas: g.fotosMinimas,
+        obligatorio: g.obligatorio,
+        verificado: g.verificado,
+        fotos: g.fotos.length,
+      };
+      return {
+        id: g.id,
+        descripcion: g.descripcion,
+        modo: estado.modo,
+        fotosMinimas: g.fotosMinimas,
+        obligatorio: g.obligatorio,
+        verificado: g.verificado,
+        completo: casilleroCompleto(estado),
+        falta: faltaEnCasillero(estado),
+        fotos: g.fotos.map((f) => ({
+          id: f.id,
+          archivo: archivo(f.archivo),
+          campo: f.operacionCampoId
+            ? { tomadaEn: f.tomadaEn, ...ubicacionDeFoto(punto(f), punto(servicio.instalacion)) }
+            : null,
+        })),
+      };
+    });
+  const registroPlantilla = plantillaDelServicio(servicio);
+  const creados = clavesDeCasilleros(todosLosGrupos);
+  const plantilla = registroPlantilla
+    ? {
+        id: registroPlantilla.id,
+        nombre: registroPlantilla.nombre,
+        porAplicar: casillerosDelServicio(servicio).filter(
+          (c) => !creados.has(claveCasillero(c.plantillaItemId, c.tanqueId)),
+        ).length,
+      }
+    : null;
   const anexos = (expediente?.adjuntos ?? []).map((a) => ({
     id: a.id,
     tipo: (a.tipo ?? 'OTRO') as TipoAnexo,
@@ -550,7 +716,18 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
       faltantes.push(`Tanque ${tanque.valores.serie || tanque.id}: accesorios`);
     }
   }
-  if (fotos === 0) faltantes.push('Fotos de los trabajos realizados');
+  if (plantilla && plantilla.porAplicar > 0 && !grupos.some((g) => g.modo !== 'LIBRE')) {
+    faltantes.push(`Fotos del informe: aplica la plantilla «${plantilla.nombre}»`);
+  } else if (fotos === 0 && !grupos.some((g) => g.falta)) {
+    faltantes.push('Fotos de los trabajos realizados');
+  }
+  // Una sola línea: el detalle por casillero está en la sección de fotos.
+  const incompletos = grupos.filter((g) => g.falta);
+  if (incompletos.length === 1) {
+    faltantes.push(`Fotos del informe: «${incompletos[0]!.descripcion}», ${incompletos[0]!.falta}`);
+  } else if (incompletos.length > 1) {
+    faltantes.push(`Fotos del informe: faltan ${incompletos.length} casilleros obligatorios`);
+  }
   if (!datos.conclusiones?.length) faltantes.push('Conclusiones del informe');
   const firmas: [string, FirmanteArmado | null][] = [
     ['Responsable de la EECC', responsable],
@@ -587,6 +764,7 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
     documentos,
     conclusiones: datos.conclusiones,
     grupos,
+    plantilla,
     anexos,
     responsable,
     cotizador,

@@ -41,6 +41,8 @@ export interface ServicioFormato {
   requiereHomologacion: boolean;
   estadoHomologacion: EstadoHomologacion | null;
   coordinadoConCliente: boolean;
+  /** REQ-113: si le alcanza el material de la base o qué le falta (solo en la diaria). */
+  material?: string;
 }
 
 export interface PersonaFormato {
@@ -59,25 +61,41 @@ export interface CuadrillaFormato {
   servicios: ServicioFormato[];
 }
 
+/** FO-OP-07: los seis días (lunes a sábado) de una base. */
+export interface DatosSemanal {
+  base: string;
+  dias: Date[];
+  cuadrillas: CuadrillaFormato[];
+  generadoEn: Date;
+}
+
+/** FO-OP-08: un día de una base. */
+export interface DatosDiaria {
+  base: string;
+  fecha: Date;
+  cuadrillas: CuadrillaFormato[];
+  generadoEn: Date;
+}
+
 export const FO_OP_07 = 'FO-OP-07';
 export const FO_OP_08 = 'FO-OP-08';
 
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
-const nombreDia = (fecha: Date) => `${DIAS[fecha.getUTCDay()]} ${dia(fecha).slice(0, 5)}`;
+export const nombreDia = (fecha: Date) => `${DIAS[fecha.getUTCDay()]} ${dia(fecha).slice(0, 5)}`;
 
-function homologacion(s: ServicioFormato): string {
+export function homologacion(s: ServicioFormato): string {
   if (!s.requiereHomologacion) return 'No';
   if (homologacionLista(s)) return ETIQUETA_HOMOLOGACION_LISTA;
   return `Sí · ${NOMBRE_ESTADO_HOMOLOGACION[s.estadoHomologacion ?? ESTADO_INICIAL_HOMOLOGACION]}`;
 }
 
 /** «Día 2/4» si el servicio dura varios días; vacío si es de un solo día. */
-const textoDia = (s: ServicioFormato) =>
+export const textoDia = (s: ServicioFormato) =>
   s.totalDias > 1 ? `Día ${textoNumeroDia(s.numeroDia, s.totalDias)}` : '';
 
 /** «08:00–17:00», «08:00» o vacío. */
-const horario = (s: ServicioFormato) =>
+export const horario = (s: ServicioFormato) =>
   s.hora ? (s.horaFin ? textoTurno({ horaInicio: s.hora, horaFin: s.horaFin }) : s.hora) : null;
 
 /** «Pérez J.» para las tarjetas angostas del formato semanal. */
@@ -123,7 +141,8 @@ function personalDistinto(s: ServicioFormato, c: CuadrillaFormato): string | nul
   return s.personal.map((p) => `${p.nombre}${p.esLider ? ' (líder)' : ''}`).join(', ');
 }
 
-const nombreCuadrilla = (c: CuadrillaFormato) => `${c.codigo}${c.nombre ? ` · ${c.nombre}` : ''}`;
+export const nombreCuadrilla = (c: CuadrillaFormato) =>
+  `${c.codigo}${c.nombre ? ` · ${c.nombre}` : ''}`;
 
 // ───────────────────────────── FO-OP-07 semanal ─────────────────────────────
 
@@ -147,12 +166,7 @@ function tarjetaSemanal(s: ServicioFormato): string {
 }
 
 /** FO-OP-07: programación semanal (lunes a sábado) por cuadrilla. */
-export function htmlSemanal(datos: {
-  base: string;
-  dias: Date[];
-  cuadrillas: CuadrillaFormato[];
-  generadoEn: Date;
-}): string {
+export function htmlSemanal(datos: DatosSemanal): string {
   const claves = datos.dias.map((d) => d.getTime());
   const filas = datos.cuadrillas.map((c) => {
     const celdas = claves.map((clave) => {
@@ -210,18 +224,13 @@ function filaDiaria(s: ServicioFormato, indice: number, c: CuadrillaFormato): st
     <td>${escONada(contacto)}</td>
     <td>${tanque}</td>
     <td>${esc(s.actividad)}${s.alcance ? `<br>${esc(s.alcance)}` : ''}<br>${esc(s.codigoActa)}</td>
-    <td>${escONada(s.indicaciones)}${personal ? `<br><strong>Personal:</strong> ${esc(personal)}` : ''}</td>
+    <td>${escONada(s.indicaciones)}${personal ? `<br><strong>Personal:</strong> ${esc(personal)}` : ''}${s.material ? `<br><strong>Material:</strong> ${esc(s.material)}` : ''}</td>
     <td class="centro">${esc(homologacion(s))}</td>
   </tr>`;
 }
 
 /** FO-OP-08: programación diaria por cuadrilla (equipo y detalle de cada servicio). */
-export function htmlDiaria(datos: {
-  base: string;
-  fecha: Date;
-  cuadrillas: CuadrillaFormato[];
-  generadoEn: Date;
-}): string {
+export function htmlDiaria(datos: DatosDiaria): string {
   const bloques = datos.cuadrillas.map((c) => {
     const equipo = equipoDelDia(c);
     const integrantes = equipo.integrantes.length

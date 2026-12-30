@@ -28,6 +28,7 @@ const seleccionProgramable = {
   fechaProgramada: true,
   inicioReal: true,
   reprogramaciones: true,
+  coordinadoConCliente: true,
   anuladoEn: true,
 } as const satisfies Prisma.ServicioSelect;
 

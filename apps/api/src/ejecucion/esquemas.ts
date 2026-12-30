@@ -46,6 +46,11 @@ const horasDia = decimal(2, 2).refine(
 export const culminar = z.object({
   fechaHora: fechaHora.optional(),
   comentario: textoOpcional(1000),
+  /** REQ-125: por qué se culmina sin las fotos obligatorias. Solo se usa si falta alguna. */
+  motivoSinFotos: textoOpcional(300).refine(
+    (v) => !v || v.length >= 3,
+    'Escribe el motivo (al menos 3 caracteres)',
+  ),
   /** REQ-058: lo realizado en el día que se cierra (queda en el día y en el historial). */
   realizado: textoOpcional(2000),
   /** REQ-058: horas ejecutadas del día. Si no se indican, las que hay entre inicio y cierre. */
@@ -78,6 +83,8 @@ export const crearAdicional = z.object({
     .number('Regla R2: adjunta el archivo de sustento del adicional')
     .int()
     .positive(),
+  /** Propuesta del líder (app de campo) de la que sale el adicional (REQ-104). */
+  reporteCampoId: id.nullish(),
 });
 export type CrearAdicional = z.infer<typeof crearAdicional>;
 
@@ -149,6 +156,8 @@ export const registrarGasto = z
     cobrable: z.boolean().nullish(),
     /** Archivo de sustento ya subido a los documentos del servicio. */
     archivoId: id.nullish(),
+    /** REQ-140: gasto previsto que este concreta; conserva su depósito y sus comprobantes. */
+    previstoId: id.nullish(),
   })
   .superRefine((g, ctx) => {
     const falta = (campo: string, mensaje: string) =>

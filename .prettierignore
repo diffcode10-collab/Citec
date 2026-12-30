@@ -10,3 +10,4 @@ assets
 *.md
 generated
 migrations
+apps/movil

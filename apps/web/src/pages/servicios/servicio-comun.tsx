@@ -1,15 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   bloqueaProgramacionPorHomologacion,
+  type CategoriaSemaforo,
   type EstadoServicio,
   homologacionLista,
   type NivelEscalamiento,
   NOMBRE_ESTADO_HOMOLOGACION,
   type Prioridad,
+  type RiesgoReprogramacion,
   type TanqueSap,
 } from '@citec/shared';
 import { CircleAlertIcon } from 'lucide-react';
-import { SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
+import type { ReactNode } from 'react';
+import {
+  ProgramacionVencidaBadge,
+  SinFechaLimiteBadge,
+  VencidoBadge,
+} from '@/components/estado-badge';
 import { HomologacionBadge, HomologacionListaBadge } from '@/components/homologacion-badge';
 import { api } from '@/lib/api';
 import type { EstadoHomologacion } from '@/lib/datos';
@@ -43,6 +50,14 @@ export interface ServicioLista {
   /** ISO. Inicio real de la ejecución; con él ya no se quita la programación. */
   inicioReal?: string | null;
   anuladoEn: string | null;
+  /** REQ-137: solo si está anulado. */
+  motivoAnulacion?: string | null;
+  /** REQ-112: categoría del semáforo; `null` si ya no está abierto. Solo en la bolsa. */
+  semaforo?: CategoriaSemaforo | null;
+  /** REQ-114: riesgo de reprogramación de su instalación; `null` si no hay o ya está cerrado. */
+  riesgo?: RiesgoReprogramacion | null;
+  /** REQ-118: según la regla o la corrección del analista. */
+  necesitaGrua?: boolean;
   /** REQ-050: `false` si la base se sugirió desde el código de acta y falta confirmarla. */
   baseConfirmada?: boolean;
   /** REQ-050: un lote de importación de Solgas le cambió datos. */
@@ -55,6 +70,9 @@ export interface ServicioLista {
     razonSocial: string;
     /** REQ-073: solo en el detalle. `null` si la base de Solgas no tiene la instalación. */
     solgas?: DatosSolgas | null;
+    /** REQ-131: solo en el detalle. La de la instalación o, si le falta, la de Solgas. */
+    latitud?: string | null;
+    longitud?: string | null;
   };
   base: RefCorta;
   actividad: RefCorta;
@@ -69,8 +87,8 @@ export interface DatosSolgas {
   distritoOsinergmin: string | null;
   provinciaOsinergmin: string | null;
   departamentoOsinergmin: string | null;
-  latitud: string | null;
-  longitud: string | null;
+  latitud?: string | null;
+  longitud?: string | null;
   tanquesSap: TanqueSap[];
 }
 
@@ -169,6 +187,8 @@ export const ETIQUETA_HISTORIAL: Record<string, string> = {
   ANULACION: 'Anulación',
   IMPORTACION: 'Actualización desde Solgas',
   HOMOLOGACION: 'Homologación',
+  CAMPO: 'App de campo',
+  CONTACTO: 'Contacto con el cliente',
 };
 
 // ───────────── Reglas de presentación ─────────────
@@ -271,9 +291,18 @@ const ESPACIO_FIJO = String.fromCharCode(160);
 export function SemaforoLimite({
   servicio,
 }: {
-  servicio: Pick<ServicioLista, 'fechaLimite' | 'estado' | 'anuladoEn'>;
+  servicio: Pick<ServicioLista, 'fechaLimite' | 'estado' | 'anuladoEn' | 'semaforo'>;
 }) {
-  if (!servicio.fechaLimite) return <SinFechaLimiteBadge />;
+  const programacionVencida =
+    servicio.semaforo === 'PROGRAMACION_VENCIDA' ? <ProgramacionVencidaBadge /> : null;
+  if (!servicio.fechaLimite) {
+    return (
+      <span className="flex flex-col items-start gap-1">
+        <SinFechaLimiteBadge />
+        {programacionVencida}
+      </span>
+    );
+  }
   const dias = diasHastaLimite(servicio.fechaLimite);
   const vigente = esActionable(servicio);
   return (
@@ -281,7 +310,7 @@ export function SemaforoLimite({
       <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
       {vigente && !Number.isNaN(dias) && dias < 0 ? (
         <VencidoBadge dias={Math.abs(dias)} />
-      ) : vigente && !Number.isNaN(dias) && dias <= 3 ? (
+      ) : vigente && !Number.isNaN(dias) && dias <= (servicio.semaforo === undefined ? 3 : 7) ? (
         <span
           className="inline-flex items-center gap-1 text-xs text-advertencia"
           title={dias === 0 ? 'Vence hoy' : `Vence en ${dias} ${dias === 1 ? 'día' : 'días'}`}
@@ -290,6 +319,7 @@ export function SemaforoLimite({
           {dias === 0 ? 'Hoy' : `${dias}${ESPACIO_FIJO}d`}
         </span>
       ) : null}
+      {programacionVencida}
     </span>
   );
 }
@@ -308,4 +338,27 @@ export function HomologacionCelda({
   }
   if (homologacionLista(servicio)) return <HomologacionListaBadge />;
   return <HomologacionBadge estado={servicio.estadoHomologacion ?? 'ELABORADO'} />;
+}
+
+// ───────────── Dato con su etiqueta ─────────────
+
+/** Va dentro de un `<dl>`. */
+export function Dato({
+  etiqueta,
+  children,
+  ancho = false,
+}: {
+  etiqueta: string;
+  children: ReactNode;
+  ancho?: boolean;
+}) {
+  const vacio = children === null || children === undefined || children === '';
+  return (
+    <div className={ancho ? 'col-span-full min-w-0' : 'min-w-0'}>
+      <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
+      <dd className="mt-0.5 text-sm break-words whitespace-pre-line">
+        {vacio ? <span className="text-muted-foreground">—</span> : children}
+      </dd>
+    </div>
+  );
 }

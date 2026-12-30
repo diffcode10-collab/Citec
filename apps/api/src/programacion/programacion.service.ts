@@ -14,7 +14,10 @@ import {
   type IntegranteDia,
   leerTurnos,
   type NivelEscalamiento,
+  evaluarRiesgoReprogramacion,
   nivelEscalamiento,
+  type ReprogramacionConCausa,
+  type RiesgoReprogramacion,
   personalPorDia,
   resumenTurnos,
   type Turno,
@@ -223,6 +226,39 @@ export class ProgramacionService {
   }
 
   /**
+   * Riesgo de reprogramación de cada instalación indicada (REQ-114), con las reprogramaciones de
+   * todos sus servicios no anulados. Solo devuelve las que tienen riesgo.
+   */
+  async riesgosDeReprogramacion(
+    instalacionIds: number[],
+  ): Promise<Map<number, RiesgoReprogramacion>> {
+    const riesgos = new Map<number, RiesgoReprogramacion>();
+    if (instalacionIds.length === 0) return riesgos;
+    const desde = (await this.parametros.numero('RIESGO_REPROGRAMACIONES_DESDE')).toNumber();
+    const entradas = await this.prisma.historialServicio.findMany({
+      where: {
+        tipo: 'REPROGRAMACION',
+        servicio: { instalacionId: { in: [...new Set(instalacionIds)] }, anuladoEn: null },
+      },
+      select: {
+        motivo: { select: { id: true, nombre: true } },
+        servicio: { select: { instalacionId: true } },
+      },
+    });
+    const porInstalacion = new Map<number, ReprogramacionConCausa[]>();
+    for (const { motivo, servicio } of entradas) {
+      const lista = porInstalacion.get(servicio.instalacionId) ?? [];
+      lista.push({ motivo });
+      porInstalacion.set(servicio.instalacionId, lista);
+    }
+    for (const [instalacionId, lista] of porInstalacion) {
+      const riesgo = evaluarRiesgoReprogramacion(lista, desde);
+      if (riesgo) riesgos.set(instalacionId, riesgo);
+    }
+    return riesgos;
+  }
+
+  /**
    * Avisa por correo el escalamiento que alcanzó una reprogramación (REQ-064). Se llama después de
    * confirmar la transacción: un problema con el correo no deshace la reprogramación (queda en el
    * registro de notificaciones o en el log).
@@ -242,16 +278,27 @@ export class ProgramacionService {
 
   /**
    * Programa el servicio por días: cuadrilla, inicio y fin tentativos, cantidad de días y los
-   * días elegidos dentro de asignación – fecha límite (estricto). Exige la prevalorización
+   * días elegidos desde la asignación (la fecha límite solo se avisa, REQ-136). Exige la prevalorización
    * (regla R1) y la homologación concluida (REQ-056), avisa si la cuadrilla supera su capacidad
    * diaria y marca como coordinado con el cliente el trabajo fuera del horario contractual.
    *
    * Si el servicio ya tenía días sin empezar, se reemplazan (se anulan con motivo); si alguno
    * ya empezó, se usa reprogramar o agregar día.
    */
-  async programar(servicioId: number, datos: Programar, autor: UsuarioSesion) {
+  async programar(
+    servicioId: number,
+    datos: Programar,
+    autor: UsuarioSesion,
+    /** REQ-115: al confirmar el plan semanal no se reemplaza lo que otra persona ya programó. */
+    { soloSinProgramar = false }: { soloSinProgramar?: boolean } = {},
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await validarProgramable(tx, servicioId, autor, 'programar');
+      if (soloSinProgramar && servicio.estado !== 'PENDIENTE') {
+        throw new ConflictException(
+          'Ya no está pendiente: alguien lo programó. Actualiza la propuesta',
+        );
+      }
       // REQ-080: cada día tiene una cuadrilla; sin indicarla, la del servicio. REQ-087: `null` es
       // una cuadrilla armada (el personal elegido es la cuadrilla de ese día).
       const cuadrillaDe = (dia: { cuadrillaId?: number | null }): number | null =>
@@ -329,8 +376,10 @@ export class ProgramacionService {
         .sort((a, b) => a.fecha.localeCompare(b.fecha))
         .map((dia) => ({ ...dia, ...horarioDelDia(dia), cuadrillaId: cuadrillaDe(dia) }));
       const fueraDeHorario = await this.algunoFueraDeHorario(dias, tx);
-      const coordinadoConCliente = datos.coordinadoConCliente ?? fueraDeHorario;
-      if (fueraDeHorario && !datos.coordinadoConCliente) {
+      // Sin indicarlo, vale lo que ya confirmó el cliente (REQ-117).
+      const yaCoordinado = datos.coordinadoConCliente ?? servicio.coordinadoConCliente;
+      const coordinadoConCliente = yaCoordinado || fueraDeHorario;
+      if (fueraDeHorario && !yaCoordinado) {
         advertencias.push(
           'Hay horas fuera del horario contractual: se marcó como coordinado con el cliente',
         );

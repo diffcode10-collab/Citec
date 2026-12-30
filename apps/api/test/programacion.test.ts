@@ -249,12 +249,11 @@ describe('Programación por días (REQ-057)', () => {
     ]);
   });
 
-  it('rechaza (400) días fuera del plazo, repetidos o que no cuadran con la cantidad', async () => {
+  it('rechaza (400) días antes de la asignación, repetidos o que no cuadran con la cantidad', async () => {
     const servicioId = await crearServicio();
     const cuadrillaId = await crearCuadrilla();
     const intentos: [object, RegExp][] = [
-      [plan(cuadrillaId, ['2026-12-02', '2026-12-16']), /fuera del plazo/],
-      [plan(cuadrillaId, ['2026-11-30', '2026-12-02']), /fuera del plazo/],
+      [plan(cuadrillaId, ['2026-11-30', '2026-12-02']), /desde el 01\/12\/2026/],
       [{ ...plan(cuadrillaId, ['2026-12-02', '2026-12-03']), diasRequeridos: 3 }, /Elige 3 día/],
       [
         {
@@ -267,7 +266,7 @@ describe('Programación por días (REQ-057)', () => {
         /repetido/,
       ],
       [plan(cuadrillaId, ['2026-12-02'], {}, ['12:00', '12:00']), /hora de fin/],
-      [plan(cuadrillaId, ['2026-12-02'], { finTentativo: '2026-12-20T17:00' }), /tentativos/],
+      [plan(cuadrillaId, ['2026-12-02'], { inicioTentativo: '2026-11-30T08:00' }), /tentativos/],
     ];
     for (const [cuerpo, mensaje] of intentos) {
       const error = await post(`/servicios/${servicioId}/programar`, cuerpo).expect(400);
@@ -280,6 +279,24 @@ describe('Programación por días (REQ-057)', () => {
     // Sin fecha límite no hay tope.
     const sinLimite = await crearServicio({ fechaLimite: null });
     await post(`/servicios/${sinLimite}/programar`, plan(cuadrillaId, ['2027-03-01'])).expect(201);
+  });
+
+  it('un servicio vencido se programa y el aviso queda en el historial (REQ-136)', async () => {
+    const servicioId = await crearServicio();
+    const cuadrillaId = await crearCuadrilla();
+    const { body } = await post(
+      `/servicios/${servicioId}/programar`,
+      plan(cuadrillaId, ['2026-12-16', '2026-12-18']),
+    ).expect(201);
+    const aviso = 'Los días 16/12 y 18/12 pasan la fecha límite (15/12/2026)';
+    expect(body.advertencias).toContain(aviso);
+    const guardado = await prisma.servicio.findUniqueOrThrow({
+      where: { id: servicioId },
+      include: { dias: true, historial: { where: { tipo: 'PROGRAMACION' } } },
+    });
+    expect(guardado.estado).toBe('PROGRAMADO');
+    expect(guardado.dias).toHaveLength(2);
+    expect(guardado.historial[0]!.comentario).toContain(aviso);
   });
 
   it('R1 y la homologación siguen bloqueando programar y reprogramar un día (409)', async () => {

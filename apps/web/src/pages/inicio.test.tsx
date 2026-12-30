@@ -295,6 +295,7 @@ function abrir(
     ...CUMPLIMIENTO,
     porBase: CUMPLIMIENTO.porBase.filter((f) => tablero.bases.some((b) => b.id === f.base.id)),
   },
+  reportes: unknown[] = [],
 ) {
   const simulacion = simularApi({
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
@@ -319,6 +320,10 @@ function abrir(
       cuerpo: { tarjeta: 'EJECUTADOS_HOY', total: 0, servicios: [] },
     },
     'GET /alertas': { status: 200, cuerpo: [] },
+    'GET /alertas/instalaciones': { status: 200, cuerpo: [] },
+    'GET /alertas/atencion': { status: 200, cuerpo: [] },
+    'GET /alertas/documentos': { status: 200, cuerpo: [] },
+    'GET /reportes-campo/pendientes': { status: 200, cuerpo: reportes },
   });
   const router = crearRouter({ history: createMemoryHistory({ initialEntries: ['/'] }) });
   render(<App router={router} queryClient={crearQueryClient()} />);
@@ -416,7 +421,41 @@ describe('Panel de inicio', () => {
     expect(urlLista).toContain(`mes=${mesActual}`);
   });
 
-  it('muestra actas cargadas, prevalorizado, ejecutado y valorizado en cantidad y USD', async () => {
+  it('lista lo que los líderes informaron desde la app (REQ-105)', async () => {
+    abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS, undefined, [
+      {
+        id: 5,
+        servicioId: 10,
+        tipo: 'INCIDENTE',
+        descripcion: 'Fuga ficticia controlada',
+        cantidad: null,
+        estado: 'PENDIENTE',
+        respuesta: null,
+        ocurridoEn: '2026-03-15T15:00:00.000Z',
+        atendidoEn: null,
+        archivo: null,
+        limiteInforme: '2026-03-16T03:00:00.000Z',
+        creadoPor: { id: 8, nombre: 'Líder Demo' },
+        atendidoPor: null,
+        servicio: {
+          id: 10,
+          codigoActa: 'ACTA-1',
+          instalacion: { razonSocial: 'Cliente Ficticio S.A.' },
+        },
+      },
+    ]);
+    const panel = within(
+      await screen.findByRole('region', { name: 'Reportes de campo por atender (1)' }),
+    );
+    expect(panel.getByText('Incidente')).toBeInTheDocument();
+    expect(panel.getByText(/Informe escrito vencido/)).toBeInTheDocument();
+    expect(panel.getByRole('link', { name: 'Cliente Ficticio S.A.' })).toHaveAttribute(
+      'href',
+      '/servicios/10?pestana=ejecucion',
+    );
+  });
+
+  it('muestra servicios asignados, prevalorizado, ejecutado y valorizado en cantidad y USD', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS);
 
     const seccion = within(
@@ -424,17 +463,17 @@ describe('Panel de inicio', () => {
     );
     const valor = (titulo: string) =>
       seccion.getByText(titulo, { selector: 'span' }).closest('div')?.textContent;
-    expect(valor('Actas cargadas')).toContain('69');
-    expect(valor('Actas cargadas')).toContain('USD 17,000.00');
+    expect(valor('Servicios asignados')).toContain('69');
+    expect(valor('Servicios asignados')).toContain('USD 17,000.00');
     expect(valor('Cotizado')).toContain('26');
     expect(valor('Cotizado')).toContain('USD 4,000.50');
     expect(valor('Ejecutado')).toContain('15');
     expect(valor('Valorizado')).toContain('6');
     expect(valor('Valorizado')).toContain('USD 4,100.00');
     // REQ-095: cada etapa dice cuánto de lo cargado llegó hasta ahí, y la diferencia va arriba.
-    expect(valor('Cotizado')).toContain('38 % de las actas cargadas');
-    expect(valor('Valorizado')).toContain('9 % de las actas cargadas');
-    expect(valor('Actas cargadas')).not.toContain('de las actas cargadas');
+    expect(valor('Cotizado')).toContain('38 % de los servicios asignados');
+    expect(valor('Valorizado')).toContain('9 % de los servicios asignados');
+    expect(valor('Servicios asignados')).not.toContain('de los servicios asignados');
     expect(seccion.getByText('Valorizado frente a cotizado').textContent).toContain('+2.49 %');
   });
 
@@ -452,7 +491,7 @@ describe('Panel de inicio', () => {
           .closest('tr')!
           .querySelectorAll('td'),
       ).map((td) => td.textContent);
-    expect(celdas('Actas cargadas')).toEqual([
+    expect(celdas('Servicios asignados')).toEqual([
       '21 servicios, USD9,000.00',
       '23 servicios, USD8,000.00',
       '25 servicios, USD0.00',

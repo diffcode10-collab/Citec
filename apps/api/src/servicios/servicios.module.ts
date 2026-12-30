@@ -18,6 +18,7 @@ import {
   UsuarioSesion,
 } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { GruaModule } from '../grua/grua.module.js';
 import { InstalacionesModule } from '../instalaciones/instalaciones.module.js';
 import { ProgramacionModule } from '../programacion/programacion.module.js';
 import {
@@ -33,6 +34,8 @@ import {
   editarServicio,
   FiltroBolsa,
   filtroBolsa,
+  Reactivar,
+  reactivar,
   Reasignar,
   reasignar,
   Reprogramar,
@@ -134,6 +137,17 @@ export class ServiciosController {
     return this.servicios.anular(id, datos, autor);
   }
 
+  /** REQ-137: un servicio anulado vuelve a la bolsa, con motivo. */
+  @Post(':id/reactivar')
+  @Roles(...ROLES_OPERACION)
+  reactivar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(reactivar)) datos: Reactivar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.servicios.reactivar(id, datos, autor);
+  }
+
   /** REQ-094: elimina un servicio que nunca se trabajó (con motivo; queda en la bitácora). */
   @Post(':id/eliminar')
   @Roles(...ROLES_ELIMINAR)
@@ -147,7 +161,7 @@ export class ServiciosController {
 }
 
 @Module({
-  imports: [ProgramacionModule, InstalacionesModule],
+  imports: [ProgramacionModule, InstalacionesModule, GruaModule],
   controllers: [ServiciosController],
   providers: [ServiciosService],
   exports: [ServiciosService],

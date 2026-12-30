@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { horasEntreInstantes } from '@citec/shared';
+import { EvidenciaPendiente, evidenciasPendientes } from '../acta-liquidacion/evidencias.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -28,6 +29,17 @@ const ESTADOS_EJECUTABLES: EstadoServicio[] = [
 export const MENSAJE_R1 =
   'Regla R1: el servicio no tiene la prevalorización cerrada (versión PRELIMINAR). ' +
   'Ciérrala antes de programar, iniciar o culminar el servicio';
+
+/** «Faltan 5 evidencias obligatorias: Fachada, Placa y 3 más.» */
+function textoSinFotos(pendientes: EvidenciaPendiente[]): string {
+  const nombres = pendientes.slice(0, 2).map((p) => p.descripcion);
+  const mas = pendientes.length - nombres.length;
+  return `${
+    pendientes.length === 1
+      ? 'Falta 1 evidencia obligatoria'
+      : `Faltan ${pendientes.length} evidencias obligatorias`
+  }: ${nombres.join(', ')}${mas > 0 ? ` y ${mas} más` : ''}`;
+}
 
 const seleccionEjecucion = {
   id: true,
@@ -140,6 +152,58 @@ export class EjecucionService {
   }
 
   /**
+   * El líder informó desde campo que el día no se ejecutó o que hay que reprogramarlo (REQ-105): el
+   * día vuelve a PROGRAMADO, sin inicio, para que la oficina lo reprograme o lo anule con las
+   * reglas de siempre. La hora en que se inició queda en el historial y en la bitácora.
+   */
+  async devolverDiaEnTx(
+    tx: Tx,
+    datos: { servicioId: number; diaId: number; motivo: string },
+    autor: UsuarioSesion,
+  ) {
+    const { servicioId, diaId } = datos;
+    const dia = await tx.servicioDia.findFirstOrThrow({
+      where: { id: diaId, servicioId },
+      select: { numero: true, estado: true, inicioReal: true },
+    });
+    const { count } = await tx.servicioDia.updateMany({
+      where: { id: diaId, estado: 'EN_CURSO' },
+      data: { estado: 'PROGRAMADO', inicioReal: null },
+    });
+    if (count === 0) {
+      throw new ConflictException(
+        dia.estado === 'PROGRAMADO'
+          ? `El día ${dia.numero} no tiene registrado su inicio`
+          : `El día ${dia.numero} está ${dia.estado.toLowerCase()}: no se puede cambiar su resultado`,
+      );
+    }
+    // Si era el único día empezado, el servicio tampoco empezó.
+    const primero = await tx.servicioDia.findFirst({
+      where: { servicioId, inicioReal: { not: null } },
+      orderBy: { inicioReal: 'asc' },
+      select: { inicioReal: true },
+    });
+    await tx.servicio.update({
+      where: { id: servicioId },
+      data: { inicioReal: primero?.inicioReal ?? null },
+    });
+    await sincronizarResumen(tx, servicioId);
+    await this.bitacora.registrar(
+      {
+        entidad: 'ServicioDia',
+        entidadId: diaId,
+        accion: 'NO_EJECUTADO',
+        antes: { estado: 'EN_CURSO', inicioReal: dia.inicioReal },
+        despues: { estado: 'PROGRAMADO', inicioReal: null },
+        motivo: datos.motivo,
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    return { numero: dia.numero, inicioReal: dia.inicioReal };
+  }
+
+  /**
    * Cierra el día en curso (o, si ninguno empezó, el primer día por trabajar) con lo realizado y
    * las horas ejecutadas (REQ-058). Si ya no quedan días por trabajar, el servicio se culmina:
    * pasa a EJECUTADO, guarda quién y cuándo y **el reloj de valorización empieza al cerrar el
@@ -148,12 +212,33 @@ export class EjecucionService {
    *
    * Lo gastado en el día se lleva a la valorización (versión abierta o la siguiente, ver
    * `ValorizacionService.alimentarRegistroDiarioEnTx`); `valorizacion` dice qué versión cambió.
+   *
+   * REQ-125: el último cierre exige las fotos obligatorias o un motivo, que queda en el historial.
    */
-  async culminar(servicioId: number, datos: Culminar, autor: UsuarioSesion) {
+  async culminar(
+    servicioId: number,
+    datos: Culminar,
+    autor: UsuarioSesion,
+    { exigirFotos = true }: { exigirFotos?: boolean } = {},
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.paraEjecutar(tx, servicioId, autor, 'culminar');
       const cierre = this.validarFecha(datos.fechaHora);
       const dias = await this.diasPendientes(tx, servicioId);
+
+      let sinFotos: { motivo: string; faltan: EvidenciaPendiente[] } | null = null;
+      if (exigirFotos && (dias === null || dias.length === 1)) {
+        const faltan = await evidenciasPendientes(tx, servicioId);
+        if (faltan.length > 0) {
+          if (!datos.motivoSinFotos) {
+            throw new BadRequestException({
+              message: `${textoSinFotos(faltan)}. Espera a que el líder las envíe o indica por qué se culmina sin ellas`,
+              errores: { motivoSinFotos: ['Indica por qué se culmina sin las fotos'] },
+            });
+          }
+          sinFotos = { motivo: datos.motivoSinFotos, faltan };
+        }
+      }
 
       let diaCerrado: {
         numero: number;
@@ -294,7 +379,13 @@ export class EjecucionService {
         data: {
           servicioId,
           tipo: 'CULMINACION',
-          comentario: datos.comentario ?? null,
+          comentario:
+            [
+              datos.comentario,
+              sinFotos && `${textoSinFotos(sinFotos.faltan)}. Motivo: ${sinFotos.motivo}`,
+            ]
+              .filter(Boolean)
+              .join('\n') || null,
           antes: { estado: servicio.estado },
           despues: {
             estado: 'EJECUTADO',
@@ -315,7 +406,16 @@ export class EjecucionService {
           entidadId: servicioId,
           accion: 'CULMINAR',
           antes: { estado: servicio.estado, inicioReal: servicio.inicioReal },
-          despues: { estado: 'EJECUTADO', culminadoEn, culminadoPorId: autor.id, inicioReal },
+          despues: {
+            estado: 'EJECUTADO',
+            culminadoEn,
+            culminadoPorId: autor.id,
+            inicioReal,
+            ...(sinFotos && {
+              motivoSinFotos: sinFotos.motivo,
+              fotosFaltantes: sinFotos.faltan.map((f) => `${f.descripcion}: ${f.falta}`),
+            }),
+          },
           motivo: datos.comentario ?? null,
           usuarioId: autor.id,
         },
@@ -404,6 +504,18 @@ export class EjecucionService {
       (dia?.cuadrilla ?? (dia?.armada ? null : origen?.cuadrilla))?.vehiculo ??
       null;
     return encontrado?.activo ? encontrado : null;
+  }
+
+  /** REQ-125: evidencias que faltan si el próximo cierre culmina el servicio; si no, ninguna. */
+  async evidenciasPendientes(servicioId: number, usuario: UsuarioSesion) {
+    const servicio = await this.prisma.servicio.findFirst({
+      where: { id: servicioId, ...filtroBase(usuario) },
+      select: { id: true },
+    });
+    if (!servicio) throw new NotFoundException('No se encontró el servicio');
+    const dias = await this.diasPendientes(this.prisma, servicioId);
+    const culmina = dias === null || dias.length === 1;
+    return { faltan: culmina ? await evidenciasPendientes(this.prisma, servicioId) : [] };
   }
 
   /** REQ-083: vehículo del próximo cierre del servicio, para pedir su odómetro al culminar. */

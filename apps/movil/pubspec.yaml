@@ -1,0 +1,44 @@
+name: citec_campo
+description: "App de campo de CITEC para el líder de cuadrilla."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.4
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  sqflite: ^2.4.8
+  path: ^1.9.1
+  http: ^1.7.0
+  flutter_secure_storage: ^11.2.0
+  uuid: ^4.7.0
+  connectivity_plus: ^7.3.2
+  geolocator: ^14.0.1
+  url_launcher: ^6.3.3
+  intl: ^0.20.3
+  camera: ^0.12.2
+  path_provider: ^2.1.7
+  image: ^4.14.0
+  http_parser: ^4.1.3
+  workmanager: ^0.10.11
+  flutter_local_notifications: ^23.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/marca/
+
+  fonts:
+    - family: Poppins
+      fonts:
+        - asset: assets/fuentes/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fuentes/Poppins-SemiBold.ttf
+          weight: 600

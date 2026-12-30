@@ -28,6 +28,8 @@ export const seleccionGasto = {
   moneda: true,
   costoUnitario: true,
   cobrable: true,
+  // REQ-101: con valor, lo registró el líder desde la app de campo.
+  operacionCampoId: true,
   creadoEn: true,
   anuladoEn: true,
   motivoAnulacion: true,
@@ -74,8 +76,13 @@ const seleccionDiaRegistro = {
 const DIAS_CON_GASTOS = ['EN_CURSO', 'EJECUTADO'] as const;
 
 /** Agrega el costo total del gasto (cantidad × costo unitario, en su moneda, como texto). */
-function presentarGasto(gasto: GastoLeido) {
-  return { ...gasto, costoTotal: costoTotalGasto(gasto.cantidad, gasto.costoUnitario).toFixed(2) };
+function presentarGasto({ operacionCampoId, ...gasto }: GastoLeido) {
+  return {
+    ...gasto,
+    /** REQ-101: lo registró el líder desde la app de campo (el analista lo revisa). */
+    desdeCampo: operacionCampoId !== null,
+    costoTotal: costoTotalGasto(gasto.cantidad, gasto.costoUnitario).toFixed(2),
+  };
 }
 
 /**
@@ -129,6 +136,8 @@ export class RegistroDiarioService {
     diaId: number,
     datos: RegistrarGasto,
     autor: UsuarioSesion,
+    /** REQ-101: operación de la app de campo que lo crea; la misma no crea dos gastos. */
+    operacionCampoId: string | null = null,
   ) {
     return this.prisma.$transaction(async (tx) => {
       const servicio = await this.servicioConPermiso(tx, servicioId, autor);
@@ -165,10 +174,19 @@ export class RegistroDiarioService {
           costoUnitario: valores.costoUnitario,
           cobrable: datos.cobrable ?? cobrablePorDefecto(datos.tipo, valores.materialFacturable),
           archivoId: datos.archivoId ?? null,
+          operacionCampoId,
           creadoPorId: autor.id,
         },
         select: { id: true },
       });
+      if (datos.previstoId) {
+        await this.concretarPrevisto(tx, datos.previstoId, servicioId, {
+          gastoDiaId: creado.id,
+          fecha: dia.fecha,
+          moneda: valores.moneda,
+          personaId: valores.personaId,
+        });
+      }
       await this.bitacora.registrar(
         {
           entidad: 'GastoDia',
@@ -183,6 +201,8 @@ export class RegistroDiarioService {
             cantidad: datos.cantidad,
             costoUnitario: valores.costoUnitario,
             moneda: valores.moneda,
+            ...(operacionCampoId && { desdeCampo: true }),
+            ...(datos.previstoId && { previstoId: datos.previstoId }),
           },
           usuarioId: autor.id,
         },
@@ -203,36 +223,46 @@ export class RegistroDiarioService {
    */
   async anularGasto(servicioId: number, gastoId: number, motivo: string, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
-      await this.servicioConPermiso(tx, servicioId, autor);
-      const gasto = await tx.gastoDia.findFirst({
-        where: { id: gastoId, dia: { servicioId } },
-        select: { id: true, anuladoEn: true, descripcion: true, dia: { select: { estado: true } } },
-      });
-      if (!gasto) throw new NotFoundException('No se encontró el gasto en este servicio');
-      if (gasto.anuladoEn) throw new ConflictException('El gasto ya está anulado');
-      const ahora = new Date();
-      await tx.gastoDia.update({
-        where: { id: gastoId },
-        data: { anuladoEn: ahora, motivoAnulacion: motivo },
-      });
-      await this.bitacora.registrar(
-        {
-          entidad: 'GastoDia',
-          entidadId: gastoId,
-          accion: 'ANULAR',
-          antes: { anuladoEn: null },
-          despues: { anuladoEn: ahora, descripcion: gasto.descripcion },
-          motivo,
-          usuarioId: autor.id,
-        },
-        tx,
-      );
-      const valorizacion =
-        gasto.dia.estado === 'EJECUTADO'
-          ? await this.valorizacion.alimentarRegistroDiarioEnTx(tx, servicioId, autor)
-          : null;
+      const valorizacion = await this.anularGastoEnTx(tx, servicioId, gastoId, motivo, autor);
       return { gasto: await this.leerGasto(tx, gastoId), valorizacion };
     });
+  }
+
+  /** Igual que `anularGasto`, dentro de una transacción ya abierta (módulo Gastos, REQ-139). */
+  async anularGastoEnTx(
+    tx: Tx,
+    servicioId: number,
+    gastoId: number,
+    motivo: string,
+    autor: UsuarioSesion,
+  ) {
+    await this.servicioConPermiso(tx, servicioId, autor);
+    const gasto = await tx.gastoDia.findFirst({
+      where: { id: gastoId, dia: { servicioId } },
+      select: { id: true, anuladoEn: true, descripcion: true, dia: { select: { estado: true } } },
+    });
+    if (!gasto) throw new NotFoundException('No se encontró el gasto en este servicio');
+    if (gasto.anuladoEn) throw new ConflictException('El gasto ya está anulado');
+    const ahora = new Date();
+    await tx.gastoDia.update({
+      where: { id: gastoId },
+      data: { anuladoEn: ahora, motivoAnulacion: motivo },
+    });
+    await this.bitacora.registrar(
+      {
+        entidad: 'GastoDia',
+        entidadId: gastoId,
+        accion: 'ANULAR',
+        antes: { anuladoEn: null },
+        despues: { anuladoEn: ahora, descripcion: gasto.descripcion },
+        motivo,
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    return gasto.dia.estado === 'EJECUTADO'
+      ? this.valorizacion.alimentarRegistroDiarioEnTx(tx, servicioId, autor)
+      : null;
   }
 
   // ───────────── Apoyo ─────────────
@@ -325,6 +355,40 @@ export class RegistroDiarioService {
       materialId,
       materialFacturable,
     };
+  }
+
+  /**
+   * El gasto del día concreta un gasto previsto (REQ-140): la misma rendición pasa a ser la del
+   * gasto real, con su depósito y sus comprobantes. Así no se cuenta dos veces.
+   */
+  private async concretarPrevisto(
+    tx: Tx,
+    previstoId: number,
+    servicioId: number,
+    gasto: { gastoDiaId: number; fecha: Date; moneda: Moneda; personaId: number | null },
+  ) {
+    const previsto = await tx.rendicionGasto.findFirst({
+      where: { id: previstoId, servicioId, previsto: true, anuladoEn: null },
+      select: { moneda: true, responsableId: true },
+    });
+    if (!previsto) {
+      throw new ConflictException('El gasto previsto ya se usó o se eliminó: actualiza la página');
+    }
+    if (previsto.moneda !== gasto.moneda) {
+      throw new BadRequestException(
+        `El gasto previsto está en ${previsto.moneda}: registra el gasto en la misma moneda`,
+      );
+    }
+    await tx.rendicionGasto.update({
+      where: { id: previstoId },
+      data: {
+        gastoDiaId: gasto.gastoDiaId,
+        previsto: false,
+        servicioId: null,
+        fecha: gasto.fecha,
+        responsableId: previsto.responsableId ?? gasto.personaId,
+      },
+    });
   }
 
   private async exigirArchivo(tx: Tx, archivoId: number, servicioId: number) {

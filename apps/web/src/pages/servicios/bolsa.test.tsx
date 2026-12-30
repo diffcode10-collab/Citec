@@ -130,7 +130,7 @@ describe('Bolsa de servicios', () => {
     const conFecha = tabla.getByText('ACTA-CTL-12345678').closest('tr')!;
     expect(within(conFecha).queryByText('Sin fecha límite')).not.toBeInTheDocument();
 
-    const filtro = screen.getByRole('button', { name: 'Sin fecha límite' });
+    const filtro = screen.getByRole('button', { name: /^Sin fecha límite/ });
     expect(filtro).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(filtro);
     expect(filtro).toHaveAttribute('aria-pressed', 'true');
@@ -139,9 +139,104 @@ describe('Bolsa de servicios', () => {
     expect(screen.getByLabelText('Límite hasta')).toBeDisabled();
     await vi.waitFor(() =>
       expect(
-        simulacion.mock.calls.some(([url]) => String(url).includes('sinFechaLimite=true')),
+        simulacion.mock.calls.some(([url]) => String(url).includes('semaforo=SIN_FECHA_LIMITE')),
       ).toBe(true),
     );
+  });
+
+  it('lista los anulados con su motivo y los reactiva (REQ-137)', async () => {
+    const reactivados: unknown[] = [];
+    const simulacion = abrir(USUARIO_DE_PRUEBA, {
+      'GET /servicios': {
+        status: 200,
+        cuerpo: {
+          ...BOLSA,
+          datos: [
+            {
+              ...BOLSA.datos[0]!,
+              anuladoEn: '2026-12-20T15:00:00.000Z',
+              motivoAnulacion: 'Duplicado (prueba)',
+            },
+          ],
+        },
+      },
+      'POST /servicios/10/reactivar': ({ cuerpo }) => {
+        reactivados.push(cuerpo);
+        return { status: 201, cuerpo: { id: 10, estado: 'PENDIENTE' } };
+      },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('button', { name: 'Listos para programar' }));
+    const filtro = screen.getByRole('button', { name: 'Anulados' });
+    await usuario.click(filtro);
+    expect(filtro).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Listos para programar' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await vi.waitFor(() =>
+      expect(simulacion.mock.calls.some(([url]) => String(url).includes('soloAnulados=true'))).toBe(
+        true,
+      ),
+    );
+    expect(await screen.findByText('Anulado el 20/12/2026')).toBeInTheDocument();
+    expect(screen.getByText('Duplicado (prueba)')).toBeInTheDocument();
+
+    await usuario.click(
+      await screen.findByRole('button', { name: 'Reactivar el servicio ACTA-CTL-12345678' }),
+    );
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Reactivar servicio' }));
+    await usuario.type(dialogo.getByLabelText('Motivo de la reactivación'), 'Solgas lo confirmó');
+    await usuario.click(dialogo.getByRole('button', { name: 'Reactivar' }));
+    await vi.waitFor(() => expect(reactivados).toEqual([{ motivo: 'Solgas lo confirmó' }]));
+    expect(await screen.findByText('Servicio reactivado')).toBeInTheDocument();
+  });
+
+  it('muestra el semáforo con su conteo y la programación vencida de la fila (REQ-112)', async () => {
+    const simulacion = abrir(USUARIO_DE_PRUEBA, {
+      'GET /servicios': {
+        status: 200,
+        cuerpo: {
+          ...BOLSA,
+          semaforo: {
+            VENCIDO: 4,
+            PROGRAMACION_VENCIDA: 1,
+            HASTA_7_DIAS: 0,
+            HASTA_30_DIAS: 2,
+            EN_PLAZO: 9,
+            SIN_FECHA_LIMITE: 3,
+          },
+          datos: [
+            {
+              ...BOLSA.datos[0]!,
+              estado: 'PROGRAMADO',
+              semaforo: 'PROGRAMACION_VENCIDA',
+              riesgo: { reprogramaciones: 2, causas: ['La instalación tiene 2 reprogramaciones'] },
+            },
+          ],
+        },
+      },
+    });
+    const semaforo = within(
+      await screen.findByRole('group', { name: 'Semáforo de los servicios abiertos' }),
+    );
+    const tabla = within(screen.getByRole('table', { name: 'Bolsa de servicios' }));
+    expect(await tabla.findByText('Programación vencida')).toBeInTheDocument();
+    // REQ-114: la marca de riesgo dice su causa.
+    expect(tabla.getByTitle('La instalación tiene 2 reprogramaciones')).toHaveTextContent(
+      'Riesgo de reprogramación',
+    );
+    const vencido = semaforo.getByRole('button', { name: /^Vencido 4$/ });
+    await userEvent.click(vencido);
+    expect(vencido).toHaveAttribute('aria-pressed', 'true');
+    await vi.waitFor(() =>
+      expect(simulacion.mock.calls.some(([url]) => String(url).includes('semaforo=VENCIDO'))).toBe(
+        true,
+      ),
+    );
+    // Volver a elegirla quita el filtro.
+    await userEvent.click(vencido);
+    expect(vencido).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('filtra por «requiere homologación» y por su estado (REQ-056)', async () => {

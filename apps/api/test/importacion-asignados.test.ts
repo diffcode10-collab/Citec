@@ -420,6 +420,48 @@ describe('Importación del Excel de asignados de Solgas (REQ-050)', () => {
     });
   });
 
+  it('separa el contacto que viene en una sola celda sin tocar lo registrado (REQ-130)', async () => {
+    const celda = 'Ana Demo - 900000001 / ana@cliente.test';
+    const registrada = async (contacto: object) =>
+      (
+        await prisma.instalacion.create({
+          data: {
+            numero: unico('E').replace(/-/g, ''),
+            razonSocial: 'Cliente Ficticio',
+            baseId: bases.CTN,
+            ...contacto,
+          },
+        })
+      ).numero;
+    const nueva = fila({ Contacto: celda });
+    const correoMalo = fila({ Contacto: 'Ana Demo 900000001 ana@@cliente.test' });
+    const conContacto = fila({
+      Contacto: celda,
+      Instalación: await registrada({ contactoNombre: 'Luis Demo' }),
+    });
+    const conTelefono = fila({
+      Contacto: celda,
+      Instalación: await registrada({ contactoTelefono: '900 000 009' }),
+    });
+    const res = await importar([nueva, correoMalo, conContacto, conTelefono], false);
+    expect(res.body.resumen).toMatchObject({ nuevos: 4, conError: 0 });
+    const contacto = async (f: Fila) => {
+      const i = await prisma.instalacion.findUniqueOrThrow({ where: { numero: f.Instalación! } });
+      return [i.contactoNombre, i.contactoTelefono, i.contactoCorreo];
+    };
+    expect(await contacto(nueva)).toEqual(['Ana Demo', '900000001', 'ana@cliente.test']);
+    // Un correo que no es válido no va a su campo: la celda queda completa para corregirla.
+    expect(await contacto(correoMalo)).toEqual([correoMalo.Contacto, null, null]);
+    // Ya tenía contacto: no se le agrega el teléfono de otra persona.
+    expect(await contacto(conContacto)).toEqual(['Luis Demo', null, null]);
+    // Ya tenía otro teléfono: se conserva y el del archivo no se pierde.
+    expect(await contacto(conTelefono)).toEqual([
+      'Ana Demo - 900000001',
+      '900 000 009',
+      'ana@cliente.test',
+    ]);
+  });
+
   it('confirmar la base: la ficha la confirma o la corrige', async () => {
     const a = fila();
     const b = fila();

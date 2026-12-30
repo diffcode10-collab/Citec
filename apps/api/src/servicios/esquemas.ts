@@ -1,4 +1,9 @@
-import { errorCodigoActa, ESTADOS_LIQUIDACION, normalizarCodigoActa } from '@citec/shared';
+import {
+  CATEGORIAS_SEMAFORO,
+  errorCodigoActa,
+  ESTADOS_LIQUIDACION,
+  normalizarCodigoActa,
+} from '@citec/shared';
 import { z } from 'zod';
 import { EstadoHomologacion, EstadoServicio } from '../generated/prisma/enums.js';
 import { accionTomada } from '../programacion/esquemas.js';
@@ -120,6 +125,10 @@ export const anular = z.object({
 });
 export type Anular = z.infer<typeof anular>;
 
+/** REQ-137: reactivar un servicio anulado, con su motivo. */
+export const reactivar = anular;
+export type Reactivar = z.infer<typeof reactivar>;
+
 export const filtroBolsa = z.object({
   baseId: idConsulta,
   actividadId: idConsulta,
@@ -147,7 +156,11 @@ export const filtroBolsa = z.object({
    * HES. Cada servicio está en la etapa más avanzada que alcanzó.
    */
   liquidacion: z.enum(ESTADOS_LIQUIDACION, 'Estado de liquidación no válido').optional(),
+  /** Categoría del semáforo (REQ-112): solo servicios abiertos. */
+  semaforo: z.enum(CATEGORIAS_SEMAFORO, 'Categoría no válida').optional(),
   incluirAnulados: booleanoConsulta,
+  /** `true`: solo los anulados (REQ-137). */
+  soloAnulados: booleanoConsulta,
   /** Busca por código de acta, número de instalación, razón social o nombre según Solgas. */
   q: z.string().trim().max(100).optional(),
   pagina: z.coerce.number().int().min(1).default(1),

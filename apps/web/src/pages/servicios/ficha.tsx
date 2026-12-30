@@ -11,6 +11,7 @@ import {
   LoaderCircleIcon,
   MapPinIcon,
   PencilIcon,
+  RotateCcwIcon,
   ShuffleIcon,
   Trash2Icon,
   XCircleIcon,
@@ -29,10 +30,12 @@ import { toast } from 'sonner';
 import {
   BaseSinConfirmarBadge,
   EstadoBadge,
+  GruaBadge,
   RevisarImportacionBadge,
   SinFechaLimiteBadge,
   VencidoBadge,
 } from '@/components/estado-badge';
+import { AvisoUbicacion } from '@/components/aviso-ubicacion';
 import { PageHeader } from '@/components/page-header';
 import { PrioridadBadge } from '@/components/prioridad-badge';
 import { Badge } from '@/components/ui/badge';
@@ -62,10 +65,12 @@ import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { puedeEliminar, puedeOperar, puedeVerMontos, ROLES_HOMOLOGACION } from '@/lib/permisos';
 import { HomologacionListaBadge } from '@/components/homologacion-badge';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
+import { ContactoConCliente } from './contacto-cliente';
 import { DiasDeTrabajo } from './dias-servicio';
 import { PestanaEjecucion } from './detalle/ejecucion';
 import { PestanaValorizacion } from './detalle/valorizacion';
 import { DialogoServicio } from './formulario-servicio';
+import { GruaDelServicioSeccion } from './grua';
 import {
   bloqueadoPorHomologacion,
   diasHastaLimite,
@@ -78,7 +83,7 @@ import {
   puedeDesprogramar,
   puedeProgramar,
   useServicio,
-  type DatosSolgas,
+  Dato,
   type HistorialEntrada,
   type ServicioDetalle,
   type ServicioRef,
@@ -90,23 +95,33 @@ export const PESTANAS_FICHA: readonly PestanaFicha[] = ['resumen', 'ejecucion', 
 
 // ───────────── Piezas ─────────────
 
-function Dato({
-  etiqueta,
-  children,
-  ancho = false,
+/** REQ-131: la ubicación registrada en la instalación o, si le falta, la de Solgas. */
+function Ubicacion({
+  instalacion: { latitud, longitud, solgas },
 }: {
-  etiqueta: string;
-  children: ReactNode;
-  ancho?: boolean;
+  instalacion: ServicioDetalle['instalacion'];
 }) {
-  const vacio = children === null || children === undefined || children === '';
   return (
-    <div className={ancho ? 'col-span-full min-w-0' : 'min-w-0'}>
-      <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
-      <dd className="mt-0.5 text-sm break-words whitespace-pre-line">
-        {vacio ? <span className="text-muted-foreground">—</span> : children}
-      </dd>
-    </div>
+    <Dato etiqueta="Latitud y longitud" ancho>
+      {latitud && longitud ? (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="cifras">
+            {Number(latitud)}, {Number(longitud)}
+          </span>
+          <a
+            href={enlaceGoogleMaps(Number(latitud), Number(longitud))}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:underline"
+          >
+            <MapPinIcon aria-hidden="true" className="size-4 shrink-0" />
+            Ver en Google Maps
+            <span className="sr-only"> (se abre en otra pestaña)</span>
+          </a>
+          <AvisoUbicacion registrada={{ latitud, longitud }} solgas={solgas} />
+        </span>
+      ) : null}
+    </Dato>
   );
 }
 
@@ -114,21 +129,21 @@ function Dato({
  * REQ-073: datos de referencia de Solgas de la instalación (base B2B), dentro del bloque
  * «Instalación». Sin datos cargados lo dice en una línea, sin campos vacíos.
  */
-function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
+function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalacion'] }) {
+  const { solgas } = instalacion;
   if (solgas === undefined) return null;
   if (solgas === null) {
     return (
-      <Dato etiqueta="Datos de Solgas" ancho>
-        <span className="text-muted-foreground">
-          La base de Solgas no tiene datos de esta instalación.
-        </span>
-      </Dato>
+      <>
+        <Ubicacion instalacion={instalacion} />
+        <Dato etiqueta="Datos de Solgas" ancho>
+          <span className="text-muted-foreground">
+            La base de Solgas no tiene datos de esta instalación.
+          </span>
+        </Dato>
+      </>
     );
   }
-  const coordenadas =
-    solgas.latitud !== null && solgas.longitud !== null
-      ? `${Number(solgas.latitud)}, ${Number(solgas.longitud)}`
-      : null;
   return (
     <>
       <Dato etiqueta="Nombre de la instalación">{solgas.nombreInstalacion}</Dato>
@@ -142,23 +157,7 @@ function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
       <Dato etiqueta="Distrito Osinergmin">{solgas.distritoOsinergmin}</Dato>
       <Dato etiqueta="Provincia Osinergmin">{solgas.provinciaOsinergmin}</Dato>
       <Dato etiqueta="Departamento Osinergmin">{solgas.departamentoOsinergmin}</Dato>
-      <Dato etiqueta="Latitud y longitud" ancho>
-        {coordenadas ? (
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="cifras">{coordenadas}</span>
-            <a
-              href={enlaceGoogleMaps(Number(solgas.latitud), Number(solgas.longitud))}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:underline"
-            >
-              <MapPinIcon aria-hidden="true" className="size-4 shrink-0" />
-              Ver en Google Maps
-              <span className="sr-only"> (se abre en otra pestaña)</span>
-            </a>
-          </span>
-        ) : null}
-      </Dato>
+      <Ubicacion instalacion={instalacion} />
       <Dato etiqueta="Serie del tanque en el SAP" ancho>
         {solgas.tanquesSap.length > 0 ? (
           <ul className="flex flex-col gap-0.5">
@@ -175,7 +174,16 @@ function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
   );
 }
 
-function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
+function Bloque({
+  titulo,
+  children,
+  pie,
+}: {
+  titulo: string;
+  children: ReactNode;
+  /** Va debajo de los datos, en la misma sección. */
+  pie?: ReactNode;
+}) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="border-t pt-4 first:border-t-0">
@@ -183,6 +191,7 @@ function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
         {titulo}
       </h2>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">{children}</dl>
+      {pie}
     </section>
   );
 }
@@ -274,6 +283,7 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
     ['base', 'Base'],
     ['baseConfirmada', 'Base confirmada'],
     ['revisarImportacion', 'Por revisar (importación)'],
+    ['coordinadoConCliente', 'Coordinado con el cliente'],
   ];
   for (const [clave, etiqueta] of campos) {
     if (!(clave in antes) && !(clave in despues)) continue;
@@ -366,11 +376,14 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
 function Resumen({
   servicio,
   verHomologacion,
+  verMontos,
   operar,
 }: {
   servicio: ServicioDetalle;
   /** El rol puede abrir el módulo de Homologación (REQ-056). */
   verHomologacion: boolean;
+  /** El SOMA no ve cotizaciones. */
+  verMontos: boolean;
   /** El rol puede cambiar la programación (días de trabajo, REQ-057). */
   operar: boolean;
 }) {
@@ -386,9 +399,18 @@ function Resumen({
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
       <div className="flex flex-col gap-4">
-        <Bloque titulo="Instalación">
+        <Bloque
+          titulo="Instalación"
+          pie={<ContactoConCliente servicio={servicio} operar={operar} />}
+        >
           <Dato etiqueta="N.° de instalación">
-            <span className="cifras">{servicio.instalacion.numero}</span>
+            <Link
+              to="/instalaciones/$instalacionId"
+              params={{ instalacionId: String(servicio.instalacion.id) }}
+              className="cifras font-medium text-primary underline-offset-2 hover:underline"
+            >
+              {servicio.instalacion.numero}
+            </Link>
           </Dato>
           <Dato etiqueta="Razón social">{servicio.instalacion.razonSocial}</Dato>
           <Dato etiqueta="Base">{servicio.base.nombre}</Dato>
@@ -399,7 +421,7 @@ function Resumen({
               </span>
             ) : null}
           </Dato>
-          <DatosDeSolgas solgas={servicio.instalacion.solgas} />
+          <DatosDeSolgas instalacion={servicio.instalacion} />
         </Bloque>
 
         <Bloque titulo="Actividad">
@@ -494,6 +516,8 @@ function Resumen({
         </Bloque>
 
         <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
+
+        {verMontos ? <GruaDelServicioSeccion servicio={servicio} operar={operar} /> : null}
 
         {servicio.lote || servicio.servicioSolgas || servicio.clasificacion || servicio.alcance ? (
           <Bloque titulo="Datos de Solgas">
@@ -913,6 +937,7 @@ export function PaginaFichaServicio({
         <AlertaLimite servicio={servicio} />
         {servicio.revisarImportacion ? <RevisarImportacionBadge /> : null}
         {homologacionLista(servicio) ? <HomologacionListaBadge /> : null}
+        {servicio.necesitaGrua ? <GruaBadge /> : null}
         <Badge variant="outline">{servicio.base.nombre}</Badge>
         {servicio.baseConfirmada === false ? <BaseSinConfirmarBadge /> : null}
         <span className="text-sm text-muted-foreground">
@@ -920,14 +945,37 @@ export function PaginaFichaServicio({
         </span>
       </div>
 
+      {servicio.riesgo ? (
+        <p className="mb-5 flex items-start gap-2 rounded-md bg-advertencia-fondo px-4 py-3 text-sm text-advertencia">
+          <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            <span className="font-medium">Riesgo de reprogramación.</span>{' '}
+            {servicio.riesgo.causas.join('. ')}. Coordina con el cliente antes de programar.
+          </span>
+        </p>
+      ) : null}
+
       <AvisosImportacion servicio={servicio} operar={operar} />
 
       {servicio.anuladoEn ? (
-        <div role="status" className="mb-5 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
-          <p className="font-medium">
-            Servicio anulado el {formatearFechaHora(servicio.anuladoEn)}.
-          </p>
-          {servicio.motivoAnulacion ? <p>Motivo: {servicio.motivoAnulacion}</p> : null}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          <div role="status">
+            <p className="font-medium">
+              Servicio anulado el {formatearFechaHora(servicio.anuladoEn)}
+            </p>
+            {servicio.motivoAnulacion ? <p>Motivo: {servicio.motivoAnulacion}</p> : null}
+          </div>
+          {operar ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-foreground"
+              onClick={() => setAccion({ tipo: 'reactivar', servicio: ref })}
+            >
+              <RotateCcwIcon aria-hidden="true" />
+              Reactivar
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -945,7 +993,12 @@ export function PaginaFichaServicio({
             </TabsTrigger>
           </TabsList>
           <TabsContent value="resumen">
-            <Resumen servicio={servicio} verHomologacion={verHomologacion} operar={operar} />
+            <Resumen
+              servicio={servicio}
+              verHomologacion={verHomologacion}
+              verMontos={verMontos}
+              operar={operar}
+            />
           </TabsContent>
           <TabsContent value="ejecucion">
             <PestanaEjecucion servicioId={servicio.id} />
@@ -955,7 +1008,12 @@ export function PaginaFichaServicio({
           </TabsContent>
         </Tabs>
       ) : (
-        <Resumen servicio={servicio} verHomologacion={verHomologacion} operar={operar} />
+        <Resumen
+          servicio={servicio}
+          verHomologacion={verHomologacion}
+          verMontos={verMontos}
+          operar={operar}
+        />
       )}
 
       {editar ? (

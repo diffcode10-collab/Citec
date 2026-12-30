@@ -58,18 +58,30 @@ describe('programación por días (REQ-057)', () => {
     expect(validarPlan(plan({ diasRequeridos: 0, dias: [] })).errores[0]).toMatch(/entre 1 y 60/);
   });
 
-  it('al programar el rango asignación – fecha límite es estricto', () => {
-    const fuera = plan();
-    fuera.dias[3] = { fecha: '2027-02-11', horaInicio: '08:00', horaFin: '17:00' };
-    expect(validarPlan(fuera).errores).toContain(
-      'El día 11/02 está fuera del plazo: elige días del 02/02/2027 al 10/02/2027',
+  it('la fecha límite es una referencia: pasarla se avisa, no se rechaza (REQ-136)', () => {
+    const pasado = plan({ finTentativo: '2027-02-12T17:00' });
+    pasado.dias[3] = { fecha: '2027-02-11', horaInicio: '08:00', horaFin: '17:00' };
+    expect(validarPlan(pasado)).toEqual({
+      errores: [],
+      advertencias: ['El día 11/02 pasa la fecha límite (10/02/2027)'],
+    });
+    pasado.dias[2] = { fecha: '2027-02-12', horaInicio: '08:00', horaFin: '17:00' };
+    expect(validarPlan(pasado).advertencias).toEqual([
+      'Los días 11/02 y 12/02 pasan la fecha límite (10/02/2027)',
+    ]);
+    pasado.fechaLimite = null;
+    expect(validarPlan(pasado)).toEqual({ errores: [], advertencias: [] });
+  });
+
+  it('no se programa antes de la asignación', () => {
+    const antes = plan();
+    antes.dias[0] = { fecha: '2027-02-01', horaInicio: '08:00', horaFin: '17:00' };
+    expect(validarPlan(antes).errores).toContain(
+      'El día 01/02 no se puede elegir: elige días desde el 02/02/2027',
     );
-    expect(validarPlan(plan({ finTentativo: '2027-02-11T09:00' })).errores).toContain(
-      'El inicio y el fin tentativos deben estar del 02/02/2027 al 10/02/2027',
+    expect(validarPlan(plan({ inicioTentativo: '2027-02-01T08:00' })).errores).toContain(
+      'El inicio y el fin tentativos deben ser desde el 02/02/2027',
     );
-    // Sin fecha límite no hay tope.
-    fuera.fechaLimite = null;
-    expect(validarPlan(fuera).errores).toEqual([]);
   });
 
   it('valida el orden del inicio y fin tentativos y las horas de cada día', () => {

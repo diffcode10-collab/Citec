@@ -1,9 +1,14 @@
-import { type EstadoServicio, TEXTO_SIN_FECHA_LIMITE } from '@citec/shared';
+import {
+  type EstadoServicio,
+  type RiesgoReprogramacion,
+  TEXTO_SIN_FECHA_LIMITE,
+} from '@citec/shared';
 import {
   BanIcon,
   CalendarCheckIcon,
   CalendarClockIcon,
   CalendarOffIcon,
+  CalendarXIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -11,6 +16,8 @@ import {
   FileDiffIcon,
   MapPinIcon,
   type LucideIcon,
+  ForkliftIcon,
+  RepeatIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -86,6 +93,46 @@ export function VencidoBadge({ dias, className }: { dias?: number; className?: s
     <span className={cn(BASE_INSIGNIA, 'bg-alerta-vencido text-white', className)}>
       <CircleAlertIcon aria-hidden="true" />
       {dias === undefined ? 'Vencido' : `Vencido · ${dias} ${dias === 1 ? 'día' : 'días'}`}
+    </span>
+  );
+}
+
+/** La instalación suele reprogramarse (REQ-114). Las causas se leen al lado o en la ficha. */
+export function RiesgoBadge({
+  riesgo,
+  className,
+}: {
+  riesgo: RiesgoReprogramacion;
+  className?: string;
+}) {
+  return (
+    <span
+      title={riesgo.causas.join('. ')}
+      className={cn(BASE_INSIGNIA, 'bg-advertencia-fondo text-advertencia', className)}
+    >
+      <RepeatIcon aria-hidden="true" />
+      Riesgo de reprogramación
+      <span className="sr-only">: {riesgo.causas.join('. ')}</span>
+    </span>
+  );
+}
+
+/** El trabajo necesita grúa, según la regla o lo que corrigió el analista (REQ-118). */
+export function GruaBadge({ className }: { className?: string }) {
+  return (
+    <span className={cn(BASE_INSIGNIA, 'border text-foreground', className)}>
+      <ForkliftIcon aria-hidden="true" />
+      Necesita grúa
+    </span>
+  );
+}
+
+/** Los días programados ya pasaron y el servicio no se ejecutó (REQ-112). */
+export function ProgramacionVencidaBadge({ className }: { className?: string }) {
+  return (
+    <span className={cn(BASE_INSIGNIA, 'bg-advertencia-fondo text-advertencia', className)}>
+      <CalendarXIcon aria-hidden="true" />
+      Programación vencida
     </span>
   );
 }

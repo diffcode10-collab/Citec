@@ -2,6 +2,7 @@
  * Control operativo: Gantt proyectado vs. real (REQ-036), descargas autenticadas de
  * formatos y reportes (REQ-034, REQ-041) y registro de notificaciones por correo (REQ-033).
  */
+import { AVISOS_CORREO } from '@citec/shared';
 import {
   keepPreviousData,
   useMutation,
@@ -258,10 +259,7 @@ export type EstadoNotificacion = (typeof ESTADOS_NOTIFICACION)[number];
 
 /** Tipos conocidos (la API acepta cualquier texto; estos son los que genera hoy). */
 export const TIPOS_NOTIFICACION: Record<string, string> = {
-  VALORIZACION_12H: 'Plazo de valorización (12 h)',
-  ADICIONAL_PENDIENTE: 'Adicional pendiente',
-  FECHA_LIMITE: 'Fecha límite',
-  STOCK_BAJO_MINIMO: 'Stock bajo el mínimo',
+  ...Object.fromEntries(AVISOS_CORREO.map((aviso) => [aviso.tipo, aviso.nombre])),
   PRUEBA: 'Correo de prueba',
 };
 
@@ -335,6 +333,31 @@ export const PROCESOS_NOTIFICACION = [
     codigo: 'fechas-limite',
     nombre: 'Fechas límite',
     descripcion: 'Avisa de los servicios por vencer o vencidos.',
+  },
+  {
+    codigo: 'documentos-personal',
+    nombre: 'Documentos del personal',
+    descripcion: 'Avisa del SCTR, examen médico e inducción por vencer.',
+  },
+  {
+    codigo: 'sin-inicio',
+    nombre: 'Servicios sin inicio',
+    descripcion: 'Avisa de los trabajos de hoy que pasaron su hora sin inicio registrado.',
+  },
+  {
+    codigo: 'sin-evidencias',
+    nombre: 'Servicios sin evidencias',
+    descripcion: 'Avisa de los ejecutados sin las fotos obligatorias.',
+  },
+  {
+    codigo: 'cierre-documentario',
+    nombre: 'Cierre documentario',
+    descripcion: 'Avisa de los ejecutados con el informe y el acta por vencer.',
+  },
+  {
+    codigo: 'vencimientos-instalacion',
+    nombre: 'Vencimientos de instalaciones',
+    descripcion: 'Avisa del preventivo, la recertificación y la inspección por vencer.',
   },
   {
     codigo: 'stock-bajo-minimo',

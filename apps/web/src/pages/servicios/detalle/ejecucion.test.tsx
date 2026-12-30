@@ -88,6 +88,9 @@ function abrir(extra: Manejadores = {}) {
     'GET /servicios/10/archivos': { status: 200, cuerpo: [] },
     'GET /servicios/10/adicionales': { status: 200, cuerpo: [] },
     'GET /servicios/10/registro-diario': { status: 200, cuerpo: [] },
+    'GET /servicios/10/gastos-asociados': { status: 200, cuerpo: [] },
+    'GET /servicios/10/reportes-campo': { status: 200, cuerpo: { trabajos: [], reportes: [] } },
+    'GET /servicios/10/evidencias-pendientes': { status: 200, cuerpo: { faltan: [] } },
     'GET /cuadrillas': { status: 200, cuerpo: [] },
     'GET /parametros': {
       status: 200,
@@ -172,6 +175,40 @@ describe('Pestaña Ejecución', () => {
     expect(screen.queryByRole('button', { name: 'Registrar culminación' })).not.toBeInTheDocument();
   });
 
+  it('REQ-125: si faltan fotos obligatorias dice cuáles y exige el motivo', async () => {
+    const cuerpos: unknown[] = [];
+    abrir({
+      'GET /servicios/10/evidencias-pendientes': {
+        status: 200,
+        cuerpo: { faltan: [{ descripcion: 'Fachada demo', falta: 'falta 1 foto' }] },
+      },
+      'POST /servicios/10/culminar': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: { ...SERVICIO, estado: 'EJECUTADO' } };
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
+    const dialogo = await screen.findByRole('dialog');
+    expect(await within(dialogo).findByText('Falta 1 evidencia obligatoria')).toBeInTheDocument();
+    expect(within(dialogo).getByText('Fachada demo: falta 1 foto')).toBeInTheDocument();
+
+    const confirmar = within(dialogo).getByRole('button', { name: 'Registrar culminación' });
+    await userEvent.click(confirmar);
+    const motivo = within(dialogo).getByRole('textbox', {
+      name: 'Motivo para culminar sin esas fotos',
+    });
+    expect(motivo).toBeInvalid();
+    expect(cuerpos).toEqual([]);
+
+    await userEvent.type(motivo, 'El líder las envía hoy');
+    await userEvent.click(confirmar);
+    await waitFor(() =>
+      expect(cuerpos).toEqual([
+        expect.objectContaining({ motivoSinFotos: 'El líder las envía hoy' }),
+      ]),
+    );
+  });
+
   it('al culminar pide el odómetro del vehículo de la cuadrilla y no acepta uno menor (REQ-083)', async () => {
     const cuerpos: unknown[] = [];
     abrir({
@@ -250,6 +287,168 @@ describe('Pestaña Ejecución', () => {
     expect(llamadas(simulacion, 'POST', '/servicios/10/archivos')).toHaveLength(0);
   });
 
+  it('muestra lo marcado en campo y registra el adicional que informó el líder (REQ-104)', async () => {
+    const cuerpos: unknown[] = [];
+    const foto = {
+      id: 501,
+      nombreOriginal: 'foto.jpg',
+      mime: 'image/jpeg',
+      tamanoBytes: 1024,
+      anuladoEn: null,
+    };
+    abrir({
+      'GET /servicios/10/archivos': {
+        status: 200,
+        cuerpo: [{ ...foto, tipoDocumento: null, creadoEn: '2026-03-15T15:00:00.000Z' }],
+      },
+      'GET /servicios/10/reportes-campo': {
+        status: 200,
+        cuerpo: {
+          trabajos: [
+            {
+              lineaId: 1,
+              descripcion: 'Cambio de válvula demo',
+              cantidad: '2',
+              unidad: 'UND',
+              realizado: true,
+              marcadoEn: '2026-03-15T15:00:00.000Z',
+              marcadoPor: 'Líder Demo',
+            },
+            {
+              lineaId: 2,
+              descripcion: 'Pintado demo',
+              cantidad: '1',
+              unidad: 'UND',
+              realizado: null,
+              marcadoEn: null,
+              marcadoPor: null,
+            },
+          ],
+          reportes: [
+            {
+              id: 33,
+              servicioId: 10,
+              tipo: 'ADICIONAL',
+              descripcion: 'Manguera ficticia',
+              cantidad: '3',
+              estado: 'PENDIENTE',
+              respuesta: null,
+              ocurridoEn: '2026-03-15T15:00:00.000Z',
+              atendidoEn: null,
+              archivo: foto,
+              limiteInforme: null,
+              creadoPor: { id: 8, nombre: 'Líder Demo' },
+              atendidoPor: null,
+            },
+          ],
+        },
+      },
+      'POST /servicios/10/adicionales': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: ADICIONAL_PENDIENTE };
+      },
+      'POST /reportes-campo/33/descartar': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const marcados = within(
+      await screen.findByRole('region', { name: 'Trabajos marcados en campo' }),
+    );
+    expect(marcados.getByText(/marcó 1 de 2 partidas/)).toBeInTheDocument();
+    expect(marcados.getByText('Hecho')).toBeInTheDocument();
+    expect(marcados.getByText('Sin marcar')).toBeInTheDocument();
+
+    const propuestas = within(
+      screen.getByRole('region', { name: 'Informados desde campo, por atender' }),
+    );
+    await usuario.click(propuestas.getByRole('button', { name: 'Registrar' }));
+    const dialogo = within(
+      await screen.findByRole('dialog', { name: 'Registrar adicional informado en campo' }),
+    );
+    expect(dialogo.getByLabelText('Descripción')).toHaveValue('Manguera ficticia');
+    expect(dialogo.getByLabelText('Cantidad')).toHaveValue('3');
+    await usuario.type(dialogo.getByLabelText('Monto total USD'), '90');
+    await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
+    await usuario.click(await screen.findByRole('option', { name: 'Pedido del cliente' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Guardar adicional' }));
+    await vi.waitFor(() => expect(cuerpos).toHaveLength(1));
+    expect(cuerpos[0]).toMatchObject({
+      sustentoArchivoId: 501,
+      reporteCampoId: 33,
+      requiereAutorizacion: true,
+      montoUsd: '90',
+    });
+
+    await usuario.click(await propuestas.findByRole('button', { name: 'Descartar' }));
+    const descarte = within(
+      await screen.findByRole('dialog', { name: 'Descartar adicional informado' }),
+    );
+    await usuario.type(descarte.getByLabelText('Motivo'), 'Ya estaba cotizado');
+    await usuario.click(descarte.getByRole('button', { name: 'Descartar' }));
+    await vi.waitFor(() => expect(cuerpos[1]).toEqual({ motivo: 'Ya estaba cotizado' }));
+  });
+
+  it('muestra las novedades de campo y las marca como atendidas (REQ-105)', async () => {
+    const cuerpos: unknown[] = [];
+    const base = {
+      servicioId: 10,
+      cantidad: null,
+      ocurridoEn: '2026-03-15T15:00:00.000Z',
+      archivo: null,
+      creadoPor: { id: 8, nombre: 'Líder Demo' },
+    };
+    abrir({
+      'GET /servicios/10/reportes-campo': {
+        status: 200,
+        cuerpo: {
+          trabajos: [],
+          reportes: [
+            {
+              ...base,
+              id: 41,
+              tipo: 'INCIDENTE',
+              descripcion: 'Fuga ficticia controlada',
+              estado: 'PENDIENTE',
+              respuesta: null,
+              atendidoEn: null,
+              atendidoPor: null,
+              limiteInforme: '2099-03-16T03:00:00.000Z',
+            },
+            {
+              ...base,
+              id: 40,
+              tipo: 'REPROGRAMAR',
+              descripcion: 'El cliente no dio acceso',
+              estado: 'ATENDIDO',
+              respuesta: null,
+              atendidoEn: null,
+              atendidoPor: null,
+              limiteInforme: null,
+            },
+          ],
+        },
+      },
+      'POST /reportes-campo/41/atender': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const usuario = userEvent.setup();
+
+    const novedades = within(await screen.findByRole('region', { name: 'Novedades de campo' }));
+    expect(novedades.getByText(/Informe escrito hasta el/)).toBeInTheDocument();
+    expect(novedades.getByText('Pide reprogramar')).toBeInTheDocument();
+    // Lo ya atendido no se vuelve a atender.
+    await usuario.click(novedades.getByRole('button', { name: 'Marcar atendido' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Marcar como atendido' }));
+    await usuario.type(dialogo.getByLabelText('Qué se hizo'), 'Informe enviado');
+    await usuario.click(dialogo.getByRole('button', { name: 'Marcar atendido' }));
+    await vi.waitFor(() => expect(cuerpos).toEqual([{ nota: 'Informe enviado' }]));
+  });
+
   it('un adicional sin sustento no se envía (regla R2)', async () => {
     const simulacion = abrir();
     const usuario = userEvent.setup();
@@ -288,6 +487,63 @@ describe('Pestaña Ejecución', () => {
     await waitFor(() =>
       expect(llamadas(simulacion, 'POST', '/adicionales/70/rechazar')).toHaveLength(0),
     );
+  });
+
+  const PREVISTO = {
+    id: 90,
+    previsto: true,
+    codigoTipo: 'MOVILIZACION',
+    tipo: 'Movilización',
+    fecha: '2026-03-16',
+    concepto: 'Movilidad ficticia',
+    detalle: null,
+    moneda: 'PEN',
+    montoEstimado: '100.00',
+    montoDepositado: '100.00',
+    responsable: null,
+  };
+
+  it('antes de ejecutar registra un gasto previsto y lo elimina con motivo (REQ-140)', async () => {
+    const cuerpos: unknown[] = [];
+    const previstos: unknown[] = [];
+    abrir({
+      'GET /personas': { status: 200, cuerpo: [] },
+      'GET /servicios/10/gastos-asociados': () => ({ status: 200, cuerpo: [...previstos] }),
+      'POST /servicios/10/gastos-previstos': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        previstos.push(PREVISTO);
+        return { status: 201, cuerpo: PREVISTO };
+      },
+      'POST /servicios/10/gastos-previstos/90/eliminar': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        previstos.pop();
+        return { status: 201, cuerpo: { id: 90, eliminado: true } };
+      },
+    });
+    const usuario = userEvent.setup();
+    const seccion = within(await screen.findByRole('region', { name: 'Gastos previstos' }));
+    expect(await seccion.findByText('Sin gastos previstos.')).toBeInTheDocument();
+
+    await usuario.click(seccion.getByRole('button', { name: 'Registrar gasto previsto' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto previsto' }));
+    // La fecha propuesta es la programada.
+    expect(dialogo.getByLabelText('Fecha prevista')).toHaveValue('2026-03-15');
+    await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto previsto' }));
+    expect(await dialogo.findByText('Indica el concepto')).toBeInTheDocument();
+    await usuario.type(dialogo.getByLabelText('Concepto'), 'Movilidad ficticia');
+    await usuario.type(dialogo.getByLabelText('Monto previsto'), '100');
+    await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto previsto' }));
+
+    const tabla = within(await seccion.findByRole('table', { name: 'Gastos previstos' }));
+    expect(tabla.getByText('Movilidad ficticia')).toBeInTheDocument();
+    expect(cuerpos[0]).toMatchObject({ tipo: 'OTRO', montoEstimado: '100', responsableId: null });
+
+    await usuario.click(tabla.getByRole('button', { name: /Eliminar el gasto previsto/ }));
+    const eliminar = within(await screen.findByRole('dialog', { name: 'Eliminar gasto previsto' }));
+    await usuario.type(eliminar.getByLabelText('Motivo de la eliminación'), 'No hará falta');
+    await usuario.click(eliminar.getByRole('button', { name: 'Eliminar gasto' }));
+    expect(await seccion.findByText('Sin gastos previstos.')).toBeInTheDocument();
+    expect(cuerpos[1]).toEqual({ motivo: 'No hará falta' });
   });
 
   describe('Registro diario (REQ-058)', () => {
@@ -454,6 +710,41 @@ describe('Pestaña Ejecución', () => {
 
       await waitFor(() => expect(cuerpos).toHaveLength(1));
       expect(cuerpos[0]).toMatchObject({ realizado: 'Izaje y cierre', horasEjecutadas: '7.5' });
+    });
+
+    it('trae un gasto previsto al registrar el del día (REQ-140)', async () => {
+      const cuerpos: unknown[] = [];
+      abrirConDias({
+        'GET /servicios/10/gastos-asociados': { status: 200, cuerpo: [PREVISTO] },
+        'POST /servicios/10/dias/2/gastos': ({ cuerpo }) => {
+          cuerpos.push(cuerpo);
+          return { status: 201, cuerpo: { gasto: GASTO, valorizacion: null } };
+        },
+      });
+      const usuario = userEvent.setup();
+      const dias = within(await screen.findByRole('list', { name: 'Días de trabajo' }));
+      const dia2 = within(dias.getByRole('listitem', { name: /Día 2 de 2/ }));
+      await usuario.click(dia2.getByRole('button', { name: 'Registrar gasto' }));
+      const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+
+      await usuario.click(
+        await dialogo.findByRole('combobox', { name: 'Traer de un gasto previsto' }),
+      );
+      await usuario.click(await screen.findByRole('option', { name: /Movilidad ficticia/ }));
+      expect(dialogo.getByRole('radio', { name: 'Movilización' })).toBeChecked();
+      expect(dialogo.getByLabelText('Descripción')).toHaveValue('Movilidad ficticia');
+      const costo = dialogo.getByLabelText('Costo unitario');
+      expect(costo).toHaveValue('100.00');
+      await usuario.clear(costo);
+      await usuario.type(costo, '85');
+      await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto' }));
+      await waitFor(() => expect(cuerpos).toHaveLength(1));
+      expect(cuerpos[0]).toMatchObject({
+        tipo: 'MOVILIZACION',
+        previstoId: 90,
+        costoUnitario: '85',
+        moneda: 'PEN',
+      });
     });
 
     it('registra horas-hombre con el perfil y anula un gasto con motivo', async () => {

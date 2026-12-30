@@ -9,7 +9,7 @@ import {
   type LucideIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { EstadoBadge, SinFechaLimiteBadge, VencidoBadge } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
 import {
@@ -28,7 +28,6 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { mensajeDeError } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
 import {
   useAlertas,
   useListaDeTarjeta,
@@ -39,9 +38,13 @@ import {
   type TarjetaPanel,
 } from '@/lib/datos';
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
-import { puedeAdministrar } from '@/lib/permisos';
+
 import { cn } from '@/lib/utils';
+import { ServiciosPorAtender } from './inicio-atencion';
+import { ReportesPorAtender } from './inicio-campo';
 import { CumplimientoDelMes } from './inicio-cumplimiento';
+import { DocumentosPorVencer } from './inicio-documentos';
+import { VencimientosDeInstalaciones } from './inicio-instalaciones';
 import { GestionDelMes } from './inicio-gestion';
 import { HorasTrabajadas } from './inicio-horas';
 import { LiquidacionPendiente } from './inicio-liquidacion';
@@ -427,11 +430,7 @@ function PanelAlertas({
 // ───────────── Página ─────────────
 
 export function PaginaInicio() {
-  const { usuario } = useAuth();
-  const esAdmin = puedeAdministrar(usuario?.rol);
-
-  // `null` = «todas» (sin filtro). Un rol no administrador no puede ver «todas»: en
-  // cuanto se conocen sus bases, se fija la primera (el backend ya filtra por permisos).
+  // `null` = todas las bases que el usuario puede ver (la API filtra por permisos).
   const [baseId, setBaseId] = useState<number | null>(null);
   // Lote importado (REQ-042), el filtro principal: `null` = todos los lotes.
   const [loteId, setLoteId] = useState<number | null>(null);
@@ -450,14 +449,7 @@ export function PaginaInicio() {
   const lotes = useMemo(() => tablero.data?.lotes ?? [], [tablero.data]);
   const alertas = useAlertas({ baseId: filtro.baseId, loteId: filtro.loteId });
 
-  useEffect(() => {
-    const primera = bases[0];
-    if (!esAdmin && baseId === null && primera) {
-      setBaseId(primera.id);
-    }
-  }, [esAdmin, baseId, bases]);
-
-  const mostrarSelector = esAdmin || bases.length > 1;
+  const mostrarSelector = bases.length > 1;
   const valorSelector = baseId === null ? TODAS : String(baseId);
   const baseUnica = !mostrarSelector && bases.length === 1 ? bases[0] : null;
   const loteElegido = lotes.find((lote) => lote.id === loteId);
@@ -518,7 +510,7 @@ export function PaginaInicio() {
                   <SelectValue placeholder="Elige la base" />
                 </SelectTrigger>
                 <SelectContent>
-                  {esAdmin ? <SelectItem value={TODAS}>Todas las bases</SelectItem> : null}
+                  <SelectItem value={TODAS}>Todas las bases</SelectItem>
                   {bases.map((base) => (
                     <SelectItem key={base.id} value={String(base.id)}>
                       {base.nombre}
@@ -551,6 +543,8 @@ export function PaginaInicio() {
         </div>
       ) : (
         <div className="flex flex-col gap-5">
+          <ReportesPorAtender />
+          <ServiciosPorAtender baseId={filtro.baseId} />
           <TarjetasDelDia tablero={tablero.data} onAbrir={setTarjetaAbierta} />
           <GestionDelMes filtro={filtro} textoLote={textoLote} />
           <CumplimientoDelMes filtro={filtro} textoLote={textoLote} />
@@ -571,6 +565,8 @@ export function PaginaInicio() {
             <TendenciaValorizacion tendencia={tablero.data.tendencia} />
           </div>
           <HorasTrabajadas horas={tablero.data.horas} periodo={textoFiltro} />
+          <DocumentosPorVencer baseId={filtro.baseId} />
+          <VencimientosDeInstalaciones baseId={filtro.baseId} />
           <PanelAlertas
             alertas={alertas.data ?? []}
             cargando={alertas.isLoading}

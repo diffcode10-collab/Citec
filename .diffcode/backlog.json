@@ -1517,6 +1517,146 @@
       ]
     },
     {
+      "codigo": "REQ-100",
+      "nombre": "Plantillas de informe técnico por actividad",
+      "descripcion": "Fase 3 (cierre documentario). Cada actividad principal tiene su plantilla de informe: título, lista de fotos y conclusiones. Al aplicarla en el acta de liquidación se crean los casilleros de foto ya descritos y en orden, y se avisa cuáles faltan. La misma lista servirá de checklist de fotos mínimas en la app de campo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acta de liquidación",
+      "criterios_aceptacion": [
+        "Hay un maestro de plantillas de informe con título, ítems de foto y conclusiones",
+        "Cada ítem indica si es foto, antes y después o video, si se repite por tanque y si es obligatorio",
+        "Una plantilla se asigna a una o más actividades principales",
+        "Vienen cargadas las plantillas de mantenimiento, cambio de válvulas y presurización de nitrógeno",
+        "Al aplicar la plantilla en el acta se crean los casilleros de foto sin duplicar los que ya existen",
+        "Los ítems por tanque se repiten por cada tanque del servicio",
+        "Los casilleros obligatorios incompletos aparecen entre lo que falta del expediente",
+        "Un ítem de video se marca como verificado sin subir archivo",
+        "Las conclusiones propuestas salen de la plantilla cuando las tiene",
+        "El informe usa el título de la plantilla"
+      ]
+    },
+    {
+      "codigo": "REQ-101",
+      "nombre": "API de campo: sesión del líder, servicios asignados y operaciones",
+      "descripcion": "Fase 3. Base del servidor para la app de campo: rol de campo con usuario enlazado a su ficha de personal, sesión larga para trabajar sin señal, descarga de los servicios donde la persona es líder y recepción de operaciones (iniciar el día, cerrar el día y registrar gastos) que se aplican una sola vez aunque el teléfono las reenvíe. Reutiliza las reglas del registro diario y de la ejecución.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "Un usuario con rol de campo se enlaza a una persona del maestro y solo entra por la app",
+        "La sesión de la app dura 30 días y se renueva sin perderse si se corta la señal",
+        "La app descarga los días de servicio donde la persona es líder, con instalación, tanques, contactos y personal",
+        "Iniciar el día, cerrar el día y registrar un gasto llegan como operaciones con identificador único",
+        "Una operación reenviada no se aplica dos veces",
+        "Una operación rechazada queda registrada con su motivo",
+        "El gasto registrado desde la app queda marcado como registrado desde campo",
+        "El líder no puede operar servicios que no tiene asignados"
+      ]
+    },
+    {
+      "codigo": "REQ-102",
+      "nombre": "App de campo: base en Flutter, sesión y «Hoy» sin señal",
+      "descripcion": "Fase 3. Aplicación Android en Flutter para el líder de cuadrilla, entregada como APK. Trabaja contra una base local y una cola de envío: muestra los servicios programados, el detalle de la instalación y el botón para abrir el mapa, y permite iniciar el día, registrar gastos y cerrar el día sin señal; sincroniza al recuperar la conexión. Con la paleta y el logo de CITEC.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "El líder inicia sesión una vez y puede trabajar varios días sin señal",
+        "«Hoy» lista sus servicios con horario, instalación y estado",
+        "El detalle muestra instalación, tanques, contactos y personal, y abre la app de mapas",
+        "Iniciar el día, registrar gastos y cerrar el día funcionan sin señal",
+        "Lo pendiente de enviar se ve en la app y se envía solo al recuperar la señal",
+        "Una operación rechazada por el servidor se muestra con su motivo",
+        "Se genera un APK instalable en Android 10 o superior"
+      ]
+    },
+    {
+      "codigo": "REQ-103",
+      "nombre": "App de campo: fotos del servicio con fecha, hora y GPS",
+      "descripcion": "Fase 3. El líder toma en la app las fotos que pide la plantilla de informe de la actividad. Cada foto lleva impresos la fecha, la hora y las coordenadas, se guarda en el teléfono y se sube sola al recuperar la señal. Llegan a los casilleros del expediente del acta. Los videos solo se marcan.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La lista de fotos sale de la plantilla de informe de la actividad, por tanque cuando corresponde",
+        "Solo se aceptan fotos tomadas con la cámara de la app, con fecha, hora y coordenadas impresas",
+        "Las fotos se guardan sin señal y se suben solas; una foto reenviada no se duplica",
+        "Las fotos aparecen en el casillero correspondiente del expediente en la web",
+        "Un casillero de video se marca como verificado, sin subir el video",
+        "«Culminar» se activa al completar las fotos obligatorias"
+      ]
+    },
+    {
+      "codigo": "REQ-104",
+      "nombre": "App de campo: trabajos realizados y adicionales",
+      "descripcion": "Fase 3. El líder marca en la app las partidas de la cotización que sí se hicieron y propone adicionales con foto de sustento. El adicional queda pendiente de autorizar en la web.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La app lista las partidas cotizadas del servicio con su cantidad",
+        "El líder marca lo realizado y la web lo muestra en la ejecución del servicio",
+        "Un adicional pide descripción, cantidad y foto de sustento, y queda pendiente de autorizar",
+        "Todo funciona sin señal y se envía al recuperarla"
+      ]
+    },
+    {
+      "codigo": "REQ-105",
+      "nombre": "App de campo: gasto con pagador y comprobante, incidentes y resultado del cierre",
+      "descripcion": "Fase 3. El gasto registrado en la app indica quién pagó y lleva la foto del comprobante. El líder puede registrar incidentes y cerrar el día como ejecutado, no ejecutado o por reprogramar, con su motivo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "El gasto indica «Yo lo pagué» o «Me depositaron» y adjunta la foto del comprobante",
+        "El gasto llega al registro diario y al módulo Gastos marcado «desde campo»",
+        "El líder registra un incidente con descripción y foto opcional, visible en el historial del servicio",
+        "El cierre permite «No ejecutado» y «Hay que reprogramar» con motivo; la reprogramación la decide la oficina"
+      ]
+    },
+    {
+      "codigo": "REQ-106",
+      "nombre": "App de campo: avisos, ajustes y modo oscuro",
+      "descripcion": "Fase 3. Lista de avisos dentro de la app (servicio nuevo, cambio de horario, cancelación, adicional autorizado), pantalla de ajustes y apariencia clara, oscura o automática.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La campana de «Hoy» abre los avisos y muestra cuántos hay sin leer",
+        "Los avisos se generan al programar, cambiar o cancelar un servicio del líder",
+        "La apariencia se elige entre automática, clara y oscura",
+        "Ajustes muestra la persona, la versión y el cierre de sesión"
+      ]
+    },
+    {
+      "codigo": "REQ-107",
+      "nombre": "App de campo: notificaciones del teléfono y envío con la app cerrada",
+      "descripcion": "Fase 3. El teléfono avisa con la app cerrada cuando la web asigna o cambia un servicio, y lo pendiente se envía en segundo plano al recuperar la señal.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "Lo pendiente se envía con la app cerrada cuando vuelve la señal",
+        "El teléfono muestra una notificación al asignarse o cambiar un servicio",
+        "Al tocar la notificación se abre el servicio",
+        "El líder elige qué avisos recibir"
+      ]
+    },
+    {
+      "codigo": "REQ-108",
+      "nombre": "App de campo: entrega del APK firmado y verificación en CI",
+      "descripcion": "Fase 3. El CI analiza y prueba la app en cada PR. El APK de entrega se firma con la llave de CITEC, que se custodia fuera del repositorio.",
+      "prioridad": "media",
+      "categoria": "infraestructura",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "El CI ejecuta el análisis y las pruebas de la app",
+        "El APK de entrega se firma con una llave que no está en el repositorio",
+        "El APK de entrega solo acepta HTTPS y apunta a la API definitiva"
+      ]
+    },
+    {
       "codigo": "REQ-109",
       "nombre": "Panel de inicio: gráficos de gestión del mes",
       "descripcion": "Pedido del cliente del 24/12/2026: los seis gráficos del Dashboard de su Planificador en el inicio. Por base, estado de los servicios, avance semanal, curva S, por actividad y por cuadrilla, con los servicios programados en el mes.",
@@ -1531,6 +1671,502 @@
         "Los pendientes sin fecha programada se ven aparte, con los vencidos",
         "Sin servicios programados en el mes, el inicio lo indica"
       ]
+    },
+    {
+      "codigo": "REQ-110",
+      "nombre": "Correo y avisos configurables desde el sistema",
+      "descripcion": "Fase 2. El servidor de correo, el remitente y los avisos se configuran en el propio sistema, sin tocar el servidor. Cada aviso se puede activar, desactivar y copiar a otros correos.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Gerencia y Coordinación registran servidor, puerto, usuario, contraseña y remitente",
+        "La contraseña se guarda cifrada y nunca se vuelve a mostrar",
+        "Un correo de prueba confirma si la configuración funciona",
+        "Cada aviso se activa o desactiva y admite correos adicionales",
+        "Cada base tiene el correo del supervisor de Solgas para el escalamiento; sin correo, no se le escribe",
+        "Un cambio rige de inmediato y queda en la bitácora sin la contraseña"
+      ]
+    },
+    {
+      "codigo": "REQ-111",
+      "nombre": "Avisos de vencimiento de documentos del personal",
+      "descripcion": "Fase 2. Aviso antes de que venzan el SCTR, el examen médico y la inducción de cada persona, por defecto a 30 y 7 días.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Los días de anticipación se editan en Parámetros",
+        "Se avisa a 30 días, a 7 días y al vencer, una sola vez por documento y fecha",
+        "El inicio muestra los documentos vencidos y por vencer de las bases del usuario",
+        "El correo agrupa los documentos por base"
+      ]
+    },
+    {
+      "codigo": "REQ-112",
+      "nombre": "Semáforo y backlog de servicios de la propuesta",
+      "descripcion": "Fase 2. Los servicios abiertos se clasifican en vencido, programación vencida, vence en 7 días o menos, vence en 30 días o menos, sin fecha límite y en plazo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "La bolsa muestra la categoría de cada servicio abierto y filtra por ella",
+        "Cada servicio abierto cae en una sola categoría",
+        "«Programación vencida» es un servicio con fecha programada pasada que no se ejecutó",
+        "Los servicios se ordenan por urgencia"
+      ]
+    },
+    {
+      "codigo": "REQ-113",
+      "nombre": "Faltantes de material en la programación diaria",
+      "descripcion": "Fase 2. La programación diaria marca los servicios a los que les falta material según el requerimiento y el stock de su base.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Cada servicio de la nota diaria indica si tiene el material completo o qué le falta",
+        "El stock se reparte en el orden de la programación, sin contar dos veces el mismo material",
+        "La marca sale también en el Excel y el PDF"
+      ]
+    },
+    {
+      "codigo": "REQ-114",
+      "nombre": "Marca de riesgo de reprogramación",
+      "descripcion": "Fase 3. Se marcan los servicios de instalaciones con 2 o más reprogramaciones o con motivos repetidos.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "La marca explica su causa",
+        "El umbral se edita en Parámetros",
+        "La marca se ve en la bolsa y en la ficha del servicio"
+      ]
+    },
+    {
+      "codigo": "REQ-115",
+      "nombre": "Plan semanal propuesto por reglas",
+      "descripcion": "Fase 2. El sistema propone el plan de la semana con los servicios pendientes de una base; el analista lo ajusta antes de programarlo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "La propuesta ordena por fecha límite y prioridad, agrupa por zona y respeta la capacidad de cada cuadrilla y los días laborables",
+        "Explica por qué propone cada servicio y por qué deja otros fuera",
+        "El analista cambia el día o la cuadrilla, o quita servicios, antes de confirmar",
+        "Nada se programa sin confirmación",
+        "Al confirmar rigen las mismas reglas que al programar a mano"
+      ]
+    },
+    {
+      "codigo": "REQ-116",
+      "nombre": "Salida de almacén contra el servicio y pedido sugerido",
+      "descripcion": "Fase 2. Almacén registra lo que sale para cada servicio, lo que vuelve y lo que ingresa. El stock se descuenta solo desde el último conteo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Se registra la salida de materiales de un servicio a partir de su requerimiento",
+        "El stock es el último conteo más los ingresos y devoluciones y menos las salidas posteriores",
+        "No se puede sacar más de lo que hay, salvo con motivo",
+        "Un movimiento errado se anula con motivo",
+        "El pedido sugerido cubre lo requerido y repone el mínimo"
+      ]
+    },
+    {
+      "codigo": "REQ-117",
+      "nombre": "Contacto con el cliente y confirmación de la cita",
+      "descripcion": "Fase 2. Requisitos de acceso de la instalación, registro de intentos de contacto y confirmación de la cita por WhatsApp o correo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "La instalación guarda sus requisitos de acceso y se ven al programar",
+        "Cada intento guarda fecha, medio, resultado y comentario",
+        "WhatsApp se abre con el mensaje listo; lo envía la persona",
+        "El correo de la cita se envía desde el sistema si el correo está configurado",
+        "Una cita confirmada marca el servicio como coordinado con el cliente"
+      ]
+    },
+    {
+      "codigo": "REQ-118",
+      "nombre": "Marca de grúa y cuadro comparativo de cotizaciones",
+      "descripcion": "Fase 2. El sistema marca si el servicio necesita grúa según el tipo y la capacidad del tanque, y compara las cotizaciones recibidas.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "La regla de grúa se edita por actividad, tipo de tanque y capacidad",
+        "El analista puede corregir la marca con motivo",
+        "El cuadro compara precio, horas mínimas, movilización y certificados",
+        "El total se calcula para las horas del trabajo y se señala la más económica",
+        "La cotización elegida queda registrada con su motivo"
+      ]
+    },
+    {
+      "codigo": "REQ-119",
+      "nombre": "Plazo de 7 días del cierre documentario",
+      "descripcion": "Fase 3. Desde la culminación corre el plazo para completar el informe y el acta, con alertas.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "El plazo se edita en Parámetros",
+        "La lista de Acta de liquidación muestra los días que quedan",
+        "Se avisa antes de vencer y al vencer"
+      ]
+    },
+    {
+      "codigo": "REQ-120",
+      "nombre": "Alertas de atención del servicio",
+      "descripcion": "Fase 3. Alertas de servicio programado sin inicio, servicio sin evidencias y acta pendiente, en el inicio y por correo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "Un servicio con hora programada pasada y sin inicio sale como «Sin inicio»",
+        "Un servicio ejecutado sin las fotos obligatorias sale como «Sin evidencias»",
+        "Un servicio ejecutado sin acta definitiva sale como «Acta pendiente»",
+        "Cada alerta abre su servicio"
+      ]
+    },
+    {
+      "codigo": "REQ-121",
+      "nombre": "Ficha de la instalación con historial y vencimientos",
+      "descripcion": "Fase 3. Una ficha reúne los datos, los tanques, los contactos, los servicios con sus montos, los documentos, los vencimientos y los indicadores de la instalación.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "El historial lista los servicios con fecha, actividad, estado y monto; el monto solo lo ven los roles autorizados",
+        "Se registran los vencimientos de preventivo, recertificación e inspección",
+        "Se avisa a 30 y 7 días de cada vencimiento",
+        "Los indicadores muestran servicios, reprogramaciones y cumplimiento"
+      ]
+    },
+    {
+      "codigo": "REQ-122",
+      "nombre": "Avisos de estado al cliente",
+      "descripcion": "Fase 3. El contacto de la instalación recibe un correo cuando su servicio se programa, se reprograma, se ejecuta o se cancela.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "Viene desactivado y se activa por etapa",
+        "El correo no lleva montos ni datos internos",
+        "Sin correo del contacto no se envía nada",
+        "Cada envío queda en Notificaciones"
+      ]
+    },
+    {
+      "codigo": "REQ-123",
+      "nombre": "App de campo: aviso de versión nueva",
+      "descripcion": "Fase 3. La app avisa cuando hay una versión más reciente para instalar.",
+      "prioridad": "media",
+      "categoria": "otro",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La versión vigente y su enlace se registran en Parámetros",
+        "La app avisa sin impedir el trabajo ni borrar lo pendiente de enviar"
+      ]
+    },
+    {
+      "codigo": "REQ-124",
+      "nombre": "Ubicación de la instalación con las coordenadas de Solgas",
+      "descripcion": "Fase 3. Si la instalación no tiene coordenadas en el maestro, la app de campo y el acta usan las de la base de Solgas.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "App de campo",
+      "criterios_aceptacion": [
+        "La app recibe las coordenadas del maestro y, si faltan, las de Solgas",
+        "Nunca se mezcla la latitud de una fuente con la longitud de otra",
+        "El maestro de instalaciones no cambia"
+      ]
+    },
+    {
+      "codigo": "REQ-125",
+      "nombre": "Fotos obligatorias al culminar y distancia de cada foto",
+      "descripcion": "Fase 3. Al culminar un servicio desde la web se exigen las fotos obligatorias, o el motivo para culminar sin ellas. El acta muestra cuándo y a qué distancia de la instalación se tomó cada foto de la app.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 3: cierre y seguimiento",
+      "criterios_aceptacion": [
+        "Culminar desde la web sin las fotos obligatorias pide un motivo, que queda en el historial y en la bitácora",
+        "El aviso dice qué fotos faltan",
+        "Cerrar un día que no es el último no pide las fotos",
+        "Cada foto de la app muestra su hora y su distancia, y resalta las de más de 150 m o sin ubicación"
+      ]
+    },
+    {
+      "codigo": "REQ-126",
+      "nombre": "Programación semanal y diaria en Excel",
+      "descripcion": "Fase 2. Los formatos FO-OP-07 y FO-OP-08 se descargan también en Excel, con los mismos servicios que el PDF.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "El Excel semanal lleva la grilla por cuadrilla y día y una hoja con el detalle por servicio",
+        "El Excel diario lleva cada cuadrilla con su equipo y sus servicios",
+        "Respeta la base y los permisos del PDF"
+      ]
+    },
+    {
+      "codigo": "REQ-127",
+      "nombre": "Materiales en el plan semanal propuesto",
+      "descripcion": "Fase 2. El plan semanal compara el material de cada servicio con el stock de la base, sin contar lo que ya usan los servicios programados.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Fase 2: programación y materiales",
+      "criterios_aceptacion": [
+        "Un servicio sin material suficiente se propone para el último día posible y dice qué le falta",
+        "El stock que toma un servicio propuesto no se cuenta para otro",
+        "Lo ya programado tiene preferencia sobre el stock",
+        "La falta de material no impide programar"
+      ]
+    },
+    {
+      "codigo": "REQ-128",
+      "nombre": "Mejoras de acceso: recuperar contraseña, límites y sesiones",
+      "descripcion": "Quien olvida su contraseña pide una temporal, que llega al correo registrado en su cuenta. Además se limita el ingreso por conexión, los cambios de usuario rigen de inmediato y se ven los ingresos y las sesiones abiertas.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acceso",
+      "criterios_aceptacion": [
+        "La contraseña temporal llega al correo registrado, vence en 30 minutos, sirve una vez y obliga a crear una nueva",
+        "La contraseña actual sigue valiendo hasta que se use la temporal",
+        "La respuesta no revela si un usuario existe o está bloqueado",
+        "Se limita la cantidad de intentos fallidos por conexión",
+        "Dos pestañas abiertas renuevan la sesión sin volver al ingreso",
+        "El servidor exige cambiar la contraseña temporal",
+        "Inactivar a un usuario, cambiar su rol o cerrar su sesión rige de inmediato",
+        "Cada usuario ve y cierra sus sesiones; Gerencia y Coordinación ven los ingresos de cada usuario"
+      ]
+    },
+    {
+      "codigo": "REQ-129",
+      "nombre": "Contacto del cliente en la sección Instalación del servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). El contacto, el teléfono y el correo de la instalación se ven dentro de la sección Instalación de la ficha del servicio, con el mismo fondo, y se corrigen desde ahí. Varias instalaciones importadas tienen el nombre, el teléfono y el correo juntos en un solo campo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "El contacto, el teléfono, el correo y los requisitos de acceso aparecen en la sección Instalación, sin recuadro aparte",
+        "Un botón permite editarlos desde el servicio y el cambio queda en el maestro de instalaciones y en la bitácora",
+        "Si el teléfono o el correo están junto al nombre, el formulario los propone separados y la persona los revisa antes de guardar",
+        "WhatsApp, correo y el registro de contactos siguen disponibles en la misma sección",
+        "Quien solo consulta ve los datos sin poder editarlos"
+      ]
+    },
+    {
+      "codigo": "REQ-130",
+      "nombre": "Separar el contacto al importar de Solgas",
+      "descripcion": "El Excel de asignados de Solgas trae a veces el nombre, el teléfono y el correo del contacto en una sola celda. La importación los guarda en sus campos.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "Una celda con nombre, teléfono y correo se guarda en los tres campos de la instalación",
+        "No reemplaza un contacto, un teléfono ni un correo ya registrados",
+        "Si no se puede separar con seguridad, la celda se guarda completa en el contacto"
+      ]
+    },
+    {
+      "codigo": "REQ-131",
+      "nombre": "Coordenadas de la instalación en la ficha del servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). La ficha del servicio solo leía la latitud y la longitud de la base de Solgas: si estaban registradas en Maestros → Instalaciones y no en Solgas, salía vacía.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "La ficha del servicio muestra las coordenadas registradas en la instalación",
+        "Si la instalación no las tiene, usa las de la base de Solgas",
+        "Se ven aunque la base de Solgas no tenga la instalación",
+        "Es la misma ubicación que usan la app, la nota diaria y el acta"
+      ]
+    },
+    {
+      "codigo": "REQ-132",
+      "nombre": "Aviso de ubicación dudosa de una instalación",
+      "descripcion": "Al revisar las coordenadas de producción aparecieron instalaciones sin el signo menos, que caen fuera del Perú, y otras lejos de la ubicación que tiene Solgas. El sistema avisa para que CITEC las corrija.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "Avisa si la ubicación cae fuera del Perú y dice si falta el signo menos o si las coordenadas están intercambiadas",
+        "Avisa si está a más de 5 km de la ubicación que tiene Solgas",
+        "El aviso sale al editar la instalación, en su detalle y en la ficha del servicio, y no impide guardar",
+        "En Maestros → Instalaciones se filtran las que tienen la ubicación por revisar"
+      ]
+    },
+    {
+      "codigo": "REQ-133",
+      "nombre": "Buscar instalaciones mientras se escribe",
+      "descripcion": "Observación de CITEC (29/12/2026). En Maestros → Instalaciones, al borrar la búsqueda no volvían a salir todas las instalaciones.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La lista se reduce mientras se escribe el número o la razón social",
+        "Al borrar el texto vuelven a salir todas las instalaciones",
+        "«Limpiar» quita la búsqueda y los demás filtros"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-134",
+      "nombre": "Documentos para Solgas sin costos internos",
+      "descripcion": "Observación de CITEC (29/12/2026). El PDF de la prevalorización y de la valorización mostraba el costo de compra, que es interno de CITEC.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "El PDF de la prevalorización y el de la valorización no muestran costos",
+        "El Excel del mismo documento tampoco los lleva",
+        "Los precios, los totales y el IGV no cambian",
+        "La pantalla del sistema sigue mostrando los costos"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-135",
+      "nombre": "Nuevos bloques de la prevalorización",
+      "descripcion": "Observación de CITEC (29/12/2026). La ficha queda con suministros, mano de obra, actividades, y facilidades y otras actividades. Cambian los nombres y el orden; los cálculos son los mismos.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La ficha muestra A. Suministros, B.1 Mano de obra, B.2 Actividades y B.3 Facilidades y otras actividades",
+        "Ya no aparecen los bloques de transporte y facilidades ni de grúa y maniobras",
+        "La movilización y la grúa que ya estén registradas se ven en B.3 con su monto",
+        "El PDF y el Excel llevan los mismos bloques y los mismos totales"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-136",
+      "nombre": "Programar servicios con la fecha límite vencida",
+      "descripcion": "Observación de CITEC (29/12/2026). Un servicio que pasa su fecha límite sigue saliendo como vencido, pero se puede programar. La fecha límite es una referencia, no un tope.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Un servicio vencido se programa con sus fechas, personal y vehículo",
+        "Al elegir días después de la fecha límite se avisa y el aviso queda en el historial",
+        "No se puede elegir un día anterior a la asignación",
+        "El plan semanal también propone los servicios vencidos",
+        "El semáforo «Vencido» no cambia"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-137",
+      "nombre": "Ver y reactivar servicios anulados",
+      "descripcion": "Observación de CITEC (29/12/2026). Al anular un servicio, desaparecía de la bolsa y ninguna pantalla lo listaba. Se necesita verlo y poder reactivarlo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "El filtro «Anulados» de Servicios lista los anulados con su fecha y motivo",
+        "Un servicio anulado se reactiva con motivo, desde la lista o desde su ficha",
+        "Al reactivarlo, el que estaba programado y sin iniciar vuelve a pendiente; el ejecutado sigue ejecutado",
+        "La reactivación queda en el historial y en la bitácora",
+        "Al anular, el sistema indica dónde encontrarlo"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-138",
+      "nombre": "Textos de Inicio y de la cotización",
+      "descripcion": "Observación de CITEC (29/12/2026). En Inicio, «Actas cargadas» pasa a «Servicios asignados». El PDF de la prevalorización ya no lleva el texto «Prevalorización del servicio» bajo el título.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Inicio dice «Servicios asignados» en la tarjeta, en los porcentajes y en la comparativa por base",
+        "El PDF de la prevalorización muestra solo el título",
+        "Las cantidades y los montos no cambian"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-139",
+      "nombre": "Módulo Gastos: asociar a un servicio y eliminar",
+      "descripcion": "Observación de CITEC (29/12/2026). Al registrar un gasto en el módulo no se podía asociar a un servicio, y los gastos de un servicio no se podían eliminar desde el módulo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Al registrar un gasto se puede buscar y elegir un servicio, abierto o ya ejecutado",
+        "Un gasto del módulo se puede asociar a un servicio o soltarse después",
+        "Todo gasto se puede eliminar con motivo desde el módulo, también el del registro diario",
+        "La bitácora guarda quién lo eliminó, cuándo, el motivo y los datos del gasto",
+        "Si el gasto estaba en una valorización abierta, deja de sumar"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-140",
+      "nombre": "Gastos previstos antes de la ejecución",
+      "descripcion": "Observación de CITEC (29/12/2026). «Registrar gasto» solo aparecía con el servicio en ejecución. Se necesita anticipar los gastos que podría tener el servicio.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Antes de iniciar el servicio se registran gastos previstos desde su pestaña Ejecución o desde el módulo Gastos",
+        "Un gasto previsto puede tener una fecha futura y no exige responsable",
+        "Un gasto previsto no entra a la valorización",
+        "Durante la ejecución los gastos se registran como siempre y se pueden traer de un previsto, sin contarlos dos veces",
+        "Al traerlo conserva su depósito y sus comprobantes, y se ve cuánto se había previsto"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-141",
+      "nombre": "Requerimiento con todo lo registrado en el servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). Lo que se llena en un servicio (actividad principal, otras actividades, válvulas) no aparecía en Planificación → Requerimiento de materiales: solo se leían los suministros de versiones cerradas de servicios programados en la semana.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "El requerimiento usa la última versión de la ficha, aunque siga en borrador, y dice de cuál sale",
+        "Incluye los servicios con prevalorización que todavía no tienen fecha",
+        "Las actividades y facilidades de la ficha aparecen en su propia lista, con sus servicios",
+        "Si hay servicios programados fuera del rango, la pantalla lo avisa y permite incluirlos",
+        "El Excel y el PDF llevan lo mismo que la pantalla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-142",
+      "nombre": "Eliminar prevalorizaciones que sobran",
+      "descripcion": "Observación de CITEC (29/12/2026). Si se hacen varias versiones de la prevalorización y una está de más, se puede eliminar y queda en la bitácora.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Se elimina con motivo, desde la pestaña Valorización o la ficha de prevalorización",
+        "La bitácora guarda quién, cuándo, el motivo y la copia completa de la versión con sus líneas",
+        "No se elimina una versión final o por validar, ni la que tiene gastos de días trabajados",
+        "No se elimina la preliminar que necesita un servicio programado o una versión posterior; el sistema dice por qué"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-143",
+      "nombre": "Todas las bases por defecto",
+      "descripcion": "Observación de CITEC (29/12/2026). Toda pantalla con filtro de base arranca en «Todas las bases»; un usuario de una sola base arranca en la suya.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Inicio, Programación, Nota diaria, Plan semanal y Almacén arrancan en «Todas las bases»",
+        "Un usuario de una sola base ve la suya y no se le ofrecen las demás",
+        "Con todas las bases, la nota, el plan y el almacén muestran una sección por base",
+        "Programación muestra la capacidad y los servicios por asignar de todas las bases y deja descargar la semana de cada una"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-144",
+      "nombre": "Programación: rango de fechas editable y vista Mes",
+      "descripcion": "Observación de CITEC (29/12/2026). En Programación se elige el rango de fechas a ver y se agrega la vista Mes a las de Día y Semana.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "«Desde» y «Hasta» se editan y muestran todos los servicios de ese rango, hasta 6 meses",
+        "Hay vista Mes, del primer al último día, y las flechas avanzan de mes en mes",
+        "Las flechas mueven un rango propio por su misma cantidad de días",
+        "Un rango al revés o demasiado largo se avisa y no cambia lo que se ve"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

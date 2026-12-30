@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
+  type CategoriaSemaforo,
   ESTADOS_HOMOLOGACION,
   ESTADOS_LIQUIDACION,
   ESTADOS_SERVICIO,
@@ -8,13 +9,14 @@ import {
   type EstadoLiquidacion,
 } from '@citec/shared';
 import {
-  CalendarOffIcon,
+  BanIcon,
   CalendarPlusIcon,
   FileDiffIcon,
   FilePlus2Icon,
   MapPinIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  RotateCcwIcon,
   SlidersHorizontalIcon,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -22,8 +24,11 @@ import {
   BaseSinConfirmarBadge,
   EstadoBadge,
   RevisarImportacionBadge,
+  GruaBadge,
+  RiesgoBadge,
 } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -52,11 +57,14 @@ import {
 } from '@/components/ui/table';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useActividades, useBases, useLotesImportacion } from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
+import { useActividades, useLotesImportacion } from '@/lib/datos';
 import { esRolGlobal, puedeEliminar, puedeOperar, puedeVerMontos } from '@/lib/permisos';
+import { formatearFecha } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { DialogoServicio } from './formulario-servicio';
+import { FiltroSemaforo } from './semaforo';
 import {
   bloqueadoPorHomologacion,
   esActionable,
@@ -74,6 +82,8 @@ interface PaginaBolsa {
   total: number;
   pagina: number;
   porPagina: number;
+  /** Servicios abiertos por categoría, con los demás filtros aplicados (REQ-112). */
+  semaforo?: Record<CategoriaSemaforo, number>;
   datos: ServicioLista[];
 }
 
@@ -141,6 +151,17 @@ function AccionesFila({
           Programar
         </Button>
       ) : null}
+      {operar && servicio.anuladoEn ? (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Reactivar el servicio ${servicio.codigoActa}`}
+          onClick={() => onAccion('reactivar', ref)}
+        >
+          <RotateCcwIcon aria-hidden="true" />
+          Reactivar
+        </Button>
+      ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -157,10 +178,9 @@ function AccionesFila({
           >
             Ver ficha
           </DropdownMenuItem>
-          {operar ? (
+          {operar && servicio.anuladoEn === null ? (
             <>
               <DropdownMenuItem
-                disabled={servicio.anuladoEn !== null}
                 onSelect={() =>
                   void navigate({ to: '/servicios/$servicioId/prevalorizacion', params })
                 }
@@ -197,11 +217,7 @@ function AccionesFila({
               <DropdownMenuItem disabled={!actionable} onSelect={() => onAccion('cancelar', ref)}>
                 Cancelar
               </DropdownMenuItem>
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={servicio.anuladoEn !== null}
-                onSelect={() => onAccion('anular', ref)}
-              >
+              <DropdownMenuItem variant="destructive" onSelect={() => onAccion('anular', ref)}>
                 Anular
               </DropdownMenuItem>
             </>
@@ -232,7 +248,7 @@ export function PaginaBolsa({
   const verLiquidacion = puedeVerMontos(usuario?.rol);
   const navigate = useNavigate();
 
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const actividades = useActividades();
   // Los lotes de importación solo los leen los roles globales (REQ-050).
   const verLotes = esRolGlobal(usuario?.rol);
@@ -246,13 +262,16 @@ export function PaginaBolsa({
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [listos, setListos] = useState(false);
-  // REQ-054: servicios que Solgas asignó sin fecha límite, para que el analista la complete.
-  const [sinFechaLimite, setSinFechaLimite] = useState(false);
+  // REQ-112: categoría del semáforo. «Sin fecha límite» son los que el analista debe completar.
+  const [semaforo, setSemaforo] = useState<CategoriaSemaforo | null>(null);
+  const sinFechaLimite = semaforo === 'SIN_FECHA_LIMITE';
   // REQ-050: marcas de la importación de Solgas.
   const [lote, setLote] = useState<string>(TODOS);
   const [porRevisar, setPorRevisar] = useState(false);
   const [baseSinConfirmar, setBaseSinConfirmar] = useState(false);
   const [sinFicha, setSinFicha] = useState(false);
+  // REQ-137: los anulados no salen en la bolsa; se listan aparte para poder reactivarlos.
+  const [anulados, setAnulados] = useState(false);
   // REQ-056: «requiere homologación» (o no) y, si la requiere, en qué estado va.
   const [homologacion, setHomologacion] = useState<string>(TODOS);
   // REQ-068: por enviar, enviado, con orden de compra o con HES.
@@ -275,11 +294,12 @@ export function PaginaBolsa({
         hasta,
         q: busqueda,
         listos,
-        sinFechaLimite,
+        semaforo,
         lote,
         porRevisar,
         baseSinConfirmar,
         sinFicha,
+        anulados,
         homologacion,
         liquidacion,
         pagina,
@@ -295,11 +315,12 @@ export function PaginaBolsa({
           hasta: hasta || undefined,
           q: busqueda || undefined,
           listos: listos ? true : undefined,
-          sinFechaLimite: sinFechaLimite ? true : undefined,
+          semaforo: semaforo ?? undefined,
           loteId: lote === TODOS ? undefined : Number(lote),
           revisarImportacion: porRevisar ? true : undefined,
           baseSinConfirmar: baseSinConfirmar ? true : undefined,
           sinFicha: sinFicha ? true : undefined,
+          soloAnulados: anulados ? true : undefined,
           ...filtroHomologacion(homologacion),
           liquidacion: liquidacion === TODOS ? undefined : liquidacion,
           pagina,
@@ -316,6 +337,17 @@ export function PaginaBolsa({
   function aplicarFiltro(cambio: () => void) {
     cambio();
     setPagina(1);
+  }
+
+  /** «Listos para programar» y el semáforo son de servicios abiertos: no se combinan con anulados. */
+  function verAnulados(ver: boolean) {
+    aplicarFiltro(() => {
+      setAnulados(ver);
+      if (ver) {
+        setListos(false);
+        setSemaforo(null);
+      }
+    });
   }
 
   /** El filtro que trajo el enlace ya se aplicó: al cambiarlo, la URL deja de fijarlo. */
@@ -338,11 +370,12 @@ export function PaginaBolsa({
     hasta !== '' ||
     busqueda !== '' ||
     listos ||
-    sinFechaLimite ||
+    semaforo !== null ||
     lote !== TODOS ||
     porRevisar ||
     baseSinConfirmar ||
     sinFicha ||
+    anulados ||
     homologacion !== TODOS ||
     liquidacion !== TODOS;
 
@@ -407,11 +440,12 @@ export function PaginaBolsa({
                   setDesde('');
                   setHasta('');
                   setListos(false);
-                  setSinFechaLimite(false);
+                  setSemaforo(null);
                   setLote(TODOS);
                   setPorRevisar(false);
                   setBaseSinConfirmar(false);
                   setSinFicha(false);
+                  setAnulados(false);
                   setHomologacion(TODOS);
                   setLiquidacion(TODOS);
                   soltarEnlace();
@@ -426,7 +460,7 @@ export function PaginaBolsa({
           id="serv-filtros"
           className={cn('flex-col gap-3 md:flex', filtrosAbiertos ? 'flex' : 'hidden')}
         >
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 *:grid-cols-[minmax(0,1fr)] sm:grid-cols-3 xl:grid-cols-6">
             <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="serv-base">Base</Label>
               <Select value={base} onValueChange={(valor) => aplicarFiltro(() => setBase(valor))}>
@@ -434,12 +468,7 @@ export function PaginaBolsa({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={TODAS}>Todas las bases</SelectItem>
-                  {(bases.data ?? []).map((b) => (
-                    <SelectItem key={b.id} value={String(b.id)}>
-                      {b.nombre}
-                    </SelectItem>
-                  ))}
+                  <OpcionesBase bases={bases.lista} todas={TODAS} />
                 </SelectContent>
               </Select>
             </div>
@@ -585,31 +614,14 @@ export function PaginaBolsa({
                 aplicarFiltro(() => {
                   const nuevo = !listos;
                   setListos(nuevo);
-                  if (nuevo) setEstado(TODOS);
-                })
-              }
-            >
-              Listos para programar
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={sinFechaLimite ? 'default' : 'outline'}
-              aria-pressed={sinFechaLimite}
-              onClick={() =>
-                aplicarFiltro(() => {
-                  const nuevo = !sinFechaLimite;
-                  setSinFechaLimite(nuevo);
-                  // El rango de fechas límite no aplica a quien no la tiene.
                   if (nuevo) {
-                    setDesde('');
-                    setHasta('');
+                    setEstado(TODOS);
+                    setAnulados(false);
                   }
                 })
               }
             >
-              <CalendarOffIcon aria-hidden="true" />
-              Sin fecha límite
+              Listos para programar
             </Button>
             <Button
               type="button"
@@ -641,6 +653,16 @@ export function PaginaBolsa({
               <FilePlus2Icon aria-hidden="true" />
               Sin ficha
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={anulados ? 'default' : 'outline'}
+              aria-pressed={anulados}
+              onClick={() => verAnulados(!anulados)}
+            >
+              <BanIcon aria-hidden="true" />
+              Anulados
+            </Button>
           </div>
         </div>
       </form>
@@ -651,6 +673,22 @@ export function PaginaBolsa({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
+          {anulados ? null : (
+            <FiltroSemaforo
+              conteo={consulta.data?.semaforo}
+              elegida={semaforo}
+              onElegir={(categoria) =>
+                aplicarFiltro(() => {
+                  setSemaforo(categoria);
+                  // El rango de fechas límite no aplica a quien no la tiene.
+                  if (categoria === 'SIN_FECHA_LIMITE') {
+                    setDesde('');
+                    setHasta('');
+                  }
+                })
+              }
+            />
+          )}
           <div
             role="region"
             aria-label="Bolsa de servicios"
@@ -705,15 +743,24 @@ export function PaginaBolsa({
                       colSpan={COLUMNAS}
                       className="px-3 py-10 text-center text-muted-foreground"
                     >
-                      No hay servicios con estos filtros.
+                      {anulados
+                        ? 'No hay servicios anulados con estos filtros.'
+                        : 'No hay servicios con estos filtros.'}
+                      {busqueda !== '' && !anulados ? (
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="sm"
+                          onClick={() => verAnulados(true)}
+                        >
+                          Buscar en los anulados
+                        </Button>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 ) : (
                   datos.map((servicio) => (
-                    <TableRow
-                      key={servicio.id}
-                      className={cn('hover:bg-accent/60', servicio.anuladoEn && 'opacity-60')}
-                    >
+                    <TableRow key={servicio.id} className="hover:bg-accent/60">
                       <TableCell className="max-w-44 min-w-36 px-3 align-top whitespace-normal">
                         <Link
                           to="/servicios/$servicioId"
@@ -739,6 +786,10 @@ export function PaginaBolsa({
                         <span className="block max-w-52 text-xs text-muted-foreground">
                           {servicio.instalacion.razonSocial}
                         </span>
+                        {servicio.riesgo ? (
+                          <RiesgoBadge riesgo={servicio.riesgo} className="mt-1" />
+                        ) : null}
+                        {servicio.necesitaGrua ? <GruaBadge className="mt-1" /> : null}
                       </TableCell>
                       <TableCell
                         className="max-w-40 min-w-28 px-3 align-top whitespace-normal"
@@ -751,6 +802,18 @@ export function PaginaBolsa({
                       </TableCell>
                       <TableCell className="px-3 align-top">
                         <EstadoBadge estado={servicio.estado} />
+                        {servicio.anuladoEn ? (
+                          <span className="mt-1 block max-w-52 text-xs whitespace-normal">
+                            <span className="font-medium text-error">
+                              Anulado el {formatearFecha(servicio.anuladoEn)}
+                            </span>
+                            {servicio.motivoAnulacion ? (
+                              <span className="block break-words text-muted-foreground">
+                                {servicio.motivoAnulacion}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
                         {servicio.reprogramaciones > 0 ? (
                           <span className="cifras mt-1 block text-xs text-muted-foreground 2xl:hidden">
                             {servicio.reprogramaciones}{' '}

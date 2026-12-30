@@ -86,7 +86,20 @@ function abrir(
     'POST /auth/refresh': { status: 200, cuerpo: { accessToken: 'token', usuario } },
     'GET /bases': { status: 200, cuerpo: bases },
     'GET /programacion': { status: 200, cuerpo: AGENDA },
+    'GET /programacion/material-del-dia': {
+      status: 200,
+      cuerpo: [
+        {
+          servicioId: 10,
+          estado: 'FALTA',
+          faltantes: [{ descripcion: 'Válvula ficticia', unidad: 'und', falta: '2' }],
+          porVerificar: [],
+        },
+        { servicioId: 11, estado: 'COMPLETO', faltantes: [], porVerificar: [] },
+      ],
+    },
     'GET /programacion/formatos/diaria.pdf': { status: 200, cuerpo: 'pdf' },
+    'GET /programacion/formatos/diaria.xlsx': { status: 200, cuerpo: 'xlsx' },
   });
   const router = crearRouter({
     history: createMemoryHistory({ initialEntries: ['/programacion/nota'] }),
@@ -122,6 +135,18 @@ describe('Nota diaria para WhatsApp', () => {
     // REQ-059: quién va ese día.
     expect(textarea.value).toContain('   Personal: Juan Pérez (líder), Elsa Díaz');
     expect(textarea.value).not.toMatch(/\bOT\b/);
+  });
+
+  it('dice a qué servicio le falta material y a cuál le alcanza (REQ-113)', async () => {
+    abrir();
+    const textarea = (await screen.findByLabelText('Nota para WhatsApp')) as HTMLTextAreaElement;
+    expect(textarea.value).toContain('⚠️ Falta material: Válvula ficticia (2 und)');
+    expect(textarea.value).toContain('📦 Material: Completo');
+    expect(screen.getByText('A 1 servicio le falta material.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver el requerimiento' })).toHaveAttribute(
+      'href',
+      '/programacion/requerimiento',
+    );
   });
 
   it('copia la nota con la Clipboard API y muestra la confirmación «Copiado»', async () => {
@@ -200,13 +225,24 @@ describe('Nota diaria para WhatsApp', () => {
     expect(screen.queryByRole('option', { name: 'Sur' })).not.toBeInTheDocument();
   });
 
-  it('Coordinación ve todas las bases y arranca en la primera', async () => {
+  it('Coordinación arranca en todas las bases, con una nota por cada una (REQ-143)', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'COORDINACION', bases: [] }, TRES_BASES);
 
     const selector = await screen.findByRole('combobox', { name: 'Base' });
-    await waitFor(() => expect(selector).toHaveTextContent('Norte'));
+    expect(selector).toHaveTextContent('Todas las bases');
+    for (const base of ['Norte', 'Lima', 'Sur']) {
+      const seccion = within(await screen.findByRole('region', { name: base }));
+      const nota = (await seccion.findByLabelText('Nota para WhatsApp')) as HTMLTextAreaElement;
+      expect(nota.value).toContain(`Programación diaria — ${base}`);
+      expect(
+        seccion.getByRole('button', { name: 'Programación diaria (PDF)' }),
+      ).toBeInTheDocument();
+    }
+
     await userEvent.click(selector);
-    expect(await screen.findAllByRole('option')).toHaveLength(3);
+    expect(await screen.findAllByRole('option')).toHaveLength(4);
+    await userEvent.click(screen.getByRole('option', { name: 'Sur' }));
+    await waitFor(() => expect(screen.getAllByLabelText('Nota para WhatsApp')).toHaveLength(1));
   });
 
   it('descarga la programación diaria (FO-OP-08) con el token, para la base y la fecha', async () => {
@@ -229,6 +265,13 @@ describe('Nota diaria para WhatsApp', () => {
       `/api/programacion/formatos/diaria.pdf?baseId=2&fecha=${HOY}`,
     );
     expect(new Headers(llamada?.[1]?.headers).get('Authorization')).toBe('Bearer token');
+
+    // REQ-126: el mismo formato en Excel.
+    fireEvent.click(screen.getByRole('button', { name: 'Programación diaria (Excel)' }));
+    await waitFor(() => expect(clic).toHaveBeenCalledTimes(2));
+    expect(fetchSimulado.mock.calls.map(([url]) => String(url))).toContain(
+      `/api/programacion/formatos/diaria.xlsx?baseId=2&fecha=${HOY}`,
+    );
   });
 });
 

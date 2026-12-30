@@ -37,15 +37,23 @@ function largoTexto(valor: ExcelJS.CellValue, tipo: TipoColumna): number {
 
 /**
  * Agrega una hoja con forma de tabla: cabecera en negrita fija, filtros automáticos, formato
- * numérico por tipo de columna y anchos según el contenido.
+ * numérico por tipo de columna y anchos según el contenido. `encabezado` son líneas de texto sobre
+ * la tabla (la primera, como título), separadas de ella por una fila vacía.
  */
 export function agregarHojaTabla<T>(
   libro: ExcelJS.Workbook,
   nombre: string,
   columnas: Columna<T>[],
   filas: T[],
+  encabezado: string[] = [],
 ): ExcelJS.Worksheet {
-  const hoja = libro.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 1 }] });
+  const inicio = encabezado.length > 0 ? encabezado.length + 2 : 1;
+  const hoja = libro.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: inicio }] });
+  if (encabezado.length > 0) {
+    for (const linea of encabezado) hoja.addRow([linea]);
+    hoja.getRow(1).font = { bold: true, size: 14, color: { argb: 'FF1F3A5F' } };
+    hoja.addRow([]);
+  }
   const cabecera = hoja.addRow(columnas.map((c) => c.titulo));
   cabecera.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   cabecera.eachCell((celda) => {
@@ -69,8 +77,8 @@ export function agregarHojaTabla<T>(
     if (formato) columna.numFmt = formato;
   });
   hoja.autoFilter = {
-    from: { row: 1, column: 1 },
-    to: { row: Math.max(1, filas.length + 1), column: columnas.length },
+    from: { row: inicio, column: 1 },
+    to: { row: inicio + filas.length, column: columnas.length },
   };
   return hoja;
 }

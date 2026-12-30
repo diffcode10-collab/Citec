@@ -10,12 +10,15 @@ import { AuthModule } from './auth/auth.module.js';
 import { BitacoraModule } from './bitacora/bitacora.module.js';
 import { CatalogosModule } from './catalogos/catalogos.module.js';
 import { ActaLiquidacionModule } from './acta-liquidacion/acta-liquidacion.module.js';
+import { ContactoClienteModule } from './contacto-cliente/contacto-cliente.module.js';
 import { ControlSolgasModule } from './control-solgas/control-solgas.module.js';
+import { CampoModule } from './campo/campo.module.js';
 import { GastosModule } from './gastos/gastos.module.js';
 import { PrismaErrorFilter } from './comun/prisma-error.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { DocumentosModule } from './documentos/documentos.module.js';
 import { EjecucionModule } from './ejecucion/ejecucion.module.js';
+import { GruaModule } from './grua/grua.module.js';
 import { HomologacionModule } from './homologacion/homologacion.module.js';
 import { ImportacionAsignadosModule } from './importacion-asignados/importacion-asignados.module.js';
 import { InstalacionesModule } from './instalaciones/instalaciones.module.js';
@@ -57,6 +60,8 @@ import { VehiculosModule } from './vehiculos/vehiculos.module.js';
     MaterialesModule,
     StockModule,
     ServiciosModule,
+    ContactoClienteModule,
+    GruaModule,
     ImportacionAsignadosModule,
     ValorizacionModule,
     OperacionesModule,
@@ -74,6 +79,7 @@ import { VehiculosModule } from './vehiculos/vehiculos.module.js';
     ActaLiquidacionModule,
     AdministrativoModule,
     GastosModule,
+    CampoModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: PrismaErrorFilter }],

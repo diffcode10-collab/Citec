@@ -3,6 +3,7 @@ import { ESTADOS_HOMOLOGACION, type EstadoHomologacion } from '@citec/shared';
 import { useState } from 'react';
 import { EstadoBadge } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,9 +24,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { mensajeDeError } from '@/lib/api';
-import { useBases } from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
 import { useHomologaciones } from '@/lib/homologacion';
+import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
+import { IncidentesPorAtender } from '@/pages/inicio-campo';
 import {
   ETIQUETA_HOMOLOGACION,
   HomologacionCelda,
@@ -42,7 +45,8 @@ const COLUMNAS = 6;
  * avance de los requisitos. Lo ven el SOMA, Gerencia, Coordinación, el supervisor y el analista.
  */
 export function PaginaHomologacion() {
-  const bases = useBases();
+  const { usuario } = useAuth();
+  const bases = useBasesVisibles();
   const [q, setQ] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [base, setBase] = useState<string>(TODAS);
@@ -72,6 +76,8 @@ export function PaginaHomologacion() {
         titulo="Homologación"
         descripcion="Servicios que requieren homologación: el analista registra los requisitos y el SOMA lleva cada uno hasta concluir. No se programan hasta que la homologación esté concluida."
       />
+
+      {usuario?.rol === 'SOMA' ? <IncidentesPorAtender /> : null}
 
       <form
         className="mb-4 flex flex-wrap items-end gap-3"
@@ -115,12 +121,7 @@ export function PaginaHomologacion() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={TODAS}>Todas las bases</SelectItem>
-              {(bases.data ?? []).map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  {b.nombre}
-                </SelectItem>
-              ))}
+              <OpcionesBase bases={bases.lista} todas={TODAS} />
             </SelectContent>
           </Select>
         </div>

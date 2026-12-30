@@ -62,14 +62,16 @@ describe('Acceso', () => {
       .send({ usuario, clave: CLAVE_PRUEBA });
     const cookieVieja = login.headers['set-cookie'] as unknown as string[];
 
-    await request(app.getHttpServer())
-      .post('/api/auth/refresh')
-      .set('Cookie', cookieVieja)
-      .expect(200);
-    await request(app.getHttpServer())
-      .post('/api/auth/refresh')
-      .set('Cookie', cookieVieja)
-      .expect(401);
+    const renovar = (cookie: string[]) =>
+      request(app.getHttpServer()).post('/api/auth/refresh').set('Cookie', cookie);
+    const primera = await renovar(cookieVieja).expect(200);
+    const cookieNueva = primera.headers['set-cookie'] as unknown as string[];
+    // REQ-128: si la respuesta se perdió, la vieja vuelve a servir y entrega la misma cookie.
+    const repetida = await renovar(cookieVieja).expect(200);
+    expect(repetida.headers['set-cookie']).toEqual(cookieNueva);
+    // En cuanto se usa la nueva, la vieja ya no vale.
+    await renovar(cookieNueva).expect(200);
+    await renovar(cookieVieja).expect(401);
   });
 
   it(`bloquea la cuenta tras ${MAX_INTENTOS} intentos fallidos`, async () => {
@@ -85,7 +87,7 @@ describe('Acceso', () => {
     await request(app.getHttpServer())
       .post('/api/auth/login')
       .send({ usuario, clave: CLAVE_PRUEBA })
-      .expect(403);
+      .expect(401);
   });
 
   it('solo Gerencia y Coordinación administran usuarios', async () => {

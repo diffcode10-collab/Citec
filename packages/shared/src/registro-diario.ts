@@ -6,13 +6,13 @@ import type { Numero, Seccion } from './valorizacion';
  * gastado; con eso se arma la valorización:
  *
  *   horas-hombre → B.1 mano de obra (perfil, cantidad = horas, con recargo horario)
- *   movilización → B.2 facilidades
+ *   movilización → B.3 facilidades y otras actividades (sección FACILIDAD)
  *   repuestos    → A. suministros (material)
- *   grúa         → B.4 grúa y maniobras
- *   otros        → B.5 otros adicionales
+ *   grúa         → B.3 (sección GRUA)
+ *   otros        → B.3 (sección OTRO)
  *
  * El precio es costo × factor de la versión, como cualquier línea no contractual. Las líneas
- * estimadas de B.1 y B.2 que vienen de la PRELIMINAR quedan «no realizadas» cuando entran las
+ * estimadas de mano de obra y movilización que vienen de la PRELIMINAR quedan «no realizadas» cuando entran las
  * reales (se conservan y la diferencia Δ1 lo refleja). Código puro, con pruebas.
  */
 
@@ -124,7 +124,7 @@ export interface PlanIncorporacion {
   agregar: number[];
   /** Líneas de gastos anulados que aún cuentan: pasan a no realizadas. */
   anularLineas: number[];
-  /** Líneas estimadas de B.1 / B.2 que se reemplazan por lo registrado: pasan a no realizadas. */
+  /** Líneas estimadas de mano de obra o movilización que se reemplazan por lo registrado: pasan a no realizadas. */
   estimadasNoRealizadas: number[];
 }
 
@@ -135,7 +135,7 @@ export interface PlanIncorporacion {
  * - Agrega los gastos vigentes de días cerrados que no están en ninguna versión del servicio
  *   (`enAlgunaVersion`), igual que los adicionales autorizados.
  * - Un gasto anulado deja su línea como no realizada (la línea no se borra).
- * - Si con esta incorporación entra la primera línea real de B.1 o B.2 a la versión, las líneas
+ * - Si con esta incorporación entra la primera línea real de mano de obra o movilización a la versión, las líneas
  *   estimadas de esa sección (copiadas de la PRELIMINAR) quedan no realizadas. Si la versión ya
  *   tenía líneas reales de la sección, no se vuelve a marcar nada (respeta lo que corrigió el
  *   analista).

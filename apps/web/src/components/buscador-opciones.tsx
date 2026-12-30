@@ -37,6 +37,8 @@ interface BuscadorOpcionesProps extends PropsInput {
   /** Valor elegido, o `null` si aún no se eligió. */
   valor: string | null;
   onCambiar: (valor: string | null) => void;
+  /** Lo que se va escribiendo, para pedir las opciones al servidor. Vacío al elegir o salir. */
+  onEscribir?: (texto: string) => void;
   /** Texto cuando nada coincide con lo escrito. */
   textoVacio?: string;
 }
@@ -51,6 +53,7 @@ export function BuscadorOpciones({
   opciones,
   valor,
   onCambiar,
+  onEscribir,
   textoVacio = 'Nada coincide con lo escrito.',
   className,
   disabled,
@@ -74,9 +77,14 @@ export function BuscadorOpciones({
   const indice = Math.min(activo, Math.max(mostradas.length - 1, 0));
   const idOpcion = (i: number) => `${listaId}-${i}`;
 
+  function escribir(nuevo: string | null) {
+    setTexto(nuevo);
+    onEscribir?.(nuevo ?? '');
+  }
+
   function elegir(opcion: OpcionBuscador) {
     onCambiar(opcion.valor);
-    setTexto(null);
+    escribir(null);
     setAbierto(false);
   }
 
@@ -112,7 +120,7 @@ export function BuscadorOpciones({
         // Cierra solo la lista, no el diálogo que la contiene.
         evento.stopPropagation();
         setAbierto(false);
-        setTexto(null);
+        escribir(null);
         break;
     }
   }
@@ -137,7 +145,7 @@ export function BuscadorOpciones({
         value={visible}
         className={cn('pl-8', className)}
         onChange={(evento) => {
-          setTexto(evento.target.value);
+          escribir(evento.target.value);
           setActivo(0);
           setAbierto(true);
           // Lo escrito ya no corresponde a la opción elegida.
@@ -148,7 +156,7 @@ export function BuscadorOpciones({
         onKeyDown={alTeclear}
         onBlur={(evento) => {
           setAbierto(false);
-          setTexto(null);
+          escribir(null);
           onBlur?.(evento);
         }}
       />

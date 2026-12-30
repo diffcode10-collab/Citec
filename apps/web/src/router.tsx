@@ -15,6 +15,7 @@ import { useMisModulos } from '@/lib/modulos';
 import { moduloDeRuta, rolPuedeVer } from '@/navegacion';
 import { AccesoRestringido, PaginaCuenta } from '@/pages/cuenta';
 import { PaginaLogin } from '@/pages/login';
+import { PaginaRecuperar } from '@/pages/recuperar';
 import { PaginaBitacora } from '@/pages/admin/bitacora';
 import { PaginaNotificaciones } from '@/pages/admin/notificaciones';
 import { PaginaUsuarios } from '@/pages/admin/usuarios';
@@ -22,6 +23,7 @@ import { PaginaActividades } from '@/pages/maestros/actividades';
 import { PaginaCatalogos } from '@/pages/maestros/catalogos';
 import { PaginaCuadrillas } from '@/pages/maestros/cuadrillas';
 import { PaginaVehiculos } from '@/pages/maestros/vehiculos';
+import { PaginaFichaInstalacion } from '@/pages/maestros/ficha-instalacion';
 import { PaginaInstalaciones } from '@/pages/maestros/instalaciones';
 import { PaginaMateriales } from '@/pages/maestros/materiales';
 import { PaginaStock } from '@/pages/maestros/stock';
@@ -30,15 +32,18 @@ import { PaginaTipoCambio } from '@/pages/maestros/tipo-de-cambio';
 import { PaginaEditorActa } from '@/pages/acta-liquidacion/editor';
 import { PaginaFirmantes } from '@/pages/acta-liquidacion/firmantes';
 import { PaginaActasLiquidacion } from '@/pages/acta-liquidacion/lista';
+import { PaginaPlantillasInforme } from '@/pages/acta-liquidacion/plantillas';
 import { PaginaDetalleHomologacion } from '@/pages/homologacion/detalle';
 import { PaginaHomologacion } from '@/pages/homologacion/lista';
 import { PaginaInicio } from '@/pages/inicio';
 import { PaginaAltaGuiada } from '@/pages/operaciones/alta-guiada';
 import { NoEncontrada } from '@/pages/no-encontrada';
 import { PaginaImportarAsignados } from '@/pages/operaciones/importar-asignados';
+import { PaginaAlmacen } from '@/pages/almacen/almacen';
 import { PaginaProgramacion } from '@/pages/programacion/gantt';
 import { PaginaNotaDiaria } from '@/pages/programacion/nota';
 import { PaginaPlanAccion } from '@/pages/programacion/plan-accion';
+import { PaginaPlanSemanal } from '@/pages/programacion/plan-semanal';
 import { PaginaRequerimientoMateriales } from '@/pages/programacion/requerimiento';
 import { PaginaReportes } from '@/pages/reportes';
 import { PaginaAdministrativo } from '@/pages/administrativo/administrativo';
@@ -61,6 +66,13 @@ const rutaLogin = createRoute({
     const { redirect: destino } = rutaLogin.useSearch();
     return <PaginaLogin destino={destino} />;
   },
+});
+
+/** «Olvidé mi contraseña» (REQ-128). */
+const rutaRecuperar = createRoute({
+  getParentRoute: () => rutaRaiz,
+  path: '/recuperar',
+  component: PaginaRecuperar,
 });
 
 /**
@@ -195,6 +207,16 @@ const rutaInicio = createRoute({
   component: PaginaInicio,
 });
 
+/** Ficha de una instalación (`/instalaciones/123`, REQ-121). */
+const rutaFichaInstalacion = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/instalaciones/$instalacionId',
+  component: function RutaFichaInstalacion() {
+    const { instalacionId } = rutaFichaInstalacion.useParams();
+    return <PaginaFichaInstalacion key={instalacionId} instalacionId={Number(instalacionId)} />;
+  },
+});
+
 /** Homologación de un servicio (`/homologacion/123`): requisitos, estado y comentarios. */
 const rutaDetalleHomologacion = createRoute({
   getParentRoute: () => rutaApp,
@@ -245,8 +267,21 @@ const rutaFirmantes = createRoute({
   },
 });
 
+const rutaPlantillasInforme = createRoute({
+  getParentRoute: () => rutaApp,
+  path: '/acta-liquidacion/plantillas',
+  component: function RutaPlantillasInforme() {
+    return (
+      <ConPermisoDeActa>
+        <PaginaPlantillasInforme />
+      </ConPermisoDeActa>
+    );
+  },
+});
+
 const arbolDeRutas = rutaRaiz.addChildren([
   rutaLogin,
+  rutaRecuperar,
   rutaApp.addChildren([
     rutaInicio,
     rutaCuenta,
@@ -255,15 +290,19 @@ const arbolDeRutas = rutaRaiz.addChildren([
     rutaDetalleHomologacion,
     pantalla('/acta-liquidacion', PaginaActasLiquidacion),
     rutaFirmantes,
+    rutaPlantillasInforme,
     rutaEditorActa,
     pantalla('/operaciones', PaginaAltaGuiada),
     // Parte del flujo de servicios: no tienen entrada propia en el menú.
     rutaFichaServicio,
+    rutaFichaInstalacion,
     rutaPrevalorizacion,
     pantalla('/operaciones/importar', PaginaImportarAsignados),
     pantalla('/programacion', PaginaProgramacion),
+    pantalla('/programacion/plan-semanal', PaginaPlanSemanal),
     pantalla('/programacion/plan-accion', PaginaPlanAccion),
     pantalla('/programacion/nota', PaginaNotaDiaria),
+    pantalla('/almacen', PaginaAlmacen),
     pantalla('/programacion/requerimiento', PaginaRequerimientoMateriales),
     pantalla('/reportes', PaginaReportes),
     pantalla('/administrativo', PaginaAdministrativo),

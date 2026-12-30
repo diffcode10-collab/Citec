@@ -1,7 +1,9 @@
 import {
   ACCESORIOS_TANQUE,
   DATOS_ACCESORIO,
+  DISTANCIA_MAXIMA_FOTO_M,
   GRUPOS_COTIZACION,
+  NOMBRE_MODO_ITEM,
   NOMBRE_TIPO_ANEXO,
   TIPOS_ANEXO,
   TIPOS_INSTALACION_ACTA,
@@ -13,11 +15,14 @@ import {
 } from '@citec/shared';
 import { Link } from '@tanstack/react-router';
 import {
+  CheckIcon,
   ImagePlusIcon,
+  ListChecksIcon,
   LoaderCircleIcon,
   PlusIcon,
   RotateCcwIcon,
   SparklesIcon,
+  TriangleAlertIcon,
   UploadIcon,
   XIcon,
 } from 'lucide-react';
@@ -47,6 +52,7 @@ import {
   type Expediente,
   type Firmante,
 } from '@/lib/expediente-acta';
+import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import { conAccesorio, lineasDeConclusiones, type Borrador } from './borrador';
 import { CLASE_FALTA } from './comun';
@@ -567,8 +573,9 @@ export function Conclusiones({
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
-          «Proponer conclusiones» junta la frase de cada actividad valorizada. Las frases se
-          escriben una vez en Maestros → Actividades y partidas.
+          {expediente.plantilla
+            ? `«Proponer conclusiones» trae las de la plantilla «${expediente.plantilla.nombre}»; si la plantilla no tiene, junta la frase de cada actividad valorizada.`
+            : '«Proponer conclusiones» junta la frase de cada actividad valorizada. Las frases se escriben una vez en Maestros → Actividades y partidas.'}
         </p>
       )}
       <ConfirmDialog
@@ -671,9 +678,44 @@ function GrupoDeFotos({
     }
   }
 
+  async function verificar(verificado: boolean) {
+    try {
+      alCambiar(
+        await api.put<Expediente>(`/expedientes-acta/grupos/${grupo.id}`, {
+          descripcion: grupo.descripcion,
+          verificado,
+        }),
+      );
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    }
+  }
+
   const hojas = Math.ceil(grupo.fotos.length / 2);
+  const esCasillero = grupo.modo !== 'LIBRE';
+  const esVideo = grupo.modo === 'VIDEO';
   return (
-    <div className="grid gap-3 rounded-md border p-3">
+    <div className={cn('grid gap-3 rounded-md border p-3', grupo.falta && 'border-advertencia')}>
+      {esCasillero ? (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-muted-foreground">
+            {NOMBRE_MODO_ITEM[grupo.modo as keyof typeof NOMBRE_MODO_ITEM]}
+            {!esVideo && grupo.fotosMinimas > 2 ? ` · mínimo ${grupo.fotosMinimas}` : ''}
+          </span>
+          {grupo.falta ? (
+            <span className="rounded-full bg-advertencia-fondo px-2 py-0.5 font-medium text-advertencia">
+              {grupo.falta.charAt(0).toUpperCase() + grupo.falta.slice(1)}
+            </span>
+          ) : grupo.completo ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-exito-fondo px-2 py-0.5 font-medium text-exito">
+              <CheckIcon className="size-3" aria-hidden="true" />
+              Completo
+            </span>
+          ) : (
+            <span className="text-muted-foreground">Si aplica</span>
+          )}
+        </p>
+      ) : null}
       <div className="flex items-end gap-2">
         <div className="grid min-w-0 flex-1 gap-1.5">
           <Label htmlFor={`${id}-descripcion`}>Descripción del grupo {numero}</Label>
@@ -699,22 +741,56 @@ function GrupoDeFotos({
       {grupo.fotos.length > 0 ? (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2">
           {grupo.fotos.map((foto, i) => (
-            <li
-              key={foto.id}
-              className="relative aspect-[4/3] overflow-hidden rounded-md border bg-muted"
-            >
-              <Miniatura adjuntoId={foto.id} nombre={`Foto ${i + 1} del grupo ${numero}`} />
-              <button
-                type="button"
-                className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                aria-label={`Quitar la foto ${i + 1} del grupo ${numero}`}
-                onClick={() => void retirarFoto(foto.id)}
-              >
-                <XIcon className="size-3.5" aria-hidden="true" />
-              </button>
+            <li key={foto.id}>
+              <div className="relative aspect-[4/3] overflow-hidden rounded-md border bg-muted">
+                <Miniatura adjuntoId={foto.id} nombre={`Foto ${i + 1} del grupo ${numero}`} />
+                <button
+                  type="button"
+                  className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  aria-label={`Quitar la foto ${i + 1} del grupo ${numero}`}
+                  onClick={() => void retirarFoto(foto.id)}
+                >
+                  <XIcon className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              {foto.campo ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {/* Solo se parte entre la fecha y la hora: «a. m.» no queda suelto. */}
+                  <span className="cifras block">
+                    {formatearFechaHora(foto.campo.tomadaEn).replace(/(?<!,)\s/g, '\u00a0')}
+                  </span>
+                  <span
+                    className={cn(
+                      'flex items-start gap-1',
+                      foto.campo.revisar && 'font-medium text-advertencia',
+                    )}
+                  >
+                    {foto.campo.revisar ? (
+                      <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                    ) : null}
+                    {foto.campo.texto}
+                  </span>
+                </p>
+              ) : null}
             </li>
           ))}
         </ul>
+      ) : null}
+      {esVideo ? (
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-primary"
+            checked={grupo.verificado}
+            onChange={(e) => void verificar(e.target.checked)}
+          />
+          <span>
+            Video verificado
+            <span className="block text-xs text-muted-foreground">
+              El video no se sube al sistema: marca que lo tienes y envíalo aparte.
+            </span>
+          </span>
+        </label>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <input
@@ -743,7 +819,9 @@ function GrupoDeFotos({
         <p role="status" className="text-xs text-muted-foreground">
           {ocupado ??
             (grupo.fotos.length === 0
-              ? 'Sin fotos: este grupo no saldrá en el informe.'
+              ? esVideo
+                ? 'Opcional: fotos de la prueba para el informe.'
+                : 'Sin fotos: este grupo no saldrá en el informe.'
               : `${grupo.fotos.length} foto${grupo.fotos.length === 1 ? '' : 's'} · ${hojas} hoja${hojas === 1 ? '' : 's'} (2 por hoja)`)}
         </p>
       </div>
@@ -777,7 +855,34 @@ export function Fotos({
   const id = useId();
   const [descripcion, setDescripcion] = useState('');
   const [creando, setCreando] = useState(false);
+  const [aplicando, setAplicando] = useState(false);
+  const [soloPendientes, setSoloPendientes] = useState(false);
   const siguiente = expediente.grupos.length + 1;
+  const { plantilla } = expediente;
+  const casilleros = expediente.grupos.filter((g) => g.modo !== 'LIBRE');
+  const completos = casilleros.filter((g) => g.completo).length;
+  const conFalta = expediente.grupos.filter((g) => g.falta).length;
+  // REQ-125: tomadas lejos de la instalación o sin que el teléfono diera su ubicación.
+  const porRevisar = expediente.grupos
+    .flatMap((g) => g.fotos)
+    .filter((f) => f.campo?.revisar).length;
+  const visibles = expediente.grupos
+    .map((grupo, i) => ({ grupo, numero: i + 1 }))
+    .filter(({ grupo }) => !soloPendientes || grupo.falta !== null);
+
+  async function aplicarPlantilla() {
+    setAplicando(true);
+    try {
+      alCambiar(
+        await api.post<Expediente>(`/expedientes-acta/${expediente.servicioId}/aplicar-plantilla`),
+      );
+      toast.success('Casilleros de fotos creados');
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    } finally {
+      setAplicando(false);
+    }
+  }
 
   async function crear(evento: FormEvent) {
     evento.preventDefault();
@@ -802,13 +907,77 @@ export function Fotos({
         Cada grupo lleva su descripción y sus fotos; el informe pone dos por hoja, normalmente el
         antes y el después.
       </p>
+      {plantilla && plantilla.porAplicar > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2.5">
+          <p className="min-w-0 text-sm">
+            <span className="font-medium">Plantilla «{plantilla.nombre}»</span>
+            <span className="block text-muted-foreground">
+              {casilleros.length === 0
+                ? `Crea los ${plantilla.porAplicar} casilleros de foto de esta actividad, ya descritos y en orden.`
+                : plantilla.porAplicar === 1
+                  ? 'La plantilla tiene 1 casillero nuevo que este expediente no tiene.'
+                  : `La plantilla tiene ${plantilla.porAplicar} casilleros nuevos que este expediente no tiene.`}
+            </span>
+          </p>
+          <Button type="button" disabled={aplicando} onClick={() => void aplicarPlantilla()}>
+            {aplicando ? (
+              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+            ) : (
+              <ListChecksIcon aria-hidden="true" />
+            )}
+            {casilleros.length === 0 ? 'Aplicar plantilla' : 'Agregar lo nuevo'}
+          </Button>
+        </div>
+      ) : null}
+      {porRevisar > 0 ? (
+        <p className="flex items-start gap-2 rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia">
+          <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {porRevisar === 1
+              ? 'Revisa 1 foto de la app: se tomó'
+              : `Revisa ${porRevisar} fotos de la app: se tomaron`}{' '}
+            a más de {DISTANCIA_MAXIMA_FOTO_M} m de la instalación o sin ubicación.
+          </span>
+        </p>
+      ) : null}
+      {casilleros.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+          <p role="status">
+            <span className="font-medium tabular-nums">
+              {completos} de {casilleros.length}
+            </span>{' '}
+            casilleros completos
+            {conFalta > 0 ? (
+              <span className="text-advertencia">
+                {' '}
+                · {conFalta === 1 ? 'falta 1 obligatorio' : `faltan ${conFalta} obligatorios`}
+              </span>
+            ) : null}
+          </p>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={soloPendientes}
+              onChange={(e) => setSoloPendientes(e.target.checked)}
+            />
+            Ver solo lo que falta
+          </label>
+        </div>
+      ) : null}
       {expediente.grupos.length === 0 ? (
         <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
-          Todavía no hay fotos. Crea el primer grupo y agrégalas.
+          {plantilla
+            ? 'Todavía no hay fotos. Aplica la plantilla o crea un grupo a mano.'
+            : 'Todavía no hay fotos. Crea el primer grupo y agrégalas.'}
+        </p>
+      ) : visibles.length === 0 ? (
+        <p className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
+          No falta ninguna foto obligatoria.
         </p>
       ) : (
-        expediente.grupos.map((grupo, i) => (
-          <GrupoDeFotos key={grupo.id} grupo={grupo} numero={i + 1} alCambiar={alCambiar} />
+        visibles.map(({ grupo, numero }) => (
+          <GrupoDeFotos key={grupo.id} grupo={grupo} numero={numero} alCambiar={alCambiar} />
         ))
       )}
       <form onSubmit={crear} className="flex flex-wrap items-end gap-2">

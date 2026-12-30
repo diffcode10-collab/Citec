@@ -1,12 +1,13 @@
 import type { ModuloRestringido } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRoundIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
+import { HistoryIcon, KeyRoundIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
+import { BuscadorOpciones } from '@/components/buscador-opciones';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -41,7 +42,9 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBases, type Base } from '@/lib/datos';
 import { CLAVE_MIS_MODULOS } from '@/lib/modulos';
-import { NOMBRE_ROL, ROLES, type Rol } from '@/lib/sesion';
+import { DialogoAccesos } from './accesos-usuario';
+import { usePersonalActivo } from '@/lib/registro-diario';
+import { NOMBRE_ROL, ROLES, ROLES_OFICINA, type Rol } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
 
 interface UsuarioAdmin {
@@ -55,6 +58,8 @@ interface UsuarioAdmin {
   bloqueadoHasta: string | null;
   ultimoAcceso: string | null;
   creadoEn: string;
+  /** REQ-101: ficha de personal del usuario de campo. */
+  persona?: { id: number; nombres: string; apellidos: string } | null;
   bases: Base[];
 }
 
@@ -65,32 +70,40 @@ interface ValoresUsuario {
   rol: Rol;
   clave: string;
   baseIds: number[];
+  /** Id de la persona (texto del buscador); solo para el rol CAMPO. */
+  personaId: string;
 }
 
 function esquemaUsuario(modo: 'crear' | 'editar') {
-  return z.object({
-    usuario:
-      modo === 'crear'
-        ? z
-            .string()
-            .trim()
-            .min(3, 'Mínimo 3 caracteres')
-            .max(60, 'Máximo 60 caracteres')
-            .regex(/^[a-z0-9._-]+$/i, 'Solo letras, números, punto, guion y guion bajo')
-        : z.string(),
-    nombre: z.string().trim().min(3, 'Indica el nombre').max(120, 'Máximo 120 caracteres'),
-    correo: z
-      .string()
-      .trim()
-      .max(160, 'Máximo 160 caracteres')
-      .refine((v) => v === '' || z.email().safeParse(v).success, 'Correo no válido'),
-    rol: z.enum(ROLES),
-    clave:
-      modo === 'crear'
-        ? z.string().min(10, 'La contraseña debe tener al menos 10 caracteres').max(200)
-        : z.string(),
-    baseIds: z.array(z.number().int().positive()),
-  });
+  return z
+    .object({
+      usuario:
+        modo === 'crear'
+          ? z
+              .string()
+              .trim()
+              .min(3, 'Mínimo 3 caracteres')
+              .max(60, 'Máximo 60 caracteres')
+              .regex(/^[a-z0-9._-]+$/i, 'Solo letras, números, punto, guion y guion bajo')
+          : z.string(),
+      nombre: z.string().trim().min(3, 'Indica el nombre').max(120, 'Máximo 120 caracteres'),
+      correo: z
+        .string()
+        .trim()
+        .max(160, 'Máximo 160 caracteres')
+        .refine((v) => v === '' || z.email().safeParse(v).success, 'Correo no válido'),
+      rol: z.enum(ROLES),
+      clave:
+        modo === 'crear'
+          ? z.string().min(10, 'La contraseña debe tener al menos 10 caracteres').max(200)
+          : z.string(),
+      baseIds: z.array(z.number().int().positive()),
+      personaId: z.string(),
+    })
+    .refine((v) => v.rol !== 'CAMPO' || v.personaId !== '', {
+      path: ['personaId'],
+      message: 'Elige a la persona que usará la app de campo',
+    });
 }
 
 function SelectorBases({
@@ -147,8 +160,26 @@ function DialogoUsuario({
 
   const form = useForm<ValoresUsuario>({
     resolver: zodResolver(esquemaUsuario(modo)),
-    defaultValues: { usuario: '', nombre: '', correo: '', rol: 'ANALISTA', clave: '', baseIds: [] },
+    defaultValues: {
+      usuario: '',
+      nombre: '',
+      correo: '',
+      rol: 'ANALISTA',
+      clave: '',
+      baseIds: [],
+      personaId: '',
+    },
   });
+  const deCampo = form.watch('rol') === 'CAMPO';
+  const personal = usePersonalActivo(abierto && deCampo);
+  const opcionesPersonal = useMemo(
+    () =>
+      (personal.data ?? []).map((p) => ({
+        valor: String(p.id),
+        etiqueta: `${p.nombres} ${p.apellidos}${p.base ? ` · ${p.base.codigo}` : ''}`,
+      })),
+    [personal.data],
+  );
 
   useEffect(() => {
     if (abierto) {
@@ -159,11 +190,13 @@ function DialogoUsuario({
         rol: usuario?.rol ?? 'ANALISTA',
         clave: '',
         baseIds: usuario?.bases.map((b) => b.id) ?? [],
+        personaId: usuario?.persona ? String(usuario.persona.id) : '',
       });
     }
   }, [abierto, usuario, form]);
 
   async function enviar(valores: ValoresUsuario) {
+    const personaId = valores.rol === 'CAMPO' ? Number(valores.personaId) : null;
     try {
       if (editando) {
         await api.patch(`/usuarios/${usuario.id}`, {
@@ -171,6 +204,7 @@ function DialogoUsuario({
           correo: valores.correo || null,
           rol: valores.rol,
           baseIds: valores.baseIds,
+          personaId,
         });
         toast.success('Usuario actualizado');
       } else {
@@ -181,6 +215,7 @@ function DialogoUsuario({
           rol: valores.rol,
           clave: valores.clave,
           baseIds: valores.baseIds,
+          personaId,
         });
         toast.success('Usuario creado. Deberá cambiar su contraseña al ingresar.');
       }
@@ -254,7 +289,9 @@ function DialogoUsuario({
                     <FormControl>
                       <Input type="email" autoComplete="off" disabled={enviando} {...field} />
                     </FormControl>
-                    <FormDescription>Opcional.</FormDescription>
+                    <FormDescription>
+                      Aquí recibe su contraseña temporal si la olvida.
+                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -302,24 +339,51 @@ function DialogoUsuario({
               />
             )}
 
-            <Controller
-              control={form.control}
-              name="baseIds"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Bases asignadas</FormLabel>
-                  <SelectorBases
-                    bases={bases.data ?? []}
-                    valor={field.value}
-                    onChange={field.onChange}
-                    deshabilitado={enviando}
-                  />
-                  <FormDescription>
-                    Gerencia, Coordinación y Administración ven las tres bases igualmente.
-                  </FormDescription>
-                </FormItem>
-              )}
-            />
+            {deCampo ? (
+              <FormField
+                control={form.control}
+                name="personaId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Persona del maestro de personal</FormLabel>
+                    <FormControl>
+                      <BuscadorOpciones
+                        opciones={opcionesPersonal}
+                        valor={field.value || null}
+                        onCambiar={(valor) => field.onChange(valor ?? '')}
+                        onBlur={field.onBlur}
+                        disabled={enviando}
+                        placeholder="Escribe un nombre"
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Este usuario solo entra por la app de campo y ve los servicios donde esa
+                      persona es líder de cuadrilla.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : (
+              <Controller
+                control={form.control}
+                name="baseIds"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Bases asignadas</FormLabel>
+                    <SelectorBases
+                      bases={bases.data ?? []}
+                      valor={field.value}
+                      onChange={field.onChange}
+                      deshabilitado={enviando}
+                    />
+                    <FormDescription>
+                      Gerencia, Coordinación y Administración ven las tres bases igualmente.
+                    </FormDescription>
+                  </FormItem>
+                )}
+              />
+            )}
 
             <DialogFooter className="mt-1">
               <Button
@@ -481,7 +545,7 @@ export function SeccionPermisosModulos() {
                 <th scope="col" className="px-3 py-2 font-medium">
                   Módulo
                 </th>
-                {ROLES.map((rol) => (
+                {ROLES_OFICINA.map((rol) => (
                   <th key={rol} scope="col" className="px-2 py-2 text-center font-medium">
                     {NOMBRE_ROL[rol]}
                   </th>
@@ -491,7 +555,10 @@ export function SeccionPermisosModulos() {
             <tbody>
               {consulta.isLoading ? (
                 <tr>
-                  <td colSpan={ROLES.length + 1} className="px-3 py-4 text-muted-foreground">
+                  <td
+                    colSpan={ROLES_OFICINA.length + 1}
+                    className="px-3 py-4 text-muted-foreground"
+                  >
                     Cargando permisos…
                   </td>
                 </tr>
@@ -504,7 +571,7 @@ export function SeccionPermisosModulos() {
                         {modulo.descripcion}
                       </span>
                     </th>
-                    {ROLES.map((rol) => {
+                    {ROLES_OFICINA.map((rol) => {
                       const fijo = rol === consulta.data.rolFijo;
                       return (
                         <td key={rol} className="px-2 py-2 text-center">
@@ -545,6 +612,7 @@ export function PaginaUsuarios() {
     abierto: false,
     usuario: null,
   });
+  const [accesos, setAccesos] = useState<UsuarioAdmin | null>(null);
   const [clave, setClave] = useState<UsuarioAdmin | null>(null);
   const [cambioEstado, setCambioEstado] = useState<{
     usuario: UsuarioAdmin;
@@ -580,7 +648,12 @@ export function PaginaUsuarios() {
       col.accessor('nombre', { header: 'Nombre' }),
       col.accessor('rol', {
         header: 'Rol',
-        cell: (ctx) => NOMBRE_ROL[ctx.row.original.rol],
+        cell: (ctx) => {
+          const { rol, persona } = ctx.row.original;
+          return persona
+            ? `${NOMBRE_ROL[rol]} · ${persona.nombres} ${persona.apellidos}`
+            : NOMBRE_ROL[rol];
+        },
         meta: { className: 'w-36' },
       }),
       col.display({
@@ -608,7 +681,7 @@ export function PaginaUsuarios() {
       col.display({
         id: 'acciones',
         header: '',
-        meta: { alineacion: 'derecha', className: 'w-56' },
+        meta: { alineacion: 'derecha', className: 'w-64' },
         cell: (ctx) => {
           const fila = ctx.row.original;
           const esYoMismo = String(fila.id) === actual?.id;
@@ -620,6 +693,15 @@ export function PaginaUsuarios() {
                 onClick={() => setDialogo({ abierto: true, usuario: fila })}
               >
                 Editar
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Ver accesos de ${fila.nombre}`}
+                title="Accesos"
+                onClick={() => setAccesos(fila)}
+              >
+                <HistoryIcon aria-hidden="true" />
               </Button>
               <Button
                 variant="ghost"
@@ -683,6 +765,8 @@ export function PaginaUsuarios() {
           setDialogo((actualDialogo) => ({ ...actualDialogo, abierto }))
         }
       />
+
+      <DialogoAccesos usuario={accesos} onCerrar={() => setAccesos(null)} />
 
       <DialogoClave usuario={clave} onCerrar={() => setClave(null)} />
 

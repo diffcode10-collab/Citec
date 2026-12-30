@@ -49,6 +49,7 @@ import {
   rechazarAdicional,
 } from './esquemas.js';
 import { RegistroDiarioService } from './registro-diario.service.js';
+import { DemandaMaterialesModule } from './demanda-materiales.module.js';
 import { RequerimientoMaterialesService } from './requerimiento.service.js';
 
 @Controller()
@@ -109,6 +110,15 @@ export class EjecucionController {
   @Get('servicios/:id/vehiculo')
   vehiculo(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
     return this.ejecucion.vehiculo(id, usuario);
+  }
+
+  /** REQ-125: fotos obligatorias que faltan para culminar. */
+  @Get('servicios/:id/evidencias-pendientes')
+  evidenciasPendientes(
+    @Param('id', ParseIntPipe) id: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.ejecucion.evidenciasPendientes(id, usuario);
   }
 
   @Post('servicios/:id/culminar')
@@ -202,6 +212,15 @@ export class RequerimientoMaterialesController {
     });
   }
 
+  /** REQ-116: qué pedir para atender el rango y dejar el stock en su mínimo. */
+  @Get('pedido')
+  pedido(
+    @Query(new ZodPipe(consultaRequerimiento)) filtro: ConsultaRequerimiento,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.requerimiento.pedido(filtro, usuario);
+  }
+
   /** REQ-084: el requerimiento en PDF, con los mismos filtros de la pantalla. */
   @Get('pdf')
   async pdf(
@@ -222,6 +241,7 @@ export class RequerimientoMaterialesController {
   imports: [
     ActividadesModule,
     ArchivosModule,
+    DemandaMaterialesModule,
     DocumentosModule,
     TarifarioModule,
     TipoCambioModule,

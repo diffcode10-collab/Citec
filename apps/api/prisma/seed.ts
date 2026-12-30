@@ -227,6 +227,50 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     'LISTA_NUMEROS',
     '14,7,3,1',
   ],
+  // REQ-111. La migración 20261228110000_aviso_documentos lo crea en las bases ya desplegadas.
+  [
+    'DIAS_AVISO_DOCUMENTOS',
+    'alertas',
+    'Aviso de vencimiento de documentos del personal (días)',
+    'LISTA_NUMEROS',
+    '30,7',
+    'Días antes del vencimiento del SCTR, el examen médico o la inducción en que se avisa',
+  ],
+  // REQ-119. La migración 20261228160000_cierre_documentario los crea en las bases ya desplegadas.
+  [
+    'DIAS_CIERRE_DOCUMENTARIO',
+    'alertas',
+    'Plazo del cierre documentario (días)',
+    'NUMERO',
+    '7',
+    'Días desde la culminación para completar el informe y el acta. 0 desactiva el plazo',
+  ],
+  [
+    'DIAS_AVISO_CIERRE',
+    'alertas',
+    'Aviso del cierre documentario (días)',
+    'LISTA_NUMEROS',
+    '2',
+    'Días antes de que venza el plazo en que se avisa; también se avisa al vencer',
+  ],
+  // REQ-120. La migración 20261228170000_alertas_de_atencion lo crea en las bases ya desplegadas.
+  [
+    'MINUTOS_TOLERANCIA_INICIO',
+    'alertas',
+    'Tolerancia para la alerta «Sin inicio» (minutos)',
+    'NUMERO',
+    '30',
+    'Minutos después de la hora programada en que un servicio sin inicio registrado empieza a avisar',
+  ],
+  // REQ-121. La migración 20261228180000_vencimientos_de_instalacion lo crea en las desplegadas.
+  [
+    'DIAS_AVISO_INSTALACIONES',
+    'alertas',
+    'Aviso de vencimientos de las instalaciones (días)',
+    'LISTA_NUMEROS',
+    '30,7',
+    'Días antes del preventivo, la recertificación o la inspección en que se avisa',
+  ],
   [
     'CAPACIDAD_CUADRILLA_DIA',
     'programacion',
@@ -265,6 +309,15 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
   ],
   // REQ-064: escalamiento de las reprogramaciones. La migración 20261217110000_plan_de_accion
   // los crea en las bases ya desplegadas.
+  // REQ-114. La migración 20261228120000_riesgo_reprogramacion lo crea en las bases ya desplegadas.
+  [
+    'RIESGO_REPROGRAMACIONES_DESDE',
+    'programacion',
+    'Marcar riesgo desde N reprogramaciones',
+    'NUMERO',
+    '2',
+    'Reprogramaciones de una instalación, sumando todos sus servicios, desde las que se marca con riesgo de reprogramación. Un motivo repetido también la marca. 0 desactiva la marca',
+  ],
   [
     'ESCALAR_SUPERVISOR_DESDE',
     'programacion',

@@ -6,10 +6,9 @@ import Decimal from 'decimal.js';
  *
  *   A. Suministros            precio = costo de compra × factor de rentabilidad
  *   B.1 Mano de obra          cantidad × precio, más el recargo horario sobre el subtotal
- *   B.2 Facilidades           cantidad × precio
- *   B.3 Actividades secundarias  cantidad × tarifa del contrato
- *   B.4 Grúa y maniobras      cantidad × precio (se compara con el monto propuesto por el supervisor)
- *   B.5 Otros adicionales     cantidad × precio
+ *   B.2 Actividades           cantidad × tarifa del contrato
+ *   B.3 Facilidades y otras actividades  cantidad × precio (la grúa se compara además con el
+ *                             monto propuesto por el supervisor)
  *
  *   Total sin IGV = A + B · IGV = total × % · Total con IGV = total + IGV
  *
@@ -27,14 +26,39 @@ export const SECCIONES = [
 ] as const;
 export type Seccion = (typeof SECCIONES)[number];
 
-export const NOMBRE_SECCION: Record<Seccion, string> = {
-  SUMINISTRO: 'A. Suministros',
-  MANO_OBRA: 'B.1 Mano de obra',
-  FACILIDAD: 'B.2 Facilidades',
-  ACTIVIDAD_SECUNDARIA: 'B.3 Actividades secundarias',
-  GRUA: 'B.4 Grúa y maniobras',
-  OTRO: 'B.5 Otros adicionales',
-};
+/**
+ * Bloques con que se muestra la ficha en la pantalla, el PDF y el Excel (REQ-135). Una sección es
+ * cómo se calcula y de dónde viene la línea; un bloque, dónde se ve. Toda sección está en uno solo:
+ * la movilización y la grúa se ven en B.3 para que su monto nunca quede fuera de la vista.
+ * `principal` es la sección de las líneas que se agregan a mano en el bloque.
+ */
+export const BLOQUES_FICHA = [
+  { codigo: 'A', nombre: 'Suministros', principal: 'SUMINISTRO', secciones: ['SUMINISTRO'] },
+  { codigo: 'B.1', nombre: 'Mano de obra', principal: 'MANO_OBRA', secciones: ['MANO_OBRA'] },
+  {
+    codigo: 'B.2',
+    nombre: 'Actividades',
+    principal: 'ACTIVIDAD_SECUNDARIA',
+    secciones: ['ACTIVIDAD_SECUNDARIA'],
+  },
+  {
+    codigo: 'B.3',
+    nombre: 'Facilidades y otras actividades',
+    principal: 'OTRO',
+    secciones: ['FACILIDAD', 'GRUA', 'OTRO'],
+  },
+] as const satisfies readonly {
+  codigo: string;
+  nombre: string;
+  principal: Seccion;
+  secciones: readonly Seccion[];
+}[];
+export type BloqueFicha = (typeof BLOQUES_FICHA)[number];
+
+/** Bloque en que se ve una sección. */
+export function bloqueDeSeccion(seccion: Seccion): BloqueFicha {
+  return BLOQUES_FICHA.find((b) => (b.secciones as readonly Seccion[]).includes(seccion))!;
+}
 
 export type MonedaCalculo = 'USD' | 'PEN';
 export type Numero = Decimal.Value;
@@ -240,4 +264,53 @@ export function superaTolerancia(
   const diferencia = new Decimal(final).minus(base).abs();
   if (base.isZero()) return !diferencia.isZero();
   return diferencia.div(base).times(100).gt(toleranciaPorcentaje);
+}
+
+/**
+ * Por qué una versión de la valorización no se puede eliminar (REQ-142), o `null` si se puede.
+ * Se eliminan las que sobran: nunca lo validado, lo que ya tiene trabajo real detrás ni la
+ * preliminar que otra regla necesita (R1 para programar y ejecutar; R5 para comparar).
+ */
+export function motivoNoEliminarVersion({
+  version,
+  hayPosteriores,
+  tieneRegistroDiario,
+  tieneTrabajoCampo,
+  servicio,
+}: {
+  version: { estado: string };
+  /** Hay versiones con número mayor. */
+  hayPosteriores: boolean;
+  /** Alguna línea viene de un gasto de un día trabajado. */
+  tieneRegistroDiario: boolean;
+  /** El líder marcó actividades de esta versión desde la app. */
+  tieneTrabajoCampo: boolean;
+  servicio: {
+    estado: string;
+    inicioReal: string | Date | null;
+    anuladoEn: string | Date | null;
+    montoPresentado: { toString(): string } | null;
+  };
+}): string | null {
+  if (servicio.anuladoEn) return 'El servicio está anulado';
+  if (servicio.montoPresentado !== null) return 'El servicio ya tiene monto presentado a Solgas';
+  if (version.estado === 'POR_VALIDAR') {
+    return 'Espera la validación de Coordinación; si la observa, se podrá eliminar';
+  }
+  if (!['BORRADOR', 'PRELIMINAR', 'EN_ACTUALIZACION', 'OBSERVADA'].includes(version.estado)) {
+    return 'Coordinación ya la validó como final';
+  }
+  if (tieneRegistroDiario) return 'Tiene gastos registrados en los días trabajados';
+  if (tieneTrabajoCampo) return 'El líder ya marcó actividades de esta versión desde la app';
+  if (version.estado !== 'PRELIMINAR') return null;
+  if (hayPosteriores) {
+    return 'Las versiones posteriores se comparan con la preliminar; elimina primero las posteriores';
+  }
+  if (servicio.inicioReal || servicio.estado === 'EJECUTADO') {
+    return 'El servicio ya se inició y necesita su prevalorización cerrada (regla R1)';
+  }
+  if (servicio.estado === 'PROGRAMADO' || servicio.estado === 'REPROGRAMADO') {
+    return 'El servicio está programado y necesita su prevalorización cerrada (regla R1); quítalo primero de la programación';
+  }
+  return null;
 }

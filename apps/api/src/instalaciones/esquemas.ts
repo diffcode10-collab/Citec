@@ -77,6 +77,7 @@ export const crearInstalacion = z.object({
     .refine((v) => v === '' || z.email().safeParse(v).success, 'El correo no es válido')
     .transform((v) => (v === '' ? null : v))
     .nullish(),
+  requisitosAcceso: textoOpcional(1000),
   observaciones: textoOpcional(2000),
 });
 export type CrearInstalacion = z.infer<typeof crearInstalacion>;
@@ -88,6 +89,8 @@ export const filtroInstalaciones = z.object({
   baseId: idConsulta,
   tipoId: idConsulta,
   activo: booleanoConsulta,
+  /** REQ-132: solo las que tienen la ubicación por revisar. */
+  ubicacionPorRevisar: booleanoConsulta,
   q: z.string().trim().max(100).optional(),
   pagina: z.coerce.number().int().min(1).default(1),
   porPagina: z.coerce.number().int().min(1).max(200).default(25),
