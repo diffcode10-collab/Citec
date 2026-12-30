@@ -1,4 +1,3 @@
-import { SeccionLinea } from '../../generated/prisma/enums.js';
 import { cantidad, dia, diaLima, esc, escONada, fechaHoraLima, numero } from '../formato.js';
 import type { FichaPrevalorizacion, LineaFicha, SeccionFicha } from '../prevalorizacion.js';
 import { documentoHtml } from './base.js';
@@ -14,7 +13,6 @@ const ESTILOS = `
   .ficha th { font-size: 8px; }
   .grupo td { background: #1f3a5f; color: #fff; font-weight: bold; font-size: 9px; }
   .seccion td { background: #dbe4ee; font-weight: bold; }
-  .subcab td { background: #eef2f6; font-weight: bold; text-align: center; font-size: 7.5px; }
   .subtotal td { background: #f4f6f8; font-weight: bold; }
   .total td { background: #c9d6e3; font-weight: bold; }
   .final td { background: #1f3a5f; color: #fff; font-weight: bold; font-size: 9.5px; }
@@ -32,59 +30,38 @@ const ESTILOS = `
 const fila = (etiqueta: string, valor: string) =>
   `<tr><td class="etq">${esc(etiqueta)}</td><td>${valor}</td></tr>`;
 
-function filaLinea(linea: LineaFicha, grua: boolean): string {
+function filaLinea(linea: LineaFicha): string {
   // REQ-090: el documento ya no marca «(no cobrable)»; la línea sale con su total en cero.
-  const descripcion = esc(linea.descripcion);
-  if (grua) {
-    return `<tr>
-      <td class="centro">${esc(linea.item)}</td>
-      <td>${escONada(linea.codigo)}</td>
-      <td>${descripcion}</td>
-      <td class="num">${esc(cantidad(linea.cantidad))}</td>
-      <td class="num">${esc(numero(linea.montoPropuestoUsd))}</td>
-      <td class="num">${esc(numero(linea.costoUnitarioUsd))}</td>
-      <td class="num">${esc(numero(linea.precioUnitarioUsd))}</td>
-      <td class="num">${esc(numero(linea.totalUsd))}</td>
-    </tr>`;
-  }
   return `<tr>
     <td class="centro">${esc(linea.item)}</td>
     <td>${escONada(linea.codigo)}</td>
-    <td>${descripcion}</td>
+    <td>${esc(linea.descripcion)}</td>
     <td class="centro">${escONada(linea.unidad)}</td>
     <td class="num">${esc(cantidad(linea.cantidad))}</td>
-    <td class="num">${esc(numero(linea.costoUnitarioUsd))}</td>
     <td class="num">${esc(numero(linea.precioUnitarioUsd))}</td>
     <td class="num">${esc(numero(linea.totalUsd))}</td>
   </tr>`;
 }
 
 function htmlSeccion(seccion: SeccionFicha): string {
-  const grua = seccion.seccion === SeccionLinea.GRUA;
-  const titulo = seccion.titulo;
   const partes = [
-    `<tr class="seccion"><td colspan="8">${esc(seccion.codigo)}. ${esc(titulo)}</td></tr>`,
+    `<tr class="seccion"><td colspan="7">${esc(seccion.codigo)}. ${esc(seccion.titulo)}</td></tr>`,
   ];
-  if (grua) {
-    partes.push(
-      '<tr class="subcab"><td>Ítem</td><td>Código</td><td>Descripción</td><td>Cant.</td><td>Costo propuesto supervisor USD</td><td>Costo compra USD</td><td>P. unit. USD</td><td>Total USD</td></tr>',
-    );
-  }
   if (seccion.lineas.length === 0 && !seccion.recargo) {
-    partes.push('<tr><td colspan="8" class="vacio">Sin registros</td></tr>');
+    partes.push('<tr><td colspan="7" class="vacio">Sin registros</td></tr>');
   }
-  for (const linea of seccion.lineas) partes.push(filaLinea(linea, grua));
+  for (const linea of seccion.lineas) partes.push(filaLinea(linea));
   if (seccion.recargo) {
     partes.push(`<tr class="recargo">
       <td class="centro">${esc(`${seccion.codigo}.${seccion.lineas.length + 1}`)}</td>
       <td>—</td>
       <td>TRABAJOS FUERA DEL HORARIO – recargo ${esc(numero(seccion.recargo.porcentaje))} %</td>
-      <td class="centro">%</td><td class="num"></td><td class="num"></td><td class="num"></td>
+      <td class="centro">%</td><td class="num"></td><td class="num"></td>
       <td class="num">${esc(numero(seccion.recargo.montoUsd))}</td>
     </tr>`);
   }
   partes.push(
-    `<tr class="subtotal"><td colspan="7" class="num">SUBTOTAL ${esc(seccion.codigo)}</td><td class="num">${esc(numero(seccion.subtotalUsd))}</td></tr>`,
+    `<tr class="subtotal"><td colspan="6" class="num">SUBTOTAL ${esc(seccion.codigo)}</td><td class="num">${esc(numero(seccion.subtotalUsd))}</td></tr>`,
   );
   return partes.join('\n');
 }
@@ -120,7 +97,7 @@ export function htmlPrevalorizacion(ficha: FichaPrevalorizacion): string {
   ].join('');
 
   const totalFila = (clase: string, etiqueta: string, valor: string) =>
-    `<tr class="${clase}"><td colspan="7" class="num">${esc(etiqueta)}</td><td class="num">${esc(valor)}</td></tr>`;
+    `<tr class="${clase}"><td colspan="6" class="num">${esc(etiqueta)}</td><td class="num">${esc(valor)}</td></tr>`;
 
   const cuerpo = `
   <div class="cotizacion">N.° de cotización: <strong>${escONada(ficha.numeroCotizacion)}</strong> · Versión ${esc(ficha.numeroVersion)} (${esc(ficha.estado)})</div>
@@ -130,15 +107,15 @@ export function htmlPrevalorizacion(ficha: FichaPrevalorizacion): string {
   </section>
   <table class="ficha">
     <thead><tr>
-      <th style="width:6%">Ítem</th><th style="width:10%">Código</th><th>Actividad secundaria (partida)</th>
-      <th style="width:6%">Und.</th><th style="width:7%">Cant.</th><th style="width:10%">Costo compra USD</th>
-      <th style="width:9%">P. unit. USD</th><th style="width:10%">Total USD</th>
+      <th style="width:6%">Ítem</th><th style="width:11%">Código</th><th>Actividad secundaria (partida)</th>
+      <th style="width:7%">Und.</th><th style="width:8%">Cant.</th>
+      <th style="width:11%">P. unit. USD</th><th style="width:12%">Total USD</th>
     </tr></thead>
     <tbody>
-      <tr class="grupo"><td colspan="8">A. SUMINISTROS</td></tr>
+      <tr class="grupo"><td colspan="7">A. SUMINISTROS</td></tr>
       ${htmlSeccion(suministros!)}
       ${totalFila('total', 'TOTAL SUMINISTROS', numero(ficha.totalSuministrosUsd))}
-      <tr class="grupo"><td colspan="8">B. SERVICIO</td></tr>
+      <tr class="grupo"><td colspan="7">B. SERVICIO</td></tr>
       ${servicio.map((s) => htmlSeccion(s)).join('\n')}
       ${totalFila('total', 'TOTAL SERVICIO', numero(ficha.totalServicioUsd))}
       ${totalFila('final', 'TOTAL FINAL EN DÓLARES (SIN IGV)', numero(ficha.totalSinIgvUsd))}

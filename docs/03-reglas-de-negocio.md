@@ -105,6 +105,7 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
   - B.4 grúa y maniobras (costo propuesto por el supervisor, costo de compra y precio)
   - B.5 otros adicionales
 - **Totales:** total en USD sin IGV, IGV y total con IGV.
+- **Costos internos (REQ-134):** el costo de compra solo se ve en el sistema. El PDF y el Excel de la prevalorización y de la valorización, que recibe Solgas, llevan precios y totales, nunca costos.
 - **Documentos de sustento** (16 tipos marcables): O/S de Solgas, presupuesto, informe técnico, memoria fotográfica, acta de entrega operativa, acta de hermeticidad, guía de remisión, pantalla Osinergmin, etc.
 - **Control Solgas:** N.° AFI / gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES). Implementado en REQ-068 (sección 4.2).
 

@@ -1991,6 +1991,20 @@
         "«Limpiar» quita la búsqueda y los demás filtros"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-134",
+      "nombre": "Documentos para Solgas sin costos internos",
+      "descripcion": "Observación de CITEC (29/12/2026). El PDF de la prevalorización y de la valorización mostraba el costo de compra, que es interno de CITEC.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "El PDF de la prevalorización y el de la valorización no muestran costos",
+        "El Excel del mismo documento tampoco los lleva",
+        "Los precios, los totales y el IGV no cambian",
+        "La pantalla del sistema sigue mostrando los costos"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }
