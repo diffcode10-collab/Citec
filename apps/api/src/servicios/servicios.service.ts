@@ -28,6 +28,7 @@ import {
   TipoCatalogo,
 } from '../generated/prisma/enums.js';
 import { GruaService } from '../grua/grua.service.js';
+import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { DatosSolgasService } from '../instalaciones/datos-solgas.service.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
@@ -884,6 +885,9 @@ export class ServiciosService {
       where: { id, ...filtroBase(usuario) },
       select: {
         ...seleccionDetalle,
+        instalacion: {
+          select: { ...seleccionDetalle.instalacion.select, latitud: true, longitud: true },
+        },
         historial: {
           orderBy: { fecha: 'desc' },
           select: {
@@ -904,9 +908,11 @@ export class ServiciosService {
     const umbrales = await this.programacion.umbralesEscalamiento();
     // REQ-073: datos de referencia de Solgas de la instalación (base B2B), si los hay.
     const solgas = await this.datosSolgas.porNumero(servicio.instalacion.numero);
+    // REQ-131: la ubicación registrada en la instalación o, si le falta, la de Solgas.
+    const [instalacion] = await conCoordenadas(this.prisma, [servicio.instalacion]);
     return {
       ...servicio,
-      instalacion: { ...servicio.instalacion, solgas },
+      instalacion: { ...instalacion!, solgas },
       escalamiento: nivelEscalamiento(servicio.reprogramaciones, umbrales),
       // REQ-114: solo en un servicio abierto; en uno cerrado ya no hay nada que prevenir.
       riesgo:

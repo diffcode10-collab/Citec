@@ -68,6 +68,9 @@ export interface ServicioLista {
     razonSocial: string;
     /** REQ-073: solo en el detalle. `null` si la base de Solgas no tiene la instalación. */
     solgas?: DatosSolgas | null;
+    /** REQ-131: solo en el detalle. La de la instalación o, si le falta, la de Solgas. */
+    latitud?: string | null;
+    longitud?: string | null;
   };
   base: RefCorta;
   actividad: RefCorta;
@@ -82,8 +85,6 @@ export interface DatosSolgas {
   distritoOsinergmin: string | null;
   provinciaOsinergmin: string | null;
   departamentoOsinergmin: string | null;
-  latitud: string | null;
-  longitud: string | null;
   tanquesSap: TanqueSap[];
 }
 
