@@ -36,6 +36,8 @@ import {
   resolverSugerencias,
   ValidarVersion,
   validarVersion,
+  EliminarVersion,
+  eliminarVersion,
 } from './esquemas.js';
 import { PerfilesManoObraController, PerfilesManoObraService } from './perfiles.js';
 import { ValorizacionService } from './valorizacion.service.js';
@@ -209,6 +211,17 @@ export class ValorizacionController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.valorizacion.cerrar(versionId, datos, autor);
+  }
+
+  /** Elimina una versión que sobra; su copia queda en la bitácora (REQ-142). */
+  @Post('valorizaciones/:versionId/eliminar')
+  @Roles(...ROLES_OPERACION)
+  eliminar(
+    @Param('versionId', ParseIntPipe) versionId: number,
+    @Body(new ZodPipe(eliminarVersion)) datos: EliminarVersion,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.valorizacion.eliminar(versionId, datos, autor);
   }
 
   @Post('valorizaciones/:versionId/enviar-validacion')

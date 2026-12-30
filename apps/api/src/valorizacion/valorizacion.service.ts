@@ -8,6 +8,7 @@ import {
   calcularDiferencias,
   calcularValorizacion,
   descripcionLineaGasto,
+  motivoNoEliminarVersion,
   planificarIncorporacion,
   planVacio,
   precioDesdeCosto,
@@ -40,6 +41,7 @@ import {
   CompararVersiones,
   CrearVersion,
   EditarLinea,
+  EliminarVersion,
   ObservarVersion,
   RegistrarMonto,
   ResolverSugerencias,
@@ -242,7 +244,13 @@ export class ValorizacionService {
       this.montosYDiferencias(this.prisma, servicio.id),
     ]);
     const { diferencias, ...montos } = control;
-    return { ...version, servicio: montos, diferencias, versiones };
+    const impedimentos = await this.impedimentosEliminar(this.prisma, servicioId, versiones);
+    return {
+      ...version,
+      servicio: montos,
+      diferencias,
+      versiones: versiones.map((v) => ({ ...v, noEliminable: impedimentos.get(v.id) ?? null })),
+    };
   }
 
   async obtenerVersion(versionId: number, usuario: UsuarioSesion) {
@@ -477,6 +485,98 @@ export class ValorizacionService {
         tx,
       );
       return this.leerVersion(tx, versionId);
+    });
+  }
+
+  // ───────────── Eliminar una versión que sobra (REQ-142) ─────────────
+
+  /** Por qué no se puede eliminar cada versión del servicio (`null` si se puede). */
+  private async impedimentosEliminar(
+    db: Tx | PrismaService,
+    servicioId: number,
+    versiones: { id: number; numero: number; estado: EstadoValorizacion }[],
+  ): Promise<Map<number, string | null>> {
+    const [servicio, conGastos, conCampo] = await Promise.all([
+      db.servicio.findUniqueOrThrow({
+        where: { id: servicioId },
+        select: { estado: true, inicioReal: true, anuladoEn: true, montoPresentado: true },
+      }),
+      db.lineaValorizacion.findMany({
+        where: { version: { servicioId }, gastoDiaId: { not: null } },
+        distinct: ['versionId'],
+        select: { versionId: true },
+      }),
+      db.lineaValorizacion.findMany({
+        where: { version: { servicioId }, trabajoCampo: { isNot: null } },
+        distinct: ['versionId'],
+        select: { versionId: true },
+      }),
+    ]);
+    return new Map(
+      versiones.map((version) => [
+        version.id,
+        motivoNoEliminarVersion({
+          version,
+          hayPosteriores: versiones.some((v) => v.numero > version.numero),
+          tieneRegistroDiario: conGastos.some((l) => l.versionId === version.id),
+          tieneTrabajoCampo: conCampo.some((l) => l.versionId === version.id),
+          servicio,
+        }),
+      ]),
+    );
+  }
+
+  /**
+   * Elimina una versión que sobra, con sus líneas y sugerencias. A pedido de CITEC se borra de
+   * verdad: la bitácora guarda el motivo y la copia completa. Si era la preliminar, el servicio
+   * vuelve a quedar sin prevalorización.
+   */
+  async eliminar(versionId: number, { motivo }: EliminarVersion, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const actual = await tx.versionValorizacion.findUnique({
+        where: { id: versionId },
+        select: { servicioId: true, servicio: { select: { baseId: true } } },
+      });
+      if (!actual) throw new NotFoundException('No se encontró la valorización');
+      exigirBase(autor, actual.servicio.baseId);
+      const { servicioId } = actual;
+      // Nadie programa, inicia ni abre otra versión del servicio mientras se decide.
+      await tx.$queryRaw`SELECT id FROM servicio WHERE id = ${servicioId} FOR UPDATE`;
+      const versiones = await tx.versionValorizacion.findMany({
+        where: { servicioId },
+        select: { id: true, numero: true, estado: true },
+      });
+      const version = versiones.find((v) => v.id === versionId);
+      if (!version) throw new NotFoundException('No se encontró la valorización');
+      const impedimento = (await this.impedimentosEliminar(tx, servicioId, versiones)).get(
+        versionId,
+      );
+      if (impedimento) {
+        throw new ConflictException(
+          `No se puede eliminar la versión ${version.numero}: ${impedimento}`,
+        );
+      }
+
+      const copia = await this.leerVersion(tx, versionId);
+      await tx.sugerenciaPartida.deleteMany({ where: { versionId } });
+      await tx.sugerenciaMaterial.deleteMany({ where: { versionId } });
+      await tx.lineaValorizacion.deleteMany({ where: { versionId } });
+      await tx.versionValorizacion.delete({ where: { id: versionId } });
+      if (version.estado === 'PRELIMINAR') {
+        await tx.servicio.update({ where: { id: servicioId }, data: { montoPreliminar: null } });
+      }
+      await this.bitacora.registrar(
+        {
+          entidad: 'VersionValorizacion',
+          entidadId: versionId,
+          accion: 'ELIMINAR',
+          antes: copia,
+          motivo,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return { id: versionId, eliminada: true };
     });
   }
 

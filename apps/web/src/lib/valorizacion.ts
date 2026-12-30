@@ -93,6 +93,8 @@ export interface ResumenVersion {
   cerradoEn: string | null;
   validadoEn: string | null;
   validadoPor?: { id: number; nombre: string } | null;
+  /** REQ-142: por qué no se puede eliminar; `null` si se puede. */
+  noEliminable?: string | null;
 }
 
 export type TipoDiferencia = 'D1' | 'D2' | 'D3';
@@ -375,6 +377,8 @@ export async function refrescarValorizacion(queryClient: QueryClient, servicioId
     queryClient.invalidateQueries({ queryKey: ['servicio', servicioId] }),
     queryClient.invalidateQueries({ queryKey: ['servicios'] }),
     queryClient.invalidateQueries({ queryKey: ['alertas'] }),
+    // REQ-141: el requerimiento sale de la última versión de cada ficha.
+    queryClient.invalidateQueries({ queryKey: ['requerimiento-materiales'] }),
     // REQ-068: validar o registrar montos cambia el estado de liquidación y el acta.
     queryClient.invalidateQueries({ queryKey: ['control-solgas', servicioId] }),
   ]);

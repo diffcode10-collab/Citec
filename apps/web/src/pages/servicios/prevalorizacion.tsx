@@ -95,7 +95,7 @@ import {
   type VersionValorizacion,
 } from '@/lib/valorizacion';
 import { SelectorMultiple, type OpcionSelector } from '@/components/selector-multiple';
-import { DialogoEnviarValidacion } from './detalle/valorizacion/dialogos';
+import { BotonEliminarVersion, DialogoEnviarValidacion } from './detalle/valorizacion/dialogos';
 import {
   DialogoNuevoItem,
   type MaterialCreado,
@@ -2077,6 +2077,7 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
     operar && !verOtra && actual !== null && ESTADOS_EDITABLES.includes(actual.estado);
   const actualizacion = v !== null && ESTADOS_ACTUALIZACION.includes(v.estado);
   const versiones = actual?.versiones ?? [];
+  const enVista = versiones.find((x) => x.id === v?.id);
 
   return (
     <>
@@ -2120,6 +2121,15 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
                 <Badge variant="outline" className="cifras">
                   {v.numeroCotizacion}
                 </Badge>
+              ) : null}
+              {operar && enVista && datos?.anuladoEn === null ? (
+                <BotonEliminarVersion
+                  key={enVista.id}
+                  servicioId={servicioId}
+                  version={enVista}
+                  tamano="sm"
+                  onEliminada={() => setVista(null)}
+                />
               ) : null}
             </div>
           ) : null
