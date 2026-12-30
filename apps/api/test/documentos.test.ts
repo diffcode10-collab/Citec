@@ -346,7 +346,8 @@ describe(
       expect(cerrada).not.toContain('class="marca-agua"');
       // REQ-078: desde el cierre preliminar es una cotización, con firma electrónica y cargo.
       expect(cerrada).toContain('<h1>COTIZACIÓN</h1>');
-      expect(cerrada).toContain('Prevalorización del servicio');
+      // REQ-138: sin texto bajo el título.
+      expect(cerrada).not.toContain('Prevalorización del servicio');
       expect(cerrada).toContain('<span class="cargo">Coordinación</span>');
       expect(cerrada).toContain('Firma electrónica');
       expect(cerrada).not.toContain('Conformidad');

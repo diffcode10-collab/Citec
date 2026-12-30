@@ -57,8 +57,8 @@ interface DefinicionIndicador {
 const INDICADORES: DefinicionIndicador[] = [
   {
     clave: 'actasCargadas',
-    titulo: 'Actas cargadas',
-    ayuda: 'Importadas desde Solgas',
+    titulo: 'Servicios asignados',
+    ayuda: 'Importados desde Solgas',
     color: 'var(--estado-cancelado)',
   },
   {
@@ -82,7 +82,7 @@ const INDICADORES: DefinicionIndicador[] = [
 ];
 
 /**
- * Porcentaje entero de las actas cargadas que llegó a una etapa. Solo para dibujar el avance:
+ * Porcentaje entero de los servicios asignados que llegó a una etapa. Solo para dibujar el avance:
  * `null` si no hay actas o si la etapa tiene más servicios que actas (servicios registrados a
  * mano), porque ahí la comparación no dice nada.
  */
@@ -187,7 +187,7 @@ export function IndicadoresProduccion({
                     <span className="cifras font-medium text-foreground tabular-nums">
                       {avance} %
                     </span>{' '}
-                    de las actas cargadas
+                    de los servicios asignados
                   </span>
                 </dd>
               ) : null}
@@ -213,8 +213,8 @@ interface FilaIndicador {
 
 const FILAS: FilaIndicador[] = [
   {
-    titulo: 'Actas cargadas',
-    ayuda: 'Importadas desde Solgas',
+    titulo: 'Servicios asignados',
+    ayuda: 'Importados desde Solgas',
     cantidad: (r) => r.actasCargadas.cantidad,
     monto: (r) => formatearMonto(r.actasCargadas.montoUsd),
   },

@@ -455,7 +455,7 @@ describe('Panel de inicio', () => {
     );
   });
 
-  it('muestra actas cargadas, prevalorizado, ejecutado y valorizado en cantidad y USD', async () => {
+  it('muestra servicios asignados, prevalorizado, ejecutado y valorizado en cantidad y USD', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA' }, TABLERO_TODAS);
 
     const seccion = within(
@@ -463,17 +463,17 @@ describe('Panel de inicio', () => {
     );
     const valor = (titulo: string) =>
       seccion.getByText(titulo, { selector: 'span' }).closest('div')?.textContent;
-    expect(valor('Actas cargadas')).toContain('69');
-    expect(valor('Actas cargadas')).toContain('USD 17,000.00');
+    expect(valor('Servicios asignados')).toContain('69');
+    expect(valor('Servicios asignados')).toContain('USD 17,000.00');
     expect(valor('Cotizado')).toContain('26');
     expect(valor('Cotizado')).toContain('USD 4,000.50');
     expect(valor('Ejecutado')).toContain('15');
     expect(valor('Valorizado')).toContain('6');
     expect(valor('Valorizado')).toContain('USD 4,100.00');
     // REQ-095: cada etapa dice cuánto de lo cargado llegó hasta ahí, y la diferencia va arriba.
-    expect(valor('Cotizado')).toContain('38 % de las actas cargadas');
-    expect(valor('Valorizado')).toContain('9 % de las actas cargadas');
-    expect(valor('Actas cargadas')).not.toContain('de las actas cargadas');
+    expect(valor('Cotizado')).toContain('38 % de los servicios asignados');
+    expect(valor('Valorizado')).toContain('9 % de los servicios asignados');
+    expect(valor('Servicios asignados')).not.toContain('de los servicios asignados');
     expect(seccion.getByText('Valorizado frente a cotizado').textContent).toContain('+2.49 %');
   });
 
@@ -491,7 +491,7 @@ describe('Panel de inicio', () => {
           .closest('tr')!
           .querySelectorAll('td'),
       ).map((td) => td.textContent);
-    expect(celdas('Actas cargadas')).toEqual([
+    expect(celdas('Servicios asignados')).toEqual([
       '21 servicios, USD9,000.00',
       '23 servicios, USD8,000.00',
       '25 servicios, USD0.00',

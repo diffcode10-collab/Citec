@@ -2067,6 +2067,19 @@
         "Al anular, el sistema indica dónde encontrarlo"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-138",
+      "nombre": "Textos de Inicio y de la cotización",
+      "descripcion": "Observación de CITEC (29/12/2026). En Inicio, «Actas cargadas» pasa a «Servicios asignados». El PDF de la prevalorización ya no lleva el texto «Prevalorización del servicio» bajo el título.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Inicio dice «Servicios asignados» en la tarjeta, en los porcentajes y en la comparativa por base",
+        "El PDF de la prevalorización muestra solo el título",
+        "Las cantidades y los montos no cambian"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }
