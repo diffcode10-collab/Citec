@@ -1937,6 +1937,19 @@
         "WhatsApp, correo y el registro de contactos siguen disponibles en la misma sección",
         "Quien solo consulta ve los datos sin poder editarlos"
       ]
+    },
+    {
+      "codigo": "REQ-130",
+      "nombre": "Separar el contacto al importar de Solgas",
+      "descripcion": "El Excel de asignados de Solgas trae a veces el nombre, el teléfono y el correo del contacto en una sola celda. La importación los guarda en sus campos.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "Una celda con nombre, teléfono y correo se guarda en los tres campos de la instalación",
+        "No reemplaza un contacto, un teléfono ni un correo ya registrados",
+        "Si no se puede separar con seguridad, la celda se guarda completa en el contacto"
+      ]
     }
   ]
 }

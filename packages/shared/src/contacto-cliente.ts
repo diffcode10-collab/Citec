@@ -56,13 +56,13 @@ export interface DatosContacto {
   correo: string;
 }
 
-const CORREO_EN_TEXTO = /[^\s/,;:|()<>]+@[^\s/,;:|()<>]+\.[^\s/,;:|()<>]+/g;
+const CORREO_EN_TEXTO = /[^\s/,;:|()<>]+@[^\s/,;:|()<>]+\.[^\s/,;:|()<>.]+/g;
 /** Celular (9 dígitos), fijo con código de ciudad o fijo de 7 dígitos; un DNI (8) no entra. */
 const TELEFONO_EN_TEXTO =
   /(?<!\d)(?:\+?51[\s-]?)?(?:9\d{2}[\s-]?\d{3}[\s-]?\d{3}|\(?0\d{1,2}\)?[\s-]?\d{3}[\s-]?\d{3,4}|\d{7})(?!\d)/g;
 /** Marca de lo que se quitó, con los separadores y las etiquetas («Cel.», «correo:») de alrededor. */
 const HUECO =
-  /(?:\b(?:cel(?:ular)?|tel(?:[ée]fono|f|[ée]f)?|correo|e-?mail)\b[.:\s]*)?[\s\-–/,;:|(<]*\0[\s\-–/,;:|)>\0]*/gi;
+  /(?:\b(?:cel(?:ular)?|tel(?:[ée]fono|f|[ée]f)?|correo|e-?mail)\b[.:\s]*)?[\s\-–/,;:|(<]*\0[\s\-–/,;:|)>.\0]*/gi;
 
 const soloDigitos = (texto: string) => texto.replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, '');
 
