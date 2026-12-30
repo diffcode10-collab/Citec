@@ -81,6 +81,7 @@ import {
   puedeDesprogramar,
   puedeProgramar,
   useServicio,
+  Dato,
   type DatosSolgas,
   type HistorialEntrada,
   type ServicioDetalle,
@@ -92,26 +93,6 @@ export type PestanaFicha = 'resumen' | 'ejecucion' | 'valorizacion';
 export const PESTANAS_FICHA: readonly PestanaFicha[] = ['resumen', 'ejecucion', 'valorizacion'];
 
 // ───────────── Piezas ─────────────
-
-function Dato({
-  etiqueta,
-  children,
-  ancho = false,
-}: {
-  etiqueta: string;
-  children: ReactNode;
-  ancho?: boolean;
-}) {
-  const vacio = children === null || children === undefined || children === '';
-  return (
-    <div className={ancho ? 'col-span-full min-w-0' : 'min-w-0'}>
-      <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
-      <dd className="mt-0.5 text-sm break-words whitespace-pre-line">
-        {vacio ? <span className="text-muted-foreground">—</span> : children}
-      </dd>
-    </div>
-  );
-}
 
 /**
  * REQ-073: datos de referencia de Solgas de la instalación (base B2B), dentro del bloque
@@ -178,7 +159,16 @@ function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
   );
 }
 
-function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
+function Bloque({
+  titulo,
+  children,
+  pie,
+}: {
+  titulo: string;
+  children: ReactNode;
+  /** Va debajo de los datos, en la misma sección. */
+  pie?: ReactNode;
+}) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="border-t pt-4 first:border-t-0">
@@ -186,6 +176,7 @@ function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
         {titulo}
       </h2>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">{children}</dl>
+      {pie}
     </section>
   );
 }
@@ -393,7 +384,10 @@ function Resumen({
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
       <div className="flex flex-col gap-4">
-        <Bloque titulo="Instalación">
+        <Bloque
+          titulo="Instalación"
+          pie={<ContactoConCliente servicio={servicio} operar={operar} />}
+        >
           <Dato etiqueta="N.° de instalación">
             <Link
               to="/instalaciones/$instalacionId"
@@ -507,8 +501,6 @@ function Resumen({
         </Bloque>
 
         <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
-
-        <ContactoConCliente servicio={servicio} operar={operar} />
 
         {verMontos ? <GruaDelServicioSeccion servicio={servicio} operar={operar} /> : null}
 
