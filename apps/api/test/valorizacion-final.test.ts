@@ -209,6 +209,57 @@ describe('Valorización final, diferencias y sugerencias', () => {
     await post(`/servicios/${servicioId}/valorizacion`, coordinacion).expect(409);
   });
 
+  it('elimina la versión que sobra y guarda su copia en la bitácora (REQ-142)', async () => {
+    const { servicioId, v1Id } = await conPreliminar();
+    const eliminar = (id: number, usuario = coordinacion, motivo = 'Está de más') =>
+      post(`/valorizaciones/${id}/eliminar`, usuario, { motivo });
+    const nueva = async () =>
+      (await post(`/servicios/${servicioId}/valorizacion/nueva-version`, coordinacion).expect(201))
+        .body.id as number;
+    const v2Id = await nueva();
+
+    // La preliminar es con la que se compara la v2; el motivo es obligatorio.
+    const actual = await get(`/servicios/${servicioId}/valorizacion`, coordinacion).expect(200);
+    expect(
+      actual.body.versiones.map((v: { noEliminable: string | null }) => v.noEliminable),
+    ).toEqual([expect.stringContaining('posteriores'), null]);
+    expect((await eliminar(v1Id).expect(409)).body.message).toContain('posteriores');
+    await eliminar(v2Id, coordinacion, '').expect(400);
+    const ajeno = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTS]);
+    await eliminar(v2Id, ajeno).expect(403);
+
+    await eliminar(v2Id).expect(201);
+    expect(await prisma.versionValorizacion.count({ where: { servicioId } })).toBe(1);
+    const registro = await prisma.bitacora.findFirstOrThrow({
+      where: { entidad: 'VersionValorizacion', entidadId: String(v2Id), accion: 'ELIMINAR' },
+    });
+    expect(registro).toMatchObject({ motivo: 'Está de más', usuarioId: coordinacion.id });
+    expect(registro.antes).toMatchObject({
+      numero: 2,
+      lineas: [expect.objectContaining({ descripcion: 'Material A' })],
+    });
+
+    // Una enviada a validación no se elimina; observada, sí.
+    const otra = await nueva();
+    await post(`/valorizaciones/${otra}/enviar-validacion`, coordinacion).expect(201);
+    await eliminar(otra).expect(409);
+    await post(`/valorizaciones/${otra}/observar`, coordinacion, {
+      comentario: 'Falta sustento',
+    }).expect(201);
+    await eliminar(otra).expect(201);
+
+    // Programado, la preliminar es obligatoria (R1); sin programar, vuelve a empezar.
+    await prisma.servicio.update({ where: { id: servicioId }, data: { estado: 'PROGRAMADO' } });
+    expect((await eliminar(v1Id).expect(409)).body.message).toContain('R1');
+    await prisma.servicio.update({ where: { id: servicioId }, data: { estado: 'PENDIENTE' } });
+    await eliminar(v1Id).expect(201);
+    expect(
+      (await prisma.servicio.findUniqueOrThrow({ where: { id: servicioId } })).montoPreliminar,
+    ).toBeNull();
+    const vuelta = await post(`/servicios/${servicioId}/valorizacion`, coordinacion).expect(201);
+    expect(vuelta.body).toMatchObject({ numero: 1, estado: 'BORRADOR' });
+  });
+
   it('no abre una versión nueva sin PRELIMINAR', async () => {
     const servicioId = await crearServicio();
     await post(`/servicios/${servicioId}/valorizacion/nueva-version`, coordinacion).expect(409);

@@ -1922,6 +1922,251 @@
         "Lo ya programado tiene preferencia sobre el stock",
         "La falta de material no impide programar"
       ]
+    },
+    {
+      "codigo": "REQ-128",
+      "nombre": "Mejoras de acceso: recuperar contraseña, límites y sesiones",
+      "descripcion": "Quien olvida su contraseña pide una temporal, que llega al correo registrado en su cuenta. Además se limita el ingreso por conexión, los cambios de usuario rigen de inmediato y se ven los ingresos y las sesiones abiertas.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acceso",
+      "criterios_aceptacion": [
+        "La contraseña temporal llega al correo registrado, vence en 30 minutos, sirve una vez y obliga a crear una nueva",
+        "La contraseña actual sigue valiendo hasta que se use la temporal",
+        "La respuesta no revela si un usuario existe o está bloqueado",
+        "Se limita la cantidad de intentos fallidos por conexión",
+        "Dos pestañas abiertas renuevan la sesión sin volver al ingreso",
+        "El servidor exige cambiar la contraseña temporal",
+        "Inactivar a un usuario, cambiar su rol o cerrar su sesión rige de inmediato",
+        "Cada usuario ve y cierra sus sesiones; Gerencia y Coordinación ven los ingresos de cada usuario"
+      ]
+    },
+    {
+      "codigo": "REQ-129",
+      "nombre": "Contacto del cliente en la sección Instalación del servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). El contacto, el teléfono y el correo de la instalación se ven dentro de la sección Instalación de la ficha del servicio, con el mismo fondo, y se corrigen desde ahí. Varias instalaciones importadas tienen el nombre, el teléfono y el correo juntos en un solo campo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "El contacto, el teléfono, el correo y los requisitos de acceso aparecen en la sección Instalación, sin recuadro aparte",
+        "Un botón permite editarlos desde el servicio y el cambio queda en el maestro de instalaciones y en la bitácora",
+        "Si el teléfono o el correo están junto al nombre, el formulario los propone separados y la persona los revisa antes de guardar",
+        "WhatsApp, correo y el registro de contactos siguen disponibles en la misma sección",
+        "Quien solo consulta ve los datos sin poder editarlos"
+      ]
+    },
+    {
+      "codigo": "REQ-130",
+      "nombre": "Separar el contacto al importar de Solgas",
+      "descripcion": "El Excel de asignados de Solgas trae a veces el nombre, el teléfono y el correo del contacto en una sola celda. La importación los guarda en sus campos.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "Una celda con nombre, teléfono y correo se guarda en los tres campos de la instalación",
+        "No reemplaza un contacto, un teléfono ni un correo ya registrados",
+        "Si no se puede separar con seguridad, la celda se guarda completa en el contacto"
+      ]
+    },
+    {
+      "codigo": "REQ-131",
+      "nombre": "Coordenadas de la instalación en la ficha del servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). La ficha del servicio solo leía la latitud y la longitud de la base de Solgas: si estaban registradas en Maestros → Instalaciones y no en Solgas, salía vacía.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "La ficha del servicio muestra las coordenadas registradas en la instalación",
+        "Si la instalación no las tiene, usa las de la base de Solgas",
+        "Se ven aunque la base de Solgas no tenga la instalación",
+        "Es la misma ubicación que usan la app, la nota diaria y el acta"
+      ]
+    },
+    {
+      "codigo": "REQ-132",
+      "nombre": "Aviso de ubicación dudosa de una instalación",
+      "descripcion": "Al revisar las coordenadas de producción aparecieron instalaciones sin el signo menos, que caen fuera del Perú, y otras lejos de la ubicación que tiene Solgas. El sistema avisa para que CITEC las corrija.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "Avisa si la ubicación cae fuera del Perú y dice si falta el signo menos o si las coordenadas están intercambiadas",
+        "Avisa si está a más de 5 km de la ubicación que tiene Solgas",
+        "El aviso sale al editar la instalación, en su detalle y en la ficha del servicio, y no impide guardar",
+        "En Maestros → Instalaciones se filtran las que tienen la ubicación por revisar"
+      ]
+    },
+    {
+      "codigo": "REQ-133",
+      "nombre": "Buscar instalaciones mientras se escribe",
+      "descripcion": "Observación de CITEC (29/12/2026). En Maestros → Instalaciones, al borrar la búsqueda no volvían a salir todas las instalaciones.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La lista se reduce mientras se escribe el número o la razón social",
+        "Al borrar el texto vuelven a salir todas las instalaciones",
+        "«Limpiar» quita la búsqueda y los demás filtros"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-134",
+      "nombre": "Documentos para Solgas sin costos internos",
+      "descripcion": "Observación de CITEC (29/12/2026). El PDF de la prevalorización y de la valorización mostraba el costo de compra, que es interno de CITEC.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "El PDF de la prevalorización y el de la valorización no muestran costos",
+        "El Excel del mismo documento tampoco los lleva",
+        "Los precios, los totales y el IGV no cambian",
+        "La pantalla del sistema sigue mostrando los costos"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-135",
+      "nombre": "Nuevos bloques de la prevalorización",
+      "descripcion": "Observación de CITEC (29/12/2026). La ficha queda con suministros, mano de obra, actividades, y facilidades y otras actividades. Cambian los nombres y el orden; los cálculos son los mismos.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La ficha muestra A. Suministros, B.1 Mano de obra, B.2 Actividades y B.3 Facilidades y otras actividades",
+        "Ya no aparecen los bloques de transporte y facilidades ni de grúa y maniobras",
+        "La movilización y la grúa que ya estén registradas se ven en B.3 con su monto",
+        "El PDF y el Excel llevan los mismos bloques y los mismos totales"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-136",
+      "nombre": "Programar servicios con la fecha límite vencida",
+      "descripcion": "Observación de CITEC (29/12/2026). Un servicio que pasa su fecha límite sigue saliendo como vencido, pero se puede programar. La fecha límite es una referencia, no un tope.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Un servicio vencido se programa con sus fechas, personal y vehículo",
+        "Al elegir días después de la fecha límite se avisa y el aviso queda en el historial",
+        "No se puede elegir un día anterior a la asignación",
+        "El plan semanal también propone los servicios vencidos",
+        "El semáforo «Vencido» no cambia"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-137",
+      "nombre": "Ver y reactivar servicios anulados",
+      "descripcion": "Observación de CITEC (29/12/2026). Al anular un servicio, desaparecía de la bolsa y ninguna pantalla lo listaba. Se necesita verlo y poder reactivarlo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "El filtro «Anulados» de Servicios lista los anulados con su fecha y motivo",
+        "Un servicio anulado se reactiva con motivo, desde la lista o desde su ficha",
+        "Al reactivarlo, el que estaba programado y sin iniciar vuelve a pendiente; el ejecutado sigue ejecutado",
+        "La reactivación queda en el historial y en la bitácora",
+        "Al anular, el sistema indica dónde encontrarlo"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-138",
+      "nombre": "Textos de Inicio y de la cotización",
+      "descripcion": "Observación de CITEC (29/12/2026). En Inicio, «Actas cargadas» pasa a «Servicios asignados». El PDF de la prevalorización ya no lleva el texto «Prevalorización del servicio» bajo el título.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Inicio dice «Servicios asignados» en la tarjeta, en los porcentajes y en la comparativa por base",
+        "El PDF de la prevalorización muestra solo el título",
+        "Las cantidades y los montos no cambian"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-139",
+      "nombre": "Módulo Gastos: asociar a un servicio y eliminar",
+      "descripcion": "Observación de CITEC (29/12/2026). Al registrar un gasto en el módulo no se podía asociar a un servicio, y los gastos de un servicio no se podían eliminar desde el módulo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Al registrar un gasto se puede buscar y elegir un servicio, abierto o ya ejecutado",
+        "Un gasto del módulo se puede asociar a un servicio o soltarse después",
+        "Todo gasto se puede eliminar con motivo desde el módulo, también el del registro diario",
+        "La bitácora guarda quién lo eliminó, cuándo, el motivo y los datos del gasto",
+        "Si el gasto estaba en una valorización abierta, deja de sumar"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-140",
+      "nombre": "Gastos previstos antes de la ejecución",
+      "descripcion": "Observación de CITEC (29/12/2026). «Registrar gasto» solo aparecía con el servicio en ejecución. Se necesita anticipar los gastos que podría tener el servicio.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Antes de iniciar el servicio se registran gastos previstos desde su pestaña Ejecución o desde el módulo Gastos",
+        "Un gasto previsto puede tener una fecha futura y no exige responsable",
+        "Un gasto previsto no entra a la valorización",
+        "Durante la ejecución los gastos se registran como siempre y se pueden traer de un previsto, sin contarlos dos veces",
+        "Al traerlo conserva su depósito y sus comprobantes, y se ve cuánto se había previsto"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-141",
+      "nombre": "Requerimiento con todo lo registrado en el servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). Lo que se llena en un servicio (actividad principal, otras actividades, válvulas) no aparecía en Planificación → Requerimiento de materiales: solo se leían los suministros de versiones cerradas de servicios programados en la semana.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "El requerimiento usa la última versión de la ficha, aunque siga en borrador, y dice de cuál sale",
+        "Incluye los servicios con prevalorización que todavía no tienen fecha",
+        "Las actividades y facilidades de la ficha aparecen en su propia lista, con sus servicios",
+        "Si hay servicios programados fuera del rango, la pantalla lo avisa y permite incluirlos",
+        "El Excel y el PDF llevan lo mismo que la pantalla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-142",
+      "nombre": "Eliminar prevalorizaciones que sobran",
+      "descripcion": "Observación de CITEC (29/12/2026). Si se hacen varias versiones de la prevalorización y una está de más, se puede eliminar y queda en la bitácora.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Se elimina con motivo, desde la pestaña Valorización o la ficha de prevalorización",
+        "La bitácora guarda quién, cuándo, el motivo y la copia completa de la versión con sus líneas",
+        "No se elimina una versión final o por validar, ni la que tiene gastos de días trabajados",
+        "No se elimina la preliminar que necesita un servicio programado o una versión posterior; el sistema dice por qué"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-143",
+      "nombre": "Todas las bases por defecto",
+      "descripcion": "Observación de CITEC (29/12/2026). Toda pantalla con filtro de base arranca en «Todas las bases»; un usuario de una sola base arranca en la suya.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Inicio, Programación, Nota diaria, Plan semanal y Almacén arrancan en «Todas las bases»",
+        "Un usuario de una sola base ve la suya y no se le ofrecen las demás",
+        "Con todas las bases, la nota, el plan y el almacén muestran una sección por base",
+        "Programación muestra la capacidad y los servicios por asignar de todas las bases y deja descargar la semana de cada una"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-144",
+      "nombre": "Programación: rango de fechas editable y vista Mes",
+      "descripcion": "Observación de CITEC (29/12/2026). En Programación se elige el rango de fechas a ver y se agrega la vista Mes a las de Día y Semana.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "«Desde» y «Hasta» se editan y muestran todos los servicios de ese rango, hasta 6 meses",
+        "Hay vista Mes, del primer al último día, y las flechas avanzan de mes en mes",
+        "Las flechas mueven un rango propio por su misma cantidad de días",
+        "Un rango al revés o demasiado largo se avisa y no cambia lo que se ve"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

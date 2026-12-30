@@ -51,7 +51,7 @@ Cambio de alcance acordado con CITEC (reunión del 28/11/2026). **Un servicio qu
 
 ## 3. Asignación (servicio)
 
-- Unidad de control: **el servicio lo identifica el código de acta de Solgas**, que es único (un código repetido se rechaza, aunque el servicio anterior esté anulado). La OT no se usa en el sistema (REQ-051, reunión del 28/11/2026).
+- Unidad de control: **el servicio lo identifica el código de acta de Solgas**, que es único (un código repetido se rechaza, aunque el servicio anterior esté anulado: ese se **reactiva** con motivo desde Servicios → «Anulados», REQ-137). La OT no se usa en el sistema (REQ-051, reunión del 28/11/2026).
 - La fecha límite es **opcional** (REQ-054, reunión del 28/11/2026): Solgas asigna muchos servicios sin ella y el analista la completa cuando Solgas la confirma. Mientras falte, el servicio queda marcado «Sin fecha límite» (se puede filtrar en la bolsa) y **no cuenta** para vencidos, «vence hoy», «por vencer», semáforo, avisos por correo ni reportes de vencimiento; el tablero informa cuántos abiertos están sin ella. Completarla no pide motivo; el cambio queda en el historial. Una fecha límite registrada se puede cambiar, pero no dejar vacía.
 - Selección en cascada: actividad → solo sus escenarios → solo las partidas del escenario (con las obligatorias marcadas). No se agregan partidas de otro escenario salvo como **adicional**.
 - La reprogramación, la cancelación y la reasignación siempre llevan un motivo e historial. La fecha anterior nunca se borra.
@@ -90,21 +90,22 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
 - Costo estimado = mano de obra + equipos + todos los materiales + C + D (Otros no cobrables).
 - Margen = ingreso − costo.
 - La versión 1 (PRELIMINAR) es de solo lectura. Cada cambio posterior crea una versión nueva.
+- **Eliminar una versión que sobra (REQ-142):** a pedido de CITEC, Operaciones puede eliminarla con motivo; la bitácora guarda la copia completa. No se elimina una FINAL ni una por validar, ni la que tiene gastos de días trabajados o avances de la app, ni si ya hay monto presentado. La PRELIMINAR solo se elimina si es la única y el servicio no está programado ni iniciado (R1).
 - **Estados:** BORRADOR → PRELIMINAR → EN EJECUCIÓN → EN ACTUALIZACIÓN → POR VALIDAR → FINAL (o OBSERVADA, con comentario obligatorio) → PRESENTADA / APROBADA / FACTURADA (las de Administración son de la Fase 4).
 - **Tolerancia** estimado vs. final configurable (10 % por defecto). Si se supera, el servicio se marca para revisión. El uso exacto del «10 %» (margen, contingencia o tolerancia) **está por confirmar con la Jefatura**.
 
 ### Estructura de la ficha de control operativo (Excel)
 
 - **A. Suministros:** compra de suministros (costo de compra × factor).
-  - **Kit de materiales (REQ-063):** cada actividad principal tiene un kit por rango de capacidad (material, cantidad por tanque, facturable a Solgas). La ficha propone sus materiales según los tanques del servicio (cantidad por tanque × tanques del rango; si la instalación no tiene tanques, solo lo que aplica a cualquier capacidad, × 1) y el analista los acepta o descarta. Un material no facturable entra como costo de CITEC, sin ingreso. Los rangos de un mismo material no se cruzan. El requerimiento de materiales suma, por servicio, los suministros de la versión cerrada y lo del kit que esa ficha aún no refleja (ni está en sus líneas ni lo aceptó o descartó el analista).
+  - **Kit de materiales (REQ-063):** cada actividad principal tiene un kit por rango de capacidad (material, cantidad por tanque, facturable a Solgas). La ficha propone sus materiales según los tanques del servicio (cantidad por tanque × tanques del rango; si la instalación no tiene tanques, solo lo que aplica a cualquier capacidad, × 1) y el analista los acepta o descarta. Un material no facturable entra como costo de CITEC, sin ingreso. Los rangos de un mismo material no se cruzan. El requerimiento suma, por servicio, los suministros de la **última versión de la ficha, aunque siga en borrador** (REQ-141), y lo del kit que esa ficha aún no refleja (ni está en sus líneas ni lo aceptó o descartó el analista). Incluye los servicios por ejecutar programados en el rango y los que tienen prevalorización pero aún no tienen fecha (estos, al final del reparto del stock). Las actividades y facilidades de la ficha (B.2 y B.3) van en una lista aparte, sin stock; la mano de obra no se pide.
   - **Stock por base (REQ-067):** cada base registra conteos físicos de sus materiales (uno a uno o desde Excel). Cada conteo queda en el historial y el último (por fecha de conteo; a igual fecha, el último registrado) es el stock vigente; un conteo errado se corrige con otro o se anula con motivo. Cada material puede tener un stock mínimo por base: si el stock vigente (sin conteo, cero) queda por debajo, se marca «bajo el mínimo» y se avisa por correo a la base (analistas y Coordinación), una vez al día hábil. El requerimiento de materiales compara lo que piden los servicios de cada base con su stock: faltante = lo requerido − el stock (nunca negativo), valorizado en USD con el costo vigente del material (en soles, con el tipo de cambio de venta vigente; sin precio, no se valoriza); «Solicitar» se marca si hay faltante o si, atendido el requerimiento, el saldo queda bajo el mínimo. No es un kardex: los servicios no descuentan stock.
 - **B. Servicio:**
   - B.1 mano de obra (técnico, ayudante, ingeniero de seguridad, recargo horario)
-  - B.2 facilidades (transporte fuera de Lima)
-  - B.3 actividades secundarias (partidas del contrato)
-  - B.4 grúa y maniobras (costo propuesto por el supervisor, costo de compra y precio)
-  - B.5 otros adicionales
+  - B.2 actividades (partidas del contrato)
+  - B.3 facilidades y otras actividades (transporte, grúa, andamios y otros)
+  - Los bloques cambiaron el 29/12/2026 a pedido de CITEC (REQ-135). El sistema sigue distinguiendo por dentro la movilización, la grúa y los otros, porque cada uno tiene su regla de cobro.
 - **Totales:** total en USD sin IGV, IGV y total con IGV.
+- **Costos internos (REQ-134):** el costo de compra solo se ve en el sistema. El PDF y el Excel de la prevalorización y de la valorización, que recibe Solgas, llevan precios y totales, nunca costos.
 - **Documentos de sustento** (16 tipos marcables): O/S de Solgas, presupuesto, informe técnico, memoria fotográfica, acta de entrega operativa, acta de hermeticidad, guía de remisión, pantalla Osinergmin, etc.
 - **Control Solgas:** N.° AFI / gasto, tipo de trabajo, Solped, orden de compra y hoja de entrada (HES). Implementado en REQ-068 (sección 4.2).
 
@@ -121,15 +122,15 @@ Cambio de alcance acordado con CITEC (reunión del 28/11/2026, revisado por la j
   | Gasto | Sección | Se cobra por defecto |
   |---|---|---|
   | Horas-hombre | B.1 mano de obra (cantidad = horas, con recargo horario) | Sí |
-  | Movilización | B.2 facilidades | Sí |
+  | Movilización | B.3 facilidades y otras actividades | Sí |
   | Repuesto | A. suministros | Si el material es facturable |
-  | Grúa | B.4 grúa y maniobras | No (requiere aprobación de Solgas, sección 5) |
-  | Otros | B.5 otros adicionales | No (ídem) |
+  | Grúa | B.3 facilidades y otras actividades | No (requiere aprobación de Solgas, sección 5) |
+  | Otros | B.3 facilidades y otras actividades | No (ídem) |
 
   «Se cobra» se puede cambiar en cada gasto. La grúa y los otros exigen un costo mayor que cero.
 - **Al cerrar cada día**, sus gastos entran como líneas «Registro diario» («Día 2 (21/11): …») a la **versión abierta** de la valorización (en actualización u observada). Si la última versión es la PRELIMINAR, se abre la siguiente (copia las líneas y los adicionales autorizados, igual que «Nueva versión»). La **PRELIMINAR nunca se toca**; a una versión **por validar o final no se le incorpora nada**: lo pendiente entra en la versión siguiente. Un gasto registrado o anulado en un día ya cerrado se refleja de inmediato en la versión abierta.
 - La incorporación es **idempotente**: agrega solo lo que no está en ninguna versión (como los adicionales). Un gasto anulado deja su línea como **no realizada** (no se borra y no suma). Una línea del registro diario no se quita de la versión: se anula el gasto en su día.
-- Cuando entran las primeras horas-hombre o movilización reales, las líneas **estimadas** de B.1 y B.2 que venían de la prevalorización quedan **no realizadas** (se conservan; la diferencia Δ1 lo refleja). Si el analista vuelve a marcar alguna como realizada, no se toca de nuevo.
+- Cuando entran las primeras horas-hombre o movilización reales, las líneas **estimadas** de mano de obra y movilización que venían de la prevalorización quedan **no realizadas** (se conservan; la diferencia Δ1 lo refleja). Si el analista vuelve a marcar alguna como realizada, no se toca de nuevo.
 - **No se envía a validación** una versión mientras queden días programados o en curso (409).
 - **El plazo de 12 h para valorizar empieza al cerrar el último día** (REQ-057, R3).
 - El SOMA no ve el registro diario (lleva costos).
@@ -139,9 +140,9 @@ Ejemplo de dos días (valores ficticios; factor 1.3, tipo de cambio 3.8). PRELIM
 | Día | Gasto | Línea en la versión 2 | Precio unitario |
 |---|---|---|---|
 | 1 | 9.5 H-H de técnico (20 USD) | B.1 «Día 1 (20/11): Técnico» | 26 USD, con recargo horario |
-| 1 | Movilización S/ 380 | B.2 «Día 1 (20/11): Camioneta…» | S/ 494 |
+| 1 | Movilización S/ 380 | B.3 «Día 1 (20/11): Camioneta…» | S/ 494 |
 | 1 | 2 válvulas (precio vigente el 20/11: 50 USD) | A «Día 1 (20/11): …» | 65 USD |
-| 2 | Grúa S/ 900, no cobrable | B.4 «Día 2 (21/11): Grúa…» | solo costo |
+| 2 | Grúa S/ 900, no cobrable | B.3 «Día 2 (21/11): Grúa…» | solo costo |
 
 Al cerrar el día 1 se abre la versión 2 con las tres primeras líneas, y el técnico y la movilización estimados pasan a no realizados; al cerrar el día 2 la grúa entra en la misma versión 2 y empieza el reloj de 12 h.
 
@@ -225,7 +226,7 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
   - **Requiere acción** un servicio abierto (pendiente, programado, reprogramado u observado; no anulado) que esté **vencido** (fecha límite pasada; sin fecha límite no vence), con la **programación vencida** (programado o reprogramado con su primer día por trabajar ya pasado) o **reprogramado** (al menos una vez).
   - **Reprogramar a más tardar** = la fecha que no se cumplió + el plazo del motivo de la última reprogramación: si la programación ya pasó, desde el día programado; si no, desde el día que movió la última reprogramación. Está **fuera de plazo** si la nueva fecha (o hoy, si aún no se reprograma) pasa esa fecha. Sin reprogramaciones no hay motivo: la pantalla sugiere el paso siguiente (reprogramar con motivo, o programar / coordinar una nueva fecha límite).
 - **Programación por días (REQ-057, reunión del 28/11/2026, revisado por la jefatura):**
-  - Al programar se indican la **fecha y hora tentativas de inicio y de fin**, la **cantidad de días** y los **días a trabajar**, cada uno con su horario (por defecto, el del inicio y fin tentativos). Los días **no tienen que ser seguidos**: se eligen dentro del rango **fecha de asignación – fecha límite** (sin tope si aún no hay fecha límite). Al programar el rango es **estricto** (400); un día fuera del inicio y fin tentativos solo se avisa. Las fechas no se repiten y la cantidad de días debe coincidir con los días elegidos (1 a 60).
+  - Al programar se indican la **fecha y hora tentativas de inicio y de fin**, la **cantidad de días** y los **días a trabajar**, cada uno con su horario (por defecto, el del inicio y fin tentativos). Los días **no tienen que ser seguidos**: se eligen desde la **fecha de asignación** (antes, 400). La **fecha límite es una referencia** (REQ-136, a pedido de CITEC): un servicio vencido se puede programar; los días que la pasan se avisan y el aviso queda en el historial. Un día fuera del inicio y fin tentativos también solo se avisa. Las fechas no se repiten y la cantidad de días debe coincidir con los días elegidos (1 a 60).
   - Siguen valiendo R1 (sin PRELIMINAR no se programa), la homologación concluida (REQ-056), la prioridad (REQ-055), el aviso de capacidad de la cuadrilla (por cada día) y el horario contractual (si un día empieza antes o termina después, se marca «coordinado con el cliente»).
   - **Reprogramar un día** que aún no empieza (por ejemplo, falta un repuesto) **cuenta como reprogramación del servicio**: motivo del catálogo MOTIVO_REPROGRAMACION, el contador sube en +1, el servicio pasa a «Reprogramado» y aplica el mismo escalamiento. El día no se edita: queda «Reprogramado» y se crea otro que apunta a él. Al reprogramar **se permite pasar la fecha límite** con una advertencia que queda en el historial; nunca antes de la asignación ni en un día que el plan ya tiene. «Reprogramar» del servicio (sin elegir el día) mueve el primer día que aún no empieza.
   - **Agregar un día** lleva motivo y no cuenta como reprogramación (también puede pasar la fecha límite con advertencia). **Anular un día** pendiente lleva motivo; no se anula el único día del plan (para eso se quita la programación). Si al anular ya no quedan días por trabajar y hay días ejecutados, el servicio se culmina con el cierre del último día.
@@ -240,6 +241,8 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
   - La nota diaria, el detalle del Gantt y los formatos FO-OP-07/08 muestran el **personal asignado ese día**, no la plantilla de la cuadrilla.
 - **Gantt por base:** Norte, Lima y Sur. Al hacer clic en la fecha de asignación se abre el Gantt de los servicios programados, en ejecución, vencidos o retrasados y reprogramados. Debe indicar si la instalación o el proyecto requiere **documentación de homologación**.
 - **Gantt de seguimiento (REQ-089):** muestra los servicios de **cualquier estado** (filtro rápido por estado; por defecto, programados y reprogramados), de una base o de todas. Cada servicio lleva su **rango** (del inicio al fin tentativos) y sus días de trabajo. Un pendiente sin programar se ubica en su fecha límite. El **plazo** es el fin del rango o la fecha límite, lo que llegue primero; un servicio abierto con el plazo pasado se arrastra como **vencido** desde el día siguiente hasta hoy, hasta que se ejecute, se cancele o se reprograme.
+  - **Fechas (REQ-144):** se ve por día, semana o mes, o en un rango propio de hasta 186 días. La capacidad y los servicios por asignar son por semana.
+- **Base por defecto (REQ-143):** toda pantalla con filtro de base arranca en «Todas las bases»; quien tiene una sola base arranca en la suya.
 - **Nota diaria para WhatsApp:** por cada acta y fecha registrada por el analista de cada base, se genera el texto de «PROGRAMACIÓN DIARIA». La estructura sale del correo de ejemplo: resumen por cuadrilla y, por servicio, hora, prioridad / duración, N.° de instalación, dirección, ubigeo, enlace de Maps, contacto, tanque (serie y capacidad), indicaciones, requerimiento de compra o alquiler, y alcance.
 - **Técnicos habilitados:** no se programa a un técnico con SCTR, examen médico (más de 6 meses) o inducción Solgas vencidos.
 - **Indicadores de cumplimiento en el panel de inicio (REQ-066, fuera del contrato):** por mes (el elegido en el panel; sin él, el actual) y base, con los filtros del panel (base y lote) y las bases del usuario. El mes es el de la **programación y la ejecución**, no el de asignación. Las fórmulas están en `packages/shared` (`cumplimiento.ts`):

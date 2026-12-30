@@ -1,4 +1,6 @@
 import Decimal from 'decimal.js';
+import { TIPOS_GASTO_DIA, type TipoGastoDia } from './registro-diario';
+import type { EstadoServicio } from './estados-servicio';
 
 /**
  * Rendición de gastos (REQ-098): reglas del módulo Gastos. El monto registrado al inicio es
@@ -146,3 +148,32 @@ export const LARGO_RENDICION_GASTO = {
   nombreAbonado: 120,
   observaciones: 1000,
 } as const;
+
+/** Estados en los que el servicio todavía no se ejecuta. */
+const ESTADOS_SIN_EJECUTAR: readonly EstadoServicio[] = [
+  'PENDIENTE',
+  'PROGRAMADO',
+  'REPROGRAMADO',
+  'OBSERVADO',
+];
+
+/**
+ * Si se pueden anticipar gastos (REQ-140): el servicio está vigente y no se inició. Una vez
+ * iniciado, los gastos se registran en su día.
+ */
+export function admiteGastosPrevistos(servicio: {
+  estado: EstadoServicio;
+  inicioReal?: string | Date | null;
+  anuladoEn: string | Date | null;
+}): boolean {
+  return (
+    !servicio.anuladoEn && !servicio.inicioReal && ESTADOS_SIN_EJECUTAR.includes(servicio.estado)
+  );
+}
+
+/**
+ * Tipos que se pueden anticipar: todos menos las horas-hombre, que ya van en la prevalorización
+ * y toman su costo y su moneda del perfil.
+ */
+export const TIPOS_GASTO_PREVISTO: readonly Exclude<TipoGastoDia, 'HORAS_HOMBRE'>[] =
+  TIPOS_GASTO_DIA.filter((tipo) => tipo !== 'HORAS_HOMBRE');

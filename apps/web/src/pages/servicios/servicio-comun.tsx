@@ -11,6 +11,7 @@ import {
   type TanqueSap,
 } from '@citec/shared';
 import { CircleAlertIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import {
   ProgramacionVencidaBadge,
   SinFechaLimiteBadge,
@@ -49,6 +50,8 @@ export interface ServicioLista {
   /** ISO. Inicio real de la ejecución; con él ya no se quita la programación. */
   inicioReal?: string | null;
   anuladoEn: string | null;
+  /** REQ-137: solo si está anulado. */
+  motivoAnulacion?: string | null;
   /** REQ-112: categoría del semáforo; `null` si ya no está abierto. Solo en la bolsa. */
   semaforo?: CategoriaSemaforo | null;
   /** REQ-114: riesgo de reprogramación de su instalación; `null` si no hay o ya está cerrado. */
@@ -67,6 +70,9 @@ export interface ServicioLista {
     razonSocial: string;
     /** REQ-073: solo en el detalle. `null` si la base de Solgas no tiene la instalación. */
     solgas?: DatosSolgas | null;
+    /** REQ-131: solo en el detalle. La de la instalación o, si le falta, la de Solgas. */
+    latitud?: string | null;
+    longitud?: string | null;
   };
   base: RefCorta;
   actividad: RefCorta;
@@ -81,8 +87,8 @@ export interface DatosSolgas {
   distritoOsinergmin: string | null;
   provinciaOsinergmin: string | null;
   departamentoOsinergmin: string | null;
-  latitud: string | null;
-  longitud: string | null;
+  latitud?: string | null;
+  longitud?: string | null;
   tanquesSap: TanqueSap[];
 }
 
@@ -332,4 +338,27 @@ export function HomologacionCelda({
   }
   if (homologacionLista(servicio)) return <HomologacionListaBadge />;
   return <HomologacionBadge estado={servicio.estadoHomologacion ?? 'ELABORADO'} />;
+}
+
+// ───────────── Dato con su etiqueta ─────────────
+
+/** Va dentro de un `<dl>`. */
+export function Dato({
+  etiqueta,
+  children,
+  ancho = false,
+}: {
+  etiqueta: string;
+  children: ReactNode;
+  ancho?: boolean;
+}) {
+  const vacio = children === null || children === undefined || children === '';
+  return (
+    <div className={ancho ? 'col-span-full min-w-0' : 'min-w-0'}>
+      <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
+      <dd className="mt-0.5 text-sm break-words whitespace-pre-line">
+        {vacio ? <span className="text-muted-foreground">—</span> : children}
+      </dd>
+    </div>
+  );
 }

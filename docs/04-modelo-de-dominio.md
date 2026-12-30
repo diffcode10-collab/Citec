@@ -74,7 +74,7 @@ Usuario ── Rol (Líder/Coordinación, Supervisor general, Analista de base, 
 Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
 PermisoModulo (REQ-096): qué rol ve cada módulo restringido (Administrativo, Gastos); Gerencia siempre entra
 ControlAdministrativo (REQ-097): 1:1 con el Servicio; lo que se registra a mano para el cobro (OT, Manttone, status de informe y acta, detracción, factura, pago)
-RendicionGasto (REQ-098): 1:1 con cada GastoDia, o suelta (gasto sin servicio, con responsable); depositado, gastado, comprobantes y fecha de saldo. La diferencia y «a favor de» se calculan
+RendicionGasto (REQ-098): 1:1 con cada GastoDia, o suelta (gasto registrado en el módulo, con responsable y, desde REQ-139, un servicio opcional). `previsto` marca el que se anticipa antes de ejecutar (REQ-140); depositado, gastado, comprobantes y fecha de saldo. La diferencia y «a favor de» se calculan
 OperacionCampo (REQ-101): cada acción que el líder envía desde la app de campo (iniciar, cerrar el día, gasto), con el identificador que genera el teléfono, su resultado (aplicada o rechazada con motivo), la hora del teléfono y el GPS. Usuario.personaId enlaza al usuario de campo con su ficha de personal; GastoDia.operacionCampoId marca los gastos registrados desde la app.
 Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla y días laborables por semana, recargos 20 %/50 %, factor de rentabilidad, escalamiento de reprogramaciones)
 MotivoAccion (REQ-064): plan de acción del motivo de reprogramación (categoría, responsable, acción sugerida, plazo en días), 1:1 con su valor del catálogo
@@ -117,7 +117,7 @@ Distribución de líneas en ACTIVIDADES CITEC.xlsx: Preventivo 526, Cambio de v�
 | HES | Hoja de entrada de servicio emitida por Solgas. |
 | AFI / Solped | Códigos de gasto y solicitud de pedido de Solgas (control de pago). |
 | FO-OP-07 / FO-OP-08 | Formatos de programación semanal y diaria. |
-| Día de trabajo | Cada día programado de un servicio (REQ-057). Los días no tienen que ser seguidos y se eligen entre la asignación y la fecha límite. Reprogramar un día cuenta como reprogramación del servicio; el servicio se culmina al cerrar su último día. |
+| Día de trabajo | Cada día programado de un servicio (REQ-057). Los días no tienen que ser seguidos y se eligen desde la asignación; la fecha límite es una referencia (REQ-136). Reprogramar un día cuenta como reprogramación del servicio; el servicio se culmina al cerrar su último día. |
 | Personal del día | Personas asignadas a un día de trabajo, con su líder (REQ-059). Una persona está ocupada si ya tiene otra asignación vigente esa fecha con horas que se cruzan (sin horas: el día completo); si es de otra base, se coordina su traslado con el supervisor de esa base. |
 | Registro diario | Lo realizado y lo gastado en cada día trabajado (REQ-058). Al cerrar el día, lo gastado entra como líneas «Registro diario» a la versión abierta de la valorización (o a la siguiente). Ver `03-reglas-de-negocio.md`, sección 4.1. |
 | Homologación | Documentación de acceso que exige la instalación/cliente antes de ingresar. Se gestiona en su módulo (REQ-056): el analista registra los requisitos y el SOMA los subsana; sin homologación concluida el servicio no se programa. Concluida, el servicio muestra «Homologación lista». |

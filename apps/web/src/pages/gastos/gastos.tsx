@@ -9,16 +9,19 @@ import {
   NOMBRE_A_FAVOR_DE,
   NOMBRE_ESTADO_RENDICION,
   NOMBRE_MODALIDAD_GASTO,
+  NOMBRE_TIPO_GASTO,
+  TIPOS_GASTO_PREVISTO,
   type AFavorDe,
   type EstadoRendicion,
   type ModalidadGasto,
 } from '@citec/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { DownloadIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
+import { DownloadIcon, LoaderCircleIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { BuscadorOpciones } from '@/components/buscador-opciones';
+import { BuscadorServicio, type ServicioElegido } from '@/components/buscador-servicio';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -58,8 +61,8 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
+import { useBasesVisibles } from '@/lib/bases';
 import { descargarArchivo } from '@/lib/archivos';
-import { useBases } from '@/lib/datos';
 import {
   ACCEPT_ARCHIVOS,
   AYUDA_ARCHIVOS,
@@ -80,7 +83,12 @@ interface ArchivoRef {
 
 export interface Gasto {
   id: number;
+  /** Viene del registro diario: el concepto y el monto se corrigen en el servicio. */
   deServicio: boolean;
+  /** REQ-140: se anticipó y aún no se registra en un día del servicio. */
+  previsto?: boolean;
+  /** Lo que se había previsto, si el gasto del día viene de un previsto. */
+  montoPrevisto?: string | null;
   /** Lo registró el líder desde la app de campo. */
   desdeCampo?: boolean;
   fecha: string;
@@ -92,7 +100,8 @@ export interface Gasto {
     codigoActa: string;
     instalacion: string;
     cliente: string;
-    dia: number;
+    /** Día del registro diario; null si se registró en el módulo. */
+    dia: number | null;
   } | null;
   placa: string | null;
   tipo: string;
@@ -145,6 +154,7 @@ const MONTO_VALIDO = /^\d{1,12}(\.\d{1,2})?$/;
 const LISTA_CONCEPTOS = 'gastos-conceptos-sugeridos';
 
 const CAMPOS = [
+  'servicioId',
   'responsableId',
   'modalidad',
   'montoDepositado',
@@ -162,6 +172,7 @@ type Valores = Record<Campo, string>;
 
 function valoresDe(gasto: Gasto): Valores {
   return {
+    servicioId: gasto.servicio ? String(gasto.servicio.id) : '',
     responsableId: gasto.responsable ? String(gasto.responsable.id) : '',
     modalidad: gasto.modalidad ?? '',
     montoDepositado: gasto.montoDepositado ?? '',
@@ -182,9 +193,22 @@ export function cambiosDe(antes: Valores, ahora: Valores): Record<string, string
   for (const campo of CAMPOS) {
     const valor = ahora[campo].trim();
     if (valor === antes[campo].trim()) continue;
-    cambios[campo] = valor === '' ? null : campo === 'responsableId' ? Number(valor) : valor;
+    cambios[campo] =
+      valor === ''
+        ? null
+        : campo === 'responsableId' || campo === 'servicioId'
+          ? Number(valor)
+          : valor;
   }
   return cambios;
+}
+
+function MarcaPrevisto({ className }: { className?: string }) {
+  return (
+    <Badge variant="outline" className={cn('font-normal', className)}>
+      Previsto
+    </Badge>
+  );
 }
 
 function EstadoGasto({ estado }: { estado: EstadoRendicion }) {
@@ -398,18 +422,18 @@ function CampoComprobante({
 function FormularioGasto({
   gasto,
   onGuardado,
-  onAnulado,
+  onEliminar,
 }: {
   gasto: Gasto;
   onGuardado: (gasto: Gasto) => void;
-  onAnulado: () => void;
+  onEliminar: () => void;
 }) {
   const id = useId();
   const queryClient = useQueryClient();
   const iniciales = valoresDe(gasto);
   const [valores, setValores] = useState<Valores>(iniciales);
   const [error, setError] = useState<string | null>(null);
-  const [anulando, setAnulando] = useState(false);
+  const [servicio, setServicio] = useState<ServicioElegido | null>(gasto.servicio);
   const personal = useOpcionesPersonal(gasto.responsable);
   const cambiar = (campo: Campo) => (valor: string) =>
     setValores((v) => ({ ...v, [campo]: valor }));
@@ -458,8 +482,11 @@ function FormularioGasto({
       if (valores.montoEstimado.trim() === '') {
         return fallar('montoEstimado', 'Indica el monto estimado');
       }
-      if (valores.responsableId === '') {
-        return fallar('responsableId', 'Un gasto sin servicio necesita un responsable');
+      if (gasto.previsto && valores.servicioId === '') {
+        return fallar('servicioId', 'Un gasto previsto necesita su servicio');
+      }
+      if (valores.responsableId === '' && !gasto.previsto) {
+        return fallar('responsableId', 'El gasto necesita un responsable');
       }
     }
     if (valores.saldadoEn !== '' && valores.montoReal.trim() === '') {
@@ -484,7 +511,10 @@ function FormularioGasto({
     <form onSubmit={enviar} noValidate className="flex flex-col gap-5">
       <Bloque titulo="Gasto">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Dato etiqueta="Fecha">{formatearFecha(gasto.fecha)}</Dato>
+          <Dato etiqueta={gasto.previsto ? 'Fecha prevista' : 'Fecha'}>
+            {formatearFecha(gasto.fecha)}
+            {gasto.previsto ? <MarcaPrevisto className="ml-2" /> : null}
+          </Dato>
           <Dato etiqueta="Base">{gasto.base.nombre}</Dato>
           <Dato etiqueta="Tipo">{gasto.tipo}</Dato>
           {gasto.servicio ? (
@@ -499,14 +529,25 @@ function FormularioGasto({
                   {gasto.servicio.codigoActa}
                 </Link>
               </Dato>
-              <Dato etiqueta="Día del servicio">Día {gasto.servicio.dia}</Dato>
               <Dato etiqueta="Cliente">{gasto.servicio.cliente}</Dato>
+            </>
+          ) : null}
+          {gasto.deServicio ? (
+            <>
+              <Dato etiqueta="Día del servicio">Día {gasto.servicio?.dia}</Dato>
               <Dato etiqueta="Placa">{gasto.placa}</Dato>
               <Dato etiqueta="Concepto">{gasto.concepto}</Dato>
               <Dato etiqueta="Cantidad">{gasto.cantidad}</Dato>
               <Dato etiqueta="Monto estimado">
                 <span className="cifras">{formatearDinero(gasto.montoEstimado, gasto.moneda)}</span>
               </Dato>
+              {gasto.montoPrevisto ? (
+                <Dato etiqueta="Monto previsto">
+                  <span className="cifras">
+                    {formatearDinero(gasto.montoPrevisto, gasto.moneda)}
+                  </span>
+                </Dato>
+              ) : null}
             </>
           ) : null}
           <Dato etiqueta="Registrado por">
@@ -525,6 +566,26 @@ function FormularioGasto({
           </p>
         ) : (
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Campo
+                etiqueta={gasto.previsto ? 'Servicio' : 'Servicio (opcional)'}
+                id={`${id}-servicioId`}
+                ayuda={
+                  gasto.previsto
+                    ? 'Al ejecutarlo, tráelo desde «Registrar gasto» en el día del servicio.'
+                    : 'Asocia el gasto a un servicio, abierto o ya ejecutado. No entra a su valorización.'
+                }
+              >
+                <BuscadorServicio
+                  id={`${id}-servicioId`}
+                  valor={servicio}
+                  onCambiar={(elegido) => {
+                    setServicio(elegido);
+                    cambiar('servicioId')(elegido ? String(elegido.id) : '');
+                  }}
+                />
+              </Campo>
+            </div>
             <Campo etiqueta="Concepto" id={`${id}-concepto`}>
               <Input
                 list={LISTA_CONCEPTOS}
@@ -692,22 +753,22 @@ function FormularioGasto({
       ) : null}
 
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t bg-background px-4 py-3">
-        {gasto.deServicio ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            className="mr-auto text-error hover:text-error"
-            onClick={() => setAnulando(true)}
-          >
-            Anular gasto
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="ghost"
+          className="mr-auto text-error hover:text-error"
+          onClick={onEliminar}
+        >
+          <Trash2Icon aria-hidden="true" />
+          Eliminar gasto
+        </Button>
         <Button
           type="button"
           variant="outline"
           disabled={!hayCambios || mutacion.isPending}
           onClick={() => {
             setValores(iniciales);
+            setServicio(gasto.servicio);
             setError(null);
           }}
         >
@@ -720,26 +781,61 @@ function FormularioGasto({
           Guardar
         </Button>
       </div>
-
-      <MotivoDialog
-        abierto={anulando}
-        onAbiertoChange={setAnulando}
-        titulo="Anular gasto"
-        descripcion={`«${gasto.concepto}» del ${formatearFecha(gasto.fecha)}. No se borra: queda anulado y el motivo se guarda en la bitácora.`}
-        textoConfirmar="Anular gasto"
-        onConfirmar={async (motivo) => {
-          try {
-            await api.post(`/gastos/${gasto.id}/anular`, { motivo });
-          } catch (fallo) {
-            toast.error(mensajeDeError(fallo));
-            throw fallo;
-          }
-          toast.success('Gasto anulado');
-          await queryClient.invalidateQueries({ queryKey: ['gastos'] });
-          onAnulado();
-        }}
-      />
     </form>
+  );
+}
+
+/** Confirma con motivo la eliminación de un gasto (REQ-139) y dice qué más cambia. */
+function DialogoEliminarGasto({
+  gasto,
+  onCerrar,
+  onEliminado,
+}: {
+  gasto: Gasto | null;
+  onCerrar: () => void;
+  onEliminado: () => void;
+}) {
+  const queryClient = useQueryClient();
+  return (
+    <MotivoDialog
+      abierto={gasto !== null}
+      onAbiertoChange={(abierto) => (abierto ? undefined : onCerrar())}
+      titulo="Eliminar gasto"
+      descripcion={
+        gasto ? (
+          <>
+            «{gasto.concepto}» del {formatearFecha(gasto.fecha)}, por{' '}
+            {formatearDinero(gasto.montoEstimado, gasto.moneda)}. Sale de la lista y de los totales.
+            {gasto.deServicio
+              ? ' También queda anulado en el registro diario del servicio y deja de sumar en su valorización abierta.'
+              : ''}
+            {gasto.montoDepositado
+              ? ` Ojo: tiene un depósito registrado de ${formatearDinero(gasto.montoDepositado, gasto.moneda)}.`
+              : ''}{' '}
+            Quién lo eliminó, el motivo y sus datos quedan en la bitácora.
+          </>
+        ) : undefined
+      }
+      etiqueta="Motivo de la eliminación"
+      textoConfirmar="Eliminar gasto"
+      onConfirmar={async (motivo) => {
+        if (!gasto) return;
+        try {
+          await api.post(`/gastos/${gasto.id}/eliminar`, { motivo });
+        } catch (fallo) {
+          toast.error(mensajeDeError(fallo));
+          throw fallo;
+        }
+        toast.success('Gasto eliminado');
+        onEliminado();
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['gastos'] }),
+          gasto.servicio
+            ? queryClient.invalidateQueries({ queryKey: ['servicio', gasto.servicio.id] })
+            : undefined,
+        ]);
+      }}
+    />
   );
 }
 
@@ -752,9 +848,10 @@ const NUEVO_INICIAL = {
   montoEstimado: '',
   moneda: 'PEN',
   modalidad: '',
+  tipo: 'OTRO',
 };
 
-/** Gasto que no pertenece a un servicio: se asigna a un responsable. */
+/** Gasto registrado en el módulo, a cargo de un responsable y con un servicio opcional. */
 function DialogoNuevoGasto({
   abierto,
   onAbiertoChange,
@@ -766,9 +863,13 @@ function DialogoNuevoGasto({
 }) {
   const id = useId();
   const queryClient = useQueryClient();
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const personal = useOpcionesPersonal();
   const [valores, setValores] = useState({ ...NUEVO_INICIAL, fecha: hoyISO() });
+  const [servicio, setServicio] = useState<ServicioElegido | null>(null);
+  const [marcado, setMarcado] = useState(false);
+  // Solo se prevé mientras el servicio no se inicia (REQ-140).
+  const previsto = marcado && servicio?.admitePrevisto === true;
   const [error, setError] = useState<string | null>(null);
   const cambiar = (campo: keyof typeof NUEVO_INICIAL) => (valor: string) =>
     setValores((v) => ({ ...v, [campo]: valor }));
@@ -777,8 +878,12 @@ function DialogoNuevoGasto({
     mutationFn: () =>
       api.post<Gasto>('/gastos', {
         fecha: valores.fecha,
-        baseId: Number(valores.baseId),
-        responsableId: Number(valores.responsableId),
+        servicioId: servicio?.id ?? null,
+        // Con servicio, la base es la suya.
+        baseId: servicio ? null : Number(valores.baseId),
+        previsto,
+        tipo: previsto ? valores.tipo : null,
+        responsableId: valores.responsableId ? Number(valores.responsableId) : null,
         concepto: valores.concepto.trim(),
         detalle: valores.detalle.trim() || null,
         montoEstimado: valores.montoEstimado.trim(),
@@ -786,9 +891,11 @@ function DialogoNuevoGasto({
         modalidad: valores.modalidad || null,
       }),
     onSuccess: async (creado) => {
-      toast.success('Gasto registrado');
+      toast.success(previsto ? 'Gasto previsto registrado' : 'Gasto registrado');
       await queryClient.invalidateQueries({ queryKey: ['gastos'] });
       setValores({ ...NUEVO_INICIAL, fecha: hoyISO() });
+      setServicio(null);
+      setMarcado(false);
       onAbiertoChange(false);
       onCreado(creado);
     },
@@ -799,8 +906,8 @@ function DialogoNuevoGasto({
     evento.preventDefault();
     const faltas: [boolean, string, string][] = [
       [valores.fecha === '', 'fecha', 'Indica la fecha del gasto'],
-      [valores.baseId === '', 'baseId', 'Elige la base'],
-      [valores.responsableId === '', 'responsableId', 'Elige al responsable'],
+      [!servicio && valores.baseId === '', 'baseId', 'Elige la base'],
+      [!previsto && valores.responsableId === '', 'responsableId', 'Elige al responsable'],
       [valores.concepto.trim().length < 2, 'concepto', 'Indica el concepto'],
       [
         !MONTO_VALIDO.test(valores.montoEstimado.trim()),
@@ -826,32 +933,82 @@ function DialogoNuevoGasto({
         onAbiertoChange(estado);
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Registrar gasto sin servicio</DialogTitle>
+          <DialogTitle>Registrar gasto</DialogTitle>
           <DialogDescription>
-            Para gastos que no pertenecen a un servicio. Los de un servicio se registran en su
-            registro diario y aparecen aquí solos.
+            Puedes asociarlo a un servicio o dejarlo sin servicio. Lo que registras aquí se rinde en
+            este módulo y no entra a la valorización: para eso se registra en el día del servicio.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={enviar} noValidate className="grid gap-4">
+          <Campo
+            etiqueta="Servicio (opcional)"
+            id={`${id}-servicioId`}
+            ayuda="Abierto o ya ejecutado. Déjalo vacío si el gasto no es de un servicio."
+          >
+            <BuscadorServicio id={`${id}-servicioId`} valor={servicio} onCambiar={setServicio} />
+          </Campo>
+          {servicio?.admitePrevisto ? (
+            <div className="grid gap-3">
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={marcado}
+                  onChange={(evento) => setMarcado(evento.target.checked)}
+                  className="mt-0.5 size-4 accent-primary"
+                />
+                <span>
+                  Es un gasto previsto
+                  <span className="block text-xs text-muted-foreground">
+                    El servicio aún no se inicia: la fecha puede ser futura y el responsable, quedar
+                    pendiente.
+                  </span>
+                </span>
+              </label>
+              {previsto ? (
+                <Campo etiqueta="Tipo de gasto" id={`${id}-tipo`}>
+                  <Select value={valores.tipo} onValueChange={cambiar('tipo')}>
+                    <SelectTrigger id={`${id}-tipo`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TIPOS_GASTO_PREVISTO.map((tipo) => (
+                        <SelectItem key={tipo} value={tipo}>
+                          {NOMBRE_TIPO_GASTO[tipo]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Campo>
+              ) : null}
+            </div>
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Campo etiqueta="Fecha" id={`${id}-fecha`}>
+            <Campo etiqueta={previsto ? 'Fecha prevista' : 'Fecha'} id={`${id}-fecha`}>
               <Input
                 id={`${id}-fecha`}
                 type="date"
-                max={hoyISO()}
+                max={previsto ? undefined : hoyISO()}
                 value={valores.fecha}
                 onChange={(evento) => cambiar('fecha')(evento.target.value)}
               />
             </Campo>
-            <Campo etiqueta="Base" id={`${id}-baseId`}>
-              <Select value={valores.baseId} onValueChange={cambiar('baseId')}>
+            <Campo
+              etiqueta="Base"
+              id={`${id}-baseId`}
+              ayuda={servicio ? 'La del servicio elegido.' : undefined}
+            >
+              <Select
+                value={servicio?.base ? String(servicio.base.id) : valores.baseId}
+                onValueChange={cambiar('baseId')}
+                disabled={servicio !== null}
+              >
                 <SelectTrigger id={`${id}-baseId`} className="w-full">
                   <SelectValue placeholder="Elige la base" />
                 </SelectTrigger>
                 <SelectContent>
-                  {(bases.data ?? []).map((base) => (
+                  {bases.lista.map((base) => (
                     <SelectItem key={base.id} value={String(base.id)}>
                       {base.nombre}
                     </SelectItem>
@@ -861,7 +1018,7 @@ function DialogoNuevoGasto({
             </Campo>
           </div>
           <Campo
-            etiqueta="Responsable"
+            etiqueta={previsto ? 'Responsable (opcional)' : 'Responsable'}
             id={`${id}-responsableId`}
             ayuda="Quien recibe el dinero y sustenta el gasto."
           >
@@ -1035,12 +1192,13 @@ export function PaginaGastos() {
   const [pagina, setPagina] = useState(1);
   const [abierto, setAbierto] = useState<Gasto | null>(null);
   const [nuevo, setNuevo] = useState(false);
+  const [eliminando, setEliminando] = useState<Gasto | null>(null);
   const [descargando, setDescargando] = useState(false);
   const idBuscar = useId();
   const idDesde = useId();
   const idHasta = useId();
 
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const personal = useOpcionesPersonal();
 
   const opcion = (valor: string) => (valor === TODOS || valor === '' ? undefined : valor);
@@ -1094,7 +1252,7 @@ export function PaginaGastos() {
     }
   }
 
-  const COLUMNAS = 10;
+  const COLUMNAS = 11;
 
   return (
     <>
@@ -1161,7 +1319,7 @@ export function PaginaGastos() {
           valor={filtro.baseId}
           onCambio={(baseId) => filtrar({ baseId })}
           todos="Todas"
-          opciones={(bases.data ?? []).map((b) => ({ valor: String(b.id), nombre: b.nombre }))}
+          opciones={bases.lista.map((b) => ({ valor: String(b.id), nombre: b.nombre }))}
           ancho="w-32"
         />
         <FiltroLista
@@ -1191,6 +1349,7 @@ export function PaginaGastos() {
           opciones={[
             { valor: 'servicio', nombre: 'De un servicio' },
             { valor: 'sin-servicio', nombre: 'Sin servicio' },
+            { valor: 'previsto', nombre: 'Previstos' },
           ]}
           ancho="w-40"
         />
@@ -1237,6 +1396,9 @@ export function PaginaGastos() {
                       {titulo}
                     </TableHead>
                   ))}
+                  <TableHead className="h-9 w-12 px-3">
+                    <span className="sr-only">Acciones</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1277,6 +1439,7 @@ export function PaginaGastos() {
                           <span className="line-clamp-2">{fila.concepto}</span>
                         </Button>
                         <span className="block text-xs text-muted-foreground">{fila.tipo}</span>
+                        {fila.previsto ? <MarcaPrevisto className="mt-1" /> : null}
                       </TableCell>
                       <TableCell className="max-w-48 min-w-36 px-3 whitespace-normal">
                         {fila.responsable?.nombre ?? (
@@ -1315,6 +1478,17 @@ export function PaginaGastos() {
                       </TableCell>
                       <TableCell className="px-3">
                         <EstadoGasto estado={fila.estado} />
+                      </TableCell>
+                      <TableCell className="px-3">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-muted-foreground hover:text-error"
+                          aria-label={`Eliminar el gasto «${fila.concepto}» del ${formatearFecha(fila.fecha)}`}
+                          onClick={() => setEliminando(fila)}
+                        >
+                          <Trash2Icon aria-hidden="true" />
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))
@@ -1373,12 +1547,21 @@ export function PaginaGastos() {
                 key={`${abierto.id}-${JSON.stringify(valoresDe(abierto))}`}
                 gasto={abierto}
                 onGuardado={setAbierto}
-                onAnulado={() => setAbierto(null)}
+                onEliminar={() => setEliminando(abierto)}
               />
             ) : null}
           </div>
         </SheetContent>
       </Sheet>
+
+      <DialogoEliminarGasto
+        gasto={eliminando}
+        onCerrar={() => setEliminando(null)}
+        onEliminado={() => {
+          setEliminando(null);
+          setAbierto(null);
+        }}
+      />
 
       <DialogoNuevoGasto abierto={nuevo} onAbiertoChange={setNuevo} onCreado={setAbierto} />
     </>

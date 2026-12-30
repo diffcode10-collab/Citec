@@ -41,7 +41,7 @@ function totalExcel(hoja: ExcelJS.Worksheet, etiqueta: string): number | undefin
   hoja.eachRow((fila) => {
     const texto = fila.getCell(1).value;
     if (valor === undefined && typeof texto === 'string' && texto.startsWith(etiqueta)) {
-      valor = fila.getCell(8).value as number;
+      valor = fila.getCell(7).value as number;
     }
   });
   return valor;
@@ -152,7 +152,7 @@ describe(
     /**
      * Versión con una línea por sección:
      *   A.1 suministro 100 × 1.3 = 130 · B.1 mano de obra 2 × 65 = 130 (+20 % = 26)
-     *   B.2 facilidad 52 · B.3 partida 2 × 10 = 20 · B.4 grúa 260 · B.5 otro no cobrable 0
+     *   B.2 partida 2 × 10 = 20 · B.3 facilidad 52, grúa 260 y otro no cobrable 0
      *   Total sin IGV 618 · IGV 111.24 · Total 729.24 · en soles (3.8) 2,771.11
      */
     async function crearVersion(baseId = bases.CTL) {
@@ -249,10 +249,8 @@ describe(
         'A.1. COMPRA DE SUMINISTROS',
         'B. SERVICIO',
         'B.1. MANO DE OBRA',
-        'B.2. FACILIDADES',
-        'B.3. ACTIVIDADES SECUNDARIAS',
-        'B.4. GRÚA Y MANIOBRAS',
-        'B.5. OTROS ADICIONALES',
+        'B.2. ACTIVIDADES',
+        'B.3. FACILIDADES Y OTRAS ACTIVIDADES',
         'TRABAJOS FUERA DEL HORARIO – recargo 20.00 %',
         'TOTAL SUMINISTROS',
         'TOTAL SERVICIO',
@@ -264,11 +262,23 @@ describe(
         'Los precios no incluyen IGV',
         'Elaborado por',
         'Revisado por',
-        'Costo propuesto supervisor USD',
         'Ingeniero Demo',
         'Líder Ficticio',
       ]) {
         expect(html).toContain(texto);
+      }
+      // REQ-135: el transporte y la grúa se ven en B.3, con su monto; sus bloques ya no existen.
+      expect(html).not.toMatch(/MANIOBRAS|SECUNDARIA|B\.4|B\.5/i);
+      expect(ficha.secciones.map((s) => [s.codigo, s.subtotalUsd.toNumber()])).toEqual([
+        ['A.1', 130],
+        ['B.1', 156],
+        ['B.2', 20],
+        ['B.3', 312],
+      ]);
+      // REQ-134: Solgas no ve costos ni el monto propuesto (100, 50, 40, 200 y 300 en las líneas).
+      expect(html).not.toMatch(/costo/i);
+      for (const costo of ['100.00', '50.00', '40.00', '200.00', '300.00']) {
+        expect(html).not.toContain(`>${costo}<`);
       }
       // REQ-078: en borrador sigue siendo la ficha; sin el texto del factor ni conformidad.
       expect(html).toContain('<h1>FICHA DE CONTROL OPERATIVO</h1>');
@@ -336,7 +346,8 @@ describe(
       expect(cerrada).not.toContain('class="marca-agua"');
       // REQ-078: desde el cierre preliminar es una cotización, con firma electrónica y cargo.
       expect(cerrada).toContain('<h1>COTIZACIÓN</h1>');
-      expect(cerrada).toContain('Prevalorización del servicio');
+      // REQ-138: sin texto bajo el título.
+      expect(cerrada).not.toContain('Prevalorización del servicio');
       expect(cerrada).toContain('<span class="cargo">Coordinación</span>');
       expect(cerrada).toContain('Firma electrónica');
       expect(cerrada).not.toContain('Conformidad');
@@ -377,6 +388,12 @@ describe(
       expect(totalExcel(hoja, ETIQUETAS_TOTALES.conIgv)).toBe(729.24);
       expect(totalExcel(hoja, ETIQUETAS_TOTALES.soles)).toBe(2771.11);
       expect(totalExcel(hoja, 'SUBTOTAL B.1')).toBe(156);
+      // REQ-134: tampoco lleva costos; la última columna es el total.
+      const textos: string[] = [];
+      hoja.eachRow((fila) => fila.eachCell((celda) => textos.push(String(celda.value))));
+      expect(textos.filter((texto) => /costo/i.test(texto))).toEqual([]);
+      expect(hoja.actualColumnCount).toBe(7);
+      for (const costo of ['100', '50', '40', '200', '300']) expect(textos).not.toContain(costo);
     });
 
     it('niega el PDF y el Excel a un analista de otra base (403)', async () => {

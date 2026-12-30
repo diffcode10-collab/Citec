@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bloqueDeSeccion,
+  BLOQUES_FICHA,
   calcularDiferencias,
   calcularValorizacion,
   LineaEntrada,
   precioDesdeCosto,
+  SECCIONES,
   superaTolerancia,
+  motivoNoEliminarVersion,
 } from './valorizacion';
 
 // Valores ficticios, con la misma estructura que la ficha de control operativo.
@@ -15,10 +19,10 @@ const ficha: LineaEntrada[] = [
   // B.1 Mano de obra
   { seccion: 'MANO_OBRA', cantidad: 4, costoUnitario: 10, precioUnitario: 10 },
   { seccion: 'MANO_OBRA', cantidad: 4, costoUnitario: 5, precioUnitario: 5 },
-  // B.3 Actividades secundarias (tarifa del contrato)
+  // B.2 Actividades (tarifa del contrato)
   { seccion: 'ACTIVIDAD_SECUNDARIA', cantidad: 1, costoUnitario: 0, precioUnitario: 50 },
   { seccion: 'ACTIVIDAD_SECUNDARIA', cantidad: 2, costoUnitario: 0, precioUnitario: 25.5 },
-  // B.4 Grúa
+  // B.3 Grúa
   {
     seccion: 'GRUA',
     cantidad: 1,
@@ -149,5 +153,69 @@ describe('diferencias y tolerancia', () => {
     expect(superaTolerancia(1000, 890, 10)).toBe(true);
     expect(superaTolerancia(0, 0, 10)).toBe(false);
     expect(superaTolerancia(0, 5, 10)).toBe(true);
+  });
+});
+
+describe('bloques de la ficha (REQ-135)', () => {
+  it('cada sección se ve en un solo bloque', () => {
+    expect(BLOQUES_FICHA.flatMap((b) => b.secciones).sort()).toEqual([...SECCIONES].sort());
+    expect(SECCIONES.map((s) => bloqueDeSeccion(s).codigo)).toEqual([
+      'A',
+      'B.1',
+      'B.3',
+      'B.2',
+      'B.3',
+      'B.3',
+    ]);
+  });
+});
+
+describe('motivoNoEliminarVersion (REQ-142)', () => {
+  const caso = {
+    version: { estado: 'EN_ACTUALIZACION' },
+    hayPosteriores: false,
+    tieneRegistroDiario: false,
+    tieneTrabajoCampo: false,
+    servicio: {
+      estado: 'EJECUTADO',
+      inicioReal: '2026-12-01',
+      anuladoEn: null,
+      montoPresentado: null,
+    },
+  };
+  const pendiente = { ...caso.servicio, estado: 'PENDIENTE', inicioReal: null };
+
+  it('deja eliminar lo que sobra', () => {
+    expect(motivoNoEliminarVersion(caso)).toBeNull();
+    expect(motivoNoEliminarVersion({ ...caso, version: { estado: 'BORRADOR' } })).toBeNull();
+    expect(
+      motivoNoEliminarVersion({ ...caso, version: { estado: 'PRELIMINAR' }, servicio: pendiente }),
+    ).toBeNull();
+  });
+
+  it('protege lo validado y lo que ya tiene trabajo detrás', () => {
+    expect(motivoNoEliminarVersion({ ...caso, version: { estado: 'FINAL' } })).toMatch(/final/);
+    expect(motivoNoEliminarVersion({ ...caso, version: { estado: 'POR_VALIDAR' } })).toMatch(
+      /validación/,
+    );
+    expect(motivoNoEliminarVersion({ ...caso, tieneRegistroDiario: true })).toMatch(/gastos/);
+    expect(motivoNoEliminarVersion({ ...caso, tieneTrabajoCampo: true })).toMatch(/app/);
+    expect(
+      motivoNoEliminarVersion({ ...caso, servicio: { ...caso.servicio, montoPresentado: '10' } }),
+    ).toMatch(/presentado/);
+  });
+
+  it('protege la preliminar que otra regla necesita', () => {
+    const preliminar = { ...caso, version: { estado: 'PRELIMINAR' } };
+    expect(motivoNoEliminarVersion(preliminar)).toMatch(/R1/);
+    expect(
+      motivoNoEliminarVersion({
+        ...preliminar,
+        servicio: { ...pendiente, estado: 'PROGRAMADO' },
+      }),
+    ).toMatch(/programado/);
+    expect(
+      motivoNoEliminarVersion({ ...preliminar, hayPosteriores: true, servicio: pendiente }),
+    ).toMatch(/posteriores/);
   });
 });

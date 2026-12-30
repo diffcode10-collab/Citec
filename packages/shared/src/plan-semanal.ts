@@ -6,12 +6,13 @@
  * Reglas, en orden:
  * 1. Se atiende primero al de fecha límite más cercana (sin fecha límite, al final) y, a igual
  *    fecha, al de mayor prioridad y luego al asignado antes.
- * 2. Solo entran días entre su asignación y su fecha límite.
+ * 2. Solo entran días desde su asignación. La fecha límite es una referencia (REQ-136): se busca
+ *    primero cupo hasta esa fecha y, si no hay o ya venció, después.
  * 3. La cuadrilla debe tener capacidad y una franja de horario libre ese día.
  * 4. Si una cuadrilla ya va a la misma zona, se une a ella; si no, el primer día con cupo, con la
  *    cuadrilla menos cargada.
- * 5. Si a la base le falta material para el servicio (REQ-127), va el último día con cupo dentro de
- *    su plazo, para dar tiempo a conseguirlo. La falta de material no lo deja fuera.
+ * 5. Si a la base le falta material para el servicio (REQ-127), va el último día con cupo, de
+ *    preferencia dentro de su plazo, para dar tiempo a conseguirlo. La falta de material no lo deja fuera.
  */
 import Decimal from 'decimal.js';
 import { detalleMaterial } from './material-servicio';
@@ -196,7 +197,6 @@ export interface PropuestaServicio extends FilaPlanSemanal {
 
 /** Por qué un servicio pendiente queda fuera de la propuesta. */
 export const MOTIVOS_FUERA_DEL_PLAN = [
-  'PLAZO_VENCIDO',
   'SIN_PREVALORIZACION',
   'HOMOLOGACION_PENDIENTE',
   'POR_REPROGRAMAR',
@@ -210,10 +210,6 @@ export const TEXTO_FUERA_DEL_PLAN: Record<
   MotivoFueraDelPlan,
   { titulo: string; explicacion: string }
 > = {
-  PLAZO_VENCIDO: {
-    titulo: 'Su fecha límite es anterior a los días del plan',
-    explicacion: 'Coordina una nueva fecha límite con Solgas y actualízala en el servicio.',
-  },
   SIN_PREVALORIZACION: {
     titulo: 'Sin prevalorización cerrada',
     explicacion: 'Cierra la valorización preliminar para poder programarlos.',
@@ -232,8 +228,7 @@ export const TEXTO_FUERA_DEL_PLAN: Record<
   },
   SIN_CUPO: {
     titulo: 'Sin cupo esta semana',
-    explicacion:
-      'Las cuadrillas ya no tienen capacidad ni horario libre en los días que permite su plazo.',
+    explicacion: 'Las cuadrillas ya no tienen capacidad ni horario libre en estos días.',
   },
   ASIGNADO_DESPUES: {
     titulo: 'Asignados después de esta semana',
@@ -283,18 +278,13 @@ export function proponerPlanSemanal(
   const propuestos: PropuestaServicio[] = [];
   const fuera: ResultadoPlanSemanal['fuera'] = [];
   for (const servicio of [...servicios].sort(compararParaPlan)) {
-    const posibles = dias.filter(
-      (d) =>
-        d >= servicio.fechaAsignacion &&
-        (servicio.fechaLimite === null || d <= servicio.fechaLimite),
-    );
+    const posibles = dias.filter((d) => d >= servicio.fechaAsignacion);
+    const pasaPlazo = (fecha: string) =>
+      servicio.fechaLimite !== null && fecha > servicio.fechaLimite;
     if (posibles.length === 0) {
-      const ultimo = dias.at(-1);
-      const despues = ultimo !== undefined && servicio.fechaAsignacion > ultimo;
-      const sinDias = dias.length === 0;
       fuera.push({
         servicioId: servicio.id,
-        motivo: despues ? 'ASIGNADO_DESPUES' : sinDias ? 'SIN_CUPO' : 'PLAZO_VENCIDO',
+        motivo: dias.length === 0 ? 'SIN_CUPO' : 'ASIGNADO_DESPUES',
       });
       continue;
     }
@@ -318,6 +308,7 @@ export function proponerPlanSemanal(
     const falta = material.estado === 'FALTA';
     opciones.sort(
       (a, b) =>
+        Number(pasaPlazo(a.fecha)) - Number(pasaPlazo(b.fecha)) ||
         (falta ? b.fecha.localeCompare(a.fecha) : 0) ||
         Number(b.mismaZona) - Number(a.mismaZona) ||
         a.fecha.localeCompare(b.fecha) ||
@@ -343,6 +334,8 @@ export function proponerPlanSemanal(
       }
     }
     const prioridad = etiquetaPrioridad(servicio.prioridad);
+    const tarde = pasaPlazo(elegida.fecha);
+    const cuando = tarde ? 'después de su fecha límite' : 'dentro de su plazo';
     propuestos.push({
       servicioId: servicio.id,
       fecha: elegida.fecha,
@@ -350,15 +343,15 @@ export function proponerPlanSemanal(
       ...elegida.franja,
       razones: [
         servicio.fechaLimite
-          ? `Vence el ${fechaLarga(servicio.fechaLimite)}`
+          ? `${tarde ? 'Fecha límite:' : 'Vence el'} ${fechaLarga(servicio.fechaLimite)}`
           : 'Sin fecha límite: va después de los que tienen plazo',
         ...(prioridad ? [`Prioridad ${prioridad.toLowerCase()}`] : []),
-        ...(falta ? ['Último día con cupo dentro de su plazo, para conseguir el material'] : []),
+        ...(falta ? [`Último día con cupo ${cuando}, para conseguir el material`] : []),
         ...(elegida.mismaZona
           ? [`La cuadrilla ya va a ${servicio.zona!.trim()} ese día`]
           : falta
             ? []
-            : ['Primer día con cupo dentro de su plazo']),
+            : [`Primer día con cupo ${cuando}`]),
       ],
       material,
     });
@@ -400,7 +393,7 @@ export function revisarPlanSemanal(
     else if (servicio && fila.fecha < servicio.fechaAsignacion) {
       errores.push(`Es anterior a su asignación (${fechaLarga(servicio.fechaAsignacion)})`);
     } else if (servicio?.fechaLimite && fila.fecha > servicio.fechaLimite) {
-      errores.push(`Pasa su fecha límite (${fechaLarga(servicio.fechaLimite)})`);
+      avisos.push(`Pasa su fecha límite (${fechaLarga(servicio.fechaLimite)})`);
     }
     const conHoras = fila.horaInicio !== '' && fila.horaFin !== '';
     if (!conHoras) errores.push('Indica el horario');

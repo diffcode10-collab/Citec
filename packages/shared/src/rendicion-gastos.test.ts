@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calcularRendicion, totalizarRendiciones } from './rendicion-gastos';
+import { admiteGastosPrevistos, calcularRendicion, totalizarRendiciones } from './rendicion-gastos';
 
 describe('Rendición de gastos (REQ-098)', () => {
   it('sin monto real, el gasto está pendiente de sustento', () => {
@@ -62,5 +62,20 @@ describe('Rendición de gastos (REQ-098)', () => {
     expect(total.porRendir.toFixed(2)).toBe('30.00');
     expect(total.aFavorDeCitec.toFixed(2)).toBe('20.00');
     expect(total.aFavorDelTrabajador.toFixed(2)).toBe('32.00');
+  });
+});
+
+describe('admiteGastosPrevistos (REQ-140)', () => {
+  const servicio = { estado: 'PENDIENTE', inicioReal: null, anuladoEn: null } as const;
+
+  it('solo mientras el servicio no se inicia', () => {
+    expect(admiteGastosPrevistos(servicio)).toBe(true);
+    expect(admiteGastosPrevistos({ ...servicio, estado: 'PROGRAMADO' })).toBe(true);
+    expect(
+      admiteGastosPrevistos({ ...servicio, estado: 'PROGRAMADO', inicioReal: new Date() }),
+    ).toBe(false);
+    expect(admiteGastosPrevistos({ ...servicio, estado: 'EJECUTADO' })).toBe(false);
+    expect(admiteGastosPrevistos({ ...servicio, estado: 'CANCELADO' })).toBe(false);
+    expect(admiteGastosPrevistos({ ...servicio, anuladoEn: new Date() })).toBe(false);
   });
 });

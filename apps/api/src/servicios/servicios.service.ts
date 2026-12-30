@@ -28,11 +28,16 @@ import {
   TipoCatalogo,
 } from '../generated/prisma/enums.js';
 import { GruaService } from '../grua/grua.service.js';
+import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { DatosSolgasService } from '../instalaciones/datos-solgas.service.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { ProgramacionService } from '../programacion/programacion.service.js';
 import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
-import { anularDiasPendientes, MOTIVO_SERVICIO_CANCELADO } from '../programacion/resumen.js';
+import {
+  anularDiasPendientes,
+  MOTIVO_SERVICIO_CANCELADO,
+  sincronizarResumen,
+} from '../programacion/resumen.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import {
@@ -42,6 +47,7 @@ import {
   CrearServicio,
   EditarServicio,
   FiltroBolsa,
+  Reactivar,
   Reasignar,
   Reprogramar,
 } from './esquemas.js';
@@ -66,6 +72,7 @@ const seleccionLista = {
   // La bolsa no ofrece «Quitar programación» a un servicio ya iniciado.
   inicioReal: true,
   anuladoEn: true,
+  motivoAnulacion: true,
   // REQ-050: marcas de la importación de Solgas.
   baseConfirmada: true,
   revisarImportacion: true,
@@ -565,6 +572,79 @@ export class ServiciosService {
   }
 
   /**
+   * Reactiva un servicio anulado (REQ-137). Al anularlo se liberaron sus días por trabajar y su
+   * personal: si nunca se inició, vuelve sin programación (pendiente, u observado si lo estaba).
+   * El iniciado, el ejecutado y el cancelado conservan su estado y lo ya trabajado.
+   */
+  async reactivar(id: number, datos: Reactivar, autor: UsuarioSesion) {
+    return this.prisma.$transaction(async (tx) => {
+      const antes = await tx.servicio.findUnique({
+        where: { id },
+        select: {
+          baseId: true,
+          estado: true,
+          anuladoEn: true,
+          motivoAnulacion: true,
+          inicioReal: true,
+          _count: { select: { dias: { where: { estado: 'EJECUTADO' } } } },
+        },
+      });
+      if (!antes) throw new NotFoundException('No se encontró el servicio');
+      exigirBase(autor, antes.baseId);
+      if (!antes.anuladoEn) throw new ConflictException('El servicio no está anulado');
+      const sinIniciar =
+        ESTADOS_ABIERTOS.includes(antes.estado) && !antes.inicioReal && antes._count.dias === 0;
+      await tx.servicio.update({
+        where: { id },
+        data: {
+          anuladoEn: null,
+          motivoAnulacion: null,
+          ...(sinIniciar && {
+            estado: antes.estado === 'OBSERVADO' ? 'OBSERVADO' : 'PENDIENTE',
+            cuadrillaId: null,
+            inicioTentativo: null,
+            finTentativo: null,
+          }),
+        },
+      });
+      await sincronizarResumen(tx, id);
+      const despues = await tx.servicio.findUniqueOrThrow({
+        where: { id },
+        select: seleccionDetalle,
+      });
+      const cambio = {
+        antes: {
+          estado: antes.estado,
+          anuladoEn: antes.anuladoEn.toISOString(),
+          motivoAnulacion: antes.motivoAnulacion,
+        },
+        despues: { estado: despues.estado, anuladoEn: null },
+      };
+      await tx.historialServicio.create({
+        data: {
+          servicioId: id,
+          tipo: 'CAMBIO_ESTADO',
+          comentario: `Servicio reactivado: ${datos.motivo}`,
+          ...cambio,
+          usuarioId: autor.id,
+        },
+      });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Servicio',
+          entidadId: id,
+          accion: 'REACTIVAR',
+          motivo: datos.motivo,
+          ...cambio,
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+      return despues;
+    });
+  }
+
+  /**
    * Elimina un servicio que nunca se trabajó (REQ-094): sin programación, ejecución,
    * valorización, adicionales, archivos, homologación ni control de Solgas. Lo que tiene historia
    * se anula. Su historial se va con él y el servicio completo queda en la bitácora.
@@ -589,6 +669,7 @@ export class ServiciosService {
                 movimientosStock: true,
                 contactos: true,
                 cotizacionesGrua: true,
+                rendiciones: true,
                 historial: true,
               },
             },
@@ -608,6 +689,7 @@ export class ServiciosService {
           [usos.movimientosStock, 'movimiento de almacén', 'movimientos de almacén'],
           [usos.contactos, 'contacto con el cliente', 'contactos con el cliente'],
           [usos.cotizacionesGrua, 'cotización de grúa', 'cotizaciones de grúa'],
+          [usos.rendiciones, 'gasto asociado', 'gastos asociados'],
           [controlSolgas ? 1 : 0, 'registro en el control de Solgas', 'registros en el control'],
         ]);
         if (texto) noSePuedeEliminar(`el servicio ${servicio.codigoActa}`, texto, alternativa);
@@ -750,7 +832,11 @@ export class ServiciosService {
       AND: [
         filtroBase(usuario),
         { baseId: filtro.baseId, actividadId: filtro.actividadId, estado: filtro.estado },
-        filtro.incluirAnulados ? {} : { anuladoEn: null },
+        filtro.soloAnulados
+          ? { anuladoEn: { not: null } }
+          : filtro.incluirAnulados
+            ? {}
+            : { anuladoEn: null },
         filtro.listos ? { estado: 'PENDIENTE', cuadrillaId: null } : {},
         filtro.sinFechaLimite === undefined
           ? {}
@@ -884,6 +970,9 @@ export class ServiciosService {
       where: { id, ...filtroBase(usuario) },
       select: {
         ...seleccionDetalle,
+        instalacion: {
+          select: { ...seleccionDetalle.instalacion.select, latitud: true, longitud: true },
+        },
         historial: {
           orderBy: { fecha: 'desc' },
           select: {
@@ -904,9 +993,11 @@ export class ServiciosService {
     const umbrales = await this.programacion.umbralesEscalamiento();
     // REQ-073: datos de referencia de Solgas de la instalación (base B2B), si los hay.
     const solgas = await this.datosSolgas.porNumero(servicio.instalacion.numero);
+    // REQ-131: la ubicación registrada en la instalación o, si le falta, la de Solgas.
+    const [instalacion] = await conCoordenadas(this.prisma, [servicio.instalacion]);
     return {
       ...servicio,
-      instalacion: { ...servicio.instalacion, solgas },
+      instalacion: { ...instalacion!, solgas },
       escalamiento: nivelEscalamiento(servicio.reprogramaciones, umbrales),
       // REQ-114: solo en un servicio abierto; en uno cerrado ya no hay nada que prevenir.
       riesgo:
@@ -965,9 +1056,15 @@ export class ServiciosService {
   private async exigirActaLibre(tx: Tx, codigoActa: string) {
     const repetido = await tx.servicio.findUnique({
       where: { codigoActa },
-      select: { id: true },
+      select: { anuladoEn: true },
     });
-    if (repetido) throw new ConflictException(mensajeActaRepetida(codigoActa));
+    if (!repetido) return;
+    const mensaje = mensajeActaRepetida(codigoActa);
+    throw new ConflictException(
+      repetido.anuladoEn
+        ? `${mensaje}. Está anulado: reactívalo desde Servicios, con el filtro «Anulados»`
+        : mensaje,
+    );
   }
 
   /**

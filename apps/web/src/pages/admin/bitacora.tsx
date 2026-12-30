@@ -71,6 +71,7 @@ const NOMBRE_ENTIDAD: Record<string, string> = {
   CatalogoItem: 'Valor de catálogo',
   PermisoModulo: 'Permiso de módulo',
   RendicionGasto: 'Rendición de gasto',
+  GastoDia: 'Gasto del registro diario',
   PlantillaInforme: 'Plantilla de informe',
   CondicionHoraria: 'Condición horaria',
   Parametro: 'Parámetro',
@@ -91,6 +92,8 @@ const NOMBRE_ACCION: Record<string, string> = {
   INACTIVAR: 'Inactivación',
   ANULAR: 'Anulación',
   ANULACION: 'Anulación',
+  ELIMINAR: 'Eliminación',
+  REACTIVAR: 'Reactivación',
   CANCELAR: 'Cancelación',
   CANCELACION: 'Cancelación',
   CAMBIO_ESTADO: 'Cambio de estado',
@@ -129,6 +132,9 @@ const NOMBRE_ACCION: Record<string, string> = {
   PERMISO: 'Cambio de permiso',
   CONTROL_ADMINISTRATIVO: 'Control administrativo',
   RESTABLECER_CLAVE: 'Contraseña restablecida',
+  RECUPERACION: 'Contraseña temporal enviada',
+  CLAVE_TEMPORAL: 'Ingreso con contraseña temporal',
+  CERRAR_SESIONES: 'Cierre de sesiones',
 };
 
 const ACCIONES_DESTRUCTIVAS = new Set([
@@ -140,7 +146,7 @@ const ACCIONES_DESTRUCTIVAS = new Set([
   'RECHAZAR',
   'BLOQUEO',
 ]);
-const ACCIONES_DE_ALTA = new Set(['CREAR', 'CREACION', 'ACTIVAR']);
+const ACCIONES_DE_ALTA = new Set(['CREAR', 'CREACION', 'ACTIVAR', 'REACTIVAR']);
 
 /**
  * Respaldo para un nombre sin traducción: separa «PascalCase» y «SNAKE_CASE» en palabras

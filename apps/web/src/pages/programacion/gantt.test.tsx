@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
@@ -387,15 +387,63 @@ describe('Gantt de programación', () => {
     expect(screen.queryByRole('option', { name: 'Lima' })).not.toBeInTheDocument();
   });
 
-  it('Gerencia ve todas las bases y arranca en la primera', async () => {
+  it('Gerencia arranca en «Todas las bases» (REQ-143)', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA', bases: [] }, [], TRES_BASES);
 
     const selector = await screen.findByRole('combobox', { name: 'Base' });
-    await waitFor(() => expect(selector).toHaveTextContent('Norte'));
+    expect(selector).toHaveTextContent('Todas las bases');
+    await waitFor(() => expect(selector).toBeEnabled());
     await userEvent.click(selector);
     // Las tres bases y «Todas las bases» (REQ-089).
     expect(await screen.findAllByRole('option')).toHaveLength(4);
     expect(screen.getByRole('option', { name: 'Todas las bases' })).toBeInTheDocument();
+  });
+
+  it('REQ-144: el rango de fechas se edita y un rango inválido no cambia lo que se ve', async () => {
+    const fetchSimulado = abrir();
+    const pidio = (rango: string) =>
+      fetchSimulado.mock.calls.some(([url]) =>
+        String(url).startsWith(`/api/programacion?${rango}`),
+      );
+    await barraDe(/^Acta ACTA-CTL-12345678 · /);
+    const desde = screen.getByLabelText('Desde');
+    const hasta = screen.getByLabelText('Hasta');
+
+    fireEvent.change(hasta, { target: { value: '2027-02-10' } });
+    fireEvent.change(desde, { target: { value: '2027-02-01' } });
+    await waitFor(() => expect(pidio('desde=2027-02-01&hasta=2027-02-10')).toBe(true));
+    await waitFor(() => expect(screen.getAllByRole('columnheader')).toHaveLength(11));
+    for (const vista of ['Día', 'Semana', 'Mes']) {
+      expect(screen.getByRole('button', { name: vista })).toHaveAttribute('aria-pressed', 'false');
+    }
+
+    // Las flechas mueven el rango por su mismo largo.
+    await userEvent.click(screen.getByRole('button', { name: 'Rango siguiente' }));
+    expect(desde).toHaveValue('2027-02-11');
+    expect(hasta).toHaveValue('2027-02-20');
+
+    fireEvent.change(desde, { target: { value: '2027-03-01' } });
+    expect(await screen.findByText(/no puede ser posterior/)).toBeInTheDocument();
+    expect(pidio('desde=2027-03-01')).toBe(false);
+    fireEvent.change(desde, { target: { value: '2026-01-01' } });
+    expect(await screen.findByText(/como máximo 186 días/)).toBeInTheDocument();
+    expect(pidio('desde=2026-01-01')).toBe(false);
+  });
+
+  it('REQ-144: la vista Mes va del primer al último día y avanza de mes en mes', async () => {
+    abrir();
+    await barraDe(/^Acta ACTA-CTL-12345678 · /);
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-01-31' } });
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-01-31' } });
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-01-31' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Mes' }));
+    expect(screen.getByLabelText('Desde')).toHaveValue('2026-01-01');
+    expect(screen.getByLabelText('Hasta')).toHaveValue('2026-01-31');
+    await userEvent.click(screen.getByRole('button', { name: 'Mes siguiente' }));
+    expect(screen.getByLabelText('Desde')).toHaveValue('2026-02-01');
+    expect(screen.getByLabelText('Hasta')).toHaveValue('2026-02-28');
+    expect(screen.getByText('febrero de 2026')).toBeInTheDocument();
+    expect(await screen.findByText(/se ven por semana/)).toBeInTheDocument();
   });
 
   it('distingue el servicio que requiere homologación', async () => {
@@ -782,11 +830,6 @@ describe('Gantt de programación', () => {
     });
     render(<App router={router} queryClient={crearQueryClient()} />);
 
-    const selector = await screen.findByRole('combobox', { name: 'Base' });
-    await waitFor(() => expect(selector).toHaveTextContent('Norte'));
-    await userEvent.click(selector);
-    await userEvent.click(await screen.findByRole('option', { name: 'Todas las bases' }));
-
     // Un encabezado por base, en el orden de las bases, con sus cuadrillas debajo.
     expect(await screen.findByRole('columnheader', { name: 'Base Lima' })).toBeInTheDocument();
     const filas = screen.getAllByRole('row').map((fila) => fila.textContent ?? '');
@@ -796,7 +839,7 @@ describe('Gantt de programación', () => {
     expect(sur).toBeGreaterThan(lima);
     expect(filas[lima + 1]).toContain('CTL-01');
     expect(filas[sur + 1]).toContain('CTS-01');
-    // Las consultas van sin base; la capacidad y el PDF son por base.
+    // Las consultas van sin base, también al arrancar: nada pide solo la primera.
     const sinBase = (ruta: string) =>
       fetchSimulado.mock.calls.some(([url]) => {
         const texto = String(url);
@@ -805,11 +848,14 @@ describe('Gantt de programación', () => {
     expect(sinBase('/programacion')).toBe(true);
     expect(sinBase('/programacion/seguimiento')).toBe(true);
     expect(sinBase('/cuadrillas')).toBe(true);
-    expect(screen.getByText(/son por base: elige una para verlos/)).toBeInTheDocument();
-    for (const boton of screen.getAllByRole('button', { name: /Programación semanal/ })) {
-      expect(boton).toBeDisabled();
-    }
-    expect(screen.queryByText(/Uso de la capacidad en la semana/)).not.toBeInTheDocument();
+    // La capacidad se ve por cada base y la descarga pregunta de cuál (REQ-143).
+    expect(await screen.findAllByText(/Uso de la capacidad en la semana/)).toHaveLength(3);
+    await userEvent.click(screen.getByRole('button', { name: 'Programación semanal (PDF)' }));
+    expect((await screen.findAllByRole('menuitem')).map((opcion) => opcion.textContent)).toEqual([
+      'Norte',
+      'Lima',
+      'Sur',
+    ]);
   });
 
   it('REQ-089: si el seguimiento no carga, las barras se muestran igual', async () => {

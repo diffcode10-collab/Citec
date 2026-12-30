@@ -107,10 +107,10 @@ enum EstadoValorizacion {
 enum SeccionLinea {
   SUMINISTRO // A. compra de suministros
   MANO_OBRA // B.1
-  FACILIDAD // B.2 transporte y facilidades
-  ACTIVIDAD_SECUNDARIA // B.3 partidas del contrato
-  GRUA // B.4 grúa y maniobras
-  OTRO // B.5 otros adicionales
+  FACILIDAD // B.3 (transporte)
+  ACTIVIDAD_SECUNDARIA // B.2 actividades
+  GRUA // B.3 (grúa)
+  OTRO // B.3 facilidades y otras actividades
 }
 
 enum OrigenLinea {
@@ -124,10 +124,10 @@ enum OrigenLinea {
 /// Tipo de gasto del registro diario (REQ-058). Cada uno va a una sección de la ficha.
 enum TipoGastoDia {
   HORAS_HOMBRE // B.1 mano de obra
-  MOVILIZACION // B.2 facilidades
+  MOVILIZACION // B.3
   REPUESTO // A. suministros
-  GRUA // B.4 grúa y maniobras
-  OTRO // B.5 otros adicionales
+  GRUA // B.3 (grúa)
+  OTRO // B.3 facilidades y otras actividades
 }
 
 enum TipoManoObra {
@@ -187,24 +187,30 @@ model Base {
 }
 
 model Usuario {
-  id               Int       @id @default(autoincrement())
-  usuario          String    @unique @db.VarChar(60)
-  nombre           String    @db.VarChar(120)
-  correo           String?   @db.VarChar(160)
-  claveHash        String
-  rol              Rol
-  activo           Boolean   @default(true)
-  debeCambiarClave Boolean   @default(false)
-  intentosFallidos Int       @default(0)
-  bloqueadoHasta   DateTime?
-  ultimoAcceso     DateTime?
-  creadoEn         DateTime  @default(now())
-  actualizadoEn    DateTime  @updatedAt
+  id                   Int       @id @default(autoincrement())
+  usuario              String    @unique @db.VarChar(60)
+  nombre               String    @db.VarChar(120)
+  correo               String?   @db.VarChar(160)
+  claveHash            String
+  rol                  Rol
+  activo               Boolean   @default(true)
+  debeCambiarClave     Boolean   @default(false)
+  intentosFallidos     Int       @default(0)
+  bloqueadoHasta       DateTime?
+  ultimoAcceso         DateTime?
+  /// REQ-128: contraseña temporal pedida con «Olvidé mi contraseña». La actual sigue valiendo
+  /// hasta que se use la temporal.
+  claveTemporalHash    String?
+  claveTemporalExpira  DateTime?
+  recuperacionPedidaEn DateTime?
+  creadoEn             DateTime  @default(now())
+  actualizadoEn        DateTime  @updatedAt
   /// Ficha de personal del usuario de campo (REQ-101): dice qué servicios son suyos.
-  personaId        Int?      @unique
+  personaId            Int?      @unique
 
   persona                 Persona?                 @relation(fields: [personaId], references: [id])
   operacionesCampo        OperacionCampo[]
+  accesos                 RegistroAcceso[]
   trabajosCampo           TrabajoCampo[]
   reportesCampo           ReporteCampo[]           @relation("ReporteCampoAutor")
   reportesAtendidos       ReporteCampo[]           @relation("ReporteCampoAtendidoPor")
@@ -252,17 +258,47 @@ model UsuarioBase {
 
 /// Refresh tokens. Se guarda solo el hash; cerrar sesión lo revoca.
 model Sesion {
-  id         String    @id @default(uuid()) @db.Uuid
-  usuarioId  Int
-  tokenHash  String    @unique
-  expiraEn   DateTime
-  revocadaEn DateTime?
-  creadaEn   DateTime  @default(now())
-  agente     String?   @db.VarChar(300)
-  usuario    Usuario   @relation(fields: [usuarioId], references: [id])
+  id                String    @id @default(uuid()) @db.Uuid
+  usuarioId         Int
+  tokenHash         String    @unique
+  expiraEn          DateTime
+  revocadaEn        DateTime?
+  creadaEn          DateTime  @default(now())
+  agente            String?   @db.VarChar(300)
+  ip                String?   @db.VarChar(45)
+  ultimoUsoEn       DateTime  @default(now())
+  /// REQ-128: token anterior. Vale hasta que se use el nuevo, por si dos pestañas renuevan a la vez.
+  tokenAnteriorHash String?   @unique
+  usuario           Usuario   @relation(fields: [usuarioId], references: [id])
 
   @@index([usuarioId])
   @@map("sesion")
+}
+
+enum ResultadoAcceso {
+  INGRESO
+  INGRESO_TEMPORAL
+  CLAVE_INCORRECTA
+  CUENTA_BLOQUEADA
+  USUARIO_INACTIVO
+  CANAL_INCORRECTO
+  RECUPERACION_ENVIADA
+  RECUPERACION_FALLIDA
+  RECUPERACION_SIN_CORREO
+}
+
+/// Historial de ingresos e intentos por usuario (REQ-128). Solo se inserta.
+model RegistroAcceso {
+  id        Int             @id @default(autoincrement())
+  usuarioId Int
+  resultado ResultadoAcceso
+  ip        String?         @db.VarChar(45)
+  agente    String?         @db.VarChar(300)
+  fecha     DateTime        @default(now())
+  usuario   Usuario         @relation(fields: [usuarioId], references: [id])
+
+  @@index([usuarioId, fecha])
+  @@map("registro_acceso")
 }
 
 /// Registro transversal de cambios. Solo se inserta; nunca se actualiza ni se borra.
@@ -944,6 +980,8 @@ model Servicio {
   culminadoPor Usuario? @relation("ServicioCulminadoPor", fields: [culminadoPorId], references: [id])
 
   historial              HistorialServicio[]
+  /// REQ-139: gastos del módulo Gastos asociados a este servicio.
+  rendiciones            RendicionGasto[]
   versiones              VersionValorizacion[]
   adicionales            Adicional[]
   archivos               Archivo[]
@@ -1841,34 +1879,43 @@ model ControlAdministrativo {
 /// o se registra sin servicio, a cargo de un responsable. `fecha`, `baseId` y `responsableId`
 /// se copian del gasto del servicio para filtrar y ordenar; los montos están en `moneda`.
 model RendicionGasto {
-  id                Int       @id @default(autoincrement())
-  gastoDiaId        Int?      @unique
-  fecha             DateTime  @db.Date
+  id                Int           @id @default(autoincrement())
+  gastoDiaId        Int?          @unique
+  fecha             DateTime      @db.Date
   baseId            Int
   responsableId     Int?
-  /// Solo en los gastos sin servicio: el del servicio toma estos datos de `GastoDia`.
-  concepto          String?   @db.VarChar(120)
-  detalle           String?   @db.VarChar(300)
-  montoEstimado     Decimal?  @db.Decimal(14, 2)
-  moneda            Moneda    @default(PEN)
+  /// REQ-139: servicio al que se asocia un gasto registrado en el módulo. El del registro diario
+  /// no lo lleva: su servicio es el de su día.
+  servicioId        Int?
+  /// REQ-140: gasto que se anticipa antes de ejecutar el servicio. Al registrarlo en su día deja de
+  /// ser previsto y toma su `gastoDiaId`; `montoEstimado` conserva lo que se había previsto.
+  previsto          Boolean       @default(false)
+  /// Tipo del gasto previsto (el del registro diario lo toma de `GastoDia`).
+  tipo              TipoGastoDia?
+  /// Solo en los gastos registrados en el módulo: el del registro diario los toma de `GastoDia`.
+  concepto          String?       @db.VarChar(120)
+  detalle           String?       @db.VarChar(300)
+  montoEstimado     Decimal?      @db.Decimal(14, 2)
+  moneda            Moneda        @default(PEN)
   /// ADELANTO o REEMBOLSO
-  modalidad         String?   @db.VarChar(20)
-  montoDepositado   Decimal?  @db.Decimal(14, 2)
-  fechaDeposito     DateTime? @db.Date
-  nombreAbonado     String?   @db.VarChar(120)
-  abonoArchivoId    Int?      @unique
-  montoReal         Decimal?  @db.Decimal(14, 2)
-  sustentoArchivoId Int?      @unique
-  saldadoEn         DateTime? @db.Date
-  saldoArchivoId    Int?      @unique
+  modalidad         String?       @db.VarChar(20)
+  montoDepositado   Decimal?      @db.Decimal(14, 2)
+  fechaDeposito     DateTime?     @db.Date
+  nombreAbonado     String?       @db.VarChar(120)
+  abonoArchivoId    Int?          @unique
+  montoReal         Decimal?      @db.Decimal(14, 2)
+  sustentoArchivoId Int?          @unique
+  saldadoEn         DateTime?     @db.Date
+  saldoArchivoId    Int?          @unique
   observaciones     String?
   creadoPorId       Int?
-  creadoEn          DateTime  @default(now())
-  actualizadoEn     DateTime  @default(now()) @updatedAt
+  creadoEn          DateTime      @default(now())
+  actualizadoEn     DateTime      @default(now()) @updatedAt
   anuladoEn         DateTime?
   motivoAnulacion   String?
 
   gastoDia    GastoDia? @relation(fields: [gastoDiaId], references: [id])
+  servicio    Servicio? @relation(fields: [servicioId], references: [id], onDelete: Restrict)
   base        Base      @relation(fields: [baseId], references: [id])
   responsable Persona?  @relation(fields: [responsableId], references: [id])
   creadoPor   Usuario?  @relation("RendicionCreadaPor", fields: [creadoPorId], references: [id])
@@ -1879,6 +1926,7 @@ model RendicionGasto {
   @@index([fecha])
   @@index([baseId, fecha])
   @@index([responsableId])
+  @@index([servicioId])
   @@map("rendicion_gasto")
 }
 

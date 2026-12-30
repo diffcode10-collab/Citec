@@ -1,7 +1,7 @@
 import type { ModuloRestringido } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRoundIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
+import { HistoryIcon, KeyRoundIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -42,6 +42,7 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBases, type Base } from '@/lib/datos';
 import { CLAVE_MIS_MODULOS } from '@/lib/modulos';
+import { DialogoAccesos } from './accesos-usuario';
 import { usePersonalActivo } from '@/lib/registro-diario';
 import { NOMBRE_ROL, ROLES, ROLES_OFICINA, type Rol } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
@@ -288,7 +289,9 @@ function DialogoUsuario({
                     <FormControl>
                       <Input type="email" autoComplete="off" disabled={enviando} {...field} />
                     </FormControl>
-                    <FormDescription>Opcional.</FormDescription>
+                    <FormDescription>
+                      Aquí recibe su contraseña temporal si la olvida.
+                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -609,6 +612,7 @@ export function PaginaUsuarios() {
     abierto: false,
     usuario: null,
   });
+  const [accesos, setAccesos] = useState<UsuarioAdmin | null>(null);
   const [clave, setClave] = useState<UsuarioAdmin | null>(null);
   const [cambioEstado, setCambioEstado] = useState<{
     usuario: UsuarioAdmin;
@@ -677,7 +681,7 @@ export function PaginaUsuarios() {
       col.display({
         id: 'acciones',
         header: '',
-        meta: { alineacion: 'derecha', className: 'w-56' },
+        meta: { alineacion: 'derecha', className: 'w-64' },
         cell: (ctx) => {
           const fila = ctx.row.original;
           const esYoMismo = String(fila.id) === actual?.id;
@@ -689,6 +693,15 @@ export function PaginaUsuarios() {
                 onClick={() => setDialogo({ abierto: true, usuario: fila })}
               >
                 Editar
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Ver accesos de ${fila.nombre}`}
+                title="Accesos"
+                onClick={() => setAccesos(fila)}
+              >
+                <HistoryIcon aria-hidden="true" />
               </Button>
               <Button
                 variant="ghost"
@@ -752,6 +765,8 @@ export function PaginaUsuarios() {
           setDialogo((actualDialogo) => ({ ...actualDialogo, abierto }))
         }
       />
+
+      <DialogoAccesos usuario={accesos} onCerrar={() => setAccesos(null)} />
 
       <DialogoClave usuario={clave} onCerrar={() => setClave(null)} />
 

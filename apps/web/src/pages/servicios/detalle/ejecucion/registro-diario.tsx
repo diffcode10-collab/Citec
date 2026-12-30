@@ -45,6 +45,7 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -78,6 +79,7 @@ import {
   type GastoDia,
   registrarGasto,
   textoCambioValorizacion,
+  useGastosAsociados,
   useMaterialesActivos,
   usePerfilesActivos,
   usePersonalActivo,
@@ -689,6 +691,8 @@ function DialogoGasto({
 
   const perfiles = usePerfilesActivos(tipo === 'HORAS_HOMBRE');
   const personas = usePersonalActivo(tipo === 'HORAS_HOMBRE');
+  const previstos = (useGastosAsociados(servicioId).data ?? []).filter((g) => g.previsto);
+  const [previstoId, setPrevistoId] = useState(NINGUNO);
   const materiales = useMaterialesActivos(tipo === 'REPUESTO');
   const tiposOtro = useCatalogoItems('TIPO_OTRO');
   const archivos = useArchivosServicio(servicioId);
@@ -716,6 +720,25 @@ function DialogoGasto({
 
   function cambiarTipo(nuevo: TipoGastoDia) {
     form.reset({ ...VACIO, tipo: nuevo, unidad: UNIDAD_SUGERIDA[nuevo] ?? '' });
+    setPrevistoId(NINGUNO);
+    setError(null);
+  }
+
+  /** REQ-140: propone los datos del gasto previsto; se corrige lo que haya cambiado. */
+  function traerPrevisto(elegido: string) {
+    const previsto = previstos.find((g) => String(g.id) === elegido);
+    if (!previsto) return cambiarTipo(tipo);
+    const nuevo = previsto.codigoTipo ?? 'OTRO';
+    form.reset({
+      ...VACIO,
+      tipo: nuevo,
+      descripcion: previsto.concepto,
+      unidad: UNIDAD_SUGERIDA[nuevo] ?? '',
+      cantidad: '1',
+      costoUnitario: previsto.montoEstimado ?? '',
+      moneda: previsto.moneda,
+    });
+    setPrevistoId(elegido);
     setError(null);
   }
 
@@ -729,6 +752,7 @@ function DialogoGasto({
         cantidad: v.cantidad,
         cobrable: v.cobrable,
         archivoId: sustento?.id,
+        previstoId: id(previstoId),
         descripcion: v.descripcion || undefined,
       };
       if (v.tipo === 'HORAS_HOMBRE') {
@@ -750,7 +774,10 @@ function DialogoGasto({
       toast.success('Gasto registrado', {
         description: textoCambioValorizacion(resultado.valorizacion) ?? undefined,
       });
-      await refrescarServicio(queryClient, servicioId);
+      await Promise.all([
+        refrescarServicio(queryClient, servicioId),
+        queryClient.invalidateQueries({ queryKey: ['gastos'] }),
+      ]);
       onCerrar();
     } catch (causa) {
       setError(mensajeDeError(causa));
@@ -775,6 +802,33 @@ function DialogoGasto({
             noValidate
             className="flex flex-col gap-4"
           >
+            {previstos.length > 0 ? (
+              <div className="grid gap-2">
+                <Label htmlFor="gasto-previsto">Traer de un gasto previsto</Label>
+                <Select value={previstoId} onValueChange={traerPrevisto} disabled={enviando}>
+                  <SelectTrigger
+                    id="gasto-previsto"
+                    aria-describedby="gasto-previsto-ayuda"
+                    className="w-full"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NINGUNO}>Ninguno: es un gasto nuevo</SelectItem>
+                    {previstos.map((g) => (
+                      <SelectItem key={g.id} value={String(g.id)}>
+                        {g.concepto} · {simbolo(g.moneda)} {formatearMonto(g.montoEstimado)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p id="gasto-previsto-ayuda" className="text-sm text-muted-foreground">
+                  Corrige lo que haya cambiado. El previsto pasa a ser este gasto y conserva su
+                  depósito.
+                </p>
+              </div>
+            ) : null}
+
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-1 text-sm font-medium">Tipo de gasto</legend>
               <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -1001,7 +1055,7 @@ function DialogoGasto({
                       <Select
                         value={field.value}
                         onValueChange={field.onChange}
-                        disabled={enviando}
+                        disabled={enviando || previstoId !== NINGUNO}
                       >
                         <FormControl>
                           <SelectTrigger className="w-full">

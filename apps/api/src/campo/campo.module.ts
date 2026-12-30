@@ -4,6 +4,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Ip,
   Module,
   Param,
   ParseIntPipe,
@@ -19,6 +20,7 @@ import { ArchivosModule } from '../archivos/archivos.module.js';
 import { AuthService } from '../auth/auth.service.js';
 import {
   Campo,
+  PermiteClaveTemporal,
   Publico,
   Roles,
   ROLES_OPERACION,
@@ -64,9 +66,10 @@ export class CampoController {
   @HttpCode(200)
   login(
     @Body(new ZodPipe(credencialesCampo)) datos: CredencialesCampo,
+    @Ip() ip: string,
     @Headers('user-agent') agente?: string,
   ) {
-    return this.auth.iniciarSesion(datos.usuario, datos.clave, agente, 'campo');
+    return this.auth.iniciarSesion(datos.usuario, datos.clave, { ip, agente }, 'campo');
   }
 
   @Publico()
@@ -84,17 +87,13 @@ export class CampoController {
   }
 
   @Post('cambiar-clave')
+  @PermiteClaveTemporal()
   @HttpCode(204)
   async cambiarClave(
     @Body(new ZodPipe(cambioClaveCampo)) datos: CambioClaveCampo,
     @UsuarioActual() usuario: UsuarioSesion,
   ) {
-    await this.auth.cambiarClave(
-      usuario.id,
-      datos.claveActual,
-      datos.claveNueva,
-      datos.refreshToken,
-    );
+    await this.auth.cambiarClave(usuario, datos.claveActual, datos.claveNueva);
   }
 
   /** Lo programado para el líder, con todo lo necesario para trabajar sin señal. */

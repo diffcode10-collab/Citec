@@ -247,8 +247,8 @@ export function esGrupoCotizacion(valor: unknown): valor is GrupoCotizacion {
 
 /**
  * Grupo de la cotización al que va una línea de la valorización según su sección: suministros a
- * materiales, B.1 a mano de obra, B.2 y B.5 a facilidades, y las partidas del contrato (B.3) y la
- * grúa (B.4) a actividades recurrentes.
+ * materiales, B.1 a mano de obra, la movilización y los otros de B.3 a facilidades, y las partidas
+ * del contrato (B.2) y la grúa a actividades recurrentes.
  */
 export function grupoCotizacion(seccion: string): GrupoCotizacion {
   switch (seccion) {

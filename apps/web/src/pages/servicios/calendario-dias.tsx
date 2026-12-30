@@ -1,4 +1,4 @@
-import { dentroDelRango } from '@citec/shared';
+import { dentroDelRango, fechaLarga } from '@citec/shared';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { useId } from 'react';
 import { Button } from '@/components/ui/button';
@@ -65,7 +65,7 @@ export function CalendarioDias({
   mes,
   onCambiarMes,
   desde,
-  hasta,
+  limite,
   tentativo,
   seleccion,
   onAlternar,
@@ -78,8 +78,8 @@ export function CalendarioDias({
   onCambiarMes: (mes: string) => void;
   /** Primer día que se puede elegir (`AAAA-MM-DD`). */
   desde: string;
-  /** Último día que se puede elegir, o `null` si no hay fecha límite. */
-  hasta: string | null;
+  /** Fecha límite: los días que la pasan se marcan, pero se pueden elegir (REQ-136). */
+  limite: string | null;
   /** Inicio y fin tentativos (días), para resaltarlos. */
   tentativo: { desde: string; hasta: string } | null;
   seleccion: readonly string[];
@@ -92,7 +92,7 @@ export function CalendarioDias({
   const tituloId = useId();
   const { vacias, dias } = diasDelMes(mes);
   const hayAnterior = sumarMes(mes, -1) >= desde.slice(0, 7);
-  const haySiguiente = hasta === null || sumarMes(mes, 1) <= hasta.slice(0, 7);
+  const pasaLimite = (dia: string) => limite !== null && dia > limite && dia >= desde;
   const titulo = fmtMes.format(aFecha(`${mes}-01`));
 
   return (
@@ -117,7 +117,7 @@ export function CalendarioDias({
           variant="ghost"
           size="icon"
           className="size-8"
-          disabled={disabled || !haySiguiente}
+          disabled={disabled}
           onClick={() => onCambiarMes(sumarMes(mes, 1))}
           aria-label="Mes siguiente"
         >
@@ -144,7 +144,7 @@ export function CalendarioDias({
           <span key={`vacia-${i}`} aria-hidden="true" />
         ))}
         {dias.map((dia) => {
-          const permitido = dentroDelRango(dia, desde, hasta);
+          const permitido = dia >= desde;
           const marcado = seleccion.includes(dia);
           const enTentativo =
             tentativo !== null && dentroDelRango(dia, tentativo.desde, tentativo.hasta);
@@ -158,6 +158,7 @@ export function CalendarioDias({
                   ? 'cursor-pointer border-border hover:bg-accent hover:text-accent-foreground'
                   : 'cursor-not-allowed border-transparent text-muted-foreground/50 line-through',
                 enTentativo && permitido && !marcado && 'bg-muted',
+                pasaLimite(dia) && !marcado && 'font-medium text-advertencia',
                 marcado &&
                   'border-primary bg-primary font-semibold text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
                 disabled && 'pointer-events-none opacity-60',
@@ -176,6 +177,12 @@ export function CalendarioDias({
           );
         })}
       </div>
+      {limite !== null && dias.some(pasaLimite) ? (
+        <p className="text-xs text-muted-foreground">
+          En <span className="font-medium text-advertencia">ámbar</span>, los días después de la
+          fecha límite ({fechaLarga(limite)}).
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -67,6 +67,7 @@ function abrir(
     rechazados: [],
   },
   rol = 'COORDINACION',
+  bases: object[] = [{ id: 2, codigo: 'CTL', nombre: 'Lima' }],
 ) {
   const enviados: unknown[] = [];
   const consultas: string[] = [];
@@ -75,7 +76,7 @@ function abrir(
       status: 200,
       cuerpo: { accessToken: 'token', usuario: { ...USUARIO_DE_PRUEBA, rol } },
     },
-    'GET /bases': { status: 200, cuerpo: [{ id: 2, codigo: 'CTL', nombre: 'Lima' }] },
+    'GET /bases': { status: 200, cuerpo: bases },
     'GET /programacion/plan-semanal': ({ consulta }) => {
       consultas.push(consulta.toString());
       return { status: 200, cuerpo: PLAN };
@@ -93,6 +94,23 @@ function abrir(
 }
 
 describe('Plan semanal propuesto (REQ-115)', () => {
+  it('arranca en todas las bases, con una propuesta por cada una (REQ-143)', async () => {
+    const { consultas } = abrir(undefined, 'COORDINACION', [
+      { id: 2, codigo: 'CTL', nombre: 'Lima' },
+      { id: 3, codigo: 'CTS', nombre: 'Sur' },
+    ]);
+    expect(await screen.findByRole('combobox', { name: 'Base' })).toHaveTextContent(
+      'Todas las bases',
+    );
+    for (const nombre of ['Lima', 'Sur']) {
+      const seccion = within(await screen.findByRole('region', { name: nombre }));
+      expect(await seccion.findByRole('region', { name: 'Plan propuesto' })).toBeInTheDocument();
+    }
+    // La semana se cambia una sola vez para todas.
+    expect(screen.getAllByRole('button', { name: 'Semana siguiente' })).toHaveLength(1);
+    expect(new Set(consultas)).toEqual(new Set(['baseId=2', 'baseId=3']));
+  });
+
   it('muestra la propuesta con sus razones y por qué otros quedan fuera', async () => {
     const { enviados } = abrir();
     const tabla = within(await screen.findByRole('region', { name: 'Plan propuesto' }));
@@ -138,12 +156,14 @@ describe('Plan semanal propuesto (REQ-115)', () => {
     ]);
   });
 
-  it('no deja confirmar un día fuera del plazo', async () => {
+  it('un día que pasa la fecha límite se avisa; uno antes de la asignación no se confirma', async () => {
     const { enviados } = abrir();
     const user = userEvent.setup();
     const dia = await screen.findByLabelText('Día de ACTA-0001');
     fireEvent.change(dia, { target: { value: '2030-01-10' } });
     expect(screen.getByText('Pasa su fecha límite (09/01/2030)')).toBeInTheDocument();
+    expect(dia).not.toHaveAttribute('aria-invalid');
+    fireEvent.change(dia, { target: { value: '2000-01-01' } });
     expect(dia).toHaveAttribute('aria-invalid', 'true');
     await user.click(screen.getByRole('button', { name: 'Programar 2 servicios' }));
     expect(screen.getByRole('alert')).toHaveTextContent('ACTA-0001');

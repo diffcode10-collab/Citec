@@ -21,24 +21,19 @@ import {
   type TramoSeguimiento,
 } from '@citec/shared';
 import { Link } from '@tanstack/react-router';
-import { Fragment, type ReactNode, useEffect, useId, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EstadoBadge, ORDEN_ESTADOS, PRESENTACION_ESTADO } from '@/components/estado-badge';
-import { BotonDescarga } from '@/components/boton-descarga';
 import { PageHeader } from '@/components/page-header';
 import { ICONO_PRIORIDAD } from '@/components/prioridad-badge';
+import { DescargaPorBase, SelectorBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useFiltroBase } from '@/lib/bases';
 import {
   evaluarEjecucion,
   textoRetraso,
@@ -49,8 +44,7 @@ import {
 } from '@/lib/control';
 import {
   CODIGO_CUADRILLA_ARMADA,
-  useBases,
-  useCapacidadSemanal,
+  useCapacidades,
   useCuadrillasDetalle,
   useSeguimiento,
   type Base,
@@ -64,47 +58,7 @@ import {
 import type { PersonalDia } from '@/lib/personal-dia';
 import { textoHorarioDia } from '@/lib/dias';
 import { formatearFecha, formatearFechaHora, formatearPorcentaje, hoyISO } from '@/lib/formato';
-import type { Rol } from '@/lib/sesion';
 import { cn } from '@/lib/utils';
-
-// ───────────── Bases que el usuario puede ver ─────────────
-
-/** Roles que ven las tres bases (coincide con ROLES_GLOBALES de la API). */
-const ROLES_TODAS_LAS_BASES: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'ADMINISTRACION'];
-
-/**
- * Bases que el usuario puede elegir en el Gantt y en la nota diaria, y la base con la que
- * arranca la pantalla: la primera de sus bases (los roles globales ven todas y arrancan en la
- * primera de la lista). `GET /bases` devuelve todas las bases activas, por eso se filtra aquí.
- */
-export function useBasesVisibles(): {
-  lista: Base[];
-  inicial: Base | null;
-  isLoading: boolean;
-  isError: boolean;
-  error: unknown;
-} {
-  const { usuario } = useAuth();
-  const bases = useBases();
-  const lista = useMemo(() => {
-    const todas = bases.data ?? [];
-    if (!usuario) return [];
-    if (ROLES_TODAS_LAS_BASES.includes(usuario.rol)) return todas;
-    const propias: readonly string[] = usuario.bases;
-    return todas.filter((base) => propias.includes(base.codigo));
-  }, [bases.data, usuario]);
-  const inicial = useMemo(() => {
-    const propia = usuario?.bases[0];
-    return lista.find((base) => base.codigo === propia) ?? lista[0] ?? null;
-  }, [lista, usuario]);
-  return {
-    lista,
-    inicial,
-    isLoading: bases.isLoading,
-    isError: bases.isError,
-    error: bases.error,
-  };
-}
 
 // ───────────── Utilidades de fecha (trabajamos con AAAA-MM-DD en UTC) ─────────────
 
@@ -132,6 +86,11 @@ const fmtRango = new Intl.DateTimeFormat('es-PE', {
   month: 'short',
   timeZone: 'UTC',
 });
+const fmtMes = new Intl.DateTimeFormat('es-PE', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
 const fmtLarga = new Intl.DateTimeFormat('es-PE', {
   weekday: 'long',
   day: '2-digit',
@@ -140,7 +99,52 @@ const fmtLarga = new Intl.DateTimeFormat('es-PE', {
   timeZone: 'UTC',
 });
 
-type Vista = 'dia' | 'semana';
+type Vista = 'dia' | 'semana' | 'mes' | 'rango';
+
+/** Las vistas con botón; «rango» se activa al editar «Desde» o «Hasta» (REQ-144). */
+const VISTAS = [
+  ['dia', 'Día'],
+  ['semana', 'Semana'],
+  ['mes', 'Mes'],
+] as const;
+
+const NOMBRE_VISTA: Record<Vista, string> = {
+  dia: 'Día',
+  semana: 'Semana',
+  mes: 'Mes',
+  rango: 'Rango',
+};
+
+interface Rango {
+  desde: string;
+  hasta: string;
+}
+
+/** Días que se pueden ver a la vez (unos 6 meses). */
+const MAX_DIAS_RANGO = 186;
+
+/** Primer día del mes que está a `meses` del de la fecha. */
+function primerDiaDeMes(iso: string, meses = 0): string {
+  const fecha = fechaUTC(iso);
+  return new Date(Date.UTC(fecha.getUTCFullYear(), fecha.getUTCMonth() + meses, 1))
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** Cantidad de días de un rango, contando los dos extremos. */
+const largoDeRango = ({ desde, hasta }: Rango) =>
+  Math.round((fechaUTC(hasta).getTime() - fechaUTC(desde).getTime()) / 86_400_000) + 1;
+
+/** Primer y último día que muestra una vista. */
+function rangoDeVista(vista: Vista, ancla: string, rango: Rango): Rango {
+  if (vista === 'dia') return { desde: ancla, hasta: ancla };
+  if (vista === 'rango') return rango;
+  if (vista === 'mes') {
+    return { desde: primerDiaDeMes(ancla), hasta: sumarDias(primerDiaDeMes(ancla, 1), -1) };
+  }
+  const lunes = inicioSemana(ancla);
+  return { desde: lunes, hasta: sumarDias(lunes, 6) };
+}
 
 /** Fila del Gantt: una cuadrilla. `detalle` es null si la cuadrilla no está en el maestro activo. */
 interface FilaCuadrilla {
@@ -1344,11 +1348,12 @@ function ResumenCargaSemana({ carga }: { carga: CapacidadCuadrilla }) {
 }
 
 /** Uso de la capacidad de la base en la semana. */
-function ResumenCapacidad({ datos }: { datos: CapacidadSemanal }) {
+function ResumenCapacidad({ datos, base }: { datos: CapacidadSemanal; base?: string }) {
   const { totales } = datos;
   return (
-    <p className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
       <span>
+        {base ? <span className="font-medium text-foreground">{base}. </span> : null}
         Uso de la capacidad en la semana:{' '}
         <span className="cifras font-medium text-foreground">
           {totales.total} de {totales.capacidadSemana}
@@ -1367,10 +1372,13 @@ function ResumenCapacidad({ datos }: { datos: CapacidadSemanal }) {
             : `${totales.cuadrillasConSobrecarga} cuadrillas con sobrecarga`}
         </span>
       ) : null}
-      <span>
-        Capacidad general: <span className="cifras">{datos.capacidadPorDefecto}</span> servicios por
-        cuadrilla por día, <span className="cifras">{datos.diasLaborables}</span> días laborables
-      </span>
+      {base ? null : (
+        <span>
+          Capacidad general: <span className="cifras">{datos.capacidadPorDefecto}</span> servicios
+          por cuadrilla por día, <span className="cifras">{datos.diasLaborables}</span> días
+          laborables
+        </span>
+      )}
     </p>
   );
 }
@@ -1542,19 +1550,89 @@ function Leyenda({ mostrarReal, capacidad }: { mostrarReal: boolean; capacidad: 
   );
 }
 
+// ───────────── Rango de fechas (REQ-144) ─────────────
+
+/** Por qué un rango no se puede mostrar; `null` si se puede y '' si aún se está escribiendo. */
+function errorDeRango({ desde, hasta }: Rango): string | null {
+  // Al escribir el año, el navegador entrega valores como «0002-12-01».
+  if (desde < '2000' || hasta < '2000') return '';
+  if (desde > hasta) return '«Desde» no puede ser posterior a «Hasta».';
+  if (largoDeRango({ desde, hasta }) > MAX_DIAS_RANGO) {
+    return `Elige como máximo ${MAX_DIAS_RANGO} días (unos 6 meses).`;
+  }
+  return null;
+}
+
+/** «Desde» y «Hasta» del Gantt: muestran lo que se ve y, al editarlos, cambian el rango. */
+function RangoDeFechas({ rango, onCambiar }: { rango: Rango; onCambiar: (rango: Rango) => void }) {
+  const id = useId();
+  const [borrador, setBorrador] = useState(rango);
+  const [visto, setVisto] = useState(rango);
+  // Las flechas y las vistas también cambian el rango: el borrador las sigue.
+  if (visto.desde !== rango.desde || visto.hasta !== rango.hasta) {
+    setVisto(rango);
+    setBorrador(rango);
+  }
+  const error = errorDeRango(borrador);
+
+  function editar(cambio: Partial<Rango>) {
+    const nuevo = { ...borrador, ...cambio };
+    setBorrador(nuevo);
+    if (errorDeRango(nuevo) === null) onCambiar(nuevo);
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Rango de fechas">
+      {(
+        [
+          ['desde', 'Desde'],
+          ['hasta', 'Hasta'],
+        ] as const
+      ).map(([campo, etiqueta]) => (
+        <div key={campo} className="flex items-center gap-1.5">
+          <Label htmlFor={`${id}-${campo}`} className="text-muted-foreground">
+            {etiqueta}
+          </Label>
+          <Input
+            id={`${id}-${campo}`}
+            type="date"
+            value={borrador[campo]}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${id}-error` : undefined}
+            onChange={(evento) => editar({ [campo]: evento.target.value })}
+            // Un campo a medias vuelve a lo que se está viendo.
+            onBlur={() => error === '' && setBorrador(rango)}
+            className="h-8 w-36"
+          />
+        </div>
+      ))}
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="w-full text-sm text-error">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 // ───────────── Página ─────────────
 
 /** Fila sin servicios: la misma lista siempre, para no recalcular sus carriles. */
 const SIN_ENTRADAS: EntradaFila[] = [];
+
+/** Fuera de Día y Semana no se pide la capacidad, que es por semana. */
+const SIN_BASES: Base[] = [];
 
 /**
  * Filtros del Gantt mientras dure la sesión de la página: al abrir la ficha de un servicio y
  * volver, la base, la semana, los estados y la búsqueda siguen como estaban.
  */
 interface FiltrosDelGantt {
-  base: number | 'todas' | null;
+  /** `null` = todas las bases. */
+  base: number | null;
   vista: Vista;
   ancla: string;
+  rango: Rango;
   mostrarReal: boolean;
   estados: EstadoServicio[];
   buscar: string;
@@ -1571,46 +1649,44 @@ const filaSinProgramar = (baseId: number) => -(1_000_000 + baseId);
 
 export function PaginaProgramacion() {
   const { usuario } = useAuth();
-  const bases = useBasesVisibles();
+  // REQ-089 y REQ-143: arranca en todas las bases del usuario; se puede elegir una.
+  const { bases, elegida, mostradas, setBaseId } = useFiltroBase(filtrosRecordados?.base);
   const basesLista = bases.lista;
-
-  // REQ-089: una base o todas las del usuario a la vez.
-  const [base, setBase] = useState<number | 'todas' | null>(filtrosRecordados?.base ?? null);
+  const baseId = elegida?.id ?? null;
+  const todasLasBases = baseId === null && basesLista.length > 0;
   const [vista, setVista] = useState<Vista>(filtrosRecordados?.vista ?? 'semana');
   const [ancla, setAncla] = useState<string>(() => filtrosRecordados?.ancla ?? hoyISO());
+  const [rango, setRango] = useState<Rango>(
+    () => filtrosRecordados?.rango ?? { desde: hoyISO(), hasta: hoyISO() },
+  );
   const [mostrarReal, setMostrarReal] = useState(filtrosRecordados?.mostrarReal ?? true);
   const [estados, setEstados] = useState<Set<EstadoServicio>>(
     () => new Set(filtrosRecordados?.estados ?? ESTADOS_POR_DEFECTO),
   );
   const [buscar, setBuscar] = useState(filtrosRecordados?.buscar ?? '');
   useEffect(() => {
-    filtrosRecordados = { base, vista, ancla, mostrarReal, estados: [...estados], buscar };
-  }, [base, vista, ancla, mostrarReal, estados, buscar]);
+    // Mientras cargan las bases no se olvida la recordada.
+    if (basesLista.length === 0) return;
+    filtrosRecordados = {
+      base: baseId,
+      vista,
+      ancla,
+      rango,
+      mostrarReal,
+      estados: [...estados],
+      buscar,
+    };
+  }, [baseId, basesLista, vista, ancla, rango, mostrarReal, estados, buscar]);
 
   const tituloAgendaId = useId();
   const interruptorId = useId();
   const buscarId = useId();
   const { descargar, enCurso, error: errorDescarga } = useDescarga();
 
-  // Arranca en la base del usuario (la primera de las suyas). Una base recordada que el usuario
-  // ya no puede ver (otra sesión) vuelve a la inicial.
-  useEffect(() => {
-    if (!bases.inicial) return;
-    const valida =
-      base === 'todas'
-        ? basesLista.length > 1
-        : base !== null && basesLista.some((b) => b.id === base);
-    if (!valida) setBase(bases.inicial.id);
-  }, [base, bases.inicial, basesLista]);
-
-  const todasLasBases = base === 'todas';
-  const baseId = typeof base === 'number' ? base : null;
-
   const dias = useMemo(() => {
-    if (vista === 'dia') return [ancla];
-    const inicio = inicioSemana(ancla);
-    return Array.from({ length: 7 }, (_, i) => sumarDias(inicio, i));
-  }, [vista, ancla]);
+    const visible = rangoDeVista(vista, ancla, rango);
+    return Array.from({ length: largoDeRango(visible) }, (_, i) => sumarDias(visible.desde, i));
+  }, [vista, ancla, rango]);
 
   const desde = dias[0] ?? ancla;
   const hasta = dias[dias.length - 1] ?? ancla;
@@ -1619,15 +1695,21 @@ export function PaginaProgramacion() {
   const agenda = useAgendaReal({ desde, hasta, baseId, todasLasBases });
   const seguimiento = useSeguimiento({ desde, hasta, baseId, todasLasBases });
   const cuadrillas = useCuadrillasDetalle(baseId, true, todasLasBases);
-  // REQ-065: capacidad de la semana (de lunes a domingo) que contiene el día visible. Es por base.
-  const capacidad = useCapacidadSemanal(baseId, inicioSemana(ancla));
-  const datosCapacidad =
-    baseId !== null && capacidad.data && capacidad.data.semana.dias.includes(desde)
-      ? capacidad.data
-      : undefined;
+  // REQ-065: capacidad de la semana (de lunes a domingo) que contiene el día visible, por base.
+  const porSemana = vista === 'dia' || vista === 'semana';
+  const capacidad = useCapacidades(porSemana ? mostradas : SIN_BASES, inicioSemana(ancla));
+  const capacidades = useMemo(
+    () => capacidad.datos.filter(({ datos }) => datos.semana.dias.includes(desde)),
+    [capacidad.datos, desde],
+  );
+  const conCapacidad = capacidades.length > 0;
   const cargaPorCuadrilla = useMemo(
-    () => new Map((datosCapacidad?.cuadrillas ?? []).map((c) => [c.id, c])),
-    [datosCapacidad],
+    () => new Map(capacidades.flatMap(({ datos }) => datos.cuadrillas.map((c) => [c.id, c]))),
+    [capacidades],
+  );
+  const porAsignar = useMemo(
+    () => capacidades.flatMap(({ datos }) => datos.porAsignar),
+    [capacidades],
   );
 
   const servicios = useMemo(() => agenda.data ?? [], [agenda.data]);
@@ -1782,20 +1864,51 @@ export function PaginaProgramacion() {
     };
   }, [listaCuadrillas, servicios, tramos, estados, coincide, texto, basesLista, baseId]);
 
-  const paso = vista === 'semana' ? 7 : 1;
-  const etiquetaRango =
+  const cargando = agenda.isLoading || cuadrillas.isLoading;
+
+  function mover(sentido: 1 | -1) {
+    if (vista === 'mes') setAncla((actual) => primerDiaDeMes(actual, sentido));
+    else if (vista === 'rango') {
+      const salto = sentido * largoDeRango(rango);
+      setRango({ desde: sumarDias(rango.desde, salto), hasta: sumarDias(rango.hasta, salto) });
+    } else setAncla((actual) => sumarDias(actual, sentido * (vista === 'semana' ? 7 : 1)));
+  }
+
+  function irAHoy() {
+    // Un rango propio conserva su largo y empieza hoy.
+    if (vista === 'rango') setRango({ desde: hoy, hasta: sumarDias(hoy, largoDeRango(rango) - 1) });
+    else setAncla(hoy);
+  }
+
+  /** Al salir de un rango propio, la vista se abre en hoy si estaba dentro o en su inicio. */
+  function elegirVista(nueva: Vista) {
+    if (vista === 'rango') setAncla(desde <= hoy && hoy <= hasta ? hoy : desde);
+    setVista(nueva);
+  }
+
+  // En un mes o un rango largo, «hoy» puede quedar fuera de la pantalla: se lleva a la vista.
+  const regionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const region = regionRef.current;
+    if (!region || porSemana) return;
+    const columna = region.querySelector<HTMLElement>('th[data-hoy]');
+    const cuadrilla = region.querySelector<HTMLElement>('thead th');
+    region.scrollLeft = columna ? columna.offsetLeft - (cuadrilla?.offsetWidth ?? 0) : 0;
+  }, [porSemana, desde, hasta, cargando]);
+
+  const titulo =
     vista === 'dia'
       ? fmtLarga.format(fechaUTC(ancla))
-      : `${fmtRango.format(fechaUTC(desde))} – ${fmtRango.format(fechaUTC(hasta))} ${fechaUTC(hasta).getUTCFullYear()}`;
+      : vista === 'mes'
+        ? fmtMes.format(fechaUTC(ancla))
+        : null;
 
-  const baseActual = basesLista.find((b) => b.id === baseId);
-  const baseNombre = todasLasBases ? 'todas las bases' : (baseActual?.nombre ?? '');
+  const baseNombre = todasLasBases ? 'todas las bases' : (elegida?.nombre ?? '');
   const nombreDeBase = new Map(basesLista.map((b) => [b.id, b.nombre]));
-  const cargando = agenda.isLoading || cuadrillas.isLoading;
   const error = agenda.isError ? agenda.error : cuadrillas.isError ? cuadrillas.error : null;
 
   // FO-OP-07: la API arma la semana (lunes a sábado) que contiene el día indicado.
-  const semanaPdf = inicioSemana(ancla);
+  const semanaPdf = inicioSemana(vista === 'rango' ? desde : ancla);
 
   return (
     <>
@@ -1805,22 +1918,23 @@ export function PaginaProgramacion() {
         acciones={
           <>
             {(['pdf', 'xlsx'] as const).map((formato) => (
-              <BotonDescarga
+              <DescargaPorBase
                 key={formato}
+                bases={mostradas}
                 descargando={enCurso === `semanal-${formato}`}
-                disabled={baseId === null}
-                title={todasLasBases ? 'Elige una base para descargar su programación' : undefined}
-                onClick={() =>
+                onDescargar={(base) =>
                   void descargar(
                     `semanal-${formato}`,
                     `/programacion/formatos/semanal.${formato}`,
-                    { baseId, semana: semanaPdf },
-                    `FO-OP-07-programacion-semanal-${baseActual?.codigo ?? 'base'}-${semanaPdf}.${formato}`,
+                    { baseId: base.id, semana: semanaPdf },
+                    `FO-OP-07-programacion-semanal-${base.codigo}-${semanaPdf}.${formato}`,
                   )
                 }
               >
-                Programación semanal ({formato === 'pdf' ? 'PDF' : 'Excel'})
-              </BotonDescarga>
+                Programación semanal
+                {porSemana ? '' : ` del ${formatearFecha(semanaPdf)}`} (
+                {formato === 'pdf' ? 'PDF' : 'Excel'})
+              </DescargaPorBase>
             ))}
           </>
         }
@@ -1834,43 +1948,20 @@ export function PaginaProgramacion() {
 
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={base === null ? '' : String(base)}
-            onValueChange={(valor) => setBase(valor === 'todas' ? 'todas' : Number(valor))}
-            disabled={basesLista.length === 0}
-          >
-            <SelectTrigger size="sm" className="w-44" aria-label="Base">
-              <SelectValue placeholder="Elige la base" />
-            </SelectTrigger>
-            <SelectContent>
-              {basesLista.length > 1 ? (
-                <SelectItem value="todas">Todas las bases</SelectItem>
-              ) : null}
-              {basesLista.map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  {b.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SelectorBase bases={basesLista} elegida={elegida} onElegir={setBaseId} />
 
           <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="Vista">
-            <Button
-              size="sm"
-              variant={vista === 'dia' ? 'default' : 'ghost'}
-              aria-pressed={vista === 'dia'}
-              onClick={() => setVista('dia')}
-            >
-              Día
-            </Button>
-            <Button
-              size="sm"
-              variant={vista === 'semana' ? 'default' : 'ghost'}
-              aria-pressed={vista === 'semana'}
-              onClick={() => setVista('semana')}
-            >
-              Semana
-            </Button>
+            {VISTAS.map(([valor, etiqueta]) => (
+              <Button
+                key={valor}
+                size="sm"
+                variant={vista === valor ? 'default' : 'ghost'}
+                aria-pressed={vista === valor}
+                onClick={() => elegirVista(valor)}
+              >
+                {etiqueta}
+              </Button>
+            ))}
           </div>
 
           <label
@@ -1913,24 +2004,31 @@ export function PaginaProgramacion() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-40 text-sm font-medium first-letter:uppercase">{etiquetaRango}</p>
+          {titulo ? <p className="text-sm font-medium first-letter:uppercase">{titulo}</p> : null}
+          <RangoDeFechas
+            rango={{ desde, hasta }}
+            onCambiar={(nuevo) => {
+              setRango(nuevo);
+              setVista('rango');
+            }}
+          />
           <div className="flex items-center gap-1">
             <Button
               variant="outline"
               size="sm"
-              aria-label={vista === 'semana' ? 'Semana anterior' : 'Día anterior'}
-              onClick={() => setAncla((actual) => sumarDias(actual, -paso))}
+              aria-label={`${NOMBRE_VISTA[vista]} anterior`}
+              onClick={() => mover(-1)}
             >
               <ChevronLeftIcon aria-hidden="true" />
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setAncla(hoyISO())}>
+            <Button variant="outline" size="sm" onClick={irAHoy}>
               Hoy
             </Button>
             <Button
               variant="outline"
               size="sm"
-              aria-label={vista === 'semana' ? 'Semana siguiente' : 'Día siguiente'}
-              onClick={() => setAncla((actual) => sumarDias(actual, paso))}
+              aria-label={`${NOMBRE_VISTA[vista]} siguiente`}
+              onClick={() => mover(1)}
             >
               <ChevronRightIcon aria-hidden="true" />
             </Button>
@@ -1942,18 +2040,29 @@ export function PaginaProgramacion() {
         <FiltroEstados elegidos={estados} cantidades={cantidades} onCambiar={setEstados} />
       </div>
 
-      {datosCapacidad && !error && !cargando && filas.length > 0 ? (
-        <ResumenCapacidad datos={datosCapacidad} />
+      {conCapacidad && !error && !cargando && filas.length > 0 ? (
+        <div className="mb-3 flex flex-col gap-1">
+          {capacidades
+            // Con todas las bases, las que no tienen cuadrillas no suman una línea.
+            .filter(({ datos }) => !todasLasBases || datos.cuadrillas.length > 0)
+            .map(({ base, datos }) => (
+              <ResumenCapacidad
+                key={base.id}
+                datos={datos}
+                base={todasLasBases ? base.nombre : undefined}
+              />
+            ))}
+        </div>
       ) : null}
-      {todasLasBases && !error && !cargando ? (
-        <p className="mb-3 text-sm text-muted-foreground">
-          La capacidad de las cuadrillas, los servicios por asignar y el PDF semanal son por base:
-          elige una para verlos.
-        </p>
-      ) : null}
-      {capacidad.isError && !error ? (
+      {capacidad.error && !error ? (
         <p role="status" className="mb-3 text-sm text-muted-foreground">
           No se pudo cargar la capacidad de las cuadrillas: {mensajeDeError(capacidad.error)}
+        </p>
+      ) : null}
+      {!porSemana && !error && !cargando ? (
+        <p className="mb-3 text-sm text-muted-foreground">
+          La capacidad de las cuadrillas y los servicios por asignar se ven por semana: elige Día o
+          Semana.
         </p>
       ) : null}
       {seguimiento.isError && !error ? (
@@ -1975,13 +2084,14 @@ export function PaginaProgramacion() {
             ? 'Ninguna instalación coincide con el filtro en estas fechas y estados.'
             : todasLasBases
               ? 'No hay cuadrillas activas.'
-              : baseActual
-                ? `No hay cuadrillas activas en ${baseActual.nombre}.`
+              : elegida
+                ? `No hay cuadrillas activas en ${elegida.nombre}.`
                 : 'Elige una base para ver su programación.'}
         </div>
       ) : (
         <>
           <div
+            ref={regionRef}
             role="region"
             aria-labelledby={tituloAgendaId}
             tabIndex={0}
@@ -1989,7 +2099,7 @@ export function PaginaProgramacion() {
           >
             <table
               className="w-full table-fixed border-collapse text-left"
-              style={{ minWidth: `${10 + dias.length * 8.5}rem` }}
+              style={{ minWidth: `${10 + dias.length * (dias.length > 7 ? 7.5 : 8.5)}rem` }}
             >
               <caption id={tituloAgendaId} className="sr-only">
                 Agenda de {baseNombre}: cuadrillas por día, del {fmtRango.format(fechaUTC(desde))}{' '}
@@ -2016,6 +2126,7 @@ export function PaginaProgramacion() {
                       <th
                         key={dia}
                         scope="col"
+                        data-hoy={esHoy || undefined}
                         className={cn(
                           'sticky top-0 z-10 border-b border-l border-border bg-muted p-2 text-center',
                           esHoy && 'bg-accent',
@@ -2073,13 +2184,13 @@ export function PaginaProgramacion() {
             </table>
           </div>
           <div className="mt-4">
-            <Leyenda mostrarReal={mostrarReal} capacidad={datosCapacidad !== undefined} />
+            <Leyenda mostrarReal={mostrarReal} capacidad={conCapacidad} />
           </div>
         </>
       )}
 
-      {datosCapacidad && !error && !cargando ? (
-        <SeccionPorAsignar servicios={datosCapacidad.porAsignar} dias={dias} />
+      {conCapacidad && !error && !cargando ? (
+        <SeccionPorAsignar servicios={porAsignar} dias={dias} />
       ) : null}
 
       {usuario && basesLista.length === 0 && !bases.isLoading ? (

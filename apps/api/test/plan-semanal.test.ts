@@ -154,7 +154,8 @@ describe('Plan semanal propuesto (REQ-115)', { timeout: 60_000 }, () => {
       },
     });
     const { body } = await proponer(baseId).expect(200);
-    expect(body.propuestos).toEqual([]);
+    // REQ-136: el vencido también se propone.
+    expect(body.propuestos).toMatchObject([{ servicio: { id: vencido } }]);
     const motivos = Object.fromEntries(
       body.fuera.map((f: { motivo: string; servicio: { id: number } }) => [
         f.servicio.id,
@@ -164,7 +165,6 @@ describe('Plan semanal propuesto (REQ-115)', { timeout: 60_000 }, () => {
     expect(motivos).toEqual({
       [sinPreliminar]: 'SIN_PREVALORIZACION',
       [homologacion]: 'HOMOLOGACION_PENDIENTE',
-      [vencido]: 'PLAZO_VENCIDO',
       [observado]: 'OBSERVADO',
       [pasado]: 'POR_REPROGRAMAR',
     });
@@ -264,7 +264,7 @@ describe('Plan semanal propuesto (REQ-115)', { timeout: 60_000 }, () => {
     const { baseId, cuadrillaId } = await crearBase(2);
     const bien = await crearServicio(baseId, { prioridad: 'ALTA' });
     const sinPreliminar = await crearServicio(baseId, {}, { preliminar: false });
-    const fueraDePlazo = await crearServicio(baseId, { fechaLimite: fecha(dia(0)) });
+    const vencido = await crearServicio(baseId, { fechaLimite: fecha(dia(0)) });
     const fila = (servicioId: number, n = 1) => ({
       servicioId,
       fecha: dia(n),
@@ -272,12 +272,13 @@ describe('Plan semanal propuesto (REQ-115)', { timeout: 60_000 }, () => {
       horaInicio: '07:00',
       horaFin: '12:30',
     });
-    const { body } = await confirmar([fila(bien), fila(sinPreliminar), fila(fueraDePlazo)]).expect(
-      200,
-    );
-    expect(body.programados.map((p: { servicioId: number }) => p.servicioId)).toEqual([bien]);
-    expect(body.rechazados).toHaveLength(2);
-    expect(body.rechazados[1].mensaje).toContain('fuera del plazo');
+    const { body } = await confirmar([fila(bien), fila(sinPreliminar), fila(vencido)]).expect(200);
+    expect(body.programados.map((p: { servicioId: number }) => p.servicioId)).toEqual([
+      bien,
+      vencido,
+    ]);
+    expect(body.programados[1].advertencias.join()).toContain('pasa la fecha límite');
+    expect(body.rechazados).toMatchObject([{ servicioId: sinPreliminar }]);
     const guardado = await prisma.servicio.findUniqueOrThrow({
       where: { id: bien },
       include: { dias: true, historial: true },

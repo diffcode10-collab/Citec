@@ -21,6 +21,8 @@ const RESULTADO = {
   baseId: null,
   totalServicios: 3,
   serviciosSinValorizacion: 1,
+  serviciosSinProgramar: 1,
+  fueraDeRango: { cantidad: 2, desde: '2026-11-02', hasta: '2099-02-10' },
   fechaCosto: '2026-11-23',
   tipoCambio: null,
   valorFaltanteUsd: '626.25',
@@ -53,8 +55,9 @@ const RESULTADO = {
           razonSocial: 'Cliente Dos S.A.C.',
           baseId: 1,
           base: 'CTL',
-          fechaProgramada: '2026-11-25',
+          fechaProgramada: null,
           versionNumero: 2,
+          borrador: true,
           origen: 'FICHA',
           cantidad: '238',
         },
@@ -118,6 +121,29 @@ const RESULTADO = {
       porBase: [],
     },
   ],
+  actividades: [
+    {
+      descripcion: 'Suministro e instalación de válvula ficticia',
+      unidad: 'UND',
+      bloque: 'Actividades',
+      cantidadTotal: '3',
+      servicios: [
+        {
+          servicioId: 11,
+          codigoActa: '60000002MCPINTCTL50000002',
+          instalacion: '60000002',
+          razonSocial: 'Cliente Dos S.A.C.',
+          baseId: 1,
+          base: 'CTL',
+          fechaProgramada: null,
+          dias: [],
+          versionNumero: 2,
+          borrador: true,
+          cantidad: '3',
+        },
+      ],
+    },
+  ],
 };
 
 /** Router mínimo: la ruta de la página aún no está en el menú. */
@@ -157,9 +183,9 @@ describe('Requerimiento de materiales', () => {
     expect(tabla.getByText('Manguera ficticia 1/2"')).toBeInTheDocument();
     expect(tabla.getByText('1,250.5')).toBeInTheDocument();
     expect(tabla.getByText('Válvula ficticia')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('1 servicio sin valorización');
+    expect(screen.getByRole('status')).toHaveTextContent('1 servicio sin prevalorización');
 
-    // La consulta sale con la semana actual (lunes a domingo).
+    // La consulta sale con las próximas 4 semanas, desde el lunes de la actual.
     const url = new URL(
       String(simulacion.mock.calls.find(([u]) => String(u).includes('/requerimiento'))?.[0]),
       'http://x',
@@ -167,7 +193,7 @@ describe('Requerimiento de materiales', () => {
     const desde = new Date(`${url.searchParams.get('desde')}T00:00:00Z`);
     const hasta = new Date(`${url.searchParams.get('hasta')}T00:00:00Z`);
     expect(desde.getUTCDay()).toBe(1);
-    expect((hasta.getTime() - desde.getTime()) / 86_400_000).toBe(6);
+    expect((hasta.getTime() - desde.getTime()) / 86_400_000).toBe(27);
     expect(url.searchParams.has('baseId')).toBe(false);
 
     // El detalle por servicio se despliega en la fila.
@@ -191,9 +217,35 @@ describe('Requerimiento de materiales', () => {
     // REQ-063: el origen dice si la cantidad sale de la ficha o del kit de materiales.
     expect(detalle.getByRole('columnheader', { name: 'Origen' })).toBeInTheDocument();
     expect(detalle.getByText('Ficha v1')).toBeInTheDocument();
+    // REQ-141: también lo que sigue en borrador o aún no tiene fecha.
+    expect(detalle.getByText('Ficha v2 (borrador)')).toBeInTheDocument();
+    expect(detalle.getByText('Sin fecha')).toBeInTheDocument();
     const filaKit = detalle.getByRole('link', { name: '60000003MPVINTCTL50000003' }).closest('tr')!;
     expect(within(filaKit).getByText('Kit de materiales')).toBeInTheDocument();
     expect(within(filaKit).getByText('12.5')).toBeInTheDocument();
+  });
+
+  it('lista las actividades de las fichas y permite incluir lo que está fuera del rango (REQ-141)', async () => {
+    const simulacion = abrir();
+    const tabla = within(
+      await screen.findByRole('table', { name: 'Actividades y facilidades por atender' }),
+    );
+    const fila = tabla.getByText('Suministro e instalación de válvula ficticia').closest('tr')!;
+    expect(within(fila).getByText('3')).toBeInTheDocument();
+    expect(within(fila).getByRole('link', { name: '60000002MCPINTCTL50000002' })).toHaveAttribute(
+      'href',
+      '/servicios/11',
+    );
+    expect(within(fila).getByText(/Sin fecha · Ficha v2 \(borrador\)/)).toBeInTheDocument();
+    expect(screen.getByText(/2 servicios programados.*y 1 sin fecha/)).toBeInTheDocument();
+
+    expect(screen.getByText(/Hay 2 servicios con prevalorización/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Incluirlos' }));
+    expect(screen.getByLabelText('Desde')).toHaveValue('2026-11-02');
+    expect(screen.getByLabelText('Hasta')).toHaveValue('2099-02-10');
+    expect(
+      simulacion.mock.calls.some(([u]) => String(u).includes('desde=2026-11-02&hasta=2099-02-10')),
+    ).toBe(true);
   });
 
   it('compara con el stock de la base: faltante, su valor en USD y «Solicitar» (REQ-067)', async () => {

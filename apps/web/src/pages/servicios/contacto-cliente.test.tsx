@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { crearQueryClient } from '@/lib/query';
@@ -33,6 +33,10 @@ function abrir(datos: Partial<typeof DATOS> = {}, operar = true, estado = 'PROGR
   const enviados: { ruta: string; cuerpo: unknown }[] = [];
   simularApi({
     'GET /servicios/10/contactos': { status: 200, cuerpo: { ...DATOS, ...datos } },
+    'PATCH /instalaciones/7': ({ cuerpo }) => {
+      enviados.push({ ruta: 'editar', cuerpo });
+      return { status: 200, cuerpo: {} };
+    },
     'POST /servicios/10/contactos': ({ cuerpo }) => {
       enviados.push({ ruta: 'registrar', cuerpo });
       return { status: 201, cuerpo: CONFIRMADO };
@@ -42,7 +46,12 @@ function abrir(datos: Partial<typeof DATOS> = {}, operar = true, estado = 'PROGR
       return { status: 201, cuerpo: CONFIRMADO };
     },
   });
-  const servicio = { id: 10, estado, anuladoEn: null } as unknown as ServicioDetalle;
+  const servicio = {
+    id: 10,
+    estado,
+    anuladoEn: null,
+    instalacion: { id: 7, numero: '60000001' },
+  } as unknown as ServicioDetalle;
   render(
     <QueryClientProvider client={crearQueryClient()}>
       <AntesDeProgramar servicioId={10} />
@@ -120,5 +129,60 @@ describe('Contacto con el cliente (REQ-117)', () => {
     abrir({ contactos: [CONFIRMADO] }, true, 'EJECUTADO');
     expect(await screen.findByText('Confirma la cita del 29/12/2026')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Registrar contacto' })).not.toBeInTheDocument();
+    // El dato es de la instalación: se corrige aunque el servicio esté cerrado.
+    expect(screen.getByRole('button', { name: 'Editar contacto' })).toBeInTheDocument();
+  });
+
+  it('propone separado lo que vino junto y guarda solo lo que cambió (REQ-129)', async () => {
+    const enviados = abrir({
+      nombre: 'Contacto Ficticio - 900000001 / contacto@cliente.test',
+      telefono: null as unknown as string,
+      correo: null as unknown as string,
+      celular: null,
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Editar contacto' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar contacto' }));
+    expect(dialogo.getByText(/se separaron en sus campos/)).toBeInTheDocument();
+    expect(dialogo.getByLabelText('Contacto')).toHaveValue('Contacto Ficticio');
+    expect(dialogo.getByLabelText('Teléfono')).toHaveValue('900000001');
+    const correo = dialogo.getByLabelText('Correo');
+    expect(correo).toHaveValue('contacto@cliente.test');
+    await user.clear(correo);
+    await user.type(correo, 'sin-arroba');
+    await user.click(dialogo.getByRole('button', { name: 'Guardar' }));
+    expect(await dialogo.findByText('El correo no es válido')).toBeInTheDocument();
+    expect(enviados).toEqual([]);
+    await user.clear(correo);
+    await user.type(correo, 'nuevo@cliente.test');
+    await user.click(dialogo.getByRole('button', { name: 'Guardar' }));
+    await vi.waitFor(() =>
+      expect(enviados).toEqual([
+        {
+          ruta: 'editar',
+          cuerpo: {
+            contactoNombre: 'Contacto Ficticio',
+            contactoTelefono: '900000001',
+            contactoCorreo: 'nuevo@cliente.test',
+          },
+        },
+      ]),
+    );
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('sin cambios no guarda nada y quien consulta no puede editar (REQ-129)', async () => {
+    const enviados = abrir();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Editar contacto' }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    expect(dialogo.queryByText(/se separaron en sus campos/)).not.toBeInTheDocument();
+    await user.click(dialogo.getByRole('button', { name: 'Guardar' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(enviados).toEqual([]);
+    cleanup();
+    abrir({}, false);
+    expect(await screen.findByText('Contacto Ficticio')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

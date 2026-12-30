@@ -52,6 +52,7 @@ Del mismo pedido quedan por clasificar (sección 3): REQ-077 (historial de otros
 | REQ-096 Permisos de módulos por rol | El contrato define roles fijos; no incluye configurar qué rol ve cada módulo. Implementado en `dev` el 23/12/2026 |
 | REQ-097 Módulo Administrativo (control de cobro por servicio) | El contrato llega hasta la valorización; el seguimiento de facturación, detracción y pago no está en el alcance. Implementado en `dev` el 23/12/2026 |
 | REQ-098 Módulo Gastos (rendición de viáticos y gastos) | El contrato registra el gasto del servicio para valorizarlo; no incluye depósitos, sustentos ni saldos con el trabajador. Implementado en `dev` el 23/12/2026 |
+| REQ-139 y REQ-140 Gastos asociados a un servicio, eliminar gastos y gastos previstos | Amplían el módulo Gastos (REQ-098), que ya va a la adenda. Implementado en `dev` el 29/12/2026 |
 
 El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando se desarrolle.
 
@@ -60,6 +61,12 @@ El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando 
 | Requerimiento | Por qué está fuera del contrato |
 |---|---|
 | REQ-109 Gráficos de gestión del mes en el inicio | Amplía los indicadores de cumplimiento (REQ-066), que ya van a la adenda, con los gráficos del Planificador del cliente. Implementado en `dev` el 24/12/2026 |
+
+### Mejoras de acceso (pedido del 29/12/2026)
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-128 Contraseña temporal por correo, historial de ingresos y sesiones abiertas | Amplía el inicio de sesión (REQ-004) ya entregado. Los límites y controles del servidor son mejoras de seguridad |
 
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 

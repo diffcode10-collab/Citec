@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { ListChecksIcon, UsersIcon } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,7 +24,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { mensajeDeError } from '@/lib/api';
-import { useBases } from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
 import { useExpedientes } from '@/lib/expediente-acta';
 import { formatearDinero, formatearFecha } from '@/lib/formato';
 import { EstadoExpedienteBadge, TextoPlazoCierre } from './comun';
@@ -37,7 +38,7 @@ const COLUMNAS = 7;
  * que se envía a Solgas. Entran los roles con permiso del módulo.
  */
 export function PaginaActasLiquidacion() {
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const [q, setQ] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [base, setBase] = useState<string>(TODAS);
@@ -121,12 +122,7 @@ export function PaginaActasLiquidacion() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={TODAS}>Todas las bases</SelectItem>
-              {(bases.data ?? []).map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  {b.nombre}
-                </SelectItem>
-              ))}
+              <OpcionesBase bases={bases.lista} todas={TODAS} />
             </SelectContent>
           </Select>
         </div>

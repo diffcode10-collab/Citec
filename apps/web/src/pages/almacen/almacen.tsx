@@ -7,22 +7,16 @@ import {
 } from '@citec/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileSpreadsheetIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { type ReactNode, useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { SelectorBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   type EntregaServicio,
@@ -36,11 +30,12 @@ import {
 } from '@/lib/almacen';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useFiltroBase } from '@/lib/bases';
+import type { Base } from '@/lib/datos';
 import { descargarRequerimiento } from '@/lib/ejecucion';
 import { formatearCantidad, formatearDinero, formatearFecha, hoyISO } from '@/lib/formato';
 import { puedeOperar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
-import { useBasesVisibles } from '../programacion/gantt';
 import { DialogoMovimiento, type MovimientoAbierto } from './movimiento';
 
 /**
@@ -487,18 +482,47 @@ function Pedido({ rango }: { rango: RangoAlmacen }) {
 
 // ───────────── Página ─────────────
 
+function BotonIngreso({ onAbrir }: { onAbrir: () => void }) {
+  return (
+    <Button size="sm" onClick={onAbrir}>
+      <PlusIcon aria-hidden="true" />
+      Registrar ingreso
+    </Button>
+  );
+}
+
 export function PaginaAlmacen() {
   const id = useId();
   const { usuario } = useAuth();
   const operar = puedeOperar(usuario?.rol);
-  const bases = useBasesVisibles();
-  const [baseElegida, setBaseElegida] = useState<number | null>(null);
-  const base = bases.lista.find((b) => b.id === baseElegida) ?? bases.inicial;
+  const { bases, elegida, mostradas, setBaseId } = useFiltroBase();
   const [desde, setDesde] = useState(hoyISO);
   const [hasta, setHasta] = useState(() => sumarDias(hoyISO(), 13));
-  const [movimiento, setMovimiento] = useState<MovimientoAbierto | null>(null);
-  const rango: RangoAlmacen = { baseId: base?.id ?? null, desde, hasta };
+  const [movimiento, setMovimiento] = useState<{ base: Base; abierto: MovimientoAbierto } | null>(
+    null,
+  );
   const rangoMalo = desde !== '' && hasta !== '' && desde > hasta;
+
+  const ingresar = (base: Base) =>
+    setMovimiento({ base, abierto: { tipo: 'INGRESO', servicio: null } });
+
+  /** El contenido de una pestaña: el de la base elegida o una sección por cada una (REQ-143). */
+  const porBase = (contenido: (base: Base) => ReactNode) =>
+    elegida ? (
+      <div key={elegida.id}>{contenido(elegida)}</div>
+    ) : (
+      <div className="flex flex-col gap-8">
+        {mostradas.map((base) => (
+          <section key={base.id} aria-label={`Base ${base.nombre}`} className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold">{base.nombre}</h2>
+              {operar ? <BotonIngreso onAbrir={() => ingresar(base)} /> : null}
+            </div>
+            {contenido(base)}
+          </section>
+        ))}
+      </div>
+    );
 
   const filtroFechas = (
     <div className="mb-4 flex flex-wrap items-end gap-3">
@@ -536,36 +560,17 @@ export function PaginaAlmacen() {
         descripcion="Entrega el material de cada servicio, registra lo que vuelve y lo que ingresa. El stock se actualiza solo desde el último conteo."
         acciones={
           <div className="flex flex-wrap items-center gap-2">
-            {bases.lista.length > 1 && base ? (
-              <Select
-                value={String(base.id)}
-                onValueChange={(valor) => setBaseElegida(Number(valor))}
-              >
-                <SelectTrigger size="sm" className="w-48" aria-label="Base">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {bases.lista.map((opcion) => (
-                    <SelectItem key={opcion.id} value={String(opcion.id)}>
-                      {opcion.nombre}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            {bases.lista.length > 1 ? (
+              <SelectorBase bases={bases.lista} elegida={elegida} onElegir={setBaseId} />
             ) : null}
-            {operar && base ? (
-              <Button size="sm" onClick={() => setMovimiento({ tipo: 'INGRESO', servicio: null })}>
-                <PlusIcon aria-hidden="true" />
-                Registrar ingreso
-              </Button>
-            ) : null}
+            {operar && elegida ? <BotonIngreso onAbrir={() => ingresar(elegida)} /> : null}
           </div>
         }
       />
 
       {bases.isError ? (
         <ErrorDeConsulta error={bases.error} />
-      ) : !bases.isLoading && !base ? (
+      ) : !bases.isLoading && mostradas.length === 0 ? (
         <p className="text-sm text-muted-foreground">No tienes una base asignada.</p>
       ) : (
         <Tabs defaultValue="entregas" className="gap-4">
@@ -576,20 +581,38 @@ export function PaginaAlmacen() {
           </TabsList>
           <TabsContent value="entregas">
             {filtroFechas}
-            <Entregas rango={rango} operar={operar} onMover={setMovimiento} />
+            {porBase((base) => (
+              <Entregas
+                rango={{ baseId: base.id, desde, hasta }}
+                operar={operar}
+                onMover={(abierto) => setMovimiento({ base, abierto })}
+              />
+            ))}
           </TabsContent>
           <TabsContent value="movimientos">
-            <Movimientos baseId={rango.baseId} operar={operar} onMover={setMovimiento} />
+            {porBase((base) => (
+              <Movimientos
+                baseId={base.id}
+                operar={operar}
+                onMover={(abierto) => setMovimiento({ base, abierto })}
+              />
+            ))}
           </TabsContent>
           <TabsContent value="pedido">
             {filtroFechas}
-            <Pedido rango={rango} />
+            {porBase((base) => (
+              <Pedido rango={{ baseId: base.id, desde, hasta }} />
+            ))}
           </TabsContent>
         </Tabs>
       )}
 
-      {movimiento && base ? (
-        <DialogoMovimiento abierto={movimiento} base={base} onCerrar={() => setMovimiento(null)} />
+      {movimiento ? (
+        <DialogoMovimiento
+          abierto={movimiento.abierto}
+          base={movimiento.base}
+          onCerrar={() => setMovimiento(null)}
+        />
       ) : null}
     </>
   );

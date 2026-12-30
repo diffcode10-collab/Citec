@@ -56,6 +56,7 @@ const V1 = {
   creadoEn: '2026-03-01T12:00:00.000Z',
   cerradoEn: '2026-03-02T12:00:00.000Z',
   validadoEn: null,
+  noEliminable: 'Las versiones posteriores se comparan con la preliminar',
 };
 
 /** Respuesta de `GET /servicios/10/valorizacion` con la versión 2 en el estado indicado. */
@@ -181,6 +182,27 @@ describe('Pestaña Valorización', () => {
       await screen.findByText('Este servicio aún no tiene prevalorización'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('elimina la versión que sobra con motivo y dice por qué otra no se puede (REQ-142)', async () => {
+    const cuerpos: unknown[] = [];
+    abrir({
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: valorizacion('EN_ACTUALIZACION') },
+      'POST /valorizaciones/51/eliminar': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        return { status: 201, cuerpo: { id: 51, eliminada: true } };
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Eliminar la versión 1' }));
+    expect(await screen.findByText('La versión 1 no se puede eliminar')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Eliminar la versión 2' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Eliminar la versión 2' }));
+    await userEvent.type(dialogo.getByLabelText('Motivo de la eliminación'), 'Está de más');
+    await userEvent.click(dialogo.getByRole('button', { name: 'Eliminar versión' }));
+    expect(await screen.findByText('Versión 2 eliminada')).toBeInTheDocument();
+    expect(cuerpos).toEqual([{ motivo: 'Está de más' }]);
   });
 
   it('un analista no ve «Validar» ni «Observar» en una versión por validar', async () => {

@@ -278,7 +278,7 @@ export class ProgramacionService {
 
   /**
    * Programa el servicio por días: cuadrilla, inicio y fin tentativos, cantidad de días y los
-   * días elegidos dentro de asignación – fecha límite (estricto). Exige la prevalorización
+   * días elegidos desde la asignación (la fecha límite solo se avisa, REQ-136). Exige la prevalorización
    * (regla R1) y la homologación concluida (REQ-056), avisa si la cuadrilla supera su capacidad
    * diaria y marca como coordinado con el cliente el trabajo fuera del horario contractual.
    *

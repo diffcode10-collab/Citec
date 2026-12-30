@@ -69,7 +69,7 @@ Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del
 
 ### Trabajos realizados y adicionales (REQ-104)
 
-- **Partidas cotizadas:** `GET /campo/servicios` envía en `trabajos` las partidas del contrato (B.3) de la prevalorización cerrada, con cantidad y unidad y **sin montos**. La marca del líder se guarda aparte (`trabajo_campo`) y la web la muestra en la pestaña «Ejecución» del servicio, en «Trabajos marcados en campo». No cambia la valorización: eso lo sigue decidiendo el analista.
+- **Partidas cotizadas:** `GET /campo/servicios` envía en `trabajos` las partidas del contrato (B.2) de la prevalorización cerrada, con cantidad y unidad y **sin montos**. La marca del líder se guarda aparte (`trabajo_campo`) y la web la muestra en la pestaña «Ejecución» del servicio, en «Trabajos marcados en campo». No cambia la valorización: eso lo sigue decidiendo el analista.
 - **Adicionales:** lo que el líder informa es una **propuesta sin monto** (`reporte_campo`), con su foto (`POST /campo/fotos` con `destino=REPORTE` y `referencia=<id de la operación ADICIONAL>`). En la web aparece dentro de «Adicionales», en «Informados desde campo, por atender»:
   - **Registrar** abre el formulario de siempre ya lleno, con la foto como sustento (regla R2). La oficina pone el motivo y el monto, y decide si pide la autorización del cliente. La propuesta queda atendida.
   - **Descartar** pide un motivo, que el líder ve en su app.

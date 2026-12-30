@@ -870,7 +870,7 @@ describe('Kit de materiales por actividad y capacidad (REQ-063)', () => {
 
   // ───────────── Requerimiento de materiales ─────────────
 
-  it('lo que se acepta en un borrador no saca el material del kit del requerimiento', async () => {
+  it('lo que se acepta en un borrador se pide desde la ficha y no se suma otra vez del kit', async () => {
     const actividad = await crearActividad();
     const pintura = await crearMaterial({ costo: 40, unidad: 'GLN' });
     await prisma.kitMaterial.create({
@@ -923,11 +923,16 @@ describe('Kit de materiales por actividad y capacidad (REQ-063)', () => {
     const item = res.body.items.find(
       (i: { materialId: number | null }) => i.materialId === pintura.id,
     );
-    // Hasta que se cierre v2, el requerimiento usa v1 más el kit (2 tanques × 0.25).
+    // REQ-141: manda la última versión, aunque siga en borrador (5 gal, no 5 + 0.5 del kit).
     expect(item.servicios).toEqual([
-      expect.objectContaining({ servicioId: servicio.id, origen: 'KIT', versionNumero: 1 }),
+      expect.objectContaining({
+        servicioId: servicio.id,
+        origen: 'FICHA',
+        versionNumero: 2,
+        borrador: true,
+      }),
     ]);
-    expect(Number(item.cantidadTotal)).toBe(0.5);
+    expect(Number(item.cantidadTotal)).toBe(5);
   });
 
   it('el requerimiento suma los kits de los servicios programados sin contar dos veces', async () => {

@@ -32,14 +32,14 @@ const MOVIMIENTO = {
   registradoPor: { id: 1, nombre: 'Ana Lista Demo' },
 };
 
-function abrir(rol = 'COORDINACION', stock = '4') {
+function abrir(rol = 'COORDINACION', stock = '4', bases: object[] = [BASE]) {
   const enviados: { ruta: string; cuerpo: unknown }[] = [];
   simularApi({
     'POST /auth/refresh': {
       status: 200,
       cuerpo: { accessToken: 'token', usuario: { ...USUARIO_DE_PRUEBA, rol } },
     },
-    'GET /bases': { status: 200, cuerpo: [BASE] },
+    'GET /bases': { status: 200, cuerpo: bases },
     'GET /materiales': { status: 200, cuerpo: [MATERIAL, OTRO] },
     'GET /stock-materiales': { status: 200, cuerpo: [{ materialId: 7, stock }] },
     'GET /stock-materiales/entregas': {
@@ -118,6 +118,17 @@ function abrir(rol = 'COORDINACION', stock = '4') {
 }
 
 describe('Almacén (REQ-116)', () => {
+  it('con todas las bases, el ingreso se registra en la base de su sección (REQ-143)', async () => {
+    const enviados = abrir('COORDINACION', '4', [BASE, { id: 3, codigo: 'CTS', nombre: 'Sur' }]);
+    const user = userEvent.setup();
+    const sur = within(await screen.findByRole('region', { name: 'Base Sur' }));
+    expect(await sur.findByText('Falta 1 de 2 materiales')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: `Base ${BASE.nombre}` })).toBeInTheDocument();
+    await user.click(sur.getByRole('button', { name: 'Registrar ingreso' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Sur');
+    expect(enviados).toEqual([]);
+  });
+
   it('entrega al servicio lo que le falta llevar', async () => {
     const enviados = abrir();
     const user = userEvent.setup();

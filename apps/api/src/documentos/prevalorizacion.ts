@@ -1,9 +1,12 @@
+import { BLOQUES_FICHA } from '@citec/shared';
 import { Prisma } from '../generated/prisma/client.js';
 import { EstadoValorizacion, Rol, SeccionLinea } from '../generated/prisma/enums.js';
 import { D, redondear, sumar } from './formato.js';
 
 /**
  * Datos de la «Ficha de control operativo» (prevalorización) tal como se imprimen.
+ *
+ * REQ-134: el documento lo ve Solgas. Los costos de CITEC no se leen ni se imprimen aquí.
  *
  * Los montos salen de lo guardado en la versión: subtotales de línea (`ingresoUsd`) y totales
  * de la versión (`ingresoUsd`, `igvUsd`, `totalUsd`). No se vuelve a calcular nada distinto de
@@ -40,12 +43,9 @@ export const seleccionFicha = {
       unidad: true,
       cantidad: true,
       moneda: true,
-      costoUnitario: true,
       precioUnitario: true,
-      montoPropuesto: true,
       cobrable: true,
       aplicaRecargo: true,
-      costoUsd: true,
       ingresoUsd: true,
       partida: { select: { codigo: true } },
       material: { select: { codigo: true } },
@@ -96,18 +96,15 @@ export interface LineaFicha {
   descripcion: string;
   unidad: string | null;
   cantidad: Prisma.Decimal;
-  /** Costo de compra unitario en USD. */
-  costoUnitarioUsd: Prisma.Decimal;
   /** Precio unitario al cliente en USD. */
   precioUnitarioUsd: Prisma.Decimal;
   /** Subtotal guardado de la línea (0 si no es cobrable). */
   totalUsd: Prisma.Decimal;
   cobrable: boolean;
-  /** Grúa: monto propuesto por el supervisor del cliente, en USD. */
-  montoPropuestoUsd: Prisma.Decimal | null;
 }
 
 export interface SeccionFicha {
+  /** Sección principal del bloque. */
   seccion: SeccionLinea;
   codigo: string;
   titulo: string;
@@ -216,7 +213,8 @@ export interface FichaPrevalorizacion {
   fase: FaseDocumento;
   /** Título del documento: «COTIZACIÓN» desde el cierre preliminar. */
   titulo: string;
-  subtitulo: string;
+  /** Solo en la valorización; la prevalorización lleva el título solo (REQ-138). */
+  subtitulo?: string;
   cabecera: {
     actividadPrincipal: string;
     numeroInstalacion: string;
@@ -244,14 +242,12 @@ export interface FichaPrevalorizacion {
   totalConIgvPen: Prisma.Decimal;
 }
 
-export const ESTRUCTURA_SECCIONES: { seccion: SeccionLinea; codigo: string; titulo: string }[] = [
-  { seccion: SeccionLinea.SUMINISTRO, codigo: 'A.1', titulo: 'COMPRA DE SUMINISTROS' },
-  { seccion: SeccionLinea.MANO_OBRA, codigo: 'B.1', titulo: 'MANO DE OBRA' },
-  { seccion: SeccionLinea.FACILIDAD, codigo: 'B.2', titulo: 'FACILIDADES' },
-  { seccion: SeccionLinea.ACTIVIDAD_SECUNDARIA, codigo: 'B.3', titulo: 'ACTIVIDADES SECUNDARIAS' },
-  { seccion: SeccionLinea.GRUA, codigo: 'B.4', titulo: 'GRÚA Y MANIOBRAS' },
-  { seccion: SeccionLinea.OTRO, codigo: 'B.5', titulo: 'OTROS ADICIONALES' },
-];
+/** Bloques de la ficha como los imprime el documento (REQ-135). */
+const ESTRUCTURA_BLOQUES = BLOQUES_FICHA.map((bloque) =>
+  bloque.codigo === 'A'
+    ? { ...bloque, codigo: 'A.1', titulo: 'COMPRA DE SUMINISTROS' }
+    : { ...bloque, titulo: bloque.nombre.toUpperCase() },
+);
 
 /** Convierte la ficha leída de la base en el modelo que imprimen el PDF y el Excel. */
 export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
@@ -266,9 +262,11 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
   const recargoPorcentaje = D(registro.recargoPorcentaje);
   const montoRecargo = redondear(baseRecargo.times(recargoPorcentaje).div(100), 4);
 
-  const secciones = ESTRUCTURA_SECCIONES.map(({ seccion, codigo, titulo }): SeccionFicha => {
+  const secciones = ESTRUCTURA_BLOQUES.map((bloque): SeccionFicha => {
+    const { principal: seccion, codigo, titulo } = bloque;
+    const deBloque: readonly SeccionLinea[] = bloque.secciones;
     const lineas = registro.lineas
-      .filter((l) => l.seccion === seccion)
+      .filter((l) => deBloque.includes(l.seccion))
       .map((l, indice): LineaFicha => ({
         item: `${codigo}.${indice + 1}`,
         codigo:
@@ -276,11 +274,9 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
         descripcion: l.descripcion,
         unidad: l.unidad,
         cantidad: D(l.cantidad),
-        costoUnitarioUsd: aUsd(l.costoUnitario, l.moneda),
         precioUnitarioUsd: aUsd(l.precioUnitario, l.moneda),
         totalUsd: D(l.ingresoUsd),
         cobrable: l.cobrable,
-        montoPropuestoUsd: l.montoPropuesto === null ? null : aUsd(l.montoPropuesto, l.moneda),
       }));
     const sumaLineas = sumar(lineas.map((l) => l.totalUsd));
     if (seccion === SeccionLinea.MANO_OBRA) {
@@ -325,8 +321,7 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
       registro.estado === EstadoValorizacion.PRELIMINAR
         ? 'COTIZACIÓN'
         : 'FICHA DE CONTROL OPERATIVO',
-    subtitulo:
-      fase === 'PREVALORIZACION' ? 'Prevalorización del servicio' : 'Valorización del servicio',
+    subtitulo: fase === 'VALORIZACION' ? 'Valorización del servicio' : undefined,
     cabecera: {
       actividadPrincipal: s.actividad.nombre,
       numeroInstalacion: s.instalacion.numero,

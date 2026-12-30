@@ -5,6 +5,7 @@ import {
   marcaCoordinado,
   mensajeCita,
   mensajeEstadoCliente,
+  separarContacto,
 } from './contacto-cliente';
 
 describe('contacto con el cliente (REQ-117)', () => {
@@ -15,6 +16,39 @@ describe('contacto con el cliente (REQ-117)', () => {
     expect(celularParaWhatsapp('900000003 y 900000004')).toBe('51900000003');
     expect(celularParaWhatsapp('01 555 0000')).toBeNull();
     expect(celularParaWhatsapp(null)).toBeNull();
+  });
+
+  it('separa el teléfono y el correo escritos junto al nombre (REQ-129)', () => {
+    const separar = (nombre: string, telefono = '', correo = '') =>
+      Object.values(separarContacto({ nombre, telefono, correo }));
+    const separado = ['Ana Demo', '900000001', 'ana_1@cliente.test'];
+    expect(separar('Ana Demo - 900000001 / ana_1@cliente.test')).toEqual(separado);
+    expect(separar('Ana Demo 900000001 ana_1@cliente.test')).toEqual(separado);
+    expect(separar('Ana Demo Cel. 900000001, correo: ana_1@cliente.test')).toEqual(separado);
+    expect(separar('Ana Demo 900000001 ana_1@cliente.test.')).toEqual(separado);
+    expect(separar('Ana Demo - 900 000 001')).toEqual(['Ana Demo', '900 000 001', '']);
+    expect(separar('Ana Demo 900000001 / 01 555 0000')).toEqual([
+      'Ana Demo',
+      '900000001 / 01 555 0000',
+      '',
+    ]);
+    // Lo que ya está en su campo solo se quita del nombre.
+    expect(separar('Ana Demo 900000001', '+51 900 000 001')).toEqual([
+      'Ana Demo',
+      '+51 900 000 001',
+      '',
+    ]);
+    // Con otro dato registrado, o sin nada que separar, no cambia.
+    for (const nombre of ['Ana Demo 900000001', 'Ana Demo ana@cliente.test']) {
+      expect(separar(nombre, '900000002', 'otra@cliente.test')).toEqual([
+        nombre,
+        '900000002',
+        'otra@cliente.test',
+      ]);
+    }
+    expect(separar('Ana Demo (Administración)')).toEqual(['Ana Demo (Administración)', '', '']);
+    expect(separar('Ana Demo DNI 40000001')).toEqual(['Ana Demo DNI 40000001', '', '']);
+    expect(separar('Ana ana900000001@cliente.test', '', 'otra@cliente.test')[1]).toBe('');
   });
 
   it('arma el enlace con el mensaje codificado', () => {
