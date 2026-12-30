@@ -22,6 +22,7 @@ import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -58,7 +59,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useBases, type Base, type RefCatalogo } from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
+import { type Base, type RefCatalogo } from '@/lib/datos';
 import {
   ACCEPT_ARCHIVOS,
   descargarDocumentoVehiculo,
@@ -989,7 +991,7 @@ export function PaginaVehiculos() {
   const { usuario } = useAuth();
   const operar = puedeOperar(usuario?.rol);
   const queryClient = useQueryClient();
-  const bases = useBases().data ?? [];
+  const bases = useBasesVisibles().lista;
   const idAlertas = useId();
   const [base, setBase] = useState<string>(TODAS_BASES);
   const [estado, setEstado] = useState<Estado>('activos');
@@ -1205,12 +1207,7 @@ export function PaginaVehiculos() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={TODAS_BASES}>Todas las bases</SelectItem>
-                  {bases.map((b) => (
-                    <SelectItem key={b.id} value={String(b.id)}>
-                      {b.nombre}
-                    </SelectItem>
-                  ))}
+                  <OpcionesBase bases={bases} todas={TODAS_BASES} />
                 </SelectContent>
               </Select>
               <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>

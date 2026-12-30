@@ -2139,6 +2139,20 @@
         "No se elimina la preliminar que necesita un servicio programado o una versión posterior; el sistema dice por qué"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-143",
+      "nombre": "Todas las bases por defecto",
+      "descripcion": "Observación de CITEC (29/12/2026). Toda pantalla con filtro de base arranca en «Todas las bases»; un usuario de una sola base arranca en la suya.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Inicio, Programación, Nota diaria, Plan semanal y Almacén arrancan en «Todas las bases»",
+        "Un usuario de una sola base ve la suya y no se le ofrecen las demás",
+        "Con todas las bases, la nota, el plan y el almacén muestran una sección por base",
+        "Programación muestra la capacidad y los servicios por asignar de todas las bases y deja descargar la semana de cada una"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

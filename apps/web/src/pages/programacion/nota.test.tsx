@@ -225,13 +225,24 @@ describe('Nota diaria para WhatsApp', () => {
     expect(screen.queryByRole('option', { name: 'Sur' })).not.toBeInTheDocument();
   });
 
-  it('Coordinación ve todas las bases y arranca en la primera', async () => {
+  it('Coordinación arranca en todas las bases, con una nota por cada una (REQ-143)', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'COORDINACION', bases: [] }, TRES_BASES);
 
     const selector = await screen.findByRole('combobox', { name: 'Base' });
-    await waitFor(() => expect(selector).toHaveTextContent('Norte'));
+    expect(selector).toHaveTextContent('Todas las bases');
+    for (const base of ['Norte', 'Lima', 'Sur']) {
+      const seccion = within(await screen.findByRole('region', { name: base }));
+      const nota = (await seccion.findByLabelText('Nota para WhatsApp')) as HTMLTextAreaElement;
+      expect(nota.value).toContain(`Programación diaria — ${base}`);
+      expect(
+        seccion.getByRole('button', { name: 'Programación diaria (PDF)' }),
+      ).toBeInTheDocument();
+    }
+
     await userEvent.click(selector);
-    expect(await screen.findAllByRole('option')).toHaveLength(3);
+    expect(await screen.findAllByRole('option')).toHaveLength(4);
+    await userEvent.click(screen.getByRole('option', { name: 'Sur' }));
+    await waitFor(() => expect(screen.getAllByLabelText('Nota para WhatsApp')).toHaveLength(1));
   });
 
   it('descarga la programación diaria (FO-OP-08) con el token, para la base y la fecha', async () => {

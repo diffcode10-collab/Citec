@@ -17,20 +17,15 @@ import { useId, useMemo, useState } from 'react';
 import { VencidoBadge } from '@/components/estado-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useBasesVisibles } from '@/lib/bases';
 import { mensajeDeError } from '@/lib/api';
 import { usePlanAccion, type PlanAccion, type ServicioPlanAccion } from '@/lib/datos';
 import { formatearFecha } from '@/lib/formato';
 import { cn } from '@/lib/utils';
-import { useBasesVisibles } from './gantt';
 
 /**
  * Plan de acción de las reprogramaciones (REQ-064, fuera del contrato): servicios abiertos que
@@ -454,12 +449,7 @@ export function PaginaPlanAccion() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={TODAS}>Todas las bases</SelectItem>
-                {bases.lista.map((base) => (
-                  <SelectItem key={base.id} value={String(base.id)}>
-                    {base.nombre}
-                  </SelectItem>
-                ))}
+                <OpcionesBase bases={bases.lista} todas={TODAS} />
               </SelectContent>
             </Select>
           ) : null

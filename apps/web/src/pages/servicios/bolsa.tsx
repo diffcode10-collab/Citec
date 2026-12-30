@@ -28,6 +28,7 @@ import {
   RiesgoBadge,
 } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -56,7 +57,8 @@ import {
 } from '@/components/ui/table';
 import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useActividades, useBases, useLotesImportacion } from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
+import { useActividades, useLotesImportacion } from '@/lib/datos';
 import { esRolGlobal, puedeEliminar, puedeOperar, puedeVerMontos } from '@/lib/permisos';
 import { formatearFecha } from '@/lib/formato';
 import { cn } from '@/lib/utils';
@@ -246,7 +248,7 @@ export function PaginaBolsa({
   const verLiquidacion = puedeVerMontos(usuario?.rol);
   const navigate = useNavigate();
 
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const actividades = useActividades();
   // Los lotes de importación solo los leen los roles globales (REQ-050).
   const verLotes = esRolGlobal(usuario?.rol);
@@ -466,12 +468,7 @@ export function PaginaBolsa({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={TODAS}>Todas las bases</SelectItem>
-                  {(bases.data ?? []).map((b) => (
-                    <SelectItem key={b.id} value={String(b.id)}>
-                      {b.nombre}
-                    </SelectItem>
-                  ))}
+                  <OpcionesBase bases={bases.lista} todas={TODAS} />
                 </SelectContent>
               </Select>
             </div>

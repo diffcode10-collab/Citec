@@ -1,5 +1,6 @@
 import { claveCuadrillaArmada } from '@citec/shared';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import type {
   CategoriaMotivo,
   CausaReprogramacion,
@@ -1010,15 +1011,24 @@ export interface CapacidadSemanal {
  * Capacidad de las cuadrillas de una base en la semana (lunes a domingo) que contiene `semana`.
  * Su clave empieza con «programacion»: se actualiza con cada cambio de la programación.
  */
-export function useCapacidadSemanal(baseId: number | null, semana: string) {
-  return useQuery({
-    queryKey: ['programacion', 'capacidad', { baseId, semana }],
-    queryFn: () =>
-      api.get<CapacidadSemanal>('/programacion/capacidad', {
-        query: { baseId: baseId ?? undefined, semana },
+export function useCapacidades(bases: Base[], semana: string) {
+  return useQueries({
+    queries: bases.map(({ id }) => ({
+      queryKey: ['programacion', 'capacidad', { baseId: id, semana }],
+      queryFn: () =>
+        api.get<CapacidadSemanal>('/programacion/capacidad', { query: { baseId: id, semana } }),
+      placeholderData: keepPreviousData,
+    })),
+    combine: useCallback(
+      (consultas: UseQueryResult<CapacidadSemanal>[]) => ({
+        datos: consultas.flatMap(({ data }, indice) => {
+          const base = bases[indice];
+          return data && base ? [{ base, datos: data }] : [];
+        }),
+        error: consultas.find((c) => c.isError)?.error ?? null,
       }),
-    enabled: baseId !== null,
-    placeholderData: keepPreviousData,
+      [bases],
+    ),
   });
 }
 

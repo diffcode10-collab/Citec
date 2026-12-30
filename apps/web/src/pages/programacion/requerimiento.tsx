@@ -11,16 +11,11 @@ import { useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -31,7 +26,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { mensajeDeError } from '@/lib/api';
-import { useBases } from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
 import {
   descargarRequerimiento,
   formatearCantidad,
@@ -367,8 +362,8 @@ function TablaActividades({ actividades }: { actividades: ActividadRequerida[] }
  * y facilidades, en su propia lista.
  */
 export function PaginaRequerimientoMateriales() {
-  const bases = useBases();
-  const basesLista = useMemo(() => bases.data ?? [], [bases.data]);
+  const bases = useBasesVisibles();
+  const basesLista = bases.lista;
   const { semana, mes } = useMemo(() => {
     const hoy = hoyISO();
     return { semana: semanasDesde(hoy, 1), mes: semanasDesde(hoy, 4) };
@@ -471,12 +466,7 @@ export function PaginaRequerimientoMateriales() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={TODAS}>Todas mis bases</SelectItem>
-                {basesLista.map((opcion) => (
-                  <SelectItem key={opcion.id} value={String(opcion.id)}>
-                    {opcion.nombre}
-                  </SelectItem>
-                ))}
+                <OpcionesBase bases={basesLista} todas={TODAS} />
               </SelectContent>
             </Select>
           </div>
