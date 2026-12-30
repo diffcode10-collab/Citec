@@ -107,10 +107,10 @@ enum EstadoValorizacion {
 enum SeccionLinea {
   SUMINISTRO // A. compra de suministros
   MANO_OBRA // B.1
-  FACILIDAD // B.2 transporte y facilidades
-  ACTIVIDAD_SECUNDARIA // B.3 partidas del contrato
-  GRUA // B.4 grúa y maniobras
-  OTRO // B.5 otros adicionales
+  FACILIDAD // B.3 (transporte)
+  ACTIVIDAD_SECUNDARIA // B.2 actividades
+  GRUA // B.3 (grúa)
+  OTRO // B.3 facilidades y otras actividades
 }
 
 enum OrigenLinea {
@@ -124,10 +124,10 @@ enum OrigenLinea {
 /// Tipo de gasto del registro diario (REQ-058). Cada uno va a una sección de la ficha.
 enum TipoGastoDia {
   HORAS_HOMBRE // B.1 mano de obra
-  MOVILIZACION // B.2 facilidades
+  MOVILIZACION // B.3
   REPUESTO // A. suministros
-  GRUA // B.4 grúa y maniobras
-  OTRO // B.5 otros adicionales
+  GRUA // B.3 (grúa)
+  OTRO // B.3 facilidades y otras actividades
 }
 
 enum TipoManoObra {

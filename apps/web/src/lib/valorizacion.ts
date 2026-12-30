@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { calcularDiferencias } from '@citec/shared';
+import { bloqueDeSeccion, calcularDiferencias } from '@citec/shared';
 import { api } from './api';
 import { descargarArchivo } from './archivos';
 import { formatearMonto, redondearDecimal } from './formato';
@@ -222,14 +222,8 @@ export const ETIQUETA_ORIGEN: Record<string, string> = {
   REGISTRO_DIARIO: 'Registro diario',
 };
 
-export const ETIQUETA_SECCION: Record<SeccionLinea, string> = {
-  SUMINISTRO: 'Suministros',
-  MANO_OBRA: 'Mano de obra',
-  FACILIDAD: 'Transporte y facilidades',
-  ACTIVIDAD_SECUNDARIA: 'Actividades secundarias',
-  GRUA: 'Grúa y maniobras',
-  OTRO: 'Otros adicionales',
-};
+/** Nombre del bloque en que se ve cada línea (REQ-135). */
+export const etiquetaSeccion = (seccion: SeccionLinea): string => bloqueDeSeccion(seccion).nombre;
 
 export const ETIQUETA_CAMPO: Record<CampoComparado, string> = {
   cantidad: 'Cantidad',

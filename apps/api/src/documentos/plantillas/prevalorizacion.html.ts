@@ -107,7 +107,7 @@ export function htmlPrevalorizacion(ficha: FichaPrevalorizacion): string {
   </section>
   <table class="ficha">
     <thead><tr>
-      <th style="width:6%">Ítem</th><th style="width:11%">Código</th><th>Actividad secundaria (partida)</th>
+      <th style="width:6%">Ítem</th><th style="width:11%">Código</th><th>Actividad (partida)</th>
       <th style="width:7%">Und.</th><th style="width:8%">Cant.</th>
       <th style="width:11%">P. unit. USD</th><th style="width:12%">Total USD</th>
     </tr></thead>

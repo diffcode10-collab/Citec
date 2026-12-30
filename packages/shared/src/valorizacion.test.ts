@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bloqueDeSeccion,
+  BLOQUES_FICHA,
   calcularDiferencias,
   calcularValorizacion,
   LineaEntrada,
   precioDesdeCosto,
+  SECCIONES,
   superaTolerancia,
 } from './valorizacion';
 
@@ -15,10 +18,10 @@ const ficha: LineaEntrada[] = [
   // B.1 Mano de obra
   { seccion: 'MANO_OBRA', cantidad: 4, costoUnitario: 10, precioUnitario: 10 },
   { seccion: 'MANO_OBRA', cantidad: 4, costoUnitario: 5, precioUnitario: 5 },
-  // B.3 Actividades secundarias (tarifa del contrato)
+  // B.2 Actividades (tarifa del contrato)
   { seccion: 'ACTIVIDAD_SECUNDARIA', cantidad: 1, costoUnitario: 0, precioUnitario: 50 },
   { seccion: 'ACTIVIDAD_SECUNDARIA', cantidad: 2, costoUnitario: 0, precioUnitario: 25.5 },
-  // B.4 Grúa
+  // B.3 Grúa
   {
     seccion: 'GRUA',
     cantidad: 1,
@@ -149,5 +152,19 @@ describe('diferencias y tolerancia', () => {
     expect(superaTolerancia(1000, 890, 10)).toBe(true);
     expect(superaTolerancia(0, 0, 10)).toBe(false);
     expect(superaTolerancia(0, 5, 10)).toBe(true);
+  });
+});
+
+describe('bloques de la ficha (REQ-135)', () => {
+  it('cada sección se ve en un solo bloque', () => {
+    expect(BLOQUES_FICHA.flatMap((b) => b.secciones).sort()).toEqual([...SECCIONES].sort());
+    expect(SECCIONES.map((s) => bloqueDeSeccion(s).codigo)).toEqual([
+      'A',
+      'B.1',
+      'B.3',
+      'B.2',
+      'B.3',
+      'B.3',
+    ]);
   });
 });

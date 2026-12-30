@@ -133,7 +133,7 @@ export class ReportesCampoService {
 
   // ───────────── Lectura ─────────────
 
-  /** Partidas del contrato (B.3) de la prevalorización cerrada de cada servicio. */
+  /** Partidas del contrato (B.2) de la prevalorización cerrada de cada servicio. */
   async trabajosDe(servicioIds: number[]): Promise<Map<number, TrabajoCotizado[]>> {
     const lineas = await this.prisma.lineaValorizacion.findMany({
       where: {

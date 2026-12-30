@@ -129,7 +129,7 @@ export class OperacionesService {
    * Arma una ficha por acta en una sola transacción: si algo falla, no queda ninguna.
    * Por cada acta: registra el servicio si se pegó a mano, abre la prevalorización en BORRADOR,
    * registra la propuesta de la ayuda memoria (`SugerenciaPartida`) y la resuelve con lo que el
-   * usuario marcó: lo marcado pasa a líneas de B.3 con la tarifa vigente; lo no marcado queda
+   * usuario marcó: lo marcado pasa a líneas de B.2 con la tarifa vigente; lo no marcado queda
    * como sugerencia descartada.
    */
   async crearFichas(datos: CrearFichas, autor: UsuarioSesion) {

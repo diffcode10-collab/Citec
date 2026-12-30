@@ -100,10 +100,9 @@ En la ficha del Excel, el «escenario» también se usa como condición horaria,
   - **Stock por base (REQ-067):** cada base registra conteos físicos de sus materiales (uno a uno o desde Excel). Cada conteo queda en el historial y el último (por fecha de conteo; a igual fecha, el último registrado) es el stock vigente; un conteo errado se corrige con otro o se anula con motivo. Cada material puede tener un stock mínimo por base: si el stock vigente (sin conteo, cero) queda por debajo, se marca «bajo el mínimo» y se avisa por correo a la base (analistas y Coordinación), una vez al día hábil. El requerimiento de materiales compara lo que piden los servicios de cada base con su stock: faltante = lo requerido − el stock (nunca negativo), valorizado en USD con el costo vigente del material (en soles, con el tipo de cambio de venta vigente; sin precio, no se valoriza); «Solicitar» se marca si hay faltante o si, atendido el requerimiento, el saldo queda bajo el mínimo. No es un kardex: los servicios no descuentan stock.
 - **B. Servicio:**
   - B.1 mano de obra (técnico, ayudante, ingeniero de seguridad, recargo horario)
-  - B.2 facilidades (transporte fuera de Lima)
-  - B.3 actividades secundarias (partidas del contrato)
-  - B.4 grúa y maniobras (costo propuesto por el supervisor, costo de compra y precio)
-  - B.5 otros adicionales
+  - B.2 actividades (partidas del contrato)
+  - B.3 facilidades y otras actividades (transporte, grúa, andamios y otros)
+  - Los bloques cambiaron el 29/12/2026 a pedido de CITEC (REQ-135). El sistema sigue distinguiendo por dentro la movilización, la grúa y los otros, porque cada uno tiene su regla de cobro.
 - **Totales:** total en USD sin IGV, IGV y total con IGV.
 - **Costos internos (REQ-134):** el costo de compra solo se ve en el sistema. El PDF y el Excel de la prevalorización y de la valorización, que recibe Solgas, llevan precios y totales, nunca costos.
 - **Documentos de sustento** (16 tipos marcables): O/S de Solgas, presupuesto, informe técnico, memoria fotográfica, acta de entrega operativa, acta de hermeticidad, guía de remisión, pantalla Osinergmin, etc.
@@ -122,15 +121,15 @@ Cambio de alcance acordado con CITEC (reunión del 28/11/2026, revisado por la j
   | Gasto | Sección | Se cobra por defecto |
   |---|---|---|
   | Horas-hombre | B.1 mano de obra (cantidad = horas, con recargo horario) | Sí |
-  | Movilización | B.2 facilidades | Sí |
+  | Movilización | B.3 facilidades y otras actividades | Sí |
   | Repuesto | A. suministros | Si el material es facturable |
-  | Grúa | B.4 grúa y maniobras | No (requiere aprobación de Solgas, sección 5) |
-  | Otros | B.5 otros adicionales | No (ídem) |
+  | Grúa | B.3 facilidades y otras actividades | No (requiere aprobación de Solgas, sección 5) |
+  | Otros | B.3 facilidades y otras actividades | No (ídem) |
 
   «Se cobra» se puede cambiar en cada gasto. La grúa y los otros exigen un costo mayor que cero.
 - **Al cerrar cada día**, sus gastos entran como líneas «Registro diario» («Día 2 (21/11): …») a la **versión abierta** de la valorización (en actualización u observada). Si la última versión es la PRELIMINAR, se abre la siguiente (copia las líneas y los adicionales autorizados, igual que «Nueva versión»). La **PRELIMINAR nunca se toca**; a una versión **por validar o final no se le incorpora nada**: lo pendiente entra en la versión siguiente. Un gasto registrado o anulado en un día ya cerrado se refleja de inmediato en la versión abierta.
 - La incorporación es **idempotente**: agrega solo lo que no está en ninguna versión (como los adicionales). Un gasto anulado deja su línea como **no realizada** (no se borra y no suma). Una línea del registro diario no se quita de la versión: se anula el gasto en su día.
-- Cuando entran las primeras horas-hombre o movilización reales, las líneas **estimadas** de B.1 y B.2 que venían de la prevalorización quedan **no realizadas** (se conservan; la diferencia Δ1 lo refleja). Si el analista vuelve a marcar alguna como realizada, no se toca de nuevo.
+- Cuando entran las primeras horas-hombre o movilización reales, las líneas **estimadas** de mano de obra y movilización que venían de la prevalorización quedan **no realizadas** (se conservan; la diferencia Δ1 lo refleja). Si el analista vuelve a marcar alguna como realizada, no se toca de nuevo.
 - **No se envía a validación** una versión mientras queden días programados o en curso (409).
 - **El plazo de 12 h para valorizar empieza al cerrar el último día** (REQ-057, R3).
 - El SOMA no ve el registro diario (lleva costos).
@@ -140,9 +139,9 @@ Ejemplo de dos días (valores ficticios; factor 1.3, tipo de cambio 3.8). PRELIM
 | Día | Gasto | Línea en la versión 2 | Precio unitario |
 |---|---|---|---|
 | 1 | 9.5 H-H de técnico (20 USD) | B.1 «Día 1 (20/11): Técnico» | 26 USD, con recargo horario |
-| 1 | Movilización S/ 380 | B.2 «Día 1 (20/11): Camioneta…» | S/ 494 |
+| 1 | Movilización S/ 380 | B.3 «Día 1 (20/11): Camioneta…» | S/ 494 |
 | 1 | 2 válvulas (precio vigente el 20/11: 50 USD) | A «Día 1 (20/11): …» | 65 USD |
-| 2 | Grúa S/ 900, no cobrable | B.4 «Día 2 (21/11): Grúa…» | solo costo |
+| 2 | Grúa S/ 900, no cobrable | B.3 «Día 2 (21/11): Grúa…» | solo costo |
 
 Al cerrar el día 1 se abre la versión 2 con las tres primeras líneas, y el técnico y la movilización estimados pasan a no realizados; al cerrar el día 2 la grúa entra en la misma versión 2 y empieza el reloj de 12 h.
 

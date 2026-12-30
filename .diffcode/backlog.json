@@ -2005,6 +2005,20 @@
         "La pantalla del sistema sigue mostrando los costos"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-135",
+      "nombre": "Nuevos bloques de la prevalorización",
+      "descripcion": "Observación de CITEC (29/12/2026). La ficha queda con suministros, mano de obra, actividades, y facilidades y otras actividades. Cambian los nombres y el orden; los cálculos son los mismos.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La ficha muestra A. Suministros, B.1 Mano de obra, B.2 Actividades y B.3 Facilidades y otras actividades",
+        "Ya no aparecen los bloques de transporte y facilidades ni de grúa y maniobras",
+        "La movilización y la grúa que ya estén registradas se ven en B.3 con su monto",
+        "El PDF y el Excel llevan los mismos bloques y los mismos totales"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

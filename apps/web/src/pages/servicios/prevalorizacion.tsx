@@ -1,5 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { TEXTO_SIN_FECHA_LIMITE } from '@citec/shared';
+import {
+  BLOQUES_FICHA,
+  bloqueDeSeccion,
+  TEXTO_SIN_FECHA_LIMITE,
+  type BloqueFicha,
+} from '@citec/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -183,41 +188,17 @@ interface PerfilOpcion {
 const SIN = '__sin__';
 const DECIMAL = /^\d{1,10}(\.\d{1,4})?$/;
 
-const ORDEN_SECCIONES: readonly Seccion[] = [
-  'SUMINISTRO',
-  'MANO_OBRA',
-  'FACILIDAD',
-  'ACTIVIDAD_SECUNDARIA',
-  'GRUA',
-  'OTRO',
-];
-
-const SECCIONES: Record<Seccion, { titulo: string; descripcion: string }> = {
-  SUMINISTRO: {
-    titulo: 'A. Suministros',
-    descripcion: 'Materiales y repuestos que CITEC compra para el servicio.',
-  },
-  MANO_OBRA: {
-    titulo: 'B.1 Mano de obra',
-    descripcion: 'Personal propio. El recargo horario se aplica según la condición del servicio.',
-  },
-  FACILIDAD: {
-    titulo: 'B.2 Transporte y facilidades',
-    descripcion: 'Movilidad, viáticos y facilidades para ejecutar el servicio.',
-  },
-  ACTIVIDAD_SECUNDARIA: {
-    titulo: 'B.3 Actividades secundarias',
-    descripcion: 'Partidas del contrato. El precio toma la tarifa vigente del tarifario.',
-  },
-  GRUA: {
-    titulo: 'B.4 Grúa y maniobras',
-    descripcion: 'Grúa y maniobras. Registra su costo; el supervisor puede proponer un monto.',
-  },
-  OTRO: {
-    titulo: 'B.5 Otros adicionales',
-    descripcion: 'Andamios, obra civil u otros adicionales. Siempre con su costo.',
-  },
+/** Qué va en cada bloque (REQ-135). */
+const DESCRIPCION_BLOQUE: Record<BloqueFicha['codigo'], string> = {
+  A: 'Materiales y repuestos que CITEC compra para el servicio.',
+  'B.1': 'Personal propio. El recargo horario se aplica según la condición del servicio.',
+  'B.2': 'Partidas del contrato. El precio toma la tarifa vigente del tarifario.',
+  'B.3': 'Transporte, grúa, andamios, obra civil u otros. Siempre con su costo.',
 };
+
+/** «A. Suministros», «B.2 Actividades». */
+const tituloBloque = ({ codigo, nombre }: BloqueFicha) =>
+  codigo === 'A' ? `${codigo}. ${nombre}` : `${codigo} ${nombre}`;
 
 // ───────────── Encabezado del servicio ─────────────
 
@@ -429,7 +410,7 @@ function DialogoLinea({
   const tanqueRecomendado = recomendaciones?.tanque
     ? `${recomendaciones.tanque.serie} (${Number(recomendaciones.tanque.capacidadGal)} gal)`
     : null;
-  // Una actividad secundaria nueva entra al tarifario como partida no contractual (REQ-090).
+  // Una actividad nueva entra al tarifario como partida no contractual (REQ-090).
   const tipoNuevo =
     puedeCrear && !editando
       ? seccion === 'SUMINISTRO'
@@ -470,7 +451,7 @@ function DialogoLinea({
     }
     toast.success(
       esPartida
-        ? 'Actividad secundaria creada en el tarifario'
+        ? 'Actividad creada en el tarifario'
         : 'nombre' in item
           ? 'Perfil creado en el maestro'
           : 'Material creado en el maestro',
@@ -606,9 +587,11 @@ function DialogoLinea({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {editando ? 'Editar línea' : 'Agregar línea'} · {SECCIONES[seccion].titulo}
+            {editando ? 'Editar línea' : 'Agregar línea'} · {tituloBloque(bloqueDeSeccion(seccion))}
           </DialogTitle>
-          <DialogDescription>{SECCIONES[seccion].descripcion}</DialogDescription>
+          <DialogDescription>
+            {DESCRIPCION_BLOQUE[bloqueDeSeccion(seccion).codigo]}
+          </DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form
@@ -655,7 +638,7 @@ function DialogoLinea({
                         tipoNuevo === 'perfil'
                           ? 'Agregar nuevo perfil'
                           : tipoNuevo === 'partida'
-                            ? 'Agregar nueva actividad secundaria'
+                            ? 'Agregar nueva actividad'
                             : 'Agregar nuevo material'
                       }
                     />
@@ -1194,8 +1177,8 @@ function PanelSugerencias({
         >
           <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>
-            Esta actividad no tiene actividades secundarias predeterminadas: agrégalas manualmente
-            con «Agregar línea».
+            Esta actividad principal no tiene actividades predeterminadas: agrégalas manualmente con
+            «Agregar línea».
           </span>
         </p>
       ) : null}
@@ -1543,7 +1526,7 @@ function PanelKit({
 // ───────────── Panel de una sección ─────────────
 
 function SeccionPanel({
-  seccion,
+  bloque,
   lineas,
   editable,
   conRealizada,
@@ -1555,7 +1538,7 @@ function SeccionPanel({
   onQuitar,
   children,
 }: {
-  seccion: Seccion;
+  bloque: BloqueFicha;
   lineas: Linea[];
   editable: boolean;
   /** Muestra la columna «Realizada» (versiones de actualización o con partidas no realizadas). */
@@ -1569,7 +1552,8 @@ function SeccionPanel({
   onQuitar: (linea: Linea) => void;
   children?: ReactNode;
 }) {
-  const { titulo, descripcion } = SECCIONES[seccion];
+  const titulo = tituloBloque(bloque);
+  const descripcion = DESCRIPCION_BLOQUE[bloque.codigo];
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1866,37 +1850,33 @@ function EditorVersion({
     }
   }
 
-  const porSeccion = new Map<Seccion, Linea[]>();
-  for (const seccion of ORDEN_SECCIONES) porSeccion.set(seccion, []);
-  for (const linea of version.lineas) porSeccion.get(linea.seccion)?.push(linea);
-
   // `minmax(0,1fr)`: con `1fr` la columna crece hasta el ancho de la tabla más ancha y empuja el
   // panel de totales fuera de la pantalla; así cada tabla desplaza dentro de su propia región.
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="flex min-w-0 flex-col gap-8">
-        {ORDEN_SECCIONES.map((seccion) => (
+        {BLOQUES_FICHA.map((bloque) => (
           <SeccionPanel
-            key={seccion}
-            seccion={seccion}
-            lineas={porSeccion.get(seccion) ?? []}
+            key={bloque.codigo}
+            bloque={bloque}
+            lineas={version.lineas.filter((l) => bloqueDeSeccion(l.seccion) === bloque)}
             editable={editable}
             conRealizada={conRealizada}
             puedeMarcar={puedeMarcar}
             marcando={marcando}
             onMarcar={(linea, realizada) => void marcar(linea, realizada)}
-            onAgregar={() => setAlta(seccion)}
+            onAgregar={() => setAlta(bloque.principal)}
             onEditar={(linea) => setEdicion(linea)}
             onQuitar={(linea) => setQuitar(linea)}
           >
-            {editable && seccion === 'ACTIVIDAD_SECUNDARIA' ? (
+            {editable && bloque.principal === 'ACTIVIDAD_SECUNDARIA' ? (
               <PanelSugerencias
                 servicioId={servicio.id}
                 versionId={version.id}
                 actividadId={servicio.actividad.id}
               />
             ) : null}
-            {editable && seccion === 'SUMINISTRO' ? (
+            {editable && bloque.principal === 'SUMINISTRO' ? (
               <PanelKit
                 servicioId={servicio.id}
                 versionId={version.id}
@@ -2196,8 +2176,9 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
               <CardContent className="flex flex-col items-center gap-3">
                 <p className="font-medium">Este servicio aún no tiene prevalorización.</p>
                 <p className="max-w-[50ch] text-sm text-muted-foreground">
-                  Inicia la ficha para capturar suministros, mano de obra, actividades secundarias,
-                  grúa y otros adicionales. El servidor toma el tipo de cambio y el factor del día.
+                  Inicia la ficha para capturar suministros, mano de obra, actividades, y
+                  facilidades y otras actividades. El servidor toma el tipo de cambio y el factor
+                  del día.
                 </p>
                 {operar ? (
                   <Button
