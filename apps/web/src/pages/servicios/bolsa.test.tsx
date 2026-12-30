@@ -144,6 +144,54 @@ describe('Bolsa de servicios', () => {
     );
   });
 
+  it('lista los anulados con su motivo y los reactiva (REQ-137)', async () => {
+    const reactivados: unknown[] = [];
+    const simulacion = abrir(USUARIO_DE_PRUEBA, {
+      'GET /servicios': {
+        status: 200,
+        cuerpo: {
+          ...BOLSA,
+          datos: [
+            {
+              ...BOLSA.datos[0]!,
+              anuladoEn: '2026-12-20T15:00:00.000Z',
+              motivoAnulacion: 'Duplicado (prueba)',
+            },
+          ],
+        },
+      },
+      'POST /servicios/10/reactivar': ({ cuerpo }) => {
+        reactivados.push(cuerpo);
+        return { status: 201, cuerpo: { id: 10, estado: 'PENDIENTE' } };
+      },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('button', { name: 'Listos para programar' }));
+    const filtro = screen.getByRole('button', { name: 'Anulados' });
+    await usuario.click(filtro);
+    expect(filtro).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Listos para programar' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await vi.waitFor(() =>
+      expect(simulacion.mock.calls.some(([url]) => String(url).includes('soloAnulados=true'))).toBe(
+        true,
+      ),
+    );
+    expect(await screen.findByText('Anulado el 20/12/2026')).toBeInTheDocument();
+    expect(screen.getByText('Duplicado (prueba)')).toBeInTheDocument();
+
+    await usuario.click(
+      await screen.findByRole('button', { name: 'Reactivar el servicio ACTA-CTL-12345678' }),
+    );
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Reactivar servicio' }));
+    await usuario.type(dialogo.getByLabelText('Motivo de la reactivación'), 'Solgas lo confirmó');
+    await usuario.click(dialogo.getByRole('button', { name: 'Reactivar' }));
+    await vi.waitFor(() => expect(reactivados).toEqual([{ motivo: 'Solgas lo confirmó' }]));
+    expect(await screen.findByText('Servicio reactivado')).toBeInTheDocument();
+  });
+
   it('muestra el semáforo con su conteo y la programación vencida de la fila (REQ-112)', async () => {
     const simulacion = abrir(USUARIO_DE_PRUEBA, {
       'GET /servicios': {

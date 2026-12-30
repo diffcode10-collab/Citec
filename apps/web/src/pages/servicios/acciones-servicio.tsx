@@ -11,6 +11,7 @@ import {
   resumenTurnos,
   turnosDe,
   avisoFechaLimite,
+  type EstadoServicio,
   validarPlan,
 } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -66,15 +67,22 @@ import { AntesDeProgramar } from './contacto-cliente';
 import { CampoAccionTomada, esquemaAccionTomada, PlanDelMotivo } from './accion-reprogramacion';
 import { CalendarioDias, nombreDia } from './calendario-dias';
 import { SelectorPersonal } from './selector-personal';
-import type { ServicioRef } from './servicio-comun';
+import { ETIQUETA_ESTADO, type ServicioRef } from './servicio-comun';
 
 /**
  * Diálogos de las acciones sobre un servicio (programar, quitar la programación, reprogramar,
- * cancelar, reasignar y anular). Los usan la bolsa y la ficha. Todo queda en el historial.
+ * cancelar, reasignar, anular y reactivar). Los usan la bolsa y la ficha. Todo queda en el historial.
  */
 
 export type AccionTipo =
-  'programar' | 'desprogramar' | 'reprogramar' | 'cancelar' | 'reasignar' | 'anular' | 'eliminar';
+  | 'programar'
+  | 'desprogramar'
+  | 'reprogramar'
+  | 'cancelar'
+  | 'reasignar'
+  | 'anular'
+  | 'reactivar'
+  | 'eliminar';
 
 /** Error de la API para mostrar en el diálogo; `r1` si falta la prevalorización (regla R1). */
 interface ErrorAccion {
@@ -1589,7 +1597,9 @@ export function DialogoAnular({
       toast.error(mensajeDeError(error));
       throw error;
     }
-    toast.success('Servicio anulado');
+    toast.success('Servicio anulado', {
+      description: 'Lo encuentras en Servicios, con el filtro «Anulados».',
+    });
     await refrescar(queryClient, servicio.id);
   }
 
@@ -1598,10 +1608,52 @@ export function DialogoAnular({
       abierto
       onAbiertoChange={(abierto) => (abierto ? undefined : onCerrar())}
       titulo="Anular servicio"
-      descripcion={`Acta ${servicio.codigoActa}. El servicio no se borra: queda anulado y el motivo se guarda en la bitácora.`}
+      descripcion={`Acta ${servicio.codigoActa}. El servicio no se borra: queda en el filtro «Anulados» de Servicios, con su motivo, y se puede reactivar.`}
       etiqueta="Motivo de la anulación"
       textoConfirmar="Anular"
       onConfirmar={anular}
+    />
+  );
+}
+
+// ───────────── Reactivar (REQ-137) ─────────────
+
+export function DialogoReactivar({
+  servicio,
+  onCerrar,
+}: {
+  servicio: ServicioRef;
+  onCerrar: () => void;
+}) {
+  const queryClient = useQueryClient();
+
+  async function reactivar(motivo: string) {
+    let estado: EstadoServicio;
+    try {
+      ({ estado } = await api.post<{ estado: EstadoServicio }>(
+        `/servicios/${servicio.id}/reactivar`,
+        { motivo },
+      ));
+    } catch (error) {
+      toast.error(mensajeDeError(error));
+      throw error;
+    }
+    toast.success('Servicio reactivado', {
+      description: `Vuelve a la bolsa como ${ETIQUETA_ESTADO[estado].toLowerCase()}.`,
+    });
+    await refrescar(queryClient, servicio.id);
+  }
+
+  return (
+    <MotivoDialog
+      abierto
+      onAbiertoChange={(abierto) => (abierto ? undefined : onCerrar())}
+      titulo="Reactivar servicio"
+      descripcion={`Acta ${servicio.codigoActa}. Vuelve a la bolsa con sus datos y su valorización. Si estaba programado y no se inició, queda pendiente y hay que programarlo de nuevo.`}
+      etiqueta="Motivo de la reactivación"
+      textoConfirmar="Reactivar"
+      destructivo={false}
+      onConfirmar={reactivar}
     />
   );
 }
@@ -1681,6 +1733,8 @@ export function DialogosAccion({
       return <DialogoReasignar key={clave} servicio={servicio} onCerrar={onCerrar} />;
     case 'anular':
       return <DialogoAnular key={clave} servicio={servicio} onCerrar={onCerrar} />;
+    case 'reactivar':
+      return <DialogoReactivar key={clave} servicio={servicio} onCerrar={onCerrar} />;
     case 'eliminar':
       return (
         <DialogoEliminar

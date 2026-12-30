@@ -2034,6 +2034,21 @@
         "El semáforo «Vencido» no cambia"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-137",
+      "nombre": "Ver y reactivar servicios anulados",
+      "descripcion": "Observación de CITEC (29/12/2026). Al anular un servicio, desaparecía de la bolsa y ninguna pantalla lo listaba. Se necesita verlo y poder reactivarlo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "El filtro «Anulados» de Servicios lista los anulados con su fecha y motivo",
+        "Un servicio anulado se reactiva con motivo, desde la lista o desde su ficha",
+        "Al reactivarlo, el que estaba programado y sin iniciar vuelve a pendiente; el ejecutado sigue ejecutado",
+        "La reactivación queda en el historial y en la bitácora",
+        "Al anular, el sistema indica dónde encontrarlo"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }
