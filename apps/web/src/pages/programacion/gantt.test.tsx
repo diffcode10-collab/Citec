@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
@@ -397,6 +397,53 @@ describe('Gantt de programación', () => {
     // Las tres bases y «Todas las bases» (REQ-089).
     expect(await screen.findAllByRole('option')).toHaveLength(4);
     expect(screen.getByRole('option', { name: 'Todas las bases' })).toBeInTheDocument();
+  });
+
+  it('REQ-144: el rango de fechas se edita y un rango inválido no cambia lo que se ve', async () => {
+    const fetchSimulado = abrir();
+    const pidio = (rango: string) =>
+      fetchSimulado.mock.calls.some(([url]) =>
+        String(url).startsWith(`/api/programacion?${rango}`),
+      );
+    await barraDe(/^Acta ACTA-CTL-12345678 · /);
+    const desde = screen.getByLabelText('Desde');
+    const hasta = screen.getByLabelText('Hasta');
+
+    fireEvent.change(hasta, { target: { value: '2027-02-10' } });
+    fireEvent.change(desde, { target: { value: '2027-02-01' } });
+    await waitFor(() => expect(pidio('desde=2027-02-01&hasta=2027-02-10')).toBe(true));
+    await waitFor(() => expect(screen.getAllByRole('columnheader')).toHaveLength(11));
+    for (const vista of ['Día', 'Semana', 'Mes']) {
+      expect(screen.getByRole('button', { name: vista })).toHaveAttribute('aria-pressed', 'false');
+    }
+
+    // Las flechas mueven el rango por su mismo largo.
+    await userEvent.click(screen.getByRole('button', { name: 'Rango siguiente' }));
+    expect(desde).toHaveValue('2027-02-11');
+    expect(hasta).toHaveValue('2027-02-20');
+
+    fireEvent.change(desde, { target: { value: '2027-03-01' } });
+    expect(await screen.findByText(/no puede ser posterior/)).toBeInTheDocument();
+    expect(pidio('desde=2027-03-01')).toBe(false);
+    fireEvent.change(desde, { target: { value: '2026-01-01' } });
+    expect(await screen.findByText(/como máximo 186 días/)).toBeInTheDocument();
+    expect(pidio('desde=2026-01-01')).toBe(false);
+  });
+
+  it('REQ-144: la vista Mes va del primer al último día y avanza de mes en mes', async () => {
+    abrir();
+    await barraDe(/^Acta ACTA-CTL-12345678 · /);
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-01-31' } });
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-01-31' } });
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-01-31' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Mes' }));
+    expect(screen.getByLabelText('Desde')).toHaveValue('2026-01-01');
+    expect(screen.getByLabelText('Hasta')).toHaveValue('2026-01-31');
+    await userEvent.click(screen.getByRole('button', { name: 'Mes siguiente' }));
+    expect(screen.getByLabelText('Desde')).toHaveValue('2026-02-01');
+    expect(screen.getByLabelText('Hasta')).toHaveValue('2026-02-28');
+    expect(screen.getByText('febrero de 2026')).toBeInTheDocument();
+    expect(await screen.findByText(/se ven por semana/)).toBeInTheDocument();
   });
 
   it('distingue el servicio que requiere homologación', async () => {
