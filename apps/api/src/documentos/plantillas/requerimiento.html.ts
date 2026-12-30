@@ -8,6 +8,7 @@ export interface DatosRequerimientoPdf {
   hasta: string;
   totalServicios: number;
   serviciosSinValorizacion: number;
+  serviciosSinProgramar: number;
   valorFaltanteUsd: Prisma.Decimal;
   fechaCosto: string;
   materialesSinPrecio: number;
@@ -24,6 +25,14 @@ export interface DatosRequerimientoPdf {
     solicitar: boolean;
     servicios: { codigoActa: string; razonSocial: string }[];
   }[];
+  /** REQ-141: lo escrito como actividad o facilidad en las fichas. */
+  actividades: {
+    descripcion: string;
+    unidad: string | null;
+    bloque: string;
+    cantidadTotal: Prisma.Decimal;
+    servicios: { codigoActa: string; razonSocial: string }[];
+  }[];
 }
 
 const ESTILOS = `
@@ -33,18 +42,19 @@ const ESTILOS = `
   table.req th, table.req td { border: 0.5px solid #999; padding: 3px 4px; vertical-align: top; }
   table.req th { background: #dbe4ee; text-align: left; }
   table.req td.servicios { font-size: 7px; color: #333; }
+  h2.seccion { font-size: 10px; margin: 12px 0 4px; }
   .solicitar { font-weight: bold; }
 `;
 
 const opcional = (valor: Prisma.Decimal | null, decimales = 2) =>
   valor === null ? '—' : numero(valor, decimales);
 
+const nombresDe = (servicios: { codigoActa: string; razonSocial: string }[]) =>
+  [...new Set(servicios.map((s) => `${s.codigoActa} · ${s.razonSocial}`))].join('; ');
+
 export function htmlRequerimiento(datos: DatosRequerimientoPdf, base: string): string {
   const filas = datos.items
     .map((item) => {
-      const servicios = [
-        ...new Set(item.servicios.map((s) => `${s.codigoActa} · ${s.razonSocial}`)),
-      ].join('; ');
       const solicitar = item.materialId === null ? '—' : item.solicitar ? 'Sí' : 'No';
       return `<tr>
       <td>${esc(item.codigo ?? '')}</td>
@@ -56,22 +66,36 @@ export function htmlRequerimiento(datos: DatosRequerimientoPdf, base: string): s
       <td class="num">${esc(opcional(item.faltante))}</td>
       <td class="num">${esc(opcional(item.valorFaltanteUsd))}</td>
       <td class="centro${item.solicitar ? ' solicitar' : ''}">${solicitar}</td>
-      <td class="servicios">${esc(servicios)}</td>
+      <td class="servicios">${esc(nombresDe(item.servicios))}</td>
     </tr>`;
     })
     .join('\n');
 
-  const sinCerrar = datos.serviciosSinValorizacion
-    ? ` (${datos.serviciosSinValorizacion} sin valorización cerrada: solo su kit)`
-    : '';
+  const actividades = datos.actividades
+    .map(
+      (actividad) => `<tr>
+      <td>${esc(actividad.bloque)}</td>
+      <td>${esc(actividad.descripcion)}</td>
+      <td class="centro">${esc(actividad.unidad ?? '')}</td>
+      <td class="num">${esc(numero(actividad.cantidadTotal))}</td>
+      <td class="servicios">${esc(nombresDe(actividad.servicios))}</td>
+    </tr>`,
+    )
+    .join('\n');
+  const sinCerrar =
+    (datos.serviciosSinProgramar ? `, ${datos.serviciosSinProgramar} sin fecha programada` : '') +
+    (datos.serviciosSinValorizacion
+      ? ` (${datos.serviciosSinValorizacion} sin prevalorización: solo su kit)`
+      : '');
   const sinPrecio = datos.materialesSinPrecio
     ? `; ${datos.materialesSinPrecio} material(es) sin precio no se valorizan`
     : '';
   const cuerpo = `
   <div class="resumen">
-    <div><strong>Base:</strong> ${esc(base)} · <strong>Servicios por ejecutar en el rango:</strong> ${esc(datos.totalServicios)}${esc(sinCerrar)}</div>
+    <div><strong>Base:</strong> ${esc(base)} · <strong>Servicios por atender:</strong> ${esc(datos.totalServicios)}${esc(sinCerrar)}</div>
     <div><strong>Faltante valorizado:</strong> USD ${esc(numero(datos.valorFaltanteUsd))} (costo vigente al ${esc(datos.fechaCosto)}${esc(sinPrecio)})</div>
   </div>
+  <h2 class="seccion">Materiales</h2>
   <table class="req">
     <thead><tr>
       <th style="width:8%">Código</th><th style="width:22%">Material</th><th style="width:5%">Und.</th>
@@ -82,7 +106,19 @@ export function htmlRequerimiento(datos: DatosRequerimientoPdf, base: string): s
     <tbody>
       ${filas || '<tr><td colspan="10" class="vacio">No hay materiales por pedir en el rango.</td></tr>'}
     </tbody>
-  </table>`;
+  </table>
+  ${
+    actividades
+      ? `<h2 class="seccion">Actividades y facilidades por atender</h2>
+  <table class="req">
+    <thead><tr>
+      <th style="width:16%">Bloque</th><th style="width:38%">Actividad o facilidad</th>
+      <th style="width:6%">Und.</th><th style="width:8%">Cantidad</th><th>Servicios (acta · instalación)</th>
+    </tr></thead>
+    <tbody>${actividades}</tbody>
+  </table>`
+      : ''
+  }`;
 
   return documentoHtml({
     titulo: 'REQUERIMIENTO DE MATERIALES',

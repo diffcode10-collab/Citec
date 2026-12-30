@@ -7,10 +7,11 @@ import {
   pedidoSugerido,
 } from '@citec/shared';
 import ExcelJS from 'exceljs';
-import { esGlobal, UsuarioSesion } from '../comun/sesion.js';
+import { esGlobal, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { MaterialesService } from '../materiales/materiales.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DIAS_VIGENTES } from '../programacion/resumen.js';
 import { leerExistencias } from '../stock/stock.service.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import { TipoCambioService } from '../tipo-cambio/tipo-cambio.module.js';
@@ -25,8 +26,11 @@ import { ConsultaRequerimiento } from './esquemas.js';
 
 const aPrisma = (valor: { toString(): string }) => new Prisma.Decimal(valor.toString());
 
+const etiquetaFicha = (s: { versionNumero: number | null; borrador: boolean }) =>
+  `Ficha v${s.versionNumero}${s.borrador ? ' (borrador)' : ''}`;
+
 const ETIQUETA_ORIGEN = (s: ServicioRequerimiento) =>
-  s.origen === 'KIT' ? 'Kit de materiales' : `Ficha v${s.versionNumero}`;
+  s.origen === 'KIT' ? 'Kit de materiales' : etiquetaFicha(s);
 
 @Injectable()
 export class RequerimientoMaterialesService {
@@ -42,23 +46,25 @@ export class RequerimientoMaterialesService {
    * Materiales que piden los servicios aún no ejecutados (REQ-084) con algún día programado en el
    * rango (REQ-057; un servicio de varios días cuenta una vez), agrupados por material o, si la línea no tiene material, por
    * descripción y unidad. Por cada servicio suma:
-   * - las líneas de SUMINISTRO de su versión cerrada más reciente (la PRELIMINAR o la última
-   *   cerrada), como en REQ-030;
+   * - las líneas de SUMINISTRO de su última versión, aunque siga en borrador (REQ-141);
    * - el kit de materiales de su actividad y tanques (REQ-063) que la ficha aún no refleja: los
    *   materiales del kit que no están en esas líneas y que el analista no aceptó ni descartó en
-   *   ninguna versión (ver `kitPorSumar`). Así una ficha armada antes del kit, o sin
-   *   prevalorización cerrada, igual suma su kit, y nada se cuenta dos veces.
+   *   ninguna versión (ver `kitPorSumar`). Así una ficha armada antes del kit, o un
+   *   servicio sin prevalorización, igual suma su kit, y nada se cuenta dos veces.
+   *
+   * REQ-141: suma también los servicios con ficha que aún no tienen fecha, y lista aparte las
+   * actividades y facilidades de las fichas (B.2 y B.3). La mano de obra no se pide aquí.
    *
    * Cada material se compara con el stock vigente de cada base que lo pide (REQ-067): faltante,
    * su valor en USD (costo vigente hoy; en soles, con el tipo de cambio de venta vigente) y la
    * marca «Solicitar» (ver `calcularFaltante`).
    */
-  async calcular(filtro: ConsultaRequerimiento, usuario: UsuarioSesion) {
-    const {
-      servicios,
-      sinValorizacion,
-      items: demandados,
-    } = await this.demanda.calcular(filtro, usuario);
+  async calcular(filtro: ConsultaRequerimiento, usuario: UsuarioSesion, sinProgramar = true) {
+    const [{ servicios, sinValorizacion, items: demandados, actividades }, fueraDeRango] =
+      await Promise.all([
+        this.demanda.calcular({ ...filtro, sinProgramar }, usuario),
+        this.fueraDeRango(filtro, usuario),
+      ]);
     // REQ-116: lo que el almacén ya entregó no se vuelve a pedir.
     const items = demandados
       .map((item) => ({
@@ -73,9 +79,41 @@ export class RequerimientoMaterialesService {
       baseId: filtro.baseId ?? null,
       totalServicios: servicios.length,
       serviciosSinValorizacion: sinValorizacion,
+      serviciosSinProgramar: servicios.filter((s) => s.dias.length === 0).length,
+      fueraDeRango,
       ...stock,
       items,
+      actividades,
     };
+  }
+
+  /**
+   * Servicios con prevalorización, por ejecutar, programados solo fuera del rango (REQ-141): la
+   * pantalla avisa que existen para que nada quede sin pedir. `null` si no hay ninguno.
+   */
+  private async fueraDeRango(filtro: ConsultaRequerimiento, usuario: UsuarioSesion) {
+    const vigentes = { estado: { in: DIAS_VIGENTES } };
+    const dias = await this.prisma.servicioDia.groupBy({
+      by: ['servicioId'],
+      where: {
+        ...vigentes,
+        servicio: {
+          ...filtroBase(usuario),
+          ...(filtro.baseId !== undefined && { baseId: filtro.baseId }),
+          anuladoEn: null,
+          culminadoEn: null,
+          estado: { notIn: ['CANCELADO', 'EJECUTADO'] },
+          versiones: { some: {} },
+          dias: { none: { ...vigentes, fecha: { gte: filtro.desde, lte: filtro.hasta } } },
+        },
+      },
+      _min: { fecha: true },
+      _max: { fecha: true },
+    });
+    if (dias.length === 0) return null;
+    const fechas = dias.flatMap((d) => [d._min.fecha!, d._max.fecha!]).map(aDia);
+    fechas.sort();
+    return { cantidad: dias.length, desde: fechas[0]!, hasta: fechas.at(-1)! };
   }
 
   /**
@@ -158,7 +196,7 @@ export class RequerimientoMaterialesService {
    * servicio los pida. Las líneas escritas a mano no tienen stock: van aparte, en `porVerificar`.
    */
   async pedido(filtro: ConsultaRequerimiento, usuario: UsuarioSesion) {
-    const { items, tipoCambio, fechaCosto } = await this.calcular(filtro, usuario);
+    const { items, tipoCambio, fechaCosto } = await this.calcular(filtro, usuario, false);
     const baseIds =
       filtro.baseId !== undefined
         ? [filtro.baseId]
@@ -299,9 +337,12 @@ export class RequerimientoMaterialesService {
       `Requerimiento de materiales del ${resultado.desde} al ${resultado.hasta}`,
     ]).font = { bold: true, size: 13 };
     resumen.addRow([
-      `Servicios en el rango: ${resultado.totalServicios}` +
+      `Servicios por atender: ${resultado.totalServicios}` +
+        (resultado.serviciosSinProgramar
+          ? `, ${resultado.serviciosSinProgramar} sin fecha programada`
+          : '') +
         (resultado.serviciosSinValorizacion
-          ? ` (${resultado.serviciosSinValorizacion} sin valorización cerrada: solo su kit)`
+          ? ` (${resultado.serviciosSinValorizacion} sin prevalorización: solo su kit)`
           : ''),
     ]);
     resumen.addRow([
@@ -367,7 +408,7 @@ export class RequerimientoMaterialesService {
           s.instalacion,
           s.razonSocial,
           s.base,
-          s.dias.join(', '),
+          s.dias.join(', ') || 'Sin fecha',
           s.versionNumero ?? '',
           numero(s.cantidad),
           ETIQUETA_ORIGEN(s),
@@ -380,8 +421,44 @@ export class RequerimientoMaterialesService {
     );
     detalle.views = [{ state: 'frozen', ySplit: 1 }];
 
+    // REQ-141: lo que se escribió como actividad o facilidad, por servicio.
+    const hojaActividades = libro.addWorksheet('Actividades');
+    hojaActividades.addRow([
+      'Bloque',
+      'Actividad o facilidad',
+      'Unidad',
+      'Cantidad',
+      'Código de acta',
+      'N.° instalación',
+      'Instalación',
+      'Base',
+      'Días programados',
+      'Origen',
+    ]).font = { bold: true };
+    for (const actividad of resultado.actividades) {
+      for (const s of actividad.servicios) {
+        hojaActividades.addRow([
+          actividad.bloque,
+          actividad.descripcion,
+          actividad.unidad ?? '',
+          numero(s.cantidad),
+          s.codigoActa,
+          s.instalacion,
+          s.razonSocial,
+          s.base,
+          s.dias.join(', ') || 'Sin fecha',
+          etiquetaFicha(s),
+        ]);
+      }
+    }
+    hojaActividades.getColumn(4).numFmt = '#,##0.####';
+    [30, 60, 10, 12, 30, 14, 40, 8, 16, 18].forEach(
+      (ancho, i) => (hojaActividades.getColumn(i + 1).width = ancho),
+    );
+    hojaActividades.views = [{ state: 'frozen', ySplit: 1 }];
+
     // REQ-113: a qué servicios les alcanza el stock, repartido en el orden de la programación.
-    const demanda = await this.demanda.calcular(filtro, usuario);
+    const demanda = await this.demanda.calcular({ ...filtro, sinProgramar: true }, usuario);
     const materiales = new Map(
       (await this.demanda.repartir(demanda)).map((m) => [m.servicioId, m] as const),
     );
@@ -398,7 +475,7 @@ export class RequerimientoMaterialesService {
       porServicio.addRow([
         s.codigoActa,
         s.razonSocial,
-        s.dias[0] ?? '',
+        s.dias[0] ?? 'Sin fecha',
         ETIQUETA_MATERIAL[material.estado],
         detalleMaterial(material),
       ]);
