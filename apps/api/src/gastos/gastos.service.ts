@@ -20,13 +20,14 @@ import { ArchivosService } from '../archivos/archivos.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { aHoraLima } from '../documentos/formato.js';
+import { RegistroDiarioService } from '../ejecucion/registro-diario.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { agregarHojaTabla, Columna, libroABuffer } from '../reportes/excel-tabla.js';
 import { aDia, aFecha, hoy } from '../tarifario/utiles.js';
 import {
   CAMPOS_RENDICION,
-  CAMPOS_SOLO_SIN_SERVICIO,
+  CAMPOS_PROPIOS,
   CampoRendicion,
   CrearGasto,
   FiltroGastos,
@@ -38,8 +39,17 @@ import {
 const archivo = { select: { id: true, nombreOriginal: true } } as const;
 const persona = { select: { id: true, nombres: true, apellidos: true } } as const;
 
+const servicioDelGasto = {
+  select: {
+    id: true,
+    codigoActa: true,
+    instalacion: { select: { numero: true, razonSocial: true } },
+  },
+} as const;
+
 const seleccion = {
   id: true,
+  servicioId: true,
   gastoDiaId: true,
   fecha: true,
   baseId: true,
@@ -57,6 +67,7 @@ const seleccion = {
   creadoEn: true,
   anuladoEn: true,
   base: { select: { id: true, codigo: true, nombre: true } },
+  servicio: servicioDelGasto,
   responsable: persona,
   creadoPor: { select: { nombre: true } },
   abono: archivo,
@@ -79,13 +90,7 @@ const seleccion = {
         select: {
           numero: true,
           vehiculo: { select: { placa: true } },
-          servicio: {
-            select: {
-              id: true,
-              codigoActa: true,
-              instalacion: { select: { numero: true, razonSocial: true } },
-            },
-          },
+          servicio: servicioDelGasto,
         },
       },
     },
@@ -119,8 +124,8 @@ export type GastoPresentado = ReturnType<GastosService['presentar']>;
 
 /**
  * Módulo Gastos (REQ-098): rendición de viáticos y gastos. Cada gasto del registro diario de un
- * servicio tiene su rendición; también se registran gastos sin servicio. La valorización no se
- * toca: conserva el monto registrado al inicio (consulta P17 a CITEC). Fuera del contrato.
+ * servicio tiene su rendición; también se registran gastos en el módulo, asociados a un servicio
+ * (REQ-139) o sin él. La rendición no toca la valorización: conserva el monto registrado al inicio (consulta P17 a CITEC). Fuera del contrato.
  */
 @Injectable()
 export class GastosService {
@@ -128,6 +133,7 @@ export class GastosService {
     private readonly prisma: PrismaService,
     private readonly bitacora: BitacoraService,
     private readonly archivos: ArchivosService,
+    private readonly registroDiario: RegistroDiarioService,
   ) {}
 
   /**
@@ -152,6 +158,11 @@ export class GastosService {
       JOIN "servicio" s ON s."id" = d."servicioId"
       WHERE r."gastoDiaId" = g."id"
         AND (r."fecha" <> d."fecha" OR r."baseId" <> s."baseId" OR r."moneda" <> g."moneda")`;
+    await this.prisma.$executeRaw`
+      UPDATE "rendicion_gasto" r
+      SET "baseId" = s."baseId"
+      FROM "servicio" s
+      WHERE r."servicioId" = s."id" AND r."baseId" <> s."baseId"`;
   }
 
   async listar(filtro: PaginaGastos, usuario: UsuarioSesion) {
@@ -170,20 +181,62 @@ export class GastosService {
     return this.presentar(await this.leer(this.prisma, id, usuario));
   }
 
-  /** Gasto sin servicio, a cargo de un responsable. */
+  /**
+   * Servicios que se pueden asociar a un gasto (REQ-139): cualquiera que no esté anulado, abierto
+   * o ya ejecutado, del más reciente al más antiguo. Busca cada palabra en el código de acta, el
+   * N.° de instalación y el cliente.
+   */
+  async buscarServicios(q: string, usuario: UsuarioSesion) {
+    const palabras = q.split(/\s+/).filter(Boolean);
+    const servicios = await this.prisma.servicio.findMany({
+      where: {
+        ...filtroBase(usuario),
+        anuladoEn: null,
+        AND: palabras.map((palabra) => {
+          const contiene = { contains: palabra, mode: 'insensitive' } as const;
+          return {
+            OR: [
+              { codigoActa: contiene },
+              { instalacion: { is: { numero: contiene } } },
+              { instalacion: { is: { razonSocial: contiene } } },
+            ],
+          };
+        }),
+      },
+      orderBy: [{ fechaAsignacion: 'desc' }, { id: 'desc' }],
+      take: 30,
+      select: {
+        ...servicioDelGasto.select,
+        estado: true,
+        base: { select: { id: true, nombre: true } },
+      },
+    });
+    return servicios.map(({ instalacion, ...servicio }) => ({
+      ...servicio,
+      instalacion: instalacion.numero,
+      cliente: instalacion.razonSocial,
+    }));
+  }
+
+  /** Gasto a cargo de un responsable. Con servicio (REQ-139), la base es la del servicio. */
   async crear(datos: CrearGasto, autor: UsuarioSesion) {
-    exigirBase(autor, datos.baseId);
     if (datos.fecha > hoy()) {
       throw new BadRequestException('La fecha del gasto no puede ser posterior a hoy');
     }
     return this.prisma.$transaction(async (tx) => {
+      const baseId = datos.servicioId
+        ? await this.baseDelServicio(tx, datos.servicioId, autor)
+        : datos.baseId;
+      if (!baseId) throw new BadRequestException('Elige la base o el servicio del gasto');
+      exigirBase(autor, baseId);
       await this.exigirResponsable(tx, datos.responsableId);
-      const base = await tx.base.findUnique({ where: { id: datos.baseId }, select: { id: true } });
+      const base = await tx.base.findUnique({ where: { id: baseId }, select: { id: true } });
       if (!base) throw new BadRequestException('La base no existe');
       const creado = await tx.rendicionGasto.create({
         data: {
           fecha: datos.fecha,
-          baseId: datos.baseId,
+          baseId,
+          servicioId: datos.servicioId ?? null,
           responsableId: datos.responsableId,
           concepto: datos.concepto,
           detalle: datos.detalle ?? null,
@@ -202,6 +255,7 @@ export class GastosService {
           despues: {
             fecha: aDia(creado.fecha),
             baseId: creado.baseId,
+            servicioId: creado.servicioId,
             responsableId: datos.responsableId,
             concepto: creado.concepto,
             montoEstimado: montoDe(creado.montoEstimado),
@@ -228,7 +282,7 @@ export class GastosService {
       );
       if (cambiados.length === 0) return this.presentar(actual);
 
-      const propios = cambiados.filter((c) => CAMPOS_SOLO_SIN_SERVICIO.includes(c));
+      const propios = cambiados.filter((c) => CAMPOS_PROPIOS.includes(c));
       if (actual.gastoDiaId !== null && propios.length > 0) {
         throw new ConflictException(
           'El concepto y el monto estimado de un gasto de servicio se corrigen en el registro diario del servicio',
@@ -242,7 +296,7 @@ export class GastosService {
           throw new BadRequestException('Indica el monto estimado');
         }
         if (cambiados.includes('responsableId') && !datos.responsableId) {
-          throw new BadRequestException('Un gasto sin servicio necesita un responsable');
+          throw new BadRequestException('El gasto necesita un responsable');
         }
       }
       const limite = hoy();
@@ -263,7 +317,13 @@ export class GastosService {
         );
       }
 
-      const cambios = Object.fromEntries(cambiados.map((c) => [c, datos[c] ?? null]));
+      const cambios: Prisma.RendicionGastoUncheckedUpdateInput = Object.fromEntries(
+        cambiados.map((c) => [c, datos[c] ?? null]),
+      );
+      // Al asociarlo a un servicio, la base pasa a ser la del servicio.
+      if (cambiados.includes('servicioId') && datos.servicioId) {
+        cambios.baseId = await this.baseDelServicio(tx, datos.servicioId, autor);
+      }
       await tx.rendicionGasto.update({ where: { id }, data: cambios });
       await this.bitacora.registrar(
         {
@@ -280,25 +340,41 @@ export class GastosService {
     });
   }
 
-  /** Anula un gasto sin servicio. El del servicio se anula en su registro diario. */
-  async anular(id: number, motivo: string, autor: UsuarioSesion) {
+  /**
+   * Elimina un gasto con motivo (REQ-139). Sale de la lista, de los totales y del registro
+   * diario; en la valorización abierta su línea deja de sumar. La fila y sus comprobantes se
+   * conservan anulados, y la bitácora guarda quién lo eliminó y todos sus datos.
+   */
+  async eliminar(id: number, motivo: string, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
       const actual = await this.leer(tx, id, autor);
       this.exigirVigente(actual);
-      if (actual.gastoDiaId !== null) {
-        throw new ConflictException(
-          'Este gasto pertenece a un servicio: se anula en el registro diario del servicio',
-        );
-      }
+      const valorizacion =
+        actual.gastoDiaId !== null
+          ? await this.registroDiario.anularGastoEnTx(
+              tx,
+              actual.gastoDia!.dia.servicio.id,
+              actual.gastoDiaId,
+              motivo,
+              autor,
+            )
+          : null;
       await tx.rendicionGasto.update({
         where: { id },
         data: { anuladoEn: new Date(), motivoAnulacion: motivo },
       });
       await this.bitacora.registrar(
-        { entidad: 'RendicionGasto', entidadId: id, accion: 'ANULAR', motivo, usuarioId: autor.id },
+        {
+          entidad: 'RendicionGasto',
+          entidadId: id,
+          accion: 'ELIMINAR',
+          antes: this.copiaParaBitacora(actual),
+          motivo,
+          usuarioId: autor.id,
+        },
         tx,
       );
-      return { id, anulado: true };
+      return { id, eliminado: true, valorizacion };
     });
   }
 
@@ -424,30 +500,23 @@ export class GastosService {
       // El gasto anulado en el servicio deja de rendirse.
       { OR: [{ gastoDiaId: null }, { gastoDia: { is: { anuladoEn: null } } }] },
     ];
-    if (filtro.origen === 'servicio') condiciones.push({ gastoDiaId: { not: null } });
-    if (filtro.origen === 'sin-servicio') condiciones.push({ gastoDiaId: null });
+    if (filtro.origen === 'servicio') {
+      condiciones.push({ OR: [{ gastoDiaId: { not: null } }, { servicioId: { not: null } }] });
+    }
+    if (filtro.origen === 'sin-servicio') condiciones.push({ gastoDiaId: null, servicioId: null });
     if (filtro.q) {
       const contiene = { contains: filtro.q, mode: 'insensitive' } as const;
+      const servicio = {
+        is: { OR: [{ codigoActa: contiene }, { instalacion: { is: { numero: contiene } } }] },
+      };
       condiciones.push({
         OR: [
           { concepto: contiene },
           { detalle: contiene },
           { nombreAbonado: contiene },
           { gastoDia: { is: { descripcion: contiene } } },
-          {
-            gastoDia: {
-              is: { dia: { is: { servicio: { is: { codigoActa: contiene } } } } },
-            },
-          },
-          {
-            gastoDia: {
-              is: {
-                dia: {
-                  is: { servicio: { is: { instalacion: { is: { numero: contiene } } } } },
-                },
-              },
-            },
-          },
+          { servicio },
+          { gastoDia: { is: { dia: { is: { servicio } } } } },
         ],
       });
     }
@@ -494,6 +563,35 @@ export class GastosService {
     if (!existe) throw new BadRequestException('El responsable no existe');
   }
 
+  /** Base del servicio al que se asocia un gasto; valida que exista, no esté anulado y el permiso. */
+  private async baseDelServicio(tx: Tx, servicioId: number, usuario: UsuarioSesion) {
+    const servicio = await tx.servicio.findUnique({
+      where: { id: servicioId },
+      select: { baseId: true, anuladoEn: true },
+    });
+    if (!servicio) throw new BadRequestException('El servicio no existe');
+    exigirBase(usuario, servicio.baseId);
+    if (servicio.anuladoEn) {
+      throw new ConflictException('El servicio está anulado: no admite gastos');
+    }
+    return servicio.baseId;
+  }
+
+  /** Lo que se guarda en la bitácora al eliminar: el gasto completo, legible. */
+  private copiaParaBitacora(gasto: Rendicion) {
+    const { base, servicio, responsable, abono, sustento, saldoArchivo, ...datos } =
+      this.presentar(gasto);
+    return {
+      ...datos,
+      base: base.nombre,
+      servicio: servicio?.codigoActa ?? null,
+      responsable: responsable?.nombre ?? null,
+      abono: abono?.nombreOriginal ?? null,
+      sustento: sustento?.nombreOriginal ?? null,
+      saldoArchivo: saldoArchivo?.nombreOriginal ?? null,
+    };
+  }
+
   private async leer(db: Tx | PrismaService, id: number, usuario: UsuarioSesion) {
     const gasto = await db.rendicionGasto.findUnique({ where: { id }, select: seleccion });
     if (!gasto) throw new NotFoundException('No se encontró el gasto');
@@ -511,9 +609,11 @@ export class GastosService {
       montoReal: gasto.montoReal?.toString() ?? null,
       saldadoEn: gasto.saldadoEn,
     });
+    const servicio = origen?.dia.servicio ?? gasto.servicio;
     const sustentoServicio = origen?.archivo && !origen.archivo.anuladoEn ? origen.archivo : null;
     return {
       id: gasto.id,
+      /** Viene del registro diario de un servicio: el concepto y el monto se corrigen allí. */
       deServicio: origen !== null,
       /** Lo registró el líder desde la app de campo (REQ-105). */
       desdeCampo: Boolean(origen?.operacionCampoId),
@@ -521,17 +621,18 @@ export class GastosService {
       creadoEn: (origen?.creadoEn ?? gasto.creadoEn).toISOString(),
       registradoPor: (origen?.creadoPor ?? gasto.creadoPor)?.nombre ?? null,
       base: gasto.base,
-      servicio: origen
+      servicio: servicio
         ? {
-            id: origen.dia.servicio.id,
-            codigoActa: origen.dia.servicio.codigoActa,
-            instalacion: origen.dia.servicio.instalacion.numero,
-            cliente: origen.dia.servicio.instalacion.razonSocial,
-            dia: origen.dia.numero,
+            id: servicio.id,
+            codigoActa: servicio.codigoActa,
+            instalacion: servicio.instalacion.numero,
+            cliente: servicio.instalacion.razonSocial,
+            /** Día del registro diario; nulo si se registró en el módulo. */
+            dia: origen?.dia.numero ?? null,
           }
         : null,
       placa: origen?.dia.vehiculo?.placa ?? null,
-      tipo: origen ? NOMBRE_TIPO_GASTO[origen.tipo] : 'Sin servicio',
+      tipo: origen ? NOMBRE_TIPO_GASTO[origen.tipo] : servicio ? 'De un servicio' : 'Sin servicio',
       concepto: origen ? origen.descripcion : (gasto.concepto ?? ''),
       detalle: origen ? null : gasto.detalle,
       cantidad: origen

@@ -26,7 +26,10 @@ import { Eliminar, eliminar } from '../comun/eliminar.js';
 import { Modulo, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { nombreArchivo } from '../documentos/formato.js';
+import { EjecucionModule } from '../ejecucion/ejecucion.module.js';
 import {
+  BuscarServicios,
+  buscarServicios,
   CrearGasto,
   crearGasto,
   FiltroGastos,
@@ -74,7 +77,16 @@ export class GastosController {
     });
   }
 
-  /** Gasto sin servicio, a cargo de un responsable. */
+  /** Servicios a los que se puede asociar un gasto (REQ-139): abiertos y ya ejecutados. */
+  @Get('servicios')
+  servicios(
+    @Query(new ZodPipe(buscarServicios)) { q }: BuscarServicios,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.gastos.buscarServicios(q, usuario);
+  }
+
+  /** Gasto a cargo de un responsable, con o sin servicio. */
   @Post()
   crear(@Body(new ZodPipe(crearGasto)) datos: CrearGasto, @UsuarioActual() autor: UsuarioSesion) {
     return this.gastos.crear(datos, autor);
@@ -94,14 +106,17 @@ export class GastosController {
     return this.gastos.guardar(id, datos, autor);
   }
 
-  /** Anula un gasto sin servicio, con motivo. Nada se borra. */
-  @Post(':id/anular')
-  anular(
+  /**
+   * Elimina un gasto con motivo (REQ-139), también el del registro diario. Sale de la lista y de
+   * la valorización abierta; el registro y sus comprobantes se conservan y queda en la bitácora.
+   */
+  @Post(':id/eliminar')
+  eliminar(
     @Param('id', ParseIntPipe) id: number,
     @Body(new ZodPipe(eliminar)) datos: Eliminar,
     @UsuarioActual() autor: UsuarioSesion,
   ) {
-    return this.gastos.anular(id, datos.motivo, autor);
+    return this.gastos.eliminar(id, datos.motivo, autor);
   }
 
   /** Adjunta (o reemplaza) el comprobante del depósito, el sustento o el comprobante del saldo. */
@@ -140,7 +155,7 @@ export class GastosController {
 }
 
 @Module({
-  imports: [ArchivosModule],
+  imports: [ArchivosModule, EjecucionModule],
   controllers: [GastosController],
   providers: [GastosService],
 })

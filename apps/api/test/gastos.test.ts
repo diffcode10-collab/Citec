@@ -234,7 +234,7 @@ describe('Módulo Gastos (REQ-098)', { timeout: 60_000 }, () => {
     expect((await listar(administracion, { responsableId: persona.id })).body.total).toBe(0);
   });
 
-  it('registra, corrige y anula un gasto sin servicio', async () => {
+  it('registra, corrige y elimina un gasto sin servicio', async () => {
     const persona = await crearPersona();
     const creado = await crear(administracion, {
       fecha: '2026-12-10',
@@ -289,9 +289,9 @@ describe('Módulo Gastos (REQ-098)', { timeout: 60_000 }, () => {
     }).expect(400);
     await guardar(administracion, id, { responsableId: null }).expect(400);
 
-    await http().post(`/api/gastos/${id}/anular`).set(administracion.auth).send({}).expect(400);
+    await http().post(`/api/gastos/${id}/eliminar`).set(administracion.auth).send({}).expect(400);
     await http()
-      .post(`/api/gastos/${id}/anular`)
+      .post(`/api/gastos/${id}/eliminar`)
       .set(administracion.auth)
       .send({ motivo: 'Registrado por error' })
       .expect(201);
@@ -301,15 +301,79 @@ describe('Módulo Gastos (REQ-098)', { timeout: 60_000 }, () => {
     expect(fila.anuladoEn).not.toBeNull();
   });
 
-  it('un gasto de servicio no se anula desde el módulo', async () => {
-    const { persona } = await crearGastoDeServicio();
+  it('elimina un gasto del registro diario: sale del módulo y queda anulado en el servicio', async () => {
+    const { persona, gasto, servicio } = await crearGastoDeServicio();
     const id = (await listar(administracion, { responsableId: persona.id })).body.datos[0]
       .id as number;
     await http()
-      .post(`/api/gastos/${id}/anular`)
+      .post(`/api/gastos/${id}/eliminar`)
       .set(administracion.auth)
-      .send({ motivo: 'No corresponde' })
+      .send({ motivo: 'Registrado dos veces' })
+      .expect(201);
+    expect((await listar(administracion, { responsableId: persona.id })).body.total).toBe(0);
+    expect(await prisma.gastoDia.findUniqueOrThrow({ where: { id: gasto.id } })).toMatchObject({
+      motivoAnulacion: 'Registrado dos veces',
+      anuladoEn: expect.any(Date),
+    });
+    const registro = await prisma.bitacora.findFirstOrThrow({
+      where: { entidad: 'RendicionGasto', entidadId: String(id), accion: 'ELIMINAR' },
+    });
+    expect(registro).toMatchObject({
+      motivo: 'Registrado dos veces',
+      usuarioId: administracion.id,
+    });
+    expect(registro.antes).toMatchObject({
+      concepto: 'Alimentación',
+      montoEstimado: '51.00',
+      servicio: servicio.codigoActa,
+    });
+    // Ya no está: no se elimina dos veces.
+    await http()
+      .post(`/api/gastos/${id}/eliminar`)
+      .set(administracion.auth)
+      .send({ motivo: 'Otra vez' })
       .expect(409);
+  });
+
+  it('asocia un gasto del módulo a un servicio, y lo suelta', async () => {
+    const { servicio, instalacion, persona } = await crearGastoDeServicio(bases.CTN);
+    await prisma.servicio.update({ where: { id: servicio.id }, data: { estado: 'EJECUTADO' } });
+    const buscar = (usuario: Usuario, q: string) =>
+      http().get('/api/gastos/servicios').query({ q }).set(usuario.auth);
+
+    const encontrados = await buscar(administracion, `${instalacion.numero} ficticio`).expect(200);
+    expect(encontrados.body).toEqual([
+      expect.objectContaining({ id: servicio.id, codigoActa: servicio.codigoActa }),
+    ]);
+    const analistaSur = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTS]);
+    expect((await buscar(analistaSur, instalacion.numero).expect(200)).body).toEqual([]);
+
+    const nuevo = {
+      fecha: '2026-12-10',
+      responsableId: persona.id,
+      concepto: 'Hospedaje',
+      montoEstimado: '90',
+    };
+    // Sin base ni servicio no se sabe de quién es.
+    await crear(administracion, nuevo).expect(400);
+    await crear(analistaSur, { ...nuevo, servicioId: servicio.id }).expect(403);
+    const creado = await crear(administracion, { ...nuevo, servicioId: servicio.id }).expect(201);
+    expect(creado.body).toMatchObject({
+      deServicio: false,
+      tipo: 'De un servicio',
+      base: { id: bases.CTN },
+      servicio: { id: servicio.id, dia: null },
+    });
+    const porActa = await listar(administracion, { q: servicio.codigoActa, origen: 'servicio' });
+    expect(porActa.body.total).toBe(2);
+
+    const suelto = await guardar(administracion, creado.body.id, { servicioId: null }).expect(200);
+    expect(suelto.body).toMatchObject({ servicio: null, base: { id: bases.CTN } });
+    const otraVez = await guardar(administracion, creado.body.id, { servicioId: servicio.id });
+    expect(otraVez.body.servicio.codigoActa).toBe(servicio.codigoActa);
+
+    await prisma.servicio.update({ where: { id: servicio.id }, data: { anuladoEn: new Date() } });
+    await crear(administracion, { ...nuevo, servicioId: servicio.id }).expect(409);
   });
 
   it('el analista solo ve y edita los gastos de sus bases', async () => {
