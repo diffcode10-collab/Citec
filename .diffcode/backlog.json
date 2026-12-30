@@ -2080,6 +2080,21 @@
         "Las cantidades y los montos no cambian"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-139",
+      "nombre": "Módulo Gastos: asociar a un servicio y eliminar",
+      "descripcion": "Observación de CITEC (29/12/2026). Al registrar un gasto en el módulo no se podía asociar a un servicio, y los gastos de un servicio no se podían eliminar desde el módulo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Al registrar un gasto se puede buscar y elegir un servicio, abierto o ya ejecutado",
+        "Un gasto del módulo se puede asociar a un servicio o soltarse después",
+        "Todo gasto se puede eliminar con motivo desde el módulo, también el del registro diario",
+        "La bitácora guarda quién lo eliminó, cuándo, el motivo y los datos del gasto",
+        "Si el gasto estaba en una valorización abierta, deja de sumar"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

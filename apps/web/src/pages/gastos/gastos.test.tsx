@@ -60,6 +60,8 @@ const TOTAL: TotalGastos = {
 
 function abrir(modulos: string[]) {
   const cambios: unknown[] = [];
+  const creados: unknown[] = [];
+  const eliminados: unknown[] = [];
   const consultas: Record<string, string>[] = [];
   simularApi({
     'POST /auth/refresh': {
@@ -79,6 +81,27 @@ function abrir(modulos: string[]) {
         cuerpo: { total: 1, pagina: 1, porPagina: 50, totales: [TOTAL], datos: [GASTO] },
       };
     },
+    'GET /gastos/servicios': {
+      status: 200,
+      cuerpo: [
+        {
+          id: 9,
+          codigoActa: 'ACTA-DEMO-0009',
+          instalacion: '900999',
+          cliente: 'Otro cliente ficticio S.A.C.',
+          estado: 'EJECUTADO',
+          base: { id: 1, nombre: 'Lima' },
+        },
+      ],
+    },
+    'POST /gastos': ({ cuerpo }) => {
+      creados.push(cuerpo);
+      return { status: 201, cuerpo: { ...GASTO, id: 6, deServicio: false } };
+    },
+    'POST /gastos/5/eliminar': ({ cuerpo }) => {
+      eliminados.push(cuerpo);
+      return { status: 201, cuerpo: { id: 5, eliminado: true, valorizacion: null } };
+    },
     'PATCH /gastos/5': ({ cuerpo }) => {
       cambios.push(cuerpo);
       return {
@@ -96,7 +119,7 @@ function abrir(modulos: string[]) {
   });
   const router = crearRouter({ history: createMemoryHistory({ initialEntries: ['/gastos'] }) });
   render(<App router={router} queryClient={crearQueryClient()} />);
-  return { cambios, consultas };
+  return { cambios, consultas, creados, eliminados };
 }
 
 describe('Módulo Gastos (REQ-098)', () => {
@@ -116,8 +139,8 @@ describe('Módulo Gastos (REQ-098)', () => {
     const panel = await screen.findByRole('dialog');
     const guardar = within(panel).getByRole('button', { name: 'Guardar' });
     expect(guardar).toBeDisabled();
-    // Un gasto de servicio no se anula aquí ni se le cambia el concepto.
-    expect(within(panel).queryByRole('button', { name: 'Anular gasto' })).not.toBeInTheDocument();
+    // El concepto y el servicio de un gasto del registro diario se corrigen en el servicio.
+    expect(within(panel).queryByLabelText('Servicio (opcional)')).not.toBeInTheDocument();
     expect(within(panel).queryByLabelText('Concepto')).not.toBeInTheDocument();
 
     // Un monto mal escrito se avisa sin llamar a la API.
@@ -135,6 +158,44 @@ describe('Módulo Gastos (REQ-098)', () => {
     await userEvent.click(guardar);
     expect(await screen.findByText('Gasto guardado')).toBeInTheDocument();
     expect(cambios).toEqual([{ montoReal: '48.5' }]);
+  });
+
+  it('registra un gasto asociado a un servicio: la base es la del servicio', async () => {
+    const { creados } = abrir(['GASTOS']);
+    await screen.findByText('ACTA-DEMO-0001');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar gasto' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+
+    await userEvent.type(dialogo.getByLabelText('Servicio (opcional)'), '900999');
+    await userEvent.click(await dialogo.findByRole('option', { name: /ACTA-DEMO-0009/ }));
+    expect(dialogo.getByText('La del servicio elegido.')).toBeInTheDocument();
+    expect(dialogo.getByLabelText('Base')).toBeDisabled();
+
+    await userEvent.type(dialogo.getByLabelText('Responsable'), 'Tecnico');
+    await userEvent.click(await dialogo.findByRole('option', { name: 'Tecnico Demo' }));
+    await userEvent.type(dialogo.getByLabelText('Concepto'), 'Peaje');
+    await userEvent.type(dialogo.getByLabelText('Monto estimado'), '18.40');
+    await userEvent.click(dialogo.getByRole('button', { name: 'Registrar gasto' }));
+    expect(await screen.findByText('Gasto registrado')).toBeInTheDocument();
+    expect(creados[0]).toMatchObject({ servicioId: 9, baseId: null, montoEstimado: '18.40' });
+  });
+
+  it('elimina con motivo un gasto del registro diario y avisa del depósito', async () => {
+    const { eliminados } = abrir(['GASTOS']);
+    const fila = (await screen.findByText('ACTA-DEMO-0001')).closest('tr') as HTMLElement;
+    await userEvent.click(
+      within(fila).getByRole('button', { name: /Eliminar el gasto «Alimentación»/ }),
+    );
+    const dialogo = await screen.findByRole('dialog', { name: 'Eliminar gasto' });
+    expect(dialogo).toHaveTextContent('tiene un depósito registrado de PEN 60.00');
+    expect(dialogo).toHaveTextContent('deja de sumar en su valorización abierta');
+    await userEvent.type(
+      within(dialogo).getByLabelText('Motivo de la eliminación'),
+      'Registrado dos veces',
+    );
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Eliminar gasto' }));
+    expect(await screen.findByText('Gasto eliminado')).toBeInTheDocument();
+    expect(eliminados).toEqual([{ motivo: 'Registrado dos veces' }]);
   });
 
   it('filtra por rango de fechas y avisa si el rango está al revés', async () => {

@@ -15,10 +15,11 @@ import {
 } from '@citec/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { DownloadIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
+import { DownloadIcon, LoaderCircleIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { BuscadorOpciones } from '@/components/buscador-opciones';
+import { BuscadorServicio, type ServicioElegido } from '@/components/buscador-servicio';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -80,6 +81,7 @@ interface ArchivoRef {
 
 export interface Gasto {
   id: number;
+  /** Viene del registro diario: el concepto y el monto se corrigen en el servicio. */
   deServicio: boolean;
   /** Lo registró el líder desde la app de campo. */
   desdeCampo?: boolean;
@@ -92,7 +94,8 @@ export interface Gasto {
     codigoActa: string;
     instalacion: string;
     cliente: string;
-    dia: number;
+    /** Día del registro diario; null si se registró en el módulo. */
+    dia: number | null;
   } | null;
   placa: string | null;
   tipo: string;
@@ -145,6 +148,7 @@ const MONTO_VALIDO = /^\d{1,12}(\.\d{1,2})?$/;
 const LISTA_CONCEPTOS = 'gastos-conceptos-sugeridos';
 
 const CAMPOS = [
+  'servicioId',
   'responsableId',
   'modalidad',
   'montoDepositado',
@@ -162,6 +166,7 @@ type Valores = Record<Campo, string>;
 
 function valoresDe(gasto: Gasto): Valores {
   return {
+    servicioId: gasto.servicio ? String(gasto.servicio.id) : '',
     responsableId: gasto.responsable ? String(gasto.responsable.id) : '',
     modalidad: gasto.modalidad ?? '',
     montoDepositado: gasto.montoDepositado ?? '',
@@ -182,7 +187,12 @@ export function cambiosDe(antes: Valores, ahora: Valores): Record<string, string
   for (const campo of CAMPOS) {
     const valor = ahora[campo].trim();
     if (valor === antes[campo].trim()) continue;
-    cambios[campo] = valor === '' ? null : campo === 'responsableId' ? Number(valor) : valor;
+    cambios[campo] =
+      valor === ''
+        ? null
+        : campo === 'responsableId' || campo === 'servicioId'
+          ? Number(valor)
+          : valor;
   }
   return cambios;
 }
@@ -398,18 +408,18 @@ function CampoComprobante({
 function FormularioGasto({
   gasto,
   onGuardado,
-  onAnulado,
+  onEliminar,
 }: {
   gasto: Gasto;
   onGuardado: (gasto: Gasto) => void;
-  onAnulado: () => void;
+  onEliminar: () => void;
 }) {
   const id = useId();
   const queryClient = useQueryClient();
   const iniciales = valoresDe(gasto);
   const [valores, setValores] = useState<Valores>(iniciales);
   const [error, setError] = useState<string | null>(null);
-  const [anulando, setAnulando] = useState(false);
+  const [servicio, setServicio] = useState<ServicioElegido | null>(gasto.servicio);
   const personal = useOpcionesPersonal(gasto.responsable);
   const cambiar = (campo: Campo) => (valor: string) =>
     setValores((v) => ({ ...v, [campo]: valor }));
@@ -459,7 +469,7 @@ function FormularioGasto({
         return fallar('montoEstimado', 'Indica el monto estimado');
       }
       if (valores.responsableId === '') {
-        return fallar('responsableId', 'Un gasto sin servicio necesita un responsable');
+        return fallar('responsableId', 'El gasto necesita un responsable');
       }
     }
     if (valores.saldadoEn !== '' && valores.montoReal.trim() === '') {
@@ -499,8 +509,12 @@ function FormularioGasto({
                   {gasto.servicio.codigoActa}
                 </Link>
               </Dato>
-              <Dato etiqueta="Día del servicio">Día {gasto.servicio.dia}</Dato>
               <Dato etiqueta="Cliente">{gasto.servicio.cliente}</Dato>
+            </>
+          ) : null}
+          {gasto.deServicio ? (
+            <>
+              <Dato etiqueta="Día del servicio">Día {gasto.servicio?.dia}</Dato>
               <Dato etiqueta="Placa">{gasto.placa}</Dato>
               <Dato etiqueta="Concepto">{gasto.concepto}</Dato>
               <Dato etiqueta="Cantidad">{gasto.cantidad}</Dato>
@@ -525,6 +539,22 @@ function FormularioGasto({
           </p>
         ) : (
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Campo
+                etiqueta="Servicio (opcional)"
+                id={`${id}-servicioId`}
+                ayuda="Asocia el gasto a un servicio, abierto o ya ejecutado. No entra a su valorización."
+              >
+                <BuscadorServicio
+                  id={`${id}-servicioId`}
+                  valor={servicio}
+                  onCambiar={(elegido) => {
+                    setServicio(elegido);
+                    cambiar('servicioId')(elegido ? String(elegido.id) : '');
+                  }}
+                />
+              </Campo>
+            </div>
             <Campo etiqueta="Concepto" id={`${id}-concepto`}>
               <Input
                 list={LISTA_CONCEPTOS}
@@ -692,22 +722,22 @@ function FormularioGasto({
       ) : null}
 
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t bg-background px-4 py-3">
-        {gasto.deServicio ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            className="mr-auto text-error hover:text-error"
-            onClick={() => setAnulando(true)}
-          >
-            Anular gasto
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="ghost"
+          className="mr-auto text-error hover:text-error"
+          onClick={onEliminar}
+        >
+          <Trash2Icon aria-hidden="true" />
+          Eliminar gasto
+        </Button>
         <Button
           type="button"
           variant="outline"
           disabled={!hayCambios || mutacion.isPending}
           onClick={() => {
             setValores(iniciales);
+            setServicio(gasto.servicio);
             setError(null);
           }}
         >
@@ -720,26 +750,61 @@ function FormularioGasto({
           Guardar
         </Button>
       </div>
-
-      <MotivoDialog
-        abierto={anulando}
-        onAbiertoChange={setAnulando}
-        titulo="Anular gasto"
-        descripcion={`«${gasto.concepto}» del ${formatearFecha(gasto.fecha)}. No se borra: queda anulado y el motivo se guarda en la bitácora.`}
-        textoConfirmar="Anular gasto"
-        onConfirmar={async (motivo) => {
-          try {
-            await api.post(`/gastos/${gasto.id}/anular`, { motivo });
-          } catch (fallo) {
-            toast.error(mensajeDeError(fallo));
-            throw fallo;
-          }
-          toast.success('Gasto anulado');
-          await queryClient.invalidateQueries({ queryKey: ['gastos'] });
-          onAnulado();
-        }}
-      />
     </form>
+  );
+}
+
+/** Confirma con motivo la eliminación de un gasto (REQ-139) y dice qué más cambia. */
+function DialogoEliminarGasto({
+  gasto,
+  onCerrar,
+  onEliminado,
+}: {
+  gasto: Gasto | null;
+  onCerrar: () => void;
+  onEliminado: () => void;
+}) {
+  const queryClient = useQueryClient();
+  return (
+    <MotivoDialog
+      abierto={gasto !== null}
+      onAbiertoChange={(abierto) => (abierto ? undefined : onCerrar())}
+      titulo="Eliminar gasto"
+      descripcion={
+        gasto ? (
+          <>
+            «{gasto.concepto}» del {formatearFecha(gasto.fecha)}, por{' '}
+            {formatearDinero(gasto.montoEstimado, gasto.moneda)}. Sale de la lista y de los totales.
+            {gasto.deServicio
+              ? ' También queda anulado en el registro diario del servicio y deja de sumar en su valorización abierta.'
+              : ''}
+            {gasto.montoDepositado
+              ? ` Ojo: tiene un depósito registrado de ${formatearDinero(gasto.montoDepositado, gasto.moneda)}.`
+              : ''}{' '}
+            Quién lo eliminó, el motivo y sus datos quedan en la bitácora.
+          </>
+        ) : undefined
+      }
+      etiqueta="Motivo de la eliminación"
+      textoConfirmar="Eliminar gasto"
+      onConfirmar={async (motivo) => {
+        if (!gasto) return;
+        try {
+          await api.post(`/gastos/${gasto.id}/eliminar`, { motivo });
+        } catch (fallo) {
+          toast.error(mensajeDeError(fallo));
+          throw fallo;
+        }
+        toast.success('Gasto eliminado');
+        onEliminado();
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['gastos'] }),
+          gasto.servicio
+            ? queryClient.invalidateQueries({ queryKey: ['servicio', gasto.servicio.id] })
+            : undefined,
+        ]);
+      }}
+    />
   );
 }
 
@@ -754,7 +819,7 @@ const NUEVO_INICIAL = {
   modalidad: '',
 };
 
-/** Gasto que no pertenece a un servicio: se asigna a un responsable. */
+/** Gasto registrado en el módulo, a cargo de un responsable y con un servicio opcional. */
 function DialogoNuevoGasto({
   abierto,
   onAbiertoChange,
@@ -769,6 +834,7 @@ function DialogoNuevoGasto({
   const bases = useBases();
   const personal = useOpcionesPersonal();
   const [valores, setValores] = useState({ ...NUEVO_INICIAL, fecha: hoyISO() });
+  const [servicio, setServicio] = useState<ServicioElegido | null>(null);
   const [error, setError] = useState<string | null>(null);
   const cambiar = (campo: keyof typeof NUEVO_INICIAL) => (valor: string) =>
     setValores((v) => ({ ...v, [campo]: valor }));
@@ -777,7 +843,9 @@ function DialogoNuevoGasto({
     mutationFn: () =>
       api.post<Gasto>('/gastos', {
         fecha: valores.fecha,
-        baseId: Number(valores.baseId),
+        servicioId: servicio?.id ?? null,
+        // Con servicio, la base es la suya.
+        baseId: servicio ? null : Number(valores.baseId),
         responsableId: Number(valores.responsableId),
         concepto: valores.concepto.trim(),
         detalle: valores.detalle.trim() || null,
@@ -789,6 +857,7 @@ function DialogoNuevoGasto({
       toast.success('Gasto registrado');
       await queryClient.invalidateQueries({ queryKey: ['gastos'] });
       setValores({ ...NUEVO_INICIAL, fecha: hoyISO() });
+      setServicio(null);
       onAbiertoChange(false);
       onCreado(creado);
     },
@@ -799,7 +868,7 @@ function DialogoNuevoGasto({
     evento.preventDefault();
     const faltas: [boolean, string, string][] = [
       [valores.fecha === '', 'fecha', 'Indica la fecha del gasto'],
-      [valores.baseId === '', 'baseId', 'Elige la base'],
+      [!servicio && valores.baseId === '', 'baseId', 'Elige la base'],
       [valores.responsableId === '', 'responsableId', 'Elige al responsable'],
       [valores.concepto.trim().length < 2, 'concepto', 'Indica el concepto'],
       [
@@ -828,13 +897,20 @@ function DialogoNuevoGasto({
     >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Registrar gasto sin servicio</DialogTitle>
+          <DialogTitle>Registrar gasto</DialogTitle>
           <DialogDescription>
-            Para gastos que no pertenecen a un servicio. Los de un servicio se registran en su
-            registro diario y aparecen aquí solos.
+            Puedes asociarlo a un servicio o dejarlo sin servicio. Lo que registras aquí se rinde en
+            este módulo y no entra a la valorización: para eso se registra en el día del servicio.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={enviar} noValidate className="grid gap-4">
+          <Campo
+            etiqueta="Servicio (opcional)"
+            id={`${id}-servicioId`}
+            ayuda="Abierto o ya ejecutado. Déjalo vacío si el gasto no es de un servicio."
+          >
+            <BuscadorServicio id={`${id}-servicioId`} valor={servicio} onCambiar={setServicio} />
+          </Campo>
           <div className="grid gap-4 sm:grid-cols-2">
             <Campo etiqueta="Fecha" id={`${id}-fecha`}>
               <Input
@@ -845,8 +921,16 @@ function DialogoNuevoGasto({
                 onChange={(evento) => cambiar('fecha')(evento.target.value)}
               />
             </Campo>
-            <Campo etiqueta="Base" id={`${id}-baseId`}>
-              <Select value={valores.baseId} onValueChange={cambiar('baseId')}>
+            <Campo
+              etiqueta="Base"
+              id={`${id}-baseId`}
+              ayuda={servicio ? 'La del servicio elegido.' : undefined}
+            >
+              <Select
+                value={servicio?.base ? String(servicio.base.id) : valores.baseId}
+                onValueChange={cambiar('baseId')}
+                disabled={servicio !== null}
+              >
                 <SelectTrigger id={`${id}-baseId`} className="w-full">
                   <SelectValue placeholder="Elige la base" />
                 </SelectTrigger>
@@ -1035,6 +1119,7 @@ export function PaginaGastos() {
   const [pagina, setPagina] = useState(1);
   const [abierto, setAbierto] = useState<Gasto | null>(null);
   const [nuevo, setNuevo] = useState(false);
+  const [eliminando, setEliminando] = useState<Gasto | null>(null);
   const [descargando, setDescargando] = useState(false);
   const idBuscar = useId();
   const idDesde = useId();
@@ -1094,7 +1179,7 @@ export function PaginaGastos() {
     }
   }
 
-  const COLUMNAS = 10;
+  const COLUMNAS = 11;
 
   return (
     <>
@@ -1237,6 +1322,9 @@ export function PaginaGastos() {
                       {titulo}
                     </TableHead>
                   ))}
+                  <TableHead className="h-9 w-12 px-3">
+                    <span className="sr-only">Acciones</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1316,6 +1404,17 @@ export function PaginaGastos() {
                       <TableCell className="px-3">
                         <EstadoGasto estado={fila.estado} />
                       </TableCell>
+                      <TableCell className="px-3">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-muted-foreground hover:text-error"
+                          aria-label={`Eliminar el gasto «${fila.concepto}» del ${formatearFecha(fila.fecha)}`}
+                          onClick={() => setEliminando(fila)}
+                        >
+                          <Trash2Icon aria-hidden="true" />
+                        </Button>
+                      </TableCell>
                     </TableRow>
                   ))
                 )}
@@ -1373,12 +1472,21 @@ export function PaginaGastos() {
                 key={`${abierto.id}-${JSON.stringify(valoresDe(abierto))}`}
                 gasto={abierto}
                 onGuardado={setAbierto}
-                onAnulado={() => setAbierto(null)}
+                onEliminar={() => setEliminando(abierto)}
               />
             ) : null}
           </div>
         </SheetContent>
       </Sheet>
+
+      <DialogoEliminarGasto
+        gasto={eliminando}
+        onCerrar={() => setEliminando(null)}
+        onEliminado={() => {
+          setEliminando(null);
+          setAbierto(null);
+        }}
+      />
 
       <DialogoNuevoGasto abierto={nuevo} onAbiertoChange={setNuevo} onCreado={setAbierto} />
     </>

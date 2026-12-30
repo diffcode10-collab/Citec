@@ -18,6 +18,7 @@ const id = z.coerce.number('Valor no válido').int().positive('Valor no válido'
 
 /** Campos de la rendición. Solo cambian los que llegan; el vacío borra el dato. */
 export const CAMPOS_RENDICION = [
+  'servicioId',
   'responsableId',
   'modalidad',
   'montoDepositado',
@@ -32,8 +33,9 @@ export const CAMPOS_RENDICION = [
 ] as const;
 export type CampoRendicion = (typeof CAMPOS_RENDICION)[number];
 
-/** Datos propios del gasto sin servicio: en el del servicio vienen del registro diario. */
-export const CAMPOS_SOLO_SIN_SERVICIO: readonly CampoRendicion[] = [
+/** Datos propios del gasto registrado en el módulo: en el del registro diario vienen de su día. */
+export const CAMPOS_PROPIOS: readonly CampoRendicion[] = [
+  'servicioId',
   'concepto',
   'detalle',
   'montoEstimado',
@@ -41,6 +43,8 @@ export const CAMPOS_SOLO_SIN_SERVICIO: readonly CampoRendicion[] = [
 
 export const guardarRendicion = z
   .object({
+    /** REQ-139: servicio del gasto registrado en el módulo; vacío lo suelta. */
+    servicioId: z.preprocess(vacioANulo, id.nullish()),
     responsableId: z.preprocess(vacioANulo, id.nullish()),
     modalidad: z.preprocess(vacioANulo, z.enum(MODALIDADES_GASTO, 'Modalidad no válida').nullish()),
     montoDepositado: monto,
@@ -58,10 +62,14 @@ export const guardarRendicion = z
   });
 export type GuardarRendicion = z.infer<typeof guardarRendicion>;
 
-/** Gasto sin servicio: se asigna a un responsable. */
+/**
+ * Gasto registrado en el módulo, a cargo de un responsable. Con servicio (REQ-139), la base es la
+ * del servicio; sin él, se indica.
+ */
 export const crearGasto = z.object({
   fecha: fechaDia,
-  baseId: id,
+  servicioId: z.preprocess(vacioANulo, id.nullish()),
+  baseId: z.preprocess(vacioANulo, id.nullish()),
   responsableId: id,
   concepto: z
     .string('Indica el concepto')
@@ -74,6 +82,10 @@ export const crearGasto = z.object({
   modalidad: z.preprocess(vacioANulo, z.enum(MODALIDADES_GASTO, 'Modalidad no válida').nullish()),
 });
 export type CrearGasto = z.infer<typeof crearGasto>;
+
+/** Buscador de servicios para asociar un gasto (REQ-139). */
+export const buscarServicios = z.object({ q: z.string().trim().max(80).default('') });
+export type BuscarServicios = z.infer<typeof buscarServicios>;
 
 export const filtroGastos = z.object({
   desde: fechaDia.optional(),

@@ -669,6 +669,7 @@ export class ServiciosService {
                 movimientosStock: true,
                 contactos: true,
                 cotizacionesGrua: true,
+                rendiciones: true,
                 historial: true,
               },
             },
@@ -688,6 +689,7 @@ export class ServiciosService {
           [usos.movimientosStock, 'movimiento de almacén', 'movimientos de almacén'],
           [usos.contactos, 'contacto con el cliente', 'contactos con el cliente'],
           [usos.cotizacionesGrua, 'cotización de grúa', 'cotizaciones de grúa'],
+          [usos.rendiciones, 'gasto asociado', 'gastos asociados'],
           [controlSolgas ? 1 : 0, 'registro en el control de Solgas', 'registros en el control'],
         ]);
         if (texto) noSePuedeEliminar(`el servicio ${servicio.codigoActa}`, texto, alternativa);

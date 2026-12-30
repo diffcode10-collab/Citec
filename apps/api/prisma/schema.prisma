@@ -980,6 +980,8 @@ model Servicio {
   culminadoPor Usuario? @relation("ServicioCulminadoPor", fields: [culminadoPorId], references: [id])
 
   historial              HistorialServicio[]
+  /// REQ-139: gastos del módulo Gastos asociados a este servicio.
+  rendiciones            RendicionGasto[]
   versiones              VersionValorizacion[]
   adicionales            Adicional[]
   archivos               Archivo[]
@@ -1882,7 +1884,10 @@ model RendicionGasto {
   fecha             DateTime  @db.Date
   baseId            Int
   responsableId     Int?
-  /// Solo en los gastos sin servicio: el del servicio toma estos datos de `GastoDia`.
+  /// REQ-139: servicio al que se asocia un gasto registrado en el módulo. El del registro diario
+  /// no lo lleva: su servicio es el de su día.
+  servicioId        Int?
+  /// Solo en los gastos registrados en el módulo: el del registro diario los toma de `GastoDia`.
   concepto          String?   @db.VarChar(120)
   detalle           String?   @db.VarChar(300)
   montoEstimado     Decimal?  @db.Decimal(14, 2)
@@ -1905,6 +1910,7 @@ model RendicionGasto {
   motivoAnulacion   String?
 
   gastoDia    GastoDia? @relation(fields: [gastoDiaId], references: [id])
+  servicio    Servicio? @relation(fields: [servicioId], references: [id], onDelete: Restrict)
   base        Base      @relation(fields: [baseId], references: [id])
   responsable Persona?  @relation(fields: [responsableId], references: [id])
   creadoPor   Usuario?  @relation("RendicionCreadaPor", fields: [creadoPorId], references: [id])
@@ -1915,6 +1921,7 @@ model RendicionGasto {
   @@index([fecha])
   @@index([baseId, fecha])
   @@index([responsableId])
+  @@index([servicioId])
   @@map("rendicion_gasto")
 }
 
