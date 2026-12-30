@@ -2,6 +2,7 @@ import { Body, Controller, Get, Module, Param, ParseIntPipe, Patch, Post } from 
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import argon2 from 'argon2';
 import { z } from 'zod';
+import { AccesosService } from '../auth/accesos.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
@@ -145,6 +146,12 @@ export class UsuariosService {
         data: {
           ...campos,
           personaId,
+          // Con otro correo, la contraseña temporal enviada al anterior deja de valer (REQ-128).
+          ...(datos.correo !== undefined &&
+            datos.correo !== antes.correo && {
+              claveTemporalHash: null,
+              claveTemporalExpira: null,
+            }),
           ...(baseIds && {
             bases: { deleteMany: {}, create: baseIds.map((baseId) => ({ baseId })) },
           }),
@@ -203,6 +210,8 @@ export class UsuariosService {
         data: {
           claveHash: await argon2.hash(nueva),
           debeCambiarClave: true,
+          claveTemporalHash: null,
+          claveTemporalExpira: null,
           bloqueadoHasta: null,
           intentosFallidos: 0,
         },
@@ -222,7 +231,22 @@ export class UsuariosService {
 @Controller('usuarios')
 @Roles(...ROLES_ADMIN)
 export class UsuariosController {
-  constructor(private readonly usuarios: UsuariosService) {}
+  constructor(
+    private readonly usuarios: UsuariosService,
+    private readonly accesos: AccesosService,
+  ) {}
+
+  /** Sesiones abiertas y últimos ingresos del usuario (REQ-128). */
+  @Get(':id/accesos')
+  verAccesos(@Param('id', ParseIntPipe) id: number, @UsuarioActual() autor: UsuarioSesion) {
+    return this.accesos.deUsuario(id, autor.sesionId);
+  }
+
+  /** Cierra todas sus sesiones; si es uno mismo, conserva la actual. */
+  @Post(':id/cerrar-sesiones')
+  cerrarSesiones(@Param('id', ParseIntPipe) id: number, @UsuarioActual() autor: UsuarioSesion) {
+    return this.accesos.cerrarTodas(id, autor.id, autor.sesionId);
+  }
 
   @Get()
   listar() {

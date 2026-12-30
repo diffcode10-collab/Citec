@@ -1922,6 +1922,24 @@
         "Lo ya programado tiene preferencia sobre el stock",
         "La falta de material no impide programar"
       ]
+    },
+    {
+      "codigo": "REQ-128",
+      "nombre": "Mejoras de acceso: recuperar contraseña, límites y sesiones",
+      "descripcion": "Quien olvida su contraseña pide una temporal, que llega al correo registrado en su cuenta. Además se limita el ingreso por conexión, los cambios de usuario rigen de inmediato y se ven los ingresos y las sesiones abiertas.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Acceso",
+      "criterios_aceptacion": [
+        "La contraseña temporal llega al correo registrado, vence en 30 minutos, sirve una vez y obliga a crear una nueva",
+        "La contraseña actual sigue valiendo hasta que se use la temporal",
+        "La respuesta no revela si un usuario existe o está bloqueado",
+        "Se limita la cantidad de intentos fallidos por conexión",
+        "Dos pestañas abiertas renuevan la sesión sin volver al ingreso",
+        "El servidor exige cambiar la contraseña temporal",
+        "Inactivar a un usuario, cambiar su rol o cerrar su sesión rige de inmediato",
+        "Cada usuario ve y cierra sus sesiones; Gerencia y Coordinación ven los ingresos de cada usuario"
+      ]
     }
   ]
 }

@@ -15,6 +15,7 @@ import { useMisModulos } from '@/lib/modulos';
 import { moduloDeRuta, rolPuedeVer } from '@/navegacion';
 import { AccesoRestringido, PaginaCuenta } from '@/pages/cuenta';
 import { PaginaLogin } from '@/pages/login';
+import { PaginaRecuperar } from '@/pages/recuperar';
 import { PaginaBitacora } from '@/pages/admin/bitacora';
 import { PaginaNotificaciones } from '@/pages/admin/notificaciones';
 import { PaginaUsuarios } from '@/pages/admin/usuarios';
@@ -65,6 +66,13 @@ const rutaLogin = createRoute({
     const { redirect: destino } = rutaLogin.useSearch();
     return <PaginaLogin destino={destino} />;
   },
+});
+
+/** «Olvidé mi contraseña» (REQ-128). */
+const rutaRecuperar = createRoute({
+  getParentRoute: () => rutaRaiz,
+  path: '/recuperar',
+  component: PaginaRecuperar,
 });
 
 /**
@@ -273,6 +281,7 @@ const rutaPlantillasInforme = createRoute({
 
 const arbolDeRutas = rutaRaiz.addChildren([
   rutaLogin,
+  rutaRecuperar,
   rutaApp.addChildren([
     rutaInicio,
     rutaCuenta,

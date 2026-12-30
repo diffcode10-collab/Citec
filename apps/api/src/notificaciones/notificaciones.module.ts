@@ -20,7 +20,7 @@ import { ConfiguracionServidorCorreo, proveedorTransporteCorreo } from './transp
     ConfiguracionServidorCorreo,
     proveedorTransporteCorreo,
   ],
-  exports: [NotificacionesService],
+  exports: [NotificacionesService, proveedorTransporteCorreo],
 })
 export class NotificacionesModule {}
 
