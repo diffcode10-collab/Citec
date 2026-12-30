@@ -52,6 +52,7 @@ Del mismo pedido quedan por clasificar (sección 3): REQ-077 (historial de otros
 | REQ-096 Permisos de módulos por rol | El contrato define roles fijos; no incluye configurar qué rol ve cada módulo. Implementado en `dev` el 23/12/2026 |
 | REQ-097 Módulo Administrativo (control de cobro por servicio) | El contrato llega hasta la valorización; el seguimiento de facturación, detracción y pago no está en el alcance. Implementado en `dev` el 23/12/2026 |
 | REQ-098 Módulo Gastos (rendición de viáticos y gastos) | El contrato registra el gasto del servicio para valorizarlo; no incluye depósitos, sustentos ni saldos con el trabajador. Implementado en `dev` el 23/12/2026 |
+| REQ-139 y REQ-140 Gastos asociados a un servicio, eliminar gastos y gastos previstos | Amplían el módulo Gastos (REQ-098), que ya va a la adenda. Implementado en `dev` el 29/12/2026 |
 
 El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando se desarrolle.
 

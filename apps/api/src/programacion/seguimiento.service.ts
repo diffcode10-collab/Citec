@@ -9,7 +9,7 @@ import { presentarPersonal, seleccionPersonalDia } from './personal.js';
 import { DIAS_VIGENTES } from './resumen.js';
 
 /** Tope de servicios por consulta (una semana de una base queda muy por debajo). */
-const MAX_SEGUIMIENTO = 1500;
+const MAX_SEGUIMIENTO = 5000;
 
 const seleccion = {
   id: true,

@@ -2153,6 +2153,20 @@
         "Programación muestra la capacidad y los servicios por asignar de todas las bases y deja descargar la semana de cada una"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-144",
+      "nombre": "Programación: rango de fechas editable y vista Mes",
+      "descripcion": "Observación de CITEC (29/12/2026). En Programación se elige el rango de fechas a ver y se agrega la vista Mes a las de Día y Semana.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "«Desde» y «Hasta» se editan y muestran todos los servicios de ese rango, hasta 6 meses",
+        "Hay vista Mes, del primer al último día, y las flechas avanzan de mes en mes",
+        "Las flechas mueven un rango propio por su misma cantidad de días",
+        "Un rango al revés o demasiado largo se avisa y no cambia lo que se ve"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }
