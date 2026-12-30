@@ -105,7 +105,7 @@ describe('Plan semanal propuesto (REQ-115)', () => {
     ]);
   });
 
-  it('no propone días fuera del plazo del servicio y dice por qué queda fuera', () => {
+  it('propone también al vencido, primero y con su motivo, y nunca antes de la asignación', () => {
     const { propuestos, fuera } = proponerPlanSemanal(
       [
         servicio(1, { fechaLimite: '2027-01-03' }),
@@ -114,11 +114,31 @@ describe('Plan semanal propuesto (REQ-115)', () => {
       ],
       contexto([cuadrilla(1)]),
     );
-    expect(propuestos).toMatchObject([{ servicioId: 2, fecha: '2027-01-06' }]);
-    expect(fuera).toEqual([
-      { servicioId: 1, motivo: 'PLAZO_VENCIDO' },
-      { servicioId: 3, motivo: 'ASIGNADO_DESPUES' },
+    expect(propuestos).toMatchObject([
+      {
+        servicioId: 1,
+        fecha: '2027-01-04',
+        razones: ['Fecha límite: 03/01/2027', 'Primer día con cupo después de su fecha límite'],
+      },
+      { servicioId: 2, fecha: '2027-01-06' },
     ]);
+    expect(fuera).toEqual([{ servicioId: 3, motivo: 'ASIGNADO_DESPUES' }]);
+  });
+
+  it('busca cupo primero dentro del plazo, aunque la zona calce después (REQ-136)', () => {
+    const conZona = cuadrilla(1, {
+      ocupacion: [
+        {
+          fecha: DIAS[2]!,
+          servicios: [{ turnos: [{ horaInicio: '08:00', horaFin: '11:00' }], zona: 'Piura' }],
+        },
+      ],
+    });
+    const { propuestos } = proponerPlanSemanal(
+      [1, 2, 3].map((id) => servicio(id, { fechaLimite: DIAS[0]!, zona: 'Piura' })),
+      contexto([conZona]),
+    );
+    expect(propuestos.map((p) => p.fecha)).toEqual([DIAS[0], DIAS[0], DIAS[2]]);
   });
 
   it('sin cuadrillas o sin días no propone nada', () => {
@@ -162,7 +182,10 @@ describe('Ajustes del plan semanal (REQ-115)', () => {
       servicios,
       [cuadrilla(1)],
     );
-    expect(conErrores.get(1)?.errores).toEqual(['Pasa su fecha límite (01/02/2027)']);
+    expect(conErrores.get(1)).toEqual({
+      errores: [],
+      avisos: ['Pasa su fecha límite (01/02/2027)'],
+    });
     expect(conErrores.get(2)?.errores).toEqual(['Indica el día', 'Indica el horario']);
     expect(conErrores.get(3)?.errores).toEqual(['Elige la cuadrilla']);
   });

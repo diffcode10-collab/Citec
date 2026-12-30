@@ -159,7 +159,6 @@ function FilaDelPlan({
             aria-describedby={describe}
             disabled={!incluida}
             min={servicio.fechaAsignacion}
-            max={servicio.fechaLimite ?? undefined}
             value={fila.fecha}
             onChange={(evento) => onAjustar({ fecha: evento.target.value })}
             className="cifras h-8 w-36 text-sm"

@@ -2019,6 +2019,21 @@
         "El PDF y el Excel llevan los mismos bloques y los mismos totales"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-136",
+      "nombre": "Programar servicios con la fecha límite vencida",
+      "descripcion": "Observación de CITEC (29/12/2026). Un servicio que pasa su fecha límite sigue saliendo como vencido, pero se puede programar. La fecha límite es una referencia, no un tope.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Un servicio vencido se programa con sus fechas, personal y vehículo",
+        "Al elegir días después de la fecha límite se avisa y el aviso queda en el historial",
+        "No se puede elegir un día anterior a la asignación",
+        "El plan semanal también propone los servicios vencidos",
+        "El semáforo «Vencido» no cambia"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }
