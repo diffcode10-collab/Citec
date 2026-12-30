@@ -1978,6 +1978,19 @@
         "El aviso sale al editar la instalación, en su detalle y en la ficha del servicio, y no impide guardar",
         "En Maestros → Instalaciones se filtran las que tienen la ubicación por revisar"
       ]
+    },
+    {
+      "codigo": "REQ-133",
+      "nombre": "Buscar instalaciones mientras se escribe",
+      "descripcion": "Observación de CITEC (29/12/2026). En Maestros → Instalaciones, al borrar la búsqueda no volvían a salir todas las instalaciones.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La lista se reduce mientras se escribe el número o la razón social",
+        "Al borrar el texto vuelven a salir todas las instalaciones",
+        "«Limpiar» quita la búsqueda y los demás filtros"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

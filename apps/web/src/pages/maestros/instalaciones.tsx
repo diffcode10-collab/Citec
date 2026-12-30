@@ -1193,6 +1193,15 @@ export function PaginaInstalaciones() {
     activar: boolean;
   } | null>(null);
 
+  // Busca mientras se escribe: espera a que la persona haga una pausa para no consultar cada letra.
+  useEffect(() => {
+    const espera = setTimeout(() => {
+      setBusqueda(q.trim());
+      setPagina(1);
+    }, 300);
+    return () => clearTimeout(espera);
+  }, [q]);
+
   const consulta = useQuery({
     queryKey: ['instalaciones', { q: busqueda, base, tipo, estado, porRevisar, pagina }],
     queryFn: () =>
@@ -1233,6 +1242,9 @@ export function PaginaInstalaciones() {
     setPagina(1);
   }
 
+  const filtrosActivos =
+    q !== '' || base !== TODAS || tipo !== TODAS || estado !== 'activos' || porRevisar;
+
   return (
     <>
       <PageHeader
@@ -1266,7 +1278,7 @@ export function PaginaInstalaciones() {
         className="mb-4 flex flex-wrap items-end gap-3"
         onSubmit={(evento) => {
           evento.preventDefault();
-          aplicarFiltro(() => setBusqueda(q));
+          aplicarFiltro(() => setBusqueda(q.trim()));
         }}
       >
         <div className="grid gap-1.5">
@@ -1277,6 +1289,7 @@ export function PaginaInstalaciones() {
             value={q}
             onChange={(evento) => setQ(evento.target.value)}
             placeholder="Número o razón social"
+            autoComplete="off"
             className="w-64"
           />
         </div>
@@ -1343,9 +1356,24 @@ export function PaginaInstalaciones() {
             </SelectContent>
           </Select>
         </div>
-        <Button type="submit" variant="outline">
-          Buscar
-        </Button>
+        {filtrosActivos ? (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() =>
+              aplicarFiltro(() => {
+                setQ('');
+                setBusqueda('');
+                setBase(TODAS);
+                setTipo(TODAS);
+                setEstado('activos');
+                setPorRevisar(false);
+              })
+            }
+          >
+            Limpiar
+          </Button>
+        ) : null}
       </form>
 
       {consulta.isError ? (
