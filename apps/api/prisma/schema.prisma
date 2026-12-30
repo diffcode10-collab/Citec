@@ -1879,33 +1879,38 @@ model ControlAdministrativo {
 /// o se registra sin servicio, a cargo de un responsable. `fecha`, `baseId` y `responsableId`
 /// se copian del gasto del servicio para filtrar y ordenar; los montos están en `moneda`.
 model RendicionGasto {
-  id                Int       @id @default(autoincrement())
-  gastoDiaId        Int?      @unique
-  fecha             DateTime  @db.Date
+  id                Int           @id @default(autoincrement())
+  gastoDiaId        Int?          @unique
+  fecha             DateTime      @db.Date
   baseId            Int
   responsableId     Int?
   /// REQ-139: servicio al que se asocia un gasto registrado en el módulo. El del registro diario
   /// no lo lleva: su servicio es el de su día.
   servicioId        Int?
+  /// REQ-140: gasto que se anticipa antes de ejecutar el servicio. Al registrarlo en su día deja de
+  /// ser previsto y toma su `gastoDiaId`; `montoEstimado` conserva lo que se había previsto.
+  previsto          Boolean       @default(false)
+  /// Tipo del gasto previsto (el del registro diario lo toma de `GastoDia`).
+  tipo              TipoGastoDia?
   /// Solo en los gastos registrados en el módulo: el del registro diario los toma de `GastoDia`.
-  concepto          String?   @db.VarChar(120)
-  detalle           String?   @db.VarChar(300)
-  montoEstimado     Decimal?  @db.Decimal(14, 2)
-  moneda            Moneda    @default(PEN)
+  concepto          String?       @db.VarChar(120)
+  detalle           String?       @db.VarChar(300)
+  montoEstimado     Decimal?      @db.Decimal(14, 2)
+  moneda            Moneda        @default(PEN)
   /// ADELANTO o REEMBOLSO
-  modalidad         String?   @db.VarChar(20)
-  montoDepositado   Decimal?  @db.Decimal(14, 2)
-  fechaDeposito     DateTime? @db.Date
-  nombreAbonado     String?   @db.VarChar(120)
-  abonoArchivoId    Int?      @unique
-  montoReal         Decimal?  @db.Decimal(14, 2)
-  sustentoArchivoId Int?      @unique
-  saldadoEn         DateTime? @db.Date
-  saldoArchivoId    Int?      @unique
+  modalidad         String?       @db.VarChar(20)
+  montoDepositado   Decimal?      @db.Decimal(14, 2)
+  fechaDeposito     DateTime?     @db.Date
+  nombreAbonado     String?       @db.VarChar(120)
+  abonoArchivoId    Int?          @unique
+  montoReal         Decimal?      @db.Decimal(14, 2)
+  sustentoArchivoId Int?          @unique
+  saldadoEn         DateTime?     @db.Date
+  saldoArchivoId    Int?          @unique
   observaciones     String?
   creadoPorId       Int?
-  creadoEn          DateTime  @default(now())
-  actualizadoEn     DateTime  @default(now()) @updatedAt
+  creadoEn          DateTime      @default(now())
+  actualizadoEn     DateTime      @default(now()) @updatedAt
   anuladoEn         DateTime?
   motivoAnulacion   String?
 

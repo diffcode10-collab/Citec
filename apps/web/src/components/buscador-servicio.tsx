@@ -12,12 +12,15 @@ export interface ServicioOpcion {
   cliente: string;
   estado: EstadoServicio;
   base: { id: number; nombre: string };
+  /** REQ-140: aún no se inicia, así que el gasto puede ser previsto. */
+  admitePrevisto: boolean;
 }
 
 export type ServicioElegido = Pick<
   ServicioOpcion,
   'id' | 'codigoActa' | 'instalacion' | 'cliente'
-> & { base?: ServicioOpcion['base'] };
+> &
+  Partial<Pick<ServicioOpcion, 'base' | 'admitePrevisto'>>;
 
 const etiquetaDe = (s: ServicioElegido) => `${s.codigoActa} · ${s.instalacion} · ${s.cliente}`;
 

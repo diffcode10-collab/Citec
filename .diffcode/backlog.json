@@ -2095,6 +2095,21 @@
         "Si el gasto estaba en una valorización abierta, deja de sumar"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-140",
+      "nombre": "Gastos previstos antes de la ejecución",
+      "descripcion": "Observación de CITEC (29/12/2026). «Registrar gasto» solo aparecía con el servicio en ejecución. Se necesita anticipar los gastos que podría tener el servicio.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Antes de iniciar el servicio se registran gastos previstos desde su pestaña Ejecución o desde el módulo Gastos",
+        "Un gasto previsto puede tener una fecha futura y no exige responsable",
+        "Un gasto previsto no entra a la valorización",
+        "Durante la ejecución los gastos se registran como siempre y se pueden traer de un previsto, sin contarlos dos veces",
+        "Al traerlo conserva su depósito y sus comprobantes, y se ve cuánto se había previsto"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

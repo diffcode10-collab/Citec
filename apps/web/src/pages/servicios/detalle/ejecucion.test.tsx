@@ -88,6 +88,7 @@ function abrir(extra: Manejadores = {}) {
     'GET /servicios/10/archivos': { status: 200, cuerpo: [] },
     'GET /servicios/10/adicionales': { status: 200, cuerpo: [] },
     'GET /servicios/10/registro-diario': { status: 200, cuerpo: [] },
+    'GET /servicios/10/gastos-asociados': { status: 200, cuerpo: [] },
     'GET /servicios/10/reportes-campo': { status: 200, cuerpo: { trabajos: [], reportes: [] } },
     'GET /servicios/10/evidencias-pendientes': { status: 200, cuerpo: { faltan: [] } },
     'GET /cuadrillas': { status: 200, cuerpo: [] },
@@ -488,6 +489,63 @@ describe('Pestaña Ejecución', () => {
     );
   });
 
+  const PREVISTO = {
+    id: 90,
+    previsto: true,
+    codigoTipo: 'MOVILIZACION',
+    tipo: 'Movilización',
+    fecha: '2026-03-16',
+    concepto: 'Movilidad ficticia',
+    detalle: null,
+    moneda: 'PEN',
+    montoEstimado: '100.00',
+    montoDepositado: '100.00',
+    responsable: null,
+  };
+
+  it('antes de ejecutar registra un gasto previsto y lo elimina con motivo (REQ-140)', async () => {
+    const cuerpos: unknown[] = [];
+    const previstos: unknown[] = [];
+    abrir({
+      'GET /personas': { status: 200, cuerpo: [] },
+      'GET /servicios/10/gastos-asociados': () => ({ status: 200, cuerpo: [...previstos] }),
+      'POST /servicios/10/gastos-previstos': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        previstos.push(PREVISTO);
+        return { status: 201, cuerpo: PREVISTO };
+      },
+      'POST /servicios/10/gastos-previstos/90/eliminar': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        previstos.pop();
+        return { status: 201, cuerpo: { id: 90, eliminado: true } };
+      },
+    });
+    const usuario = userEvent.setup();
+    const seccion = within(await screen.findByRole('region', { name: 'Gastos previstos' }));
+    expect(await seccion.findByText('Sin gastos previstos.')).toBeInTheDocument();
+
+    await usuario.click(seccion.getByRole('button', { name: 'Registrar gasto previsto' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto previsto' }));
+    // La fecha propuesta es la programada.
+    expect(dialogo.getByLabelText('Fecha prevista')).toHaveValue('2026-03-15');
+    await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto previsto' }));
+    expect(await dialogo.findByText('Indica el concepto')).toBeInTheDocument();
+    await usuario.type(dialogo.getByLabelText('Concepto'), 'Movilidad ficticia');
+    await usuario.type(dialogo.getByLabelText('Monto previsto'), '100');
+    await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto previsto' }));
+
+    const tabla = within(await seccion.findByRole('table', { name: 'Gastos previstos' }));
+    expect(tabla.getByText('Movilidad ficticia')).toBeInTheDocument();
+    expect(cuerpos[0]).toMatchObject({ tipo: 'OTRO', montoEstimado: '100', responsableId: null });
+
+    await usuario.click(tabla.getByRole('button', { name: /Eliminar el gasto previsto/ }));
+    const eliminar = within(await screen.findByRole('dialog', { name: 'Eliminar gasto previsto' }));
+    await usuario.type(eliminar.getByLabelText('Motivo de la eliminación'), 'No hará falta');
+    await usuario.click(eliminar.getByRole('button', { name: 'Eliminar gasto' }));
+    expect(await seccion.findByText('Sin gastos previstos.')).toBeInTheDocument();
+    expect(cuerpos[1]).toEqual({ motivo: 'No hará falta' });
+  });
+
   describe('Registro diario (REQ-058)', () => {
     const DIA = {
       horaInicio: '08:00',
@@ -652,6 +710,41 @@ describe('Pestaña Ejecución', () => {
 
       await waitFor(() => expect(cuerpos).toHaveLength(1));
       expect(cuerpos[0]).toMatchObject({ realizado: 'Izaje y cierre', horasEjecutadas: '7.5' });
+    });
+
+    it('trae un gasto previsto al registrar el del día (REQ-140)', async () => {
+      const cuerpos: unknown[] = [];
+      abrirConDias({
+        'GET /servicios/10/gastos-asociados': { status: 200, cuerpo: [PREVISTO] },
+        'POST /servicios/10/dias/2/gastos': ({ cuerpo }) => {
+          cuerpos.push(cuerpo);
+          return { status: 201, cuerpo: { gasto: GASTO, valorizacion: null } };
+        },
+      });
+      const usuario = userEvent.setup();
+      const dias = within(await screen.findByRole('list', { name: 'Días de trabajo' }));
+      const dia2 = within(dias.getByRole('listitem', { name: /Día 2 de 2/ }));
+      await usuario.click(dia2.getByRole('button', { name: 'Registrar gasto' }));
+      const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+
+      await usuario.click(
+        await dialogo.findByRole('combobox', { name: 'Traer de un gasto previsto' }),
+      );
+      await usuario.click(await screen.findByRole('option', { name: /Movilidad ficticia/ }));
+      expect(dialogo.getByRole('radio', { name: 'Movilización' })).toBeChecked();
+      expect(dialogo.getByLabelText('Descripción')).toHaveValue('Movilidad ficticia');
+      const costo = dialogo.getByLabelText('Costo unitario');
+      expect(costo).toHaveValue('100.00');
+      await usuario.clear(costo);
+      await usuario.type(costo, '85');
+      await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto' }));
+      await waitFor(() => expect(cuerpos).toHaveLength(1));
+      expect(cuerpos[0]).toMatchObject({
+        tipo: 'MOVILIZACION',
+        previstoId: 90,
+        costoUnitario: '85',
+        moneda: 'PEN',
+      });
     });
 
     it('registra horas-hombre con el perfil y anula un gasto con motivo', async () => {

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  admiteGastosPrevistos,
   calcularRendicion,
   costoTotalGasto,
   NOMBRE_A_FAVOR_DE,
@@ -13,6 +14,7 @@ import {
   NOMBRE_TIPO_GASTO,
   totalizarRendiciones,
   type ModalidadGasto,
+  type TipoGastoDia,
 } from '@citec/shared';
 import ExcelJS from 'exceljs';
 import { ArchivoRecibido } from '../archivos/almacenamiento.js';
@@ -51,6 +53,8 @@ const seleccion = {
   id: true,
   servicioId: true,
   gastoDiaId: true,
+  previsto: true,
+  tipo: true,
   fecha: true,
   baseId: true,
   concepto: true,
@@ -208,28 +212,35 @@ export class GastosService {
       select: {
         ...servicioDelGasto.select,
         estado: true,
+        inicioReal: true,
+        anuladoEn: true,
         base: { select: { id: true, nombre: true } },
       },
     });
-    return servicios.map(({ instalacion, ...servicio }) => ({
+    return servicios.map(({ instalacion, inicioReal, anuladoEn, ...servicio }) => ({
       ...servicio,
+      /** REQ-140: aún no se inicia, así que el gasto puede ser previsto. */
+      admitePrevisto: admiteGastosPrevistos({ estado: servicio.estado, inicioReal, anuladoEn }),
       instalacion: instalacion.numero,
       cliente: instalacion.razonSocial,
     }));
   }
 
-  /** Gasto a cargo de un responsable. Con servicio (REQ-139), la base es la del servicio. */
+  /**
+   * Gasto registrado en el módulo. Con servicio (REQ-139), la base es la del servicio. Si es
+   * previsto (REQ-140), el servicio no puede haberse iniciado y la fecha puede ser futura.
+   */
   async crear(datos: CrearGasto, autor: UsuarioSesion) {
-    if (datos.fecha > hoy()) {
+    if (!datos.previsto && datos.fecha > hoy()) {
       throw new BadRequestException('La fecha del gasto no puede ser posterior a hoy');
     }
     return this.prisma.$transaction(async (tx) => {
       const baseId = datos.servicioId
-        ? await this.baseDelServicio(tx, datos.servicioId, autor)
+        ? await this.baseDelServicio(tx, datos.servicioId, autor, datos.previsto)
         : datos.baseId;
       if (!baseId) throw new BadRequestException('Elige la base o el servicio del gasto');
       exigirBase(autor, baseId);
-      await this.exigirResponsable(tx, datos.responsableId);
+      if (datos.responsableId) await this.exigirResponsable(tx, datos.responsableId);
       const base = await tx.base.findUnique({ where: { id: baseId }, select: { id: true } });
       if (!base) throw new BadRequestException('La base no existe');
       const creado = await tx.rendicionGasto.create({
@@ -237,7 +248,9 @@ export class GastosService {
           fecha: datos.fecha,
           baseId,
           servicioId: datos.servicioId ?? null,
-          responsableId: datos.responsableId,
+          responsableId: datos.responsableId ?? null,
+          previsto: datos.previsto,
+          tipo: datos.tipo ?? null,
           concepto: datos.concepto,
           detalle: datos.detalle ?? null,
           montoEstimado: datos.montoEstimado,
@@ -256,7 +269,8 @@ export class GastosService {
             fecha: aDia(creado.fecha),
             baseId: creado.baseId,
             servicioId: creado.servicioId,
-            responsableId: datos.responsableId,
+            responsableId: datos.responsableId ?? null,
+            ...(creado.previsto && { previsto: true, tipo: creado.tipo }),
             concepto: creado.concepto,
             montoEstimado: montoDe(creado.montoEstimado),
             moneda: creado.moneda,
@@ -295,9 +309,15 @@ export class GastosService {
         if (cambiados.includes('montoEstimado') && !datos.montoEstimado) {
           throw new BadRequestException('Indica el monto estimado');
         }
-        if (cambiados.includes('responsableId') && !datos.responsableId) {
+        if (cambiados.includes('responsableId') && !datos.responsableId && !actual.previsto) {
           throw new BadRequestException('El gasto necesita un responsable');
         }
+      }
+      if (actual.previsto && cambiados.includes('servicioId')) {
+        if (!datos.servicioId) {
+          throw new BadRequestException('Un gasto previsto necesita su servicio');
+        }
+        await this.baseDelServicio(tx, datos.servicioId, autor, true);
       }
       const limite = hoy();
       for (const campo of ['fechaDeposito', 'saldadoEn'] as const) {
@@ -338,6 +358,31 @@ export class GastosService {
       );
       return this.presentar(await this.leer(tx, id, autor));
     });
+  }
+
+  /** Gastos previstos y los asociados desde el módulo, para la ficha del servicio (REQ-140). */
+  async delServicio(servicioId: number, usuario: UsuarioSesion) {
+    const servicio = await this.prisma.servicio.findUnique({
+      where: { id: servicioId },
+      select: { baseId: true },
+    });
+    if (!servicio) throw new NotFoundException('No se encontró el servicio');
+    exigirBase(usuario, servicio.baseId);
+    const gastos = await this.prisma.rendicionGasto.findMany({
+      where: { servicioId, anuladoEn: null },
+      select: seleccion,
+      orderBy: [{ previsto: 'desc' }, { fecha: 'asc' }, { id: 'asc' }],
+    });
+    return gastos.map((g) => this.presentar(g));
+  }
+
+  /** Elimina un gasto previsto desde la ficha del servicio (REQ-140). */
+  async eliminarPrevisto(servicioId: number, id: number, motivo: string, autor: UsuarioSesion) {
+    const gasto = await this.leer(this.prisma, id, autor);
+    if (gasto.servicioId !== servicioId || !gasto.previsto) {
+      throw new NotFoundException('No se encontró el gasto previsto en este servicio');
+    }
+    return this.eliminar(id, motivo, autor);
   }
 
   /**
@@ -471,6 +516,7 @@ export class GastosService {
       { titulo: 'Estado', tipo: 'texto', valor: (f) => NOMBRE_ESTADO_RENDICION[f.estado] },
       { titulo: 'Fecha de saldo', tipo: 'fecha', valor: (f) => fecha(f.saldadoEn) },
       { titulo: 'Abono', tipo: 'texto', valor: (f) => (f.abono ? 'Adjunto' : 'Sin adjunto') },
+      { titulo: 'Previsto', tipo: 'texto', valor: (f) => (f.previsto ? 'Sí' : 'No') },
       {
         titulo: 'Sustento',
         tipo: 'texto',
@@ -503,6 +549,7 @@ export class GastosService {
     if (filtro.origen === 'servicio') {
       condiciones.push({ OR: [{ gastoDiaId: { not: null } }, { servicioId: { not: null } }] });
     }
+    if (filtro.origen === 'previsto') condiciones.push({ previsto: true });
     if (filtro.origen === 'sin-servicio') condiciones.push({ gastoDiaId: null, servicioId: null });
     if (filtro.q) {
       const contiene = { contains: filtro.q, mode: 'insensitive' } as const;
@@ -564,15 +611,25 @@ export class GastosService {
   }
 
   /** Base del servicio al que se asocia un gasto; valida que exista, no esté anulado y el permiso. */
-  private async baseDelServicio(tx: Tx, servicioId: number, usuario: UsuarioSesion) {
+  private async baseDelServicio(
+    tx: Tx,
+    servicioId: number,
+    usuario: UsuarioSesion,
+    previsto = false,
+  ) {
     const servicio = await tx.servicio.findUnique({
       where: { id: servicioId },
-      select: { baseId: true, anuladoEn: true },
+      select: { baseId: true, anuladoEn: true, estado: true, inicioReal: true },
     });
     if (!servicio) throw new BadRequestException('El servicio no existe');
     exigirBase(usuario, servicio.baseId);
     if (servicio.anuladoEn) {
       throw new ConflictException('El servicio está anulado: no admite gastos');
+    }
+    if (previsto && !admiteGastosPrevistos(servicio)) {
+      throw new ConflictException(
+        'El servicio ya se inició o se cerró: registra el gasto en su día, no como previsto',
+      );
     }
     return servicio.baseId;
   }
@@ -599,6 +656,11 @@ export class GastosService {
     return gasto;
   }
 
+  private nombreTipo(tipo: TipoGastoDia | null, conServicio: boolean): string {
+    if (tipo) return NOMBRE_TIPO_GASTO[tipo];
+    return conServicio ? 'De un servicio' : 'Sin servicio';
+  }
+
   presentar(gasto: Rendicion) {
     const origen = gasto.gastoDia;
     const estimado = origen
@@ -615,6 +677,11 @@ export class GastosService {
       id: gasto.id,
       /** Viene del registro diario de un servicio: el concepto y el monto se corrigen allí. */
       deServicio: origen !== null,
+      /** REQ-140: se anticipó y todavía no se registra en un día del servicio. */
+      previsto: gasto.previsto,
+      codigoTipo: origen?.tipo ?? gasto.tipo,
+      /** Lo que se había previsto, si el gasto del día viene de un previsto. */
+      montoPrevisto: origen ? montoDe(gasto.montoEstimado) : null,
       /** Lo registró el líder desde la app de campo (REQ-105). */
       desdeCampo: Boolean(origen?.operacionCampoId),
       fecha: aDia(gasto.fecha),
@@ -632,7 +699,7 @@ export class GastosService {
           }
         : null,
       placa: origen?.dia.vehiculo?.placa ?? null,
-      tipo: origen ? NOMBRE_TIPO_GASTO[origen.tipo] : servicio ? 'De un servicio' : 'Sin servicio',
+      tipo: this.nombreTipo(origen?.tipo ?? gasto.tipo, servicio !== null),
       concepto: origen ? origen.descripcion : (gasto.concepto ?? ''),
       detalle: origen ? null : gasto.detalle,
       cantidad: origen

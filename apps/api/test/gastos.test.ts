@@ -376,6 +376,92 @@ describe('Módulo Gastos (REQ-098)', { timeout: 60_000 }, () => {
     await crear(administracion, { ...nuevo, servicioId: servicio.id }).expect(409);
   });
 
+  it('anticipa gastos antes de ejecutar y los convierte en el gasto del día (REQ-140)', async () => {
+    const { servicio, dia, persona } = await crearGastoDeServicio();
+    const analista = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTL]);
+    const ruta = `/api/servicios/${servicio.id}`;
+    const prever = (cuerpo: object) =>
+      http().post(`${ruta}/gastos-previstos`).set(analista.auth).send(cuerpo);
+    const asociados = async () =>
+      (await http().get(`${ruta}/gastos-asociados`).set(analista.auth).expect(200)).body;
+    const datos = {
+      tipo: 'MOVILIZACION',
+      fecha: '2099-01-10',
+      concepto: 'Movilidad',
+      montoEstimado: '100',
+    };
+
+    // Fecha futura y sin responsable; el tipo sí es obligatorio.
+    await prever({ ...datos, tipo: undefined }).expect(400);
+    const previsto = (await prever(datos).expect(201)).body;
+    const sobrante = (await prever({ ...datos, concepto: 'Hospedaje' }).expect(201)).body;
+    expect(previsto).toMatchObject({
+      previsto: true,
+      tipo: 'Movilización',
+      montoEstimado: '100.00',
+      responsable: null,
+      servicio: { id: servicio.id },
+    });
+    // También se registra desde el módulo.
+    await crear(administracion, { ...datos, previsto: true }).expect(400);
+    await crear(administracion, { ...datos, previsto: true, servicioId: servicio.id }).expect(201);
+    expect(await asociados()).toHaveLength(3);
+    const lista = await listar(administracion, { q: servicio.codigoActa, origen: 'previsto' });
+    expect(lista.body.total).toBe(3);
+
+    await http()
+      .post(`${ruta}/gastos-previstos/${sobrante.id}/eliminar`)
+      .set(analista.auth)
+      .send({ motivo: 'No se necesita' })
+      .expect(201);
+    expect(await asociados()).toHaveLength(2);
+
+    // Se le deposita antes de salir.
+    await guardar(administracion, previsto.id, {
+      montoDepositado: '100',
+      responsableId: persona.id,
+    }).expect(200);
+
+    // Con el servicio iniciado ya no se prevé: se registra en su día, trayendo el previsto.
+    await prisma.servicio.update({
+      where: { id: servicio.id },
+      data: { estado: 'PROGRAMADO', inicioReal: new Date() },
+    });
+    await prisma.servicioDia.update({ where: { id: dia.id }, data: { estado: 'EN_CURSO' } });
+    await prever(datos).expect(409);
+    const registrar = (cuerpo: object) =>
+      http().post(`${ruta}/dias/${dia.id}/gastos`).set(analista.auth).send(cuerpo);
+    const real = {
+      tipo: 'MOVILIZACION',
+      descripcion: 'Movilidad',
+      cantidad: '1',
+      costoUnitario: '85',
+      moneda: 'PEN',
+      previstoId: previsto.id,
+    };
+    await registrar({ ...real, moneda: 'USD' }).expect(400);
+    await registrar(real).expect(201);
+    // El previsto ya se usó.
+    await registrar(real).expect(409);
+
+    const convertido = await http()
+      .get(`/api/gastos/${previsto.id}`)
+      .set(administracion.auth)
+      .expect(200);
+    expect(convertido.body).toMatchObject({
+      deServicio: true,
+      previsto: false,
+      montoEstimado: '85.00',
+      montoPrevisto: '100.00',
+      montoDepositado: '100.00',
+      fecha: '2026-12-05',
+      servicio: { id: servicio.id, dia: 1 },
+    });
+    const todos = await listar(administracion, { q: servicio.codigoActa }).expect(200);
+    // El de alimentación, la movilidad ya convertida (una sola vez) y el previsto que queda.
+    expect(todos.body.total).toBe(3);
+  });
+
   it('el analista solo ve y edita los gastos de sus bases', async () => {
     const analistaSur = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTS]);
     const { persona } = await crearGastoDeServicio(bases.CTL);

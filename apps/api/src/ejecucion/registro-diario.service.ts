@@ -179,6 +179,14 @@ export class RegistroDiarioService {
         },
         select: { id: true },
       });
+      if (datos.previstoId) {
+        await this.concretarPrevisto(tx, datos.previstoId, servicioId, {
+          gastoDiaId: creado.id,
+          fecha: dia.fecha,
+          moneda: valores.moneda,
+          personaId: valores.personaId,
+        });
+      }
       await this.bitacora.registrar(
         {
           entidad: 'GastoDia',
@@ -194,6 +202,7 @@ export class RegistroDiarioService {
             costoUnitario: valores.costoUnitario,
             moneda: valores.moneda,
             ...(operacionCampoId && { desdeCampo: true }),
+            ...(datos.previstoId && { previstoId: datos.previstoId }),
           },
           usuarioId: autor.id,
         },
@@ -346,6 +355,40 @@ export class RegistroDiarioService {
       materialId,
       materialFacturable,
     };
+  }
+
+  /**
+   * El gasto del día concreta un gasto previsto (REQ-140): la misma rendición pasa a ser la del
+   * gasto real, con su depósito y sus comprobantes. Así no se cuenta dos veces.
+   */
+  private async concretarPrevisto(
+    tx: Tx,
+    previstoId: number,
+    servicioId: number,
+    gasto: { gastoDiaId: number; fecha: Date; moneda: Moneda; personaId: number | null },
+  ) {
+    const previsto = await tx.rendicionGasto.findFirst({
+      where: { id: previstoId, servicioId, previsto: true, anuladoEn: null },
+      select: { moneda: true, responsableId: true },
+    });
+    if (!previsto) {
+      throw new ConflictException('El gasto previsto ya se usó o se eliminó: actualiza la página');
+    }
+    if (previsto.moneda !== gasto.moneda) {
+      throw new BadRequestException(
+        `El gasto previsto está en ${previsto.moneda}: registra el gasto en la misma moneda`,
+      );
+    }
+    await tx.rendicionGasto.update({
+      where: { id: previstoId },
+      data: {
+        gastoDiaId: gasto.gastoDiaId,
+        previsto: false,
+        servicioId: null,
+        fecha: gasto.fecha,
+        responsableId: previsto.responsableId ?? gasto.personaId,
+      },
+    });
   }
 
   private async exigirArchivo(tx: Tx, archivoId: number, servicioId: number) {
