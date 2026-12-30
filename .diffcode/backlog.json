@@ -1950,6 +1950,20 @@
         "No reemplaza un contacto, un teléfono ni un correo ya registrados",
         "Si no se puede separar con seguridad, la celda se guarda completa en el contacto"
       ]
+    },
+    {
+      "codigo": "REQ-131",
+      "nombre": "Coordenadas de la instalación en la ficha del servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). La ficha del servicio solo leía la latitud y la longitud de la base de Solgas: si estaban registradas en Maestros → Instalaciones y no en Solgas, salía vacía.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "La ficha del servicio muestra las coordenadas registradas en la instalación",
+        "Si la instalación no las tiene, usa las de la base de Solgas",
+        "Se ven aunque la base de Solgas no tenga la instalación",
+        "Es la misma ubicación que usan la app, la nota diaria y el acta"
+      ]
     }
   ]
 }

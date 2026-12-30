@@ -115,6 +115,27 @@ describe('Datos de Solgas por instalación (REQ-073)', { timeout: 60_000 }, () =
         { serie: null, capacidadGal: '500' },
       ],
     });
+
+    // REQ-131: la ubicación registrada en la instalación manda; la de Solgas solo la completa.
+    const ubicacion = async () => {
+      const { body } = await http()
+        .get(`/api/servicios/${servicio.id}`)
+        .set(analista.auth)
+        .expect(200);
+      return [body.instalacion.latitud, body.instalacion.longitud].map(Number);
+    };
+    const registrar = (datos: { latitud: string; longitud: string | null }) =>
+      prisma.instalacion.update({ where: { id: instalacion.id }, data: datos });
+    expect(await ubicacion()).toEqual([-12.12, -77.03]);
+    await registrar({ latitud: '-16.4', longitud: null });
+    expect(await ubicacion()).toEqual([-12.12, -77.03]);
+    await registrar({ latitud: '-16.4', longitud: '-71.5' });
+    expect(await ubicacion()).toEqual([-16.4, -71.5]);
+    await prisma.instalacionSolgas.update({
+      where: { numero },
+      data: { latitud: null, longitud: null },
+    });
+    expect(await ubicacion()).toEqual([-16.4, -71.5]);
   });
 
   it('una instalación sin datos de Solgas devuelve solgas = null en el detalle del servicio', async () => {

@@ -82,7 +82,6 @@ import {
   puedeProgramar,
   useServicio,
   Dato,
-  type DatosSolgas,
   type HistorialEntrada,
   type ServicioDetalle,
   type ServicioRef,
@@ -94,25 +93,54 @@ export const PESTANAS_FICHA: readonly PestanaFicha[] = ['resumen', 'ejecucion', 
 
 // ───────────── Piezas ─────────────
 
+/** REQ-131: la ubicación registrada en la instalación o, si le falta, la de Solgas. */
+function Ubicacion({
+  instalacion: { latitud, longitud },
+}: {
+  instalacion: ServicioDetalle['instalacion'];
+}) {
+  return (
+    <Dato etiqueta="Latitud y longitud" ancho>
+      {latitud && longitud ? (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="cifras">
+            {Number(latitud)}, {Number(longitud)}
+          </span>
+          <a
+            href={enlaceGoogleMaps(Number(latitud), Number(longitud))}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:underline"
+          >
+            <MapPinIcon aria-hidden="true" className="size-4 shrink-0" />
+            Ver en Google Maps
+            <span className="sr-only"> (se abre en otra pestaña)</span>
+          </a>
+        </span>
+      ) : null}
+    </Dato>
+  );
+}
+
 /**
  * REQ-073: datos de referencia de Solgas de la instalación (base B2B), dentro del bloque
  * «Instalación». Sin datos cargados lo dice en una línea, sin campos vacíos.
  */
-function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
+function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalacion'] }) {
+  const { solgas } = instalacion;
   if (solgas === undefined) return null;
   if (solgas === null) {
     return (
-      <Dato etiqueta="Datos de Solgas" ancho>
-        <span className="text-muted-foreground">
-          La base de Solgas no tiene datos de esta instalación.
-        </span>
-      </Dato>
+      <>
+        <Ubicacion instalacion={instalacion} />
+        <Dato etiqueta="Datos de Solgas" ancho>
+          <span className="text-muted-foreground">
+            La base de Solgas no tiene datos de esta instalación.
+          </span>
+        </Dato>
+      </>
     );
   }
-  const coordenadas =
-    solgas.latitud !== null && solgas.longitud !== null
-      ? `${Number(solgas.latitud)}, ${Number(solgas.longitud)}`
-      : null;
   return (
     <>
       <Dato etiqueta="Nombre de la instalación">{solgas.nombreInstalacion}</Dato>
@@ -126,23 +154,7 @@ function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
       <Dato etiqueta="Distrito Osinergmin">{solgas.distritoOsinergmin}</Dato>
       <Dato etiqueta="Provincia Osinergmin">{solgas.provinciaOsinergmin}</Dato>
       <Dato etiqueta="Departamento Osinergmin">{solgas.departamentoOsinergmin}</Dato>
-      <Dato etiqueta="Latitud y longitud" ancho>
-        {coordenadas ? (
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="cifras">{coordenadas}</span>
-            <a
-              href={enlaceGoogleMaps(Number(solgas.latitud), Number(solgas.longitud))}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:underline"
-            >
-              <MapPinIcon aria-hidden="true" className="size-4 shrink-0" />
-              Ver en Google Maps
-              <span className="sr-only"> (se abre en otra pestaña)</span>
-            </a>
-          </span>
-        ) : null}
-      </Dato>
+      <Ubicacion instalacion={instalacion} />
       <Dato etiqueta="Serie del tanque en el SAP" ancho>
         {solgas.tanquesSap.length > 0 ? (
           <ul className="flex flex-col gap-0.5">
@@ -406,7 +418,7 @@ function Resumen({
               </span>
             ) : null}
           </Dato>
-          <DatosDeSolgas solgas={servicio.instalacion.solgas} />
+          <DatosDeSolgas instalacion={servicio.instalacion} />
         </Bloque>
 
         <Bloque titulo="Actividad">
