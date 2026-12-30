@@ -25,6 +25,7 @@ describe('contacto con el cliente (REQ-117)', () => {
     expect(separar('Ana Demo - 900000001 / ana_1@cliente.test')).toEqual(separado);
     expect(separar('Ana Demo 900000001 ana_1@cliente.test')).toEqual(separado);
     expect(separar('Ana Demo Cel. 900000001, correo: ana_1@cliente.test')).toEqual(separado);
+    expect(separar('Ana Demo 900000001 ana_1@cliente.test.')).toEqual(separado);
     expect(separar('Ana Demo - 900 000 001')).toEqual(['Ana Demo', '900 000 001', '']);
     expect(separar('Ana Demo 900000001 / 01 555 0000')).toEqual([
       'Ana Demo',
