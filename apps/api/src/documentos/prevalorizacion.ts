@@ -213,7 +213,8 @@ export interface FichaPrevalorizacion {
   fase: FaseDocumento;
   /** Título del documento: «COTIZACIÓN» desde el cierre preliminar. */
   titulo: string;
-  subtitulo: string;
+  /** Solo en la valorización; la prevalorización lleva el título solo (REQ-138). */
+  subtitulo?: string;
   cabecera: {
     actividadPrincipal: string;
     numeroInstalacion: string;
@@ -320,8 +321,7 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
       registro.estado === EstadoValorizacion.PRELIMINAR
         ? 'COTIZACIÓN'
         : 'FICHA DE CONTROL OPERATIVO',
-    subtitulo:
-      fase === 'PREVALORIZACION' ? 'Prevalorización del servicio' : 'Valorización del servicio',
+    subtitulo: fase === 'VALORIZACION' ? 'Valorización del servicio' : undefined,
     cabecera: {
       actividadPrincipal: s.actividad.nombre,
       numeroInstalacion: s.instalacion.numero,
