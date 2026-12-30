@@ -2110,6 +2110,21 @@
         "Al traerlo conserva su depósito y sus comprobantes, y se ve cuánto se había previsto"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-141",
+      "nombre": "Requerimiento con todo lo registrado en el servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). Lo que se llena en un servicio (actividad principal, otras actividades, válvulas) no aparecía en Planificación → Requerimiento de materiales: solo se leían los suministros de versiones cerradas de servicios programados en la semana.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "El requerimiento usa la última versión de la ficha, aunque siga en borrador, y dice de cuál sale",
+        "Incluye los servicios con prevalorización que todavía no tienen fecha",
+        "Las actividades y facilidades de la ficha aparecen en su propia lista, con sus servicios",
+        "Si hay servicios programados fuera del rango, la pantalla lo avisa y permite incluirlos",
+        "El Excel y el PDF llevan lo mismo que la pantalla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

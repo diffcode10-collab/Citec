@@ -23,7 +23,7 @@ interface LineaFicticia {
   cantidad: number;
   unidad?: string;
   materialId?: number;
-  seccion?: 'SUMINISTRO' | 'ACTIVIDAD_SECUNDARIA';
+  seccion?: 'SUMINISTRO' | 'ACTIVIDAD_SECUNDARIA' | 'MANO_OBRA';
 }
 
 function binario(res: request.Response, listo: (error: Error | null, cuerpo: Buffer) => void) {
@@ -571,7 +571,7 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
 
   // ───────────── REQ-030: requerimiento de materiales ─────────────
 
-  it('agrega los suministros de la versión cerrada más reciente y exporta a Excel', async () => {
+  it('agrega lo de la última versión de cada servicio y exporta a Excel y PDF', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const analistaSur = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTS]);
     const material = await prisma.material.create({
@@ -590,7 +590,7 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
       { descripcion: sinMaterial, cantidad: 1.5, unidad: 'GLN' },
       { descripcion: 'Partida', cantidad: 9, seccion: 'ACTIVIDAD_SECUNDARIA' },
     ]);
-    // Servicio B: v1 con 1, v2 cerrada con 2 (la que vale) y un borrador v3 con 99.
+    // Servicio B: v1 con 1, v2 cerrada con 2 y un borrador v3 con 7, que es la que vale (REQ-141).
     const b = await crearServicio({ fechaProgramada: '2031-03-20' });
     await crearVersion(b.servicioId, [{ descripcion: 'V', cantidad: 1, materialId: material.id }]);
     await crearVersion(
@@ -604,10 +604,21 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
     );
     await crearVersion(
       b.servicioId,
-      [{ descripcion: 'V', cantidad: 99, materialId: material.id }],
+      [
+        { descripcion: 'V', cantidad: 7, materialId: material.id },
+        { descripcion: sinMaterial, cantidad: 0.5, unidad: 'GLN' },
+      ],
       3,
       'BORRADOR',
     );
+    // Servicio C: con prevalorización y todavía sin fecha.
+    const c = await crearServicio({ estado: 'PENDIENTE' });
+    await prisma.servicioDia.deleteMany({ where: { servicioId: c.servicioId } });
+    await crearVersion(c.servicioId, [
+      { descripcion: 'V', cantidad: 4, materialId: material.id },
+      { descripcion: 'partida', cantidad: 2, seccion: 'ACTIVIDAD_SECUNDARIA' },
+      { descripcion: 'Ayudante', cantidad: 8, seccion: 'MANO_OBRA' },
+    ]);
     // REQ-084: un servicio ya ejecutado no pide materiales, aunque su día esté en el rango.
     const ejecutado = await crearServicio({ fechaProgramada: '2031-03-12', estado: 'EJECUTADO' });
     await crearVersion(ejecutado.servicioId, [
@@ -633,7 +644,7 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
     );
     expect(valvula.codigo).toBe(material.codigo);
     expect(valvula.unidad).toBe('UND');
-    expect(Number(valvula.cantidadTotal)).toBe(5);
+    expect(Number(valvula.cantidadTotal)).toBe(14);
     expect(
       valvula.servicios.map((s: { servicioId: number; cantidad: string }) => [
         s.servicioId,
@@ -641,8 +652,32 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
       ]),
     ).toEqual([
       [a.servicioId, 3],
-      [b.servicioId, 2],
+      [b.servicioId, 7],
+      // Sin fecha, al final.
+      [c.servicioId, 4],
     ]);
+    expect(valvula.servicios.map((s: { borrador: boolean }) => s.borrador)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(valvula.servicios[2]).toMatchObject({ dias: [], fechaProgramada: null });
+    expect(respuesta.body.serviciosSinProgramar).toBeGreaterThanOrEqual(1);
+    // El de abril queda fuera del rango, pero la pantalla lo avisa.
+    expect(respuesta.body.fueraDeRango.cantidad).toBeGreaterThanOrEqual(1);
+    expect(respuesta.body.fueraDeRango.hasta >= '2031-04-02').toBe(true);
+    // Lo escrito como actividad va en su lista, sumado por descripción; la mano de obra, no.
+    const deEstos = respuesta.body.actividades.filter(
+      (x: { servicios: { servicioId: number }[] }) =>
+        x.servicios.some((s) => [a.servicioId, c.servicioId].includes(s.servicioId)),
+    );
+    expect(deEstos).toHaveLength(1);
+    expect(deEstos[0]).toMatchObject({ descripcion: 'Partida', bloque: 'Actividades' });
+    expect(
+      deEstos[0].servicios
+        .filter((s: { servicioId: number }) => [a.servicioId, c.servicioId].includes(s.servicioId))
+        .map((s: { cantidad: string }) => Number(s.cantidad)),
+    ).toEqual([9, 2]);
     // REQ-060: cada servicio se identifica por su código de acta y el nombre de la instalación.
     expect(valvula.servicios[0].codigoActa).toBe(a.codigoActa);
     expect(valvula.servicios[0].instalacion).toBe(a.instalacion);
@@ -655,7 +690,7 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
     expect(pintura.materialId).toBeNull();
     expect(pintura.unidad).toBe('GLN');
     expect(Number(pintura.cantidadTotal)).toBe(2);
-    // Las partidas (B.3) no son materiales.
+    // Las partidas (B.2) no son materiales.
     expect(
       respuesta.body.items.some((i: { descripcion: string }) => i.descripcion === 'Partida'),
     ).toBe(false);
@@ -706,7 +741,7 @@ describe('Ejecución: inicio, culminación, adicionales y requerimiento (REQ-027
       if (r.getCell(1).value === material.codigo) fila = r;
     });
     expect(fila).toBeDefined();
-    expect(fila!.getCell(4).value).toBe(5);
+    expect(fila!.getCell(4).value).toBe(14);
     expect(String(fila!.getCell(5).value)).toContain(`${a.codigoActa} · ${a.razonSocial}`);
     const detalle = libro.getWorksheet('Detalle')!;
     expect(detalle.rowCount).toBeGreaterThanOrEqual(5);

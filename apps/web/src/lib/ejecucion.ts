@@ -130,9 +130,11 @@ export interface ServicioRequerimiento {
   fechaProgramada: string | null;
   /** Días programados del servicio dentro del rango (`AAAA-MM-DD`, REQ-057). */
   dias?: string[];
-  /** Versión cerrada de la ficha (`null` si el servicio no tiene ninguna). */
+  /** Última versión de la ficha (`null` si el servicio no tiene ninguna). */
   versionNumero: number | null;
-  /** `FICHA`: suministros de la versión cerrada; `KIT`: kit de materiales (REQ-063). */
+  /** REQ-141: esa versión todavía no se cierra. */
+  borrador?: boolean;
+  /** `FICHA`: suministros de la última versión; `KIT`: kit de materiales (REQ-063). */
   origen: 'FICHA' | 'KIT';
   /** Decimal como texto. */
   cantidad: string;
@@ -159,6 +161,16 @@ export interface ItemRequerimiento {
   porBase: StockBaseRequerimiento[];
 }
 
+/** Actividad o facilidad de las fichas que alguien tiene que atender (REQ-141). */
+export interface ActividadRequerida {
+  descripcion: string;
+  unidad: string | null;
+  /** «Actividades» o «Facilidades y otras actividades». */
+  bloque: string;
+  cantidadTotal: string;
+  servicios: Omit<ServicioRequerimiento, 'origen'>[];
+}
+
 /** Lo requerido de un material en una base frente a su stock (REQ-067). Decimales como texto. */
 export interface StockBaseRequerimiento {
   baseId: number;
@@ -180,6 +192,10 @@ export interface RequerimientoMateriales {
   baseId: number | null;
   totalServicios: number;
   serviciosSinValorizacion: number;
+  /** REQ-141: con prevalorización pero todavía sin fecha. */
+  serviciosSinProgramar: number;
+  /** Con prevalorización y programados solo fuera del rango. */
+  fueraDeRango: { cantidad: number; desde: string; hasta: string } | null;
   /** `AAAA-MM-DD` del costo y tipo de cambio con que se valoriza el faltante. */
   fechaCosto: string;
   /** Tipo de cambio de venta usado para lo que cuesta en soles (null si no hizo falta o no hay). */
@@ -189,6 +205,7 @@ export interface RequerimientoMateriales {
   /** Materiales con faltante que no tienen precio vigente. */
   materialesSinPrecio: number;
   items: ItemRequerimiento[];
+  actividades: ActividadRequerida[];
 }
 
 export interface FiltroRequerimiento {
