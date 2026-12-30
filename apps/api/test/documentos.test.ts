@@ -152,7 +152,7 @@ describe(
     /**
      * Versión con una línea por sección:
      *   A.1 suministro 100 × 1.3 = 130 · B.1 mano de obra 2 × 65 = 130 (+20 % = 26)
-     *   B.2 facilidad 52 · B.3 partida 2 × 10 = 20 · B.4 grúa 260 · B.5 otro no cobrable 0
+     *   B.2 partida 2 × 10 = 20 · B.3 facilidad 52, grúa 260 y otro no cobrable 0
      *   Total sin IGV 618 · IGV 111.24 · Total 729.24 · en soles (3.8) 2,771.11
      */
     async function crearVersion(baseId = bases.CTL) {
@@ -249,10 +249,8 @@ describe(
         'A.1. COMPRA DE SUMINISTROS',
         'B. SERVICIO',
         'B.1. MANO DE OBRA',
-        'B.2. FACILIDADES',
-        'B.3. ACTIVIDADES SECUNDARIAS',
-        'B.4. GRÚA Y MANIOBRAS',
-        'B.5. OTROS ADICIONALES',
+        'B.2. ACTIVIDADES',
+        'B.3. FACILIDADES Y OTRAS ACTIVIDADES',
         'TRABAJOS FUERA DEL HORARIO – recargo 20.00 %',
         'TOTAL SUMINISTROS',
         'TOTAL SERVICIO',
@@ -269,6 +267,14 @@ describe(
       ]) {
         expect(html).toContain(texto);
       }
+      // REQ-135: el transporte y la grúa se ven en B.3, con su monto; sus bloques ya no existen.
+      expect(html).not.toMatch(/MANIOBRAS|SECUNDARIA|B\.4|B\.5/i);
+      expect(ficha.secciones.map((s) => [s.codigo, s.subtotalUsd.toNumber()])).toEqual([
+        ['A.1', 130],
+        ['B.1', 156],
+        ['B.2', 20],
+        ['B.3', 312],
+      ]);
       // REQ-134: Solgas no ve costos ni el monto propuesto (100, 50, 40, 200 y 300 en las líneas).
       expect(html).not.toMatch(/costo/i);
       for (const costo of ['100.00', '50.00', '40.00', '200.00', '300.00']) {

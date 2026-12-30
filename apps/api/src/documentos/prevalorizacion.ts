@@ -1,3 +1,4 @@
+import { BLOQUES_FICHA } from '@citec/shared';
 import { Prisma } from '../generated/prisma/client.js';
 import { EstadoValorizacion, Rol, SeccionLinea } from '../generated/prisma/enums.js';
 import { D, redondear, sumar } from './formato.js';
@@ -103,6 +104,7 @@ export interface LineaFicha {
 }
 
 export interface SeccionFicha {
+  /** Sección principal del bloque. */
   seccion: SeccionLinea;
   codigo: string;
   titulo: string;
@@ -239,14 +241,12 @@ export interface FichaPrevalorizacion {
   totalConIgvPen: Prisma.Decimal;
 }
 
-export const ESTRUCTURA_SECCIONES: { seccion: SeccionLinea; codigo: string; titulo: string }[] = [
-  { seccion: SeccionLinea.SUMINISTRO, codigo: 'A.1', titulo: 'COMPRA DE SUMINISTROS' },
-  { seccion: SeccionLinea.MANO_OBRA, codigo: 'B.1', titulo: 'MANO DE OBRA' },
-  { seccion: SeccionLinea.FACILIDAD, codigo: 'B.2', titulo: 'FACILIDADES' },
-  { seccion: SeccionLinea.ACTIVIDAD_SECUNDARIA, codigo: 'B.3', titulo: 'ACTIVIDADES SECUNDARIAS' },
-  { seccion: SeccionLinea.GRUA, codigo: 'B.4', titulo: 'GRÚA Y MANIOBRAS' },
-  { seccion: SeccionLinea.OTRO, codigo: 'B.5', titulo: 'OTROS ADICIONALES' },
-];
+/** Bloques de la ficha como los imprime el documento (REQ-135). */
+const ESTRUCTURA_BLOQUES = BLOQUES_FICHA.map((bloque) =>
+  bloque.codigo === 'A'
+    ? { ...bloque, codigo: 'A.1', titulo: 'COMPRA DE SUMINISTROS' }
+    : { ...bloque, titulo: bloque.nombre.toUpperCase() },
+);
 
 /** Convierte la ficha leída de la base en el modelo que imprimen el PDF y el Excel. */
 export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
@@ -261,9 +261,11 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
   const recargoPorcentaje = D(registro.recargoPorcentaje);
   const montoRecargo = redondear(baseRecargo.times(recargoPorcentaje).div(100), 4);
 
-  const secciones = ESTRUCTURA_SECCIONES.map(({ seccion, codigo, titulo }): SeccionFicha => {
+  const secciones = ESTRUCTURA_BLOQUES.map((bloque): SeccionFicha => {
+    const { principal: seccion, codigo, titulo } = bloque;
+    const deBloque: readonly SeccionLinea[] = bloque.secciones;
     const lineas = registro.lineas
-      .filter((l) => l.seccion === seccion)
+      .filter((l) => deBloque.includes(l.seccion))
       .map((l, indice): LineaFicha => ({
         item: `${codigo}.${indice + 1}`,
         codigo:

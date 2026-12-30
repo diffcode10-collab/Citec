@@ -6,10 +6,9 @@ import Decimal from 'decimal.js';
  *
  *   A. Suministros            precio = costo de compra × factor de rentabilidad
  *   B.1 Mano de obra          cantidad × precio, más el recargo horario sobre el subtotal
- *   B.2 Facilidades           cantidad × precio
- *   B.3 Actividades secundarias  cantidad × tarifa del contrato
- *   B.4 Grúa y maniobras      cantidad × precio (se compara con el monto propuesto por el supervisor)
- *   B.5 Otros adicionales     cantidad × precio
+ *   B.2 Actividades           cantidad × tarifa del contrato
+ *   B.3 Facilidades y otras actividades  cantidad × precio (la grúa se compara además con el
+ *                             monto propuesto por el supervisor)
  *
  *   Total sin IGV = A + B · IGV = total × % · Total con IGV = total + IGV
  *
@@ -27,14 +26,39 @@ export const SECCIONES = [
 ] as const;
 export type Seccion = (typeof SECCIONES)[number];
 
-export const NOMBRE_SECCION: Record<Seccion, string> = {
-  SUMINISTRO: 'A. Suministros',
-  MANO_OBRA: 'B.1 Mano de obra',
-  FACILIDAD: 'B.2 Facilidades',
-  ACTIVIDAD_SECUNDARIA: 'B.3 Actividades secundarias',
-  GRUA: 'B.4 Grúa y maniobras',
-  OTRO: 'B.5 Otros adicionales',
-};
+/**
+ * Bloques con que se muestra la ficha en la pantalla, el PDF y el Excel (REQ-135). Una sección es
+ * cómo se calcula y de dónde viene la línea; un bloque, dónde se ve. Toda sección está en uno solo:
+ * la movilización y la grúa se ven en B.3 para que su monto nunca quede fuera de la vista.
+ * `principal` es la sección de las líneas que se agregan a mano en el bloque.
+ */
+export const BLOQUES_FICHA = [
+  { codigo: 'A', nombre: 'Suministros', principal: 'SUMINISTRO', secciones: ['SUMINISTRO'] },
+  { codigo: 'B.1', nombre: 'Mano de obra', principal: 'MANO_OBRA', secciones: ['MANO_OBRA'] },
+  {
+    codigo: 'B.2',
+    nombre: 'Actividades',
+    principal: 'ACTIVIDAD_SECUNDARIA',
+    secciones: ['ACTIVIDAD_SECUNDARIA'],
+  },
+  {
+    codigo: 'B.3',
+    nombre: 'Facilidades y otras actividades',
+    principal: 'OTRO',
+    secciones: ['FACILIDAD', 'GRUA', 'OTRO'],
+  },
+] as const satisfies readonly {
+  codigo: string;
+  nombre: string;
+  principal: Seccion;
+  secciones: readonly Seccion[];
+}[];
+export type BloqueFicha = (typeof BLOQUES_FICHA)[number];
+
+/** Bloque en que se ve una sección. */
+export function bloqueDeSeccion(seccion: Seccion): BloqueFicha {
+  return BLOQUES_FICHA.find((b) => (b.secciones as readonly Seccion[]).includes(seccion))!;
+}
 
 export type MonedaCalculo = 'USD' | 'PEN';
 export type Numero = Decimal.Value;

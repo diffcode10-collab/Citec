@@ -21,7 +21,7 @@ import {
   conSigno,
   ETIQUETA_CAMPO,
   ETIQUETA_ESTADO_VERSION,
-  ETIQUETA_SECCION,
+  etiquetaSeccion,
   useComparacion,
   type CampoComparado,
   type Comparacion,
@@ -140,9 +140,7 @@ function TablaLineas({
 function FilasSimples({ lineas }: { lineas: LineaComparada[] }) {
   return lineas.map((linea) => (
     <TableRow key={linea.id}>
-      <TableCell className="px-3 text-muted-foreground">
-        {ETIQUETA_SECCION[linea.seccion]}
-      </TableCell>
+      <TableCell className="px-3 text-muted-foreground">{etiquetaSeccion(linea.seccion)}</TableCell>
       <TableCell className="px-3">
         {linea.descripcion}
         <OrigenBadge origen={linea.origen} dia={linea.gastoDia?.dia.numero} />
@@ -206,7 +204,7 @@ function Resultado({ comparacion }: { comparacion: Comparacion }) {
             {cambiadas.map((cambio, i) => (
               <TableRow key={`${cambio.despues.id}-${i}`}>
                 <TableCell className="px-3 align-top text-muted-foreground">
-                  {ETIQUETA_SECCION[cambio.seccion]}
+                  {etiquetaSeccion(cambio.seccion)}
                 </TableCell>
                 <TableCell className="px-3 align-top">{cambio.descripcion}</TableCell>
                 <TableCell className="px-3 align-top">

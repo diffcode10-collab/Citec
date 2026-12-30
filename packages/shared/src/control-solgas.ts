@@ -105,11 +105,11 @@ export function estadoLiquidacion(datos: DatosLiquidacion): EstadoLiquidacion | 
  *
  * | Sección de la ficha | Origen de la línea | Bloque del acta |
  * |---|---|---|
- * | B.3 actividades secundarias | prevalorizada, sugerida o ajuste | Servicios (tarifa del contrato) |
+ * | B.2 actividades | prevalorizada, sugerida o ajuste | Servicios (tarifa del contrato) |
  * | A. suministros | prevalorizada o sugerida | Materiales facturables |
  * | A. suministros | ajuste, adicional o registro diario | Materiales adicionales |
- * | B.2 facilidades | cualquiera | Movilización |
- * | B.3 con origen adicional, B.1, B.4 y B.5 | cualquiera | Adicionales (con el recargo horario) |
+ * | B.3, movilización | cualquiera | Movilización |
+ * | B.2 con origen adicional, B.1, grúa y otros de B.3 | cualquiera | Adicionales (con el recargo horario) |
  */
 export const GRUPOS_ACTA = [
   'SERVICIOS',

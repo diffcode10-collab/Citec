@@ -114,7 +114,7 @@ export async function excelPrevalorizacion(ficha: FichaPrevalorizacion): Promise
   cabecera.values = [
     'Ítem',
     'Código',
-    'Actividad secundaria (partida)',
+    'Actividad (partida)',
     'Und.',
     'Cant.',
     'P. unit. USD',
