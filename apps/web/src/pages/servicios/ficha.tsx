@@ -81,7 +81,7 @@ import {
   puedeDesprogramar,
   puedeProgramar,
   useServicio,
-  type DatosSolgas,
+  Dato,
   type HistorialEntrada,
   type ServicioDetalle,
   type ServicioRef,
@@ -93,23 +93,32 @@ export const PESTANAS_FICHA: readonly PestanaFicha[] = ['resumen', 'ejecucion', 
 
 // ───────────── Piezas ─────────────
 
-function Dato({
-  etiqueta,
-  children,
-  ancho = false,
+/** REQ-131: la ubicación registrada en la instalación o, si le falta, la de Solgas. */
+function Ubicacion({
+  instalacion: { latitud, longitud },
 }: {
-  etiqueta: string;
-  children: ReactNode;
-  ancho?: boolean;
+  instalacion: ServicioDetalle['instalacion'];
 }) {
-  const vacio = children === null || children === undefined || children === '';
   return (
-    <div className={ancho ? 'col-span-full min-w-0' : 'min-w-0'}>
-      <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
-      <dd className="mt-0.5 text-sm break-words whitespace-pre-line">
-        {vacio ? <span className="text-muted-foreground">—</span> : children}
-      </dd>
-    </div>
+    <Dato etiqueta="Latitud y longitud" ancho>
+      {latitud && longitud ? (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="cifras">
+            {Number(latitud)}, {Number(longitud)}
+          </span>
+          <a
+            href={enlaceGoogleMaps(Number(latitud), Number(longitud))}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:underline"
+          >
+            <MapPinIcon aria-hidden="true" className="size-4 shrink-0" />
+            Ver en Google Maps
+            <span className="sr-only"> (se abre en otra pestaña)</span>
+          </a>
+        </span>
+      ) : null}
+    </Dato>
   );
 }
 
@@ -117,21 +126,21 @@ function Dato({
  * REQ-073: datos de referencia de Solgas de la instalación (base B2B), dentro del bloque
  * «Instalación». Sin datos cargados lo dice en una línea, sin campos vacíos.
  */
-function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
+function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalacion'] }) {
+  const { solgas } = instalacion;
   if (solgas === undefined) return null;
   if (solgas === null) {
     return (
-      <Dato etiqueta="Datos de Solgas" ancho>
-        <span className="text-muted-foreground">
-          La base de Solgas no tiene datos de esta instalación.
-        </span>
-      </Dato>
+      <>
+        <Ubicacion instalacion={instalacion} />
+        <Dato etiqueta="Datos de Solgas" ancho>
+          <span className="text-muted-foreground">
+            La base de Solgas no tiene datos de esta instalación.
+          </span>
+        </Dato>
+      </>
     );
   }
-  const coordenadas =
-    solgas.latitud !== null && solgas.longitud !== null
-      ? `${Number(solgas.latitud)}, ${Number(solgas.longitud)}`
-      : null;
   return (
     <>
       <Dato etiqueta="Nombre de la instalación">{solgas.nombreInstalacion}</Dato>
@@ -145,23 +154,7 @@ function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
       <Dato etiqueta="Distrito Osinergmin">{solgas.distritoOsinergmin}</Dato>
       <Dato etiqueta="Provincia Osinergmin">{solgas.provinciaOsinergmin}</Dato>
       <Dato etiqueta="Departamento Osinergmin">{solgas.departamentoOsinergmin}</Dato>
-      <Dato etiqueta="Latitud y longitud" ancho>
-        {coordenadas ? (
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="cifras">{coordenadas}</span>
-            <a
-              href={enlaceGoogleMaps(Number(solgas.latitud), Number(solgas.longitud))}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:underline"
-            >
-              <MapPinIcon aria-hidden="true" className="size-4 shrink-0" />
-              Ver en Google Maps
-              <span className="sr-only"> (se abre en otra pestaña)</span>
-            </a>
-          </span>
-        ) : null}
-      </Dato>
+      <Ubicacion instalacion={instalacion} />
       <Dato etiqueta="Serie del tanque en el SAP" ancho>
         {solgas.tanquesSap.length > 0 ? (
           <ul className="flex flex-col gap-0.5">
@@ -178,7 +171,16 @@ function DatosDeSolgas({ solgas }: { solgas: DatosSolgas | null | undefined }) {
   );
 }
 
-function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
+function Bloque({
+  titulo,
+  children,
+  pie,
+}: {
+  titulo: string;
+  children: ReactNode;
+  /** Va debajo de los datos, en la misma sección. */
+  pie?: ReactNode;
+}) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="border-t pt-4 first:border-t-0">
@@ -186,6 +188,7 @@ function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
         {titulo}
       </h2>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">{children}</dl>
+      {pie}
     </section>
   );
 }
@@ -393,7 +396,10 @@ function Resumen({
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
       <div className="flex flex-col gap-4">
-        <Bloque titulo="Instalación">
+        <Bloque
+          titulo="Instalación"
+          pie={<ContactoConCliente servicio={servicio} operar={operar} />}
+        >
           <Dato etiqueta="N.° de instalación">
             <Link
               to="/instalaciones/$instalacionId"
@@ -412,7 +418,7 @@ function Resumen({
               </span>
             ) : null}
           </Dato>
-          <DatosDeSolgas solgas={servicio.instalacion.solgas} />
+          <DatosDeSolgas instalacion={servicio.instalacion} />
         </Bloque>
 
         <Bloque titulo="Actividad">
@@ -507,8 +513,6 @@ function Resumen({
         </Bloque>
 
         <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
-
-        <ContactoConCliente servicio={servicio} operar={operar} />
 
         {verMontos ? <GruaDelServicioSeccion servicio={servicio} operar={operar} /> : null}
 

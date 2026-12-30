@@ -1940,6 +1940,48 @@
         "Inactivar a un usuario, cambiar su rol o cerrar su sesión rige de inmediato",
         "Cada usuario ve y cierra sus sesiones; Gerencia y Coordinación ven los ingresos de cada usuario"
       ]
+    },
+    {
+      "codigo": "REQ-129",
+      "nombre": "Contacto del cliente en la sección Instalación del servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). El contacto, el teléfono y el correo de la instalación se ven dentro de la sección Instalación de la ficha del servicio, con el mismo fondo, y se corrigen desde ahí. Varias instalaciones importadas tienen el nombre, el teléfono y el correo juntos en un solo campo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "El contacto, el teléfono, el correo y los requisitos de acceso aparecen en la sección Instalación, sin recuadro aparte",
+        "Un botón permite editarlos desde el servicio y el cambio queda en el maestro de instalaciones y en la bitácora",
+        "Si el teléfono o el correo están junto al nombre, el formulario los propone separados y la persona los revisa antes de guardar",
+        "WhatsApp, correo y el registro de contactos siguen disponibles en la misma sección",
+        "Quien solo consulta ve los datos sin poder editarlos"
+      ]
+    },
+    {
+      "codigo": "REQ-130",
+      "nombre": "Separar el contacto al importar de Solgas",
+      "descripcion": "El Excel de asignados de Solgas trae a veces el nombre, el teléfono y el correo del contacto en una sola celda. La importación los guarda en sus campos.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "Una celda con nombre, teléfono y correo se guarda en los tres campos de la instalación",
+        "No reemplaza un contacto, un teléfono ni un correo ya registrados",
+        "Si no se puede separar con seguridad, la celda se guarda completa en el contacto"
+      ]
+    },
+    {
+      "codigo": "REQ-131",
+      "nombre": "Coordenadas de la instalación en la ficha del servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). La ficha del servicio solo leía la latitud y la longitud de la base de Solgas: si estaban registradas en Maestros → Instalaciones y no en Solgas, salía vacía.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "La ficha del servicio muestra las coordenadas registradas en la instalación",
+        "Si la instalación no las tiene, usa las de la base de Solgas",
+        "Se ven aunque la base de Solgas no tenga la instalación",
+        "Es la misma ubicación que usan la app, la nota diaria y el acta"
+      ]
     }
   ]
 }

@@ -306,6 +306,8 @@ describe('Ficha del servicio', () => {
       ...SERVICIO,
       instalacion: {
         ...SERVICIO.instalacion,
+        latitud: '-12.1200000',
+        longitud: '-77.0300000',
         solgas: {
           nombreInstalacion: 'CONT-CLIENTE FICTICIO',
           canal: 'DC',
@@ -314,8 +316,6 @@ describe('Ficha del servicio', () => {
           distritoOsinergmin: 'DISTRITO DEMO',
           provinciaOsinergmin: 'PROVINCIA DEMO',
           departamentoOsinergmin: 'DEPARTAMENTO DEMO',
-          latitud: '-12.1200000',
-          longitud: '-77.0300000',
           tanquesSap: [
             { serie: 'TQ-0001', capacidadGal: '1000' },
             { serie: null, capacidadGal: '500' },
@@ -341,6 +341,24 @@ describe('Ficha del servicio', () => {
     const enlace = bloque.getByRole('link', { name: /Ver en Google Maps/ });
     expect(enlace).toHaveAttribute('href', 'https://www.google.com/maps?q=-12.12,-77.03');
     expect(enlace).toHaveAttribute('target', '_blank');
+  });
+
+  it('REQ-131: la ubicación de la instalación se ve aunque Solgas no la tenga', async () => {
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO,
+      instalacion: {
+        ...SERVICIO.instalacion,
+        solgas: null,
+        latitud: '-16.4000000',
+        longitud: '-71.5000000',
+      },
+    });
+    const bloque = within(await screen.findByRole('region', { name: 'Instalación' }));
+    expect(bloque.getByText('-16.4, -71.5')).toBeInTheDocument();
+    expect(bloque.getByRole('link', { name: /Ver en Google Maps/ })).toHaveAttribute(
+      'href',
+      'https://www.google.com/maps?q=-16.4,-71.5',
+    );
   });
 
   it('REQ-073: sin datos de Solgas lo indica en una línea', async () => {

@@ -50,6 +50,51 @@ export function celularParaWhatsapp(texto: string | null | undefined): string | 
   return null;
 }
 
+export interface DatosContacto {
+  nombre: string;
+  telefono: string;
+  correo: string;
+}
+
+const CORREO_EN_TEXTO = /[^\s/,;:|()<>]+@[^\s/,;:|()<>]+\.[^\s/,;:|()<>.]+/g;
+/** Celular (9 dígitos), fijo con código de ciudad o fijo de 7 dígitos; un DNI (8) no entra. */
+const TELEFONO_EN_TEXTO =
+  /(?<!\d)(?:\+?51[\s-]?)?(?:9\d{2}[\s-]?\d{3}[\s-]?\d{3}|\(?0\d{1,2}\)?[\s-]?\d{3}[\s-]?\d{3,4}|\d{7})(?!\d)/g;
+/** Marca de lo que se quitó, con los separadores y las etiquetas («Cel.», «correo:») de alrededor. */
+const HUECO =
+  /(?:\b(?:cel(?:ular)?|tel(?:[ée]fono|f|[ée]f)?|correo|e-?mail)\b[.:\s]*)?[\s\-–/,;:|(<]*\0[\s\-–/,;:|)>.\0]*/gi;
+
+const soloDigitos = (texto: string) => texto.replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, '');
+
+/**
+ * REQ-129: separa el teléfono y el correo que llegaron escritos junto al nombre («Ana Demo -
+ * 900000001 / ana@cliente.test»). Solo llena campos vacíos: si ya hay otro teléfono u otro correo,
+ * deja el texto como está para no perder un dato.
+ */
+export function separarContacto(datos: DatosContacto): DatosContacto {
+  let { nombre, telefono, correo } = datos;
+  const correos = nombre.match(CORREO_EN_TEXTO) ?? [];
+  if (
+    correos.length === 1 &&
+    (correo === '' || correo.toLowerCase() === correos[0]!.toLowerCase())
+  ) {
+    correo ||= correos[0]!;
+    nombre = nombre.replace(CORREO_EN_TEXTO, '\0');
+  }
+  // Los dígitos de un correo que se queda en el nombre no son un teléfono.
+  const telefonos = nombre.replace(CORREO_EN_TEXTO, ' ').match(TELEFONO_EN_TEXTO) ?? [];
+  const conocidos = telefono.split(/[/,;|]/).map(soloDigitos);
+  if (
+    telefonos.length > 0 &&
+    (telefono === '' || telefonos.every((t) => conocidos.includes(soloDigitos(t))))
+  ) {
+    telefono ||= telefonos.map((t) => t.trim()).join(' / ');
+    for (const t of telefonos) nombre = nombre.replace(t, '\0');
+  }
+  if (nombre === datos.nombre) return datos;
+  return { nombre: nombre.replace(HUECO, ' ').trim(), telefono, correo };
+}
+
 /** Enlace que abre WhatsApp con el mensaje escrito; lo envía la persona. */
 export function enlaceWhatsapp(celular: string, mensaje: string): string {
   return `https://wa.me/${celular}?text=${encodeURIComponent(mensaje)}`;
