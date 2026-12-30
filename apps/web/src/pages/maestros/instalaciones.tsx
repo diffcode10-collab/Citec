@@ -13,6 +13,7 @@ import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -59,9 +60,10 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
+import { useBasesVisibles } from '@/lib/bases';
 import { descargarArchivo, importarArchivo, type ResultadoImportacion } from '@/lib/archivos';
 import { useAuth } from '@/lib/auth';
-import { useBases, useCatalogoItems, type Base, type RefCatalogo } from '@/lib/datos';
+import { useCatalogoItems, type Base, type RefCatalogo } from '@/lib/datos';
 import { puedeAdministrar, puedeOperar } from '@/lib/permisos';
 
 export interface Tanque {
@@ -1167,7 +1169,7 @@ export function PaginaInstalaciones() {
   const admin = puedeAdministrar(usuario?.rol);
   const queryClient = useQueryClient();
 
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const tipos = useCatalogoItems('TIPO_INSTALACION');
   const tiposTanque = useCatalogoItems('TIPO_TANQUE');
 
@@ -1300,12 +1302,7 @@ export function PaginaInstalaciones() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={TODAS}>Todas las bases</SelectItem>
-              {(bases.data ?? []).map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  {b.nombre}
-                </SelectItem>
-              ))}
+              <OpcionesBase bases={bases.lista} todas={TODAS} />
             </SelectContent>
           </Select>
         </div>
@@ -1516,7 +1513,7 @@ export function PaginaInstalaciones() {
 
       <DialogoInstalacion
         instalacion={dialogo.instalacion}
-        bases={bases.data ?? []}
+        bases={bases.lista}
         tipos={tipos.data ?? []}
         baseSugerida={base === TODAS ? null : Number(base)}
         abierto={dialogo.abierto}

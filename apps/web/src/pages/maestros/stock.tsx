@@ -23,6 +23,7 @@ import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -67,11 +68,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { api, mensajeDeError } from '@/lib/api';
+import { useBasesVisibles } from '@/lib/bases';
 import type { ResultadoImportacion } from '@/lib/archivos';
 import { useAuth } from '@/lib/auth';
-import { useBases, type Base } from '@/lib/datos';
+import { type Base } from '@/lib/datos';
 import { formatearCantidad, formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
-import { esRolGlobal, puedeOperar } from '@/lib/permisos';
+import { puedeOperar } from '@/lib/permisos';
 import { cn } from '@/lib/utils';
 
 interface Existencia {
@@ -615,16 +617,7 @@ function DialogoImportarStock({ onCerrar }: { onCerrar: () => void }) {
 export function PaginaStock() {
   const { usuario } = useAuth();
   const operar = puedeOperar(usuario?.rol);
-  const bases = useBases();
-  const basesUsuario = useMemo(
-    () =>
-      (bases.data ?? []).filter(
-        (b) =>
-          esRolGlobal(usuario?.rol) ||
-          (usuario?.bases as readonly string[] | undefined)?.includes(b.codigo),
-      ),
-    [bases.data, usuario],
-  );
+  const { lista: basesUsuario } = useBasesVisibles();
   const [base, setBase] = useState<string>(TODAS);
   const [soloBajo, setSoloBajo] = useState(false);
   const [conteo, setConteo] = useState<{ abierto: boolean; fijo: Existencia | null }>({
@@ -825,14 +818,7 @@ export function PaginaStock() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={TODAS}>
-                    {esRolGlobal(usuario?.rol) ? 'Todas las bases' : 'Mis bases'}
-                  </SelectItem>
-                  {basesUsuario.map((b) => (
-                    <SelectItem key={b.id} value={String(b.id)}>
-                      {b.nombre} ({b.codigo})
-                    </SelectItem>
-                  ))}
+                  <OpcionesBase bases={basesUsuario} todas={TODAS} />
                 </SelectContent>
               </Select>
               <Select

@@ -49,8 +49,9 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
+import { useBasesVisibles } from '@/lib/bases';
 import { descargarArchivo } from '@/lib/archivos';
-import { useBases, useCatalogoItems } from '@/lib/datos';
+import { useCatalogoItems } from '@/lib/datos';
 import { formatearFecha, formatearMonto, hoyISO } from '@/lib/formato';
 
 interface Ref {
@@ -629,7 +630,7 @@ export function PaginaAdministrativo() {
   const idBuscar = useId();
   const idMes = useId();
 
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const statusActa = useCatalogoItems('STATUS_ACTA');
 
   const opcion = (valor: string) => (valor === TODOS || valor === '' ? undefined : valor);
@@ -717,7 +718,7 @@ export function PaginaAdministrativo() {
           valor={filtro.baseId}
           onCambio={(baseId) => filtrar({ baseId })}
           todos="Todas"
-          opciones={(bases.data ?? []).map((b) => ({ valor: String(b.id), nombre: b.nombre }))}
+          opciones={bases.lista.map((b) => ({ valor: String(b.id), nombre: b.nombre }))}
           ancho="w-32"
         />
         <div className="grid gap-1.5">

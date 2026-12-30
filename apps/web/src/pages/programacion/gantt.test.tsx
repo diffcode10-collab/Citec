@@ -387,11 +387,12 @@ describe('Gantt de programación', () => {
     expect(screen.queryByRole('option', { name: 'Lima' })).not.toBeInTheDocument();
   });
 
-  it('Gerencia ve todas las bases y arranca en la primera', async () => {
+  it('Gerencia arranca en «Todas las bases» (REQ-143)', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'GERENCIA', bases: [] }, [], TRES_BASES);
 
     const selector = await screen.findByRole('combobox', { name: 'Base' });
-    await waitFor(() => expect(selector).toHaveTextContent('Norte'));
+    expect(selector).toHaveTextContent('Todas las bases');
+    await waitFor(() => expect(selector).toBeEnabled());
     await userEvent.click(selector);
     // Las tres bases y «Todas las bases» (REQ-089).
     expect(await screen.findAllByRole('option')).toHaveLength(4);
@@ -782,11 +783,6 @@ describe('Gantt de programación', () => {
     });
     render(<App router={router} queryClient={crearQueryClient()} />);
 
-    const selector = await screen.findByRole('combobox', { name: 'Base' });
-    await waitFor(() => expect(selector).toHaveTextContent('Norte'));
-    await userEvent.click(selector);
-    await userEvent.click(await screen.findByRole('option', { name: 'Todas las bases' }));
-
     // Un encabezado por base, en el orden de las bases, con sus cuadrillas debajo.
     expect(await screen.findByRole('columnheader', { name: 'Base Lima' })).toBeInTheDocument();
     const filas = screen.getAllByRole('row').map((fila) => fila.textContent ?? '');
@@ -796,7 +792,7 @@ describe('Gantt de programación', () => {
     expect(sur).toBeGreaterThan(lima);
     expect(filas[lima + 1]).toContain('CTL-01');
     expect(filas[sur + 1]).toContain('CTS-01');
-    // Las consultas van sin base; la capacidad y el PDF son por base.
+    // Las consultas van sin base, también al arrancar: nada pide solo la primera.
     const sinBase = (ruta: string) =>
       fetchSimulado.mock.calls.some(([url]) => {
         const texto = String(url);
@@ -805,11 +801,14 @@ describe('Gantt de programación', () => {
     expect(sinBase('/programacion')).toBe(true);
     expect(sinBase('/programacion/seguimiento')).toBe(true);
     expect(sinBase('/cuadrillas')).toBe(true);
-    expect(screen.getByText(/son por base: elige una para verlos/)).toBeInTheDocument();
-    for (const boton of screen.getAllByRole('button', { name: /Programación semanal/ })) {
-      expect(boton).toBeDisabled();
-    }
-    expect(screen.queryByText(/Uso de la capacidad en la semana/)).not.toBeInTheDocument();
+    // La capacidad se ve por cada base y la descarga pregunta de cuál (REQ-143).
+    expect(await screen.findAllByText(/Uso de la capacidad en la semana/)).toHaveLength(3);
+    await userEvent.click(screen.getByRole('button', { name: 'Programación semanal (PDF)' }));
+    expect((await screen.findAllByRole('menuitem')).map((opcion) => opcion.textContent)).toEqual([
+      'Norte',
+      'Lima',
+      'Sur',
+    ]);
   });
 
   it('REQ-089: si el seguimiento no carga, las barras se muestran igual', async () => {

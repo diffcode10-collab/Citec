@@ -61,8 +61,8 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
+import { useBasesVisibles } from '@/lib/bases';
 import { descargarArchivo } from '@/lib/archivos';
-import { useBases } from '@/lib/datos';
 import {
   ACCEPT_ARCHIVOS,
   AYUDA_ARCHIVOS,
@@ -863,7 +863,7 @@ function DialogoNuevoGasto({
 }) {
   const id = useId();
   const queryClient = useQueryClient();
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const personal = useOpcionesPersonal();
   const [valores, setValores] = useState({ ...NUEVO_INICIAL, fecha: hoyISO() });
   const [servicio, setServicio] = useState<ServicioElegido | null>(null);
@@ -1008,7 +1008,7 @@ function DialogoNuevoGasto({
                   <SelectValue placeholder="Elige la base" />
                 </SelectTrigger>
                 <SelectContent>
-                  {(bases.data ?? []).map((base) => (
+                  {bases.lista.map((base) => (
                     <SelectItem key={base.id} value={String(base.id)}>
                       {base.nombre}
                     </SelectItem>
@@ -1198,7 +1198,7 @@ export function PaginaGastos() {
   const idDesde = useId();
   const idHasta = useId();
 
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const personal = useOpcionesPersonal();
 
   const opcion = (valor: string) => (valor === TODOS || valor === '' ? undefined : valor);
@@ -1319,7 +1319,7 @@ export function PaginaGastos() {
           valor={filtro.baseId}
           onCambio={(baseId) => filtrar({ baseId })}
           todos="Todas"
-          opciones={(bases.data ?? []).map((b) => ({ valor: String(b.id), nombre: b.nombre }))}
+          opciones={bases.lista.map((b) => ({ valor: String(b.id), nombre: b.nombre }))}
           ancho="w-32"
         />
         <FiltroLista

@@ -21,6 +21,7 @@ import { useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { RiesgoBadge } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
+import { SelectorBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -40,7 +41,9 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, mensajeDeError } from '@/lib/api';
+import { useFiltroBase } from '@/lib/bases';
 import {
+  type Base,
   type FilaPlanPropuesta,
   type PlanSemanal,
   type ResultadoPlanConfirmado,
@@ -49,7 +52,6 @@ import {
 } from '@/lib/datos';
 import { formatearFecha, hoyISO } from '@/lib/formato';
 import { cn } from '@/lib/utils';
-import { useBasesVisibles } from './gantt';
 
 /**
  * Plan semanal propuesto (REQ-115): el sistema reparte los pendientes de la base entre sus
@@ -524,20 +526,23 @@ function Resultado({
   );
 }
 
-// ───────────── Página ─────────────
-
-export function PaginaPlanSemanal() {
+/** La propuesta de una base: sus servicios del plan y los que quedaron fuera. */
+function PlanDeBase({
+  base,
+  semana,
+  conTitulo,
+}: {
+  base: Base;
+  semana: string | null;
+  conTitulo: boolean;
+}) {
   const queryClient = useQueryClient();
-  const bases = useBasesVisibles();
-  const [baseElegida, setBaseElegida] = useState<number | null>(null);
-  const baseId = baseElegida ?? bases.inicial?.id ?? null;
-  // `null`: la que decide la API (la actual o, si ya no le quedan días, la siguiente).
-  const [semana, setSemana] = useState<string | null>(null);
+  const tituloId = useId();
   const [resultado, setResultado] = useState<{
     rechazados: MensajeResultado[];
     advertencias: MensajeResultado[];
   } | null>(null);
-  const consulta = usePlanSemanal(baseId, semana);
+  const consulta = usePlanSemanal(base.id, semana);
   const plan = consulta.data;
 
   async function alConfirmar(respuesta: ResultadoPlanConfirmado, confirmado: PlanSemanal) {
@@ -560,6 +565,56 @@ export function PaginaPlanSemanal() {
     );
   }
 
+  return (
+    <section
+      aria-labelledby={conTitulo ? tituloId : undefined}
+      className={cn('flex flex-col gap-4', conTitulo && 'border-t pt-4')}
+    >
+      {conTitulo ? (
+        <h2 id={tituloId} className="text-lg font-semibold">
+          {base.nombre}
+        </h2>
+      ) : null}
+      {resultado ? <Resultado {...resultado} onCerrar={() => setResultado(null)} /> : null}
+      {consulta.isError ? (
+        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          {mensajeDeError(consulta.error)}
+        </div>
+      ) : !plan ? (
+        <Cargando />
+      ) : (
+        <div className="flex flex-col gap-6">
+          {/* Una propuesta nueva empieza sin los ajustes de la anterior. */}
+          <EditorDelPlan
+            key={`${plan.semana.desde}-${consulta.dataUpdatedAt}`}
+            plan={plan}
+            onConfirmado={alConfirmar}
+          />
+          <FueraDelPlan plan={plan} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Cargando() {
+  return (
+    <div role="status" aria-label="Armando la propuesta" className="flex flex-col gap-3">
+      <Skeleton className="h-8 w-64" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
+
+// ───────────── Página ─────────────
+
+export function PaginaPlanSemanal() {
+  const { bases, elegida, mostradas, setBaseId } = useFiltroBase();
+  // `null`: la que decide la API (la actual o, si ya no le quedan días, la siguiente).
+  const [semana, setSemana] = useState<string | null>(null);
+  // La semana que se ve es la misma en todas las bases: la dice el plan de la primera.
+  const { data: plan } = usePlanSemanal(mostradas[0]?.id ?? null, semana);
+
   function cambiarSemana(dias: number) {
     if (plan) setSemana(sumarDias(plan.semana.desde, dias));
   }
@@ -570,69 +625,54 @@ export function PaginaPlanSemanal() {
         titulo="Plan semanal"
         descripcion="El sistema propone qué servicios pendientes atender en la semana, por fecha límite, prioridad, zona, capacidad y material. Nada se programa hasta que lo confirmes."
         acciones={
-          bases.lista.length > 1 && baseId !== null ? (
-            <Select value={String(baseId)} onValueChange={(valor) => setBaseElegida(Number(valor))}>
-              <SelectTrigger size="sm" className="w-48" aria-label="Base">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {bases.lista.map((base) => (
-                  <SelectItem key={base.id} value={String(base.id)}>
-                    {base.nombre}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          bases.lista.length > 1 ? (
+            <SelectorBase bases={bases.lista} elegida={elegida} onElegir={setBaseId} />
           ) : null
         }
       />
 
-      {resultado ? <Resultado {...resultado} onCerrar={() => setResultado(null)} /> : null}
-
-      {bases.isError || consulta.isError ? (
+      {bases.isError ? (
         <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
-          {mensajeDeError(bases.error ?? consulta.error)}
+          {mensajeDeError(bases.error)}
         </div>
-      ) : !plan ? (
-        baseId === null && !bases.isLoading ? (
-          <p className="text-sm text-muted-foreground">No tienes una base asignada.</p>
-        ) : (
-          <div role="status" aria-label="Armando la propuesta" className="flex flex-col gap-3">
-            <Skeleton className="h-8 w-64" />
-            <Skeleton className="h-64 w-full" />
-          </div>
-        )
+      ) : bases.isLoading ? (
+        <Cargando />
+      ) : mostradas.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No tienes una base asignada.</p>
       ) : (
         <div className="flex flex-col gap-6">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="Semana anterior"
-              disabled={plan.semana.desde <= lunesDeSemana(hoyISO())}
-              onClick={() => cambiarSemana(-7)}
-            >
-              <ChevronLeftIcon aria-hidden="true" />
-            </Button>
-            <p className="cifras text-sm font-medium">
-              Del {formatearFecha(plan.semana.desde)} al {formatearFecha(plan.semana.hasta)}
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="Semana siguiente"
-              onClick={() => cambiarSemana(7)}
-            >
-              <ChevronRightIcon aria-hidden="true" />
-            </Button>
-          </div>
-          {/* Una propuesta nueva empieza sin los ajustes de la anterior. */}
-          <EditorDelPlan
-            key={`${baseId}-${plan.semana.desde}-${consulta.dataUpdatedAt}`}
-            plan={plan}
-            onConfirmado={alConfirmar}
-          />
-          <FueraDelPlan plan={plan} />
+          {plan ? (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Semana anterior"
+                disabled={plan.semana.desde <= lunesDeSemana(hoyISO())}
+                onClick={() => cambiarSemana(-7)}
+              >
+                <ChevronLeftIcon aria-hidden="true" />
+              </Button>
+              <p className="cifras text-sm font-medium">
+                Del {formatearFecha(plan.semana.desde)} al {formatearFecha(plan.semana.hasta)}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Semana siguiente"
+                onClick={() => cambiarSemana(7)}
+              >
+                <ChevronRightIcon aria-hidden="true" />
+              </Button>
+            </div>
+          ) : null}
+          {mostradas.map((base) => (
+            <PlanDeBase
+              key={base.id}
+              base={base}
+              semana={semana}
+              conTitulo={mostradas.length > 1}
+            />
+          ))}
         </div>
       )}
     </>

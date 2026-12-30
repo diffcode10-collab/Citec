@@ -1,20 +1,15 @@
 import { CircleAlertIcon, FileSpreadsheetIcon, LoaderCircleIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { mensajeDeError } from '@/lib/api';
+import { useBasesVisibles } from '@/lib/bases';
 import { useDescarga, useReportes } from '@/lib/control';
-import { useBases } from '@/lib/datos';
 import { hoyISO } from '@/lib/formato';
 
 const TODAS = '__todas__';
@@ -29,8 +24,8 @@ function mesDe(iso: string): { desde: string; hasta: string } {
 
 export function PaginaReportes() {
   const reportes = useReportes();
-  const bases = useBases();
-  const basesLista = bases.data ?? [];
+  const bases = useBasesVisibles();
+  const basesLista = bases.lista;
 
   const [mes] = useState(() => mesDe(hoyISO()));
   const [baseId, setBaseId] = useState<string>(TODAS);
@@ -67,14 +62,7 @@ export function PaginaReportes() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={TODAS}>
-                {basesLista.length > 1 ? 'Todas mis bases' : 'Mi base'}
-              </SelectItem>
-              {basesLista.map((base) => (
-                <SelectItem key={base.id} value={String(base.id)}>
-                  {base.nombre}
-                </SelectItem>
-              ))}
+              <OpcionesBase bases={basesLista} todas={TODAS} />
             </SelectContent>
           </Select>
         </div>

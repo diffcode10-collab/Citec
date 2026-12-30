@@ -12,23 +12,19 @@ import { Link } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BotonDescarga } from '@/components/boton-descarga';
 import { PageHeader } from '@/components/page-header';
+import { SelectorBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
+import { useFiltroBase } from '@/lib/bases';
 import { useDescarga } from '@/lib/control';
 import {
   useAgenda,
   useMaterialDelDia,
+  type Base,
   type MaterialDelDia,
   type ServicioAgenda,
 } from '@/lib/datos';
@@ -36,7 +32,6 @@ import { textoHorarioDia } from '@/lib/dias';
 import { hoyISO } from '@/lib/formato';
 import { textoPersonal } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
-import { useBasesVisibles } from './gantt';
 
 // ───────────── Armado del texto de la nota ─────────────
 
@@ -236,25 +231,14 @@ export function construirNota(
 
 type EstadoCopia = 'inactivo' | 'ok' | 'error';
 
-export function PaginaNotaDiaria() {
-  const bases = useBasesVisibles();
-  const basesLista = bases.lista;
-
-  const [baseId, setBaseId] = useState<number | null>(null);
-  const [fecha, setFecha] = useState<string>(() => hoyISO());
-
+/** La nota de una base: su descarga, el texto para WhatsApp y una nota por servicio. */
+function NotaDeBase({ base, fecha, conTitulo }: { base: Base; fecha: string; conTitulo: boolean }) {
   const notaId = useId();
-
-  // Arranca en la base del usuario (la primera de las suyas).
-  useEffect(() => {
-    if (baseId === null && bases.inicial) setBaseId(bases.inicial.id);
-  }, [baseId, bases.inicial]);
-
+  const baseId = base.id;
+  const baseNombre = base.nombre;
   const agenda = useAgenda({ desde: fecha, hasta: fecha, baseId });
   const servicios = useMemo(() => agenda.data ?? [], [agenda.data]);
 
-  const baseActual = basesLista.find((base) => base.id === baseId);
-  const baseNombre = baseActual?.nombre ?? '';
   const { descargar, enCurso, error: errorDescarga } = useDescarga();
   const materialDelDia = useMaterialDelDia(baseId, fecha);
   const material = useMemo(
@@ -350,93 +334,56 @@ export function PaginaNotaDiaria() {
     temporizadorServicio.current = setTimeout(() => setCopiaServicio(null), 2500);
   }
 
-  const sinBases = !bases.isLoading && basesLista.length === 0;
   // Espera también el material: una nota copiada antes saldría sin sus faltantes.
-  const cargando = bases.isLoading || agenda.isLoading || materialDelDia.isLoading;
-  const error = bases.isError ? bases.error : agenda.isError ? agenda.error : null;
-  const vacio = !cargando && !error && baseId !== null && servicios.length === 0;
+  const cargando = agenda.isLoading || materialDelDia.isLoading;
+  const vacio = !cargando && !agenda.isError && servicios.length === 0;
 
   return (
-    <>
-      <PageHeader
-        titulo="Nota diaria"
-        descripcion="Genera el texto de la programación del día, por base, para copiarlo o compartirlo por WhatsApp."
-        acciones={
-          <>
-            {(['pdf', 'xlsx'] as const).map((formato) => (
-              <BotonDescarga
-                key={formato}
-                descargando={enCurso === `diaria-${formato}`}
-                disabled={baseId === null}
-                onClick={() =>
-                  void descargar(
-                    `diaria-${formato}`,
-                    `/programacion/formatos/diaria.${formato}`,
-                    { baseId, fecha },
-                    `FO-OP-08-programacion-diaria-${baseActual?.codigo ?? 'base'}-${fecha}.${formato}`,
-                  )
-                }
-              >
-                Programación diaria ({formato === 'pdf' ? 'PDF' : 'Excel'})
-              </BotonDescarga>
-            ))}
-          </>
-        }
-      />
+    <section
+      aria-labelledby={conTitulo ? `${notaId}-titulo` : undefined}
+      className={cn(
+        'flex flex-col gap-3',
+        conTitulo && 'border-t pt-4 first:border-t-0 first:pt-0',
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {conTitulo ? (
+          <h2 id={`${notaId}-titulo`} className="text-lg font-semibold">
+            {baseNombre}
+          </h2>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {(['pdf', 'xlsx'] as const).map((formato) => (
+            <BotonDescarga
+              key={formato}
+              descargando={enCurso === `diaria-${formato}`}
+              onClick={() =>
+                void descargar(
+                  `diaria-${formato}`,
+                  `/programacion/formatos/diaria.${formato}`,
+                  { baseId, fecha },
+                  `FO-OP-08-programacion-diaria-${base.codigo}-${fecha}.${formato}`,
+                )
+              }
+            >
+              Programación diaria ({formato === 'pdf' ? 'PDF' : 'Excel'})
+            </BotonDescarga>
+          ))}
+        </div>
+      </div>
 
       {errorDescarga ? (
-        <div role="alert" className="mb-4 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
           No se pudo descargar la programación diaria: {errorDescarga.mensaje}
         </div>
       ) : null}
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <div className="grid gap-1.5">
-          <Label htmlFor="nota-base">Base</Label>
-          <Select
-            value={baseId === null ? '' : String(baseId)}
-            onValueChange={(valor) => setBaseId(Number(valor))}
-            disabled={basesLista.length === 0}
-          >
-            <SelectTrigger id="nota-base" size="sm" className="w-44" aria-label="Base">
-              <SelectValue placeholder="Elige la base" />
-            </SelectTrigger>
-            <SelectContent>
-              {basesLista.map((base) => (
-                <SelectItem key={base.id} value={String(base.id)}>
-                  {base.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="grid gap-1.5">
-          <Label htmlFor="nota-fecha">Fecha</Label>
-          <Input
-            id="nota-fecha"
-            type="date"
-            value={fecha}
-            onChange={(evento) => setFecha(evento.target.value || hoyISO())}
-            className="w-44"
-          />
-        </div>
-
-        <Button variant="outline" size="sm" onClick={() => setFecha(hoyISO())}>
-          Hoy
-        </Button>
-      </div>
-
-      {error ? (
+      {agenda.isError ? (
         <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
-          {mensajeDeError(error)}
+          {mensajeDeError(agenda.error)}
         </div>
       ) : cargando ? (
         <Skeleton className="h-72 w-full" />
-      ) : sinBases ? (
-        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
-          Tu usuario no tiene bases asignadas para ver la programación.
-        </div>
       ) : (
         <div className="flex flex-col gap-3">
           {vacio ? (
@@ -476,7 +423,7 @@ export function PaginaNotaDiaria() {
               readOnly
               spellCheck={false}
               value={nota}
-              rows={12}
+              rows={vacio ? 5 : 12}
               className="max-h-[65vh] overflow-auto font-mono text-sm leading-relaxed"
             />
           </div>
@@ -583,6 +530,60 @@ export function PaginaNotaDiaria() {
               </span>
             </section>
           ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function PaginaNotaDiaria() {
+  const { bases, elegida, mostradas, setBaseId } = useFiltroBase();
+  const [fecha, setFecha] = useState<string>(() => hoyISO());
+
+  return (
+    <>
+      <PageHeader
+        titulo="Nota diaria"
+        descripcion="Genera el texto de la programación del día, por base, para copiarlo o compartirlo por WhatsApp."
+      />
+
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor="nota-base">Base</Label>
+          <SelectorBase id="nota-base" bases={bases.lista} elegida={elegida} onElegir={setBaseId} />
+        </div>
+
+        <div className="grid gap-1.5">
+          <Label htmlFor="nota-fecha">Fecha</Label>
+          <Input
+            id="nota-fecha"
+            type="date"
+            value={fecha}
+            onChange={(evento) => setFecha(evento.target.value || hoyISO())}
+            className="w-44"
+          />
+        </div>
+
+        <Button variant="outline" size="sm" onClick={() => setFecha(hoyISO())}>
+          Hoy
+        </Button>
+      </div>
+
+      {bases.isError ? (
+        <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          {mensajeDeError(bases.error)}
+        </div>
+      ) : bases.isLoading ? (
+        <Skeleton className="h-72 w-full" />
+      ) : mostradas.length === 0 ? (
+        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
+          Tu usuario no tiene bases asignadas para ver la programación.
+        </div>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {mostradas.map((base) => (
+            <NotaDeBase key={base.id} base={base} fecha={fecha} conTitulo={mostradas.length > 1} />
+          ))}
         </div>
       )}
     </>

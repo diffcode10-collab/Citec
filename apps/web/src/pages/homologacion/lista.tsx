@@ -3,6 +3,7 @@ import { ESTADOS_HOMOLOGACION, type EstadoHomologacion } from '@citec/shared';
 import { useState } from 'react';
 import { EstadoBadge } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
+import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,7 +24,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { mensajeDeError } from '@/lib/api';
-import { useBases } from '@/lib/datos';
+import { useBasesVisibles } from '@/lib/bases';
 import { useHomologaciones } from '@/lib/homologacion';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
@@ -45,7 +46,7 @@ const COLUMNAS = 6;
  */
 export function PaginaHomologacion() {
   const { usuario } = useAuth();
-  const bases = useBases();
+  const bases = useBasesVisibles();
   const [q, setQ] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [base, setBase] = useState<string>(TODAS);
@@ -120,12 +121,7 @@ export function PaginaHomologacion() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={TODAS}>Todas las bases</SelectItem>
-              {(bases.data ?? []).map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  {b.nombre}
-                </SelectItem>
-              ))}
+              <OpcionesBase bases={bases.lista} todas={TODAS} />
             </SelectContent>
           </Select>
         </div>
