@@ -1922,6 +1922,21 @@
         "Lo ya programado tiene preferencia sobre el stock",
         "La falta de material no impide programar"
       ]
+    },
+    {
+      "codigo": "REQ-129",
+      "nombre": "Contacto del cliente en la sección Instalación del servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). El contacto, el teléfono y el correo de la instalación se ven dentro de la sección Instalación de la ficha del servicio, con el mismo fondo, y se corrigen desde ahí. Varias instalaciones importadas tienen el nombre, el teléfono y el correo juntos en un solo campo.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "El contacto, el teléfono, el correo y los requisitos de acceso aparecen en la sección Instalación, sin recuadro aparte",
+        "Un botón permite editarlos desde el servicio y el cambio queda en el maestro de instalaciones y en la bitácora",
+        "Si el teléfono o el correo están junto al nombre, el formulario los propone separados y la persona los revisa antes de guardar",
+        "WhatsApp, correo y el registro de contactos siguen disponibles en la misma sección",
+        "Quien solo consulta ve los datos sin poder editarlos"
+      ]
     }
   ]
 }

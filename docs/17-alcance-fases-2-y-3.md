@@ -29,7 +29,7 @@ La Fase 1 está cerrada: CITEC la validó y está en producción desde el 23/12/
 
 ## Fase 2: programación de servicios y materiales
 
-Estado al 28/12/2026. «Hecho»: existe en producción. «En pruebas»: completo y desplegado en el ambiente de pruebas. «Parcial»: funciona, pero le falta algo de lo que pide la propuesta. «En `dev`»: terminado y con pruebas automáticas, sin desplegar. Nada de esto pasa a producción hasta que CITEC valide todo.
+Estado al 29/12/2026. «Hecho»: existe en producción. «En pruebas»: completo y desplegado en el ambiente de pruebas. «Parcial»: funciona, pero le falta algo de lo que pide la propuesta. Nada de esto pasa a producción hasta que CITEC valide todo.
 
 | Alcance de la propuesta | Estado | Qué hay y qué falta |
 |---|---|---|
@@ -37,8 +37,8 @@ Estado al 28/12/2026. «Hecho»: existe en producción. «En pruebas»: completo
 | Migración de los 511 servicios del planificador y reporte de incompletos | En pausa | Decisión del 27/12/2026: no se cargan servicios por ahora |
 | Semáforo y backlog por fecha límite | En pruebas | REQ-024, REQ-089, REQ-112 (categorías de la propuesta) |
 | Cuadrillas por base con líder y vehículo; capacidad editable y sobrecarga | Hecho | REQ-007, REQ-065, REQ-083, REQ-087 |
-| Programación semanal (FO-OP-07) y diaria (FO-OP-08) en Excel y PDF | PDF hecho; Excel en `dev` | REQ-041, REQ-057, REQ-080; REQ-126 agrega el Excel |
-| Plan semanal propuesto por reglas | En pruebas | REQ-115. Nada se programa hasta que el analista lo confirma. REQ-127 (en `dev`) toma en cuenta el stock de la base |
+| Programación semanal (FO-OP-07) y diaria (FO-OP-08) en Excel y PDF | PDF hecho; Excel en pruebas | REQ-041, REQ-057, REQ-080; REQ-126 agrega el Excel |
+| Plan semanal propuesto por reglas | En pruebas | REQ-115. Nada se programa hasta que el analista lo confirma. REQ-127 toma en cuenta el stock de la base |
 | Motivos con plan de acción, contador y escalamiento con 2 y 3 reprogramaciones | En pruebas | REQ-064; REQ-110 escribe además al supervisor de Solgas si la base tiene su correo |
 | Técnicos: SCTR, examen médico e inducción con vencimiento; no programar con documentos vencidos | Hecho | Fechas en el maestro de personal y bloqueo al programar (REQ-059) |
 | Avisos de vencimiento de documentos a 30 y 7 días | En pruebas | REQ-111 |
@@ -58,10 +58,10 @@ La app Android (Flutter, `apps/movil`) es para el líder de cuadrilla; el analis
 
 | Alcance de la propuesta | Estado | Qué hay y qué falta |
 |---|---|---|
-| App Android con base local, trabajo sin señal y sincronización | En pruebas | REQ-101, REQ-102, REQ-107. CITEC la valida desde el 28/12/2026. Falta el APK firmado definitivo (REQ-108) y el aviso de versión nueva (REQ-123) |
-| Programación del día para el líder, con instalación, tanques, contactos y mapa | En pruebas | REQ-102. REQ-124 (en `dev`) usa las coordenadas de Solgas si el maestro no las tiene |
+| App Android con base local, trabajo sin señal y sincronización | En pruebas | REQ-101, REQ-102, REQ-107. Primera prueba el 29/12/2026: ingreso y marcado de trabajos, 12 operaciones recibidas sin errores. Falta probar inicio, fotos, reportes, gastos, incidente y cierre. Falta también el APK firmado definitivo (REQ-108) y el aviso de versión nueva (REQ-123) |
+| Programación del día para el líder, con instalación, tanques, contactos y mapa | En pruebas | REQ-102. REQ-124 usa las coordenadas de Solgas si el maestro no las tiene |
 | Resultado del servicio con hora real de inicio y culminación; reloj de 12 horas | En pruebas | REQ-105 |
-| Evidencias válidas: fotos con fecha, hora y GPS, mínimas por actividad, aviso por distancia, cierre bloqueado sin evidencias | Parcial, en pruebas | REQ-103: la app no deja cerrar sin las fotos obligatorias. REQ-125 (en `dev`): culminar desde la web las exige o pide un motivo, y la oficina ve la distancia de cada foto. Solo se exigen en las 6 de 8 actividades que tienen lista de fotos: CITEC debe entregar las que faltan |
+| Evidencias válidas: fotos con fecha, hora y GPS, mínimas por actividad, aviso por distancia, cierre bloqueado sin evidencias | Parcial, en pruebas | REQ-103: la app no deja cerrar sin las fotos obligatorias. REQ-125: culminar desde la web las exige o pide un motivo, y la oficina ve la distancia de cada foto. Solo se exigen en las 6 de 8 actividades que tienen lista de fotos: CITEC debe entregar las que faltan |
 | Partidas realizadas y adicionales con fotos de sustento | Parcial, en pruebas | REQ-104. Lo que marca el líder llega como informe: no cambia la valorización hasta que la oficina registra el adicional |
 | Incidentes con reloj de 12 horas para el informe | En pruebas | REQ-105 |
 | Informe técnico y acta generados con plantillas | Parcial | Módulo «Acta de liquidación» (REQ-099): arma el expediente con cotización, informe con fotos y Acta de Entrega Operativa. Plantillas de informe por actividad con su lista de fotos (REQ-100). Las fotos de la app llegan a su casillero (REQ-103). Falta el formato definitivo del Acta de Entrega Operativa |

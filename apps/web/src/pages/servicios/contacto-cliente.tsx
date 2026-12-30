@@ -6,6 +6,7 @@ import {
   MEDIOS_CONTACTO,
   type ResultadoContacto,
   RESULTADOS_CONTACTO,
+  separarContacto,
 } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,9 +16,10 @@ import {
   LoaderCircleIcon,
   MailIcon,
   MessageCircleIcon,
+  PencilIcon,
   PhoneIcon,
 } from 'lucide-react';
-import { type FormEvent, useId, useState } from 'react';
+import { type ComponentProps, type FormEvent, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -33,6 +35,7 @@ import {
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -51,11 +54,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
-import { esActionable, type ServicioDetalle } from './servicio-comun';
+import { Dato, esActionable, type ServicioDetalle } from './servicio-comun';
 
 /**
  * Contacto con el cliente para coordinar la visita (REQ-117): sus datos, los requisitos de acceso,
- * el mensaje listo para WhatsApp o correo y el registro de cada intento.
+ * el mensaje listo para WhatsApp o correo y el registro de cada intento. Va dentro de la sección
+ * «Instalación» de la ficha y se corrige desde ahí (REQ-129).
  */
 
 interface Contacto {
@@ -96,9 +100,13 @@ function useRefrescar(servicioId: number) {
   return () =>
     Promise.all(
       // La clave del servicio incluye la de sus contactos.
-      [['servicio', servicioId], ['servicios'], ['programacion']].map((queryKey) =>
-        queryClient.invalidateQueries({ queryKey }),
-      ),
+      [
+        ['servicio', servicioId],
+        ['servicios'],
+        ['programacion'],
+        ['instalacion'],
+        ['instalaciones'],
+      ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
 }
 
@@ -447,9 +455,172 @@ function DialogoMensaje({
   );
 }
 
+// ───────────── Corregir el contacto ─────────────
+
+const esquemaDatos = z.object({
+  contactoNombre: z.string().trim().max(120, 'Máximo 120 caracteres'),
+  contactoTelefono: z.string().trim().max(60, 'Máximo 60 caracteres'),
+  contactoCorreo: z
+    .string()
+    .trim()
+    .max(120, 'Máximo 120 caracteres')
+    .refine((v) => v === '' || z.email().safeParse(v).success, 'El correo no es válido'),
+  requisitosAcceso: z.string().trim().max(1000, 'Máximo 1000 caracteres'),
+});
+type ValoresDatos = z.infer<typeof esquemaDatos>;
+
+const CAMPOS_CONTACTO: readonly {
+  name: 'contactoNombre' | 'contactoTelefono' | 'contactoCorreo';
+  etiqueta: string;
+  entrada?: ComponentProps<typeof Input>;
+}[] = [
+  { name: 'contactoNombre', etiqueta: 'Contacto' },
+  { name: 'contactoTelefono', etiqueta: 'Teléfono', entrada: { type: 'tel' } },
+  {
+    name: 'contactoCorreo',
+    etiqueta: 'Correo',
+    entrada: { type: 'email', autoCapitalize: 'none', spellCheck: false },
+  },
+];
+
+/** REQ-129: corrige el contacto en el maestro de instalaciones sin salir del servicio. */
+function DialogoEditar({
+  servicio,
+  datos,
+  onCerrar,
+}: {
+  servicio: ServicioDetalle;
+  datos: ContactoDelServicio;
+  onCerrar: () => void;
+}) {
+  const refrescar = useRefrescar(servicio.id);
+  const [error, setError] = useState<string | null>(null);
+  // Lo guardado y lo que se propone se fijan al abrir: un refresco no pisa lo que se escribe.
+  const [{ guardado, propuesto, separado }] = useState(() => {
+    const actual = {
+      nombre: datos.nombre ?? '',
+      telefono: datos.telefono ?? '',
+      correo: datos.correo ?? '',
+    };
+    const propuesta = separarContacto(actual);
+    const aValores = (d: typeof actual): ValoresDatos => ({
+      contactoNombre: d.nombre,
+      contactoTelefono: d.telefono,
+      contactoCorreo: d.correo,
+      requisitosAcceso: datos.requisitosAcceso ?? '',
+    });
+    return {
+      guardado: aValores(actual),
+      propuesto: aValores(propuesta),
+      separado: propuesta !== actual,
+    };
+  });
+  const form = useForm<ValoresDatos>({
+    resolver: zodResolver(esquemaDatos),
+    defaultValues: propuesto,
+  });
+  const enviando = form.formState.isSubmitting;
+
+  async function enviar(valores: ValoresDatos) {
+    // Solo lo que cambió: así no se pisa lo que otra persona corrigió en el maestro.
+    const cambios = Object.fromEntries(
+      Object.entries(valores)
+        .filter(([campo, valor]) => valor !== guardado[campo as keyof ValoresDatos])
+        .map(([campo, valor]) => [campo, valor || null]),
+    );
+    if (Object.keys(cambios).length === 0) {
+      onCerrar();
+      return;
+    }
+    setError(null);
+    try {
+      await api.patch(`/instalaciones/${servicio.instalacion.id}`, cambios);
+      toast.success('Contacto actualizado');
+      await refrescar();
+      onCerrar();
+    } catch (causa) {
+      setError(mensajeDeError(causa));
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Editar contacto</DialogTitle>
+          <DialogDescription>
+            Se actualiza en la instalación {servicio.instalacion.numero} y vale para todos sus
+            servicios.
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+            noValidate
+            className="flex flex-col gap-4"
+          >
+            {separado ? (
+              <p className="rounded-md bg-info-fondo px-3 py-2 text-sm text-info">
+                Los datos estaban juntos en «Contacto» y se separaron en sus campos. Revísalos antes
+                de guardar.
+              </p>
+            ) : null}
+            {CAMPOS_CONTACTO.map(({ name, etiqueta, entrada }) => (
+              <FormField
+                key={name}
+                control={form.control}
+                name={name}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{etiqueta}</FormLabel>
+                    <FormControl>
+                      <Input autoComplete="off" disabled={enviando} {...entrada} {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ))}
+            <FormField
+              control={form.control}
+              name="requisitosAcceso"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Requisitos de acceso</FormLabel>
+                  <FormControl>
+                    <Textarea rows={2} maxLength={1000} disabled={enviando} {...field} />
+                  </FormControl>
+                  <FormDescription>SCTR, inducción, EPP, horario de ingreso…</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            {error ? (
+              <p role="alert" className="flex items-start gap-2 text-sm text-error">
+                <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                {error}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={enviando} onClick={onCerrar}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={enviando}>
+                {enviando ? <LoaderCircleIcon aria-hidden="true" className="animate-spin" /> : null}
+                Guardar
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ───────────── Sección de la ficha ─────────────
 
 type Abierto =
+  | { tipo: 'editar' }
   | { tipo: 'mensaje'; por: 'WHATSAPP' | 'CORREO' }
   | { tipo: 'registrar'; medio: MedioContacto; resultado?: ResultadoContacto };
 
@@ -460,7 +631,6 @@ export function ContactoConCliente({
   servicio: ServicioDetalle;
   operar: boolean;
 }) {
-  const idTitulo = useId();
   const consulta = useContactoDelServicio(servicio.id);
   const [abierto, setAbierto] = useState<Abierto | null>(null);
   const datos = consulta.data;
@@ -470,43 +640,22 @@ export function ContactoConCliente({
   const puedeContactar = operar && esActionable(servicio);
 
   return (
-    <section aria-labelledby={idTitulo} className="rounded-lg border bg-card p-4">
-      <h2 id={idTitulo} className="text-sm font-semibold">
-        Contacto con el cliente
-      </h2>
+    <div className="mt-3">
       {consulta.isError ? (
-        <p role="alert" className="mt-2 text-sm text-error">
-          {mensajeDeError(consulta.error)}
+        <p role="alert" className="text-sm text-error">
+          No se pudo leer el contacto. {mensajeDeError(consulta.error)}
         </p>
       ) : !datos ? (
-        <Skeleton className="mt-3 h-20 w-full" />
+        <Skeleton className="h-20 w-full" />
       ) : (
-        <div className="mt-3 flex flex-col gap-4">
-          <dl className="grid gap-3 text-sm sm:grid-cols-3">
-            {(
-              [
-                ['Contacto', datos.nombre],
-                ['Teléfono', datos.telefono],
-                ['Correo', datos.correo],
-              ] as const
-            ).map(([etiqueta, valor]) => (
-              <div key={etiqueta} className="min-w-0">
-                <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
-                <dd className="mt-0.5 break-words">
-                  {valor ?? <span className="text-muted-foreground">Sin registrar</span>}
-                </dd>
-              </div>
-            ))}
-            <div className="min-w-0 sm:col-span-3">
-              <dt className="text-xs text-muted-foreground">Requisitos de acceso</dt>
-              <dd className="mt-0.5 break-words whitespace-pre-line">
-                {datos.requisitosAcceso ?? (
-                  <span className="text-muted-foreground">
-                    Sin registrar. Se completan en Maestros → Instalaciones.
-                  </span>
-                )}
-              </dd>
-            </div>
+        <div className="flex flex-col gap-4">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+            <Dato etiqueta="Contacto">{datos.nombre}</Dato>
+            <Dato etiqueta="Teléfono">{datos.telefono}</Dato>
+            <Dato etiqueta="Correo">{datos.correo}</Dato>
+            <Dato etiqueta="Requisitos de acceso" ancho>
+              {datos.requisitosAcceso}
+            </Dato>
           </dl>
 
           {cambioLaFecha ? (
@@ -517,37 +666,45 @@ export function ContactoConCliente({
             </p>
           ) : null}
 
-          {puedeContactar ? (
+          {operar ? (
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!datos.celular}
-                  onClick={() => setAbierto({ tipo: 'mensaje', por: 'WHATSAPP' })}
-                >
-                  <MessageCircleIcon aria-hidden="true" />
-                  WhatsApp
+                <Button variant="outline" size="sm" onClick={() => setAbierto({ tipo: 'editar' })}>
+                  <PencilIcon aria-hidden="true" />
+                  Editar contacto
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!datos.correo || datos.correoNoDisponible !== null}
-                  onClick={() => setAbierto({ tipo: 'mensaje', por: 'CORREO' })}
-                >
-                  <MailIcon aria-hidden="true" />
-                  Correo
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setAbierto({ tipo: 'registrar', medio: 'LLAMADA' })}
-                >
-                  <PhoneIcon aria-hidden="true" />
-                  Registrar contacto
-                </Button>
+                {puedeContactar ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!datos.celular}
+                      onClick={() => setAbierto({ tipo: 'mensaje', por: 'WHATSAPP' })}
+                    >
+                      <MessageCircleIcon aria-hidden="true" />
+                      WhatsApp
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!datos.correo || datos.correoNoDisponible !== null}
+                      onClick={() => setAbierto({ tipo: 'mensaje', por: 'CORREO' })}
+                    >
+                      <MailIcon aria-hidden="true" />
+                      Correo
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAbierto({ tipo: 'registrar', medio: 'LLAMADA' })}
+                    >
+                      <PhoneIcon aria-hidden="true" />
+                      Registrar contacto
+                    </Button>
+                  </>
+                ) : null}
               </div>
-              {!datos.celular || !datos.correo || datos.correoNoDisponible ? (
+              {puedeContactar && (!datos.celular || !datos.correo || datos.correoNoDisponible) ? (
                 <p className="text-xs text-muted-foreground">
                   {[
                     datos.celular ? null : 'WhatsApp necesita un celular en la instalación.',
@@ -562,10 +719,8 @@ export function ContactoConCliente({
             </div>
           ) : null}
 
-          {datos.contactos.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Todavía no se registró ningún contacto.</p>
-          ) : (
-            <ul className="flex flex-col divide-y border-t">
+          {datos.contactos.length === 0 ? null : (
+            <ul aria-label="Contactos registrados" className="flex flex-col divide-y border-t">
               {datos.contactos.map((contacto) => (
                 <li key={contacto.id} className="py-2 text-sm">
                   <p>
@@ -590,6 +745,9 @@ export function ContactoConCliente({
             </ul>
           )}
 
+          {abierto?.tipo === 'editar' ? (
+            <DialogoEditar servicio={servicio} datos={datos} onCerrar={cerrar} />
+          ) : null}
           {abierto?.tipo === 'mensaje' ? (
             <DialogoMensaje
               servicioId={servicio.id}
@@ -615,6 +773,6 @@ export function ContactoConCliente({
           ) : null}
         </div>
       )}
-    </section>
+    </div>
   );
 }

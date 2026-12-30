@@ -127,6 +127,30 @@ describe('Contacto con el cliente (REQ-117)', { timeout: 60_000 }, () => {
     expect(body.mensaje).toContain('SCTR y casco');
   });
 
+  it('el contacto corregido desde el servicio vale para la instalación y queda en la bitácora (REQ-129)', async () => {
+    const { id, instalacionId } = await crearServicio({ correo: 'anterior@cliente.test' });
+    const editar = (usuario: Usuario) =>
+      http()
+        .patch(`/api/instalaciones/${instalacionId}`)
+        .set(usuario.auth)
+        .send({ contactoNombre: 'Ana Demo', contactoTelefono: '900 000 009' });
+    await editar(await crearUsuarioConToken(app, prisma, 'SOMA', [baseId])).expect(403);
+    await editar(analista).expect(200);
+    const { body } = await leer(id).expect(200);
+    // Lo que no se envió queda igual.
+    expect(body).toMatchObject({
+      nombre: 'Ana Demo',
+      telefono: '900 000 009',
+      celular: '51900000009',
+      correo: 'anterior@cliente.test',
+    });
+    const registro = await prisma.bitacora.findFirstOrThrow({
+      where: { entidad: 'Instalacion', entidadId: String(instalacionId), accion: 'EDITAR' },
+    });
+    expect(registro.antes).toMatchObject({ contactoTelefono: '01 555 0000 / 900 000 001' });
+    expect(registro.despues).toMatchObject({ contactoTelefono: '900 000 009' });
+  });
+
   it('guarda cada intento; confirmar marca coordinado y pedir otra fecha lo quita', async () => {
     const { id } = await crearServicio();
     await registrar(id, {

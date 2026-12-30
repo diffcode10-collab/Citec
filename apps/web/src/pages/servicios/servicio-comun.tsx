@@ -11,6 +11,7 @@ import {
   type TanqueSap,
 } from '@citec/shared';
 import { CircleAlertIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import {
   ProgramacionVencidaBadge,
   SinFechaLimiteBadge,
@@ -332,4 +333,27 @@ export function HomologacionCelda({
   }
   if (homologacionLista(servicio)) return <HomologacionListaBadge />;
   return <HomologacionBadge estado={servicio.estadoHomologacion ?? 'ELABORADO'} />;
+}
+
+// ───────────── Dato con su etiqueta ─────────────
+
+/** Va dentro de un `<dl>`. */
+export function Dato({
+  etiqueta,
+  children,
+  ancho = false,
+}: {
+  etiqueta: string;
+  children: ReactNode;
+  ancho?: boolean;
+}) {
+  const vacio = children === null || children === undefined || children === '';
+  return (
+    <div className={ancho ? 'col-span-full min-w-0' : 'min-w-0'}>
+      <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
+      <dd className="mt-0.5 text-sm break-words whitespace-pre-line">
+        {vacio ? <span className="text-muted-foreground">—</span> : children}
+      </dd>
+    </div>
+  );
 }
