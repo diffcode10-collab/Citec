@@ -458,7 +458,7 @@ export function PaginaBolsa({
           id="serv-filtros"
           className={cn('flex-col gap-3 md:flex', filtrosAbiertos ? 'flex' : 'hidden')}
         >
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 *:grid-cols-[minmax(0,1fr)] sm:grid-cols-3 xl:grid-cols-6">
             <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="serv-base">Base</Label>
               <Select value={base} onValueChange={(valor) => aplicarFiltro(() => setBase(valor))}>
