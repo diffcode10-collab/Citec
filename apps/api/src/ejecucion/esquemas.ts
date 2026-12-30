@@ -156,6 +156,8 @@ export const registrarGasto = z
     cobrable: z.boolean().nullish(),
     /** Archivo de sustento ya subido a los documentos del servicio. */
     archivoId: id.nullish(),
+    /** REQ-140: gasto previsto que este concreta; conserva su depósito y sus comprobantes. */
+    previstoId: id.nullish(),
   })
   .superRefine((g, ctx) => {
     const falta = (campo: string, mensaje: string) =>

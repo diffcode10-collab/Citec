@@ -23,7 +23,14 @@ import {
 } from '../archivos/almacenamiento.js';
 import { ArchivoGrandeFilter, ArchivosModule } from '../archivos/archivos.module.js';
 import { Eliminar, eliminar } from '../comun/eliminar.js';
-import { Modulo, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  Modulo,
+  Roles,
+  ROLES_CON_MONTOS,
+  ROLES_OPERACION,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { nombreArchivo } from '../documentos/formato.js';
 import { EjecucionModule } from '../ejecucion/ejecucion.module.js';
@@ -32,6 +39,8 @@ import {
   buscarServicios,
   CrearGasto,
   crearGasto,
+  CrearGastoPrevisto,
+  crearGastoPrevisto,
   FiltroGastos,
   filtroGastos,
   GuardarRendicion,
@@ -154,9 +163,45 @@ export class GastosController {
   }
 }
 
+/**
+ * Gastos previstos y asociados en la ficha del servicio (REQ-140). Van aparte del módulo: los
+ * registra quien opera el servicio, tenga o no acceso a la rendición.
+ */
+@Controller('servicios/:id')
+export class GastosDelServicioController {
+  constructor(private readonly gastos: GastosService) {}
+
+  @Get('gastos-asociados')
+  @Roles(...ROLES_CON_MONTOS)
+  listar(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.gastos.delServicio(id, usuario);
+  }
+
+  @Post('gastos-previstos')
+  @Roles(...ROLES_OPERACION)
+  crear(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(crearGastoPrevisto)) datos: CrearGastoPrevisto,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.gastos.crear({ ...datos, servicioId: id, previsto: true }, autor);
+  }
+
+  @Post('gastos-previstos/:gastoId/eliminar')
+  @Roles(...ROLES_OPERACION)
+  eliminar(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('gastoId', ParseIntPipe) gastoId: number,
+    @Body(new ZodPipe(eliminar)) datos: Eliminar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.gastos.eliminarPrevisto(id, gastoId, datos.motivo, autor);
+  }
+}
+
 @Module({
   imports: [ArchivosModule, EjecucionModule],
-  controllers: [GastosController],
+  controllers: [GastosController, GastosDelServicioController],
   providers: [GastosService],
 })
 export class GastosModule {}

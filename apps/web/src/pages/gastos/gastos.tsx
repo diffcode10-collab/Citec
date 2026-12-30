@@ -9,6 +9,8 @@ import {
   NOMBRE_A_FAVOR_DE,
   NOMBRE_ESTADO_RENDICION,
   NOMBRE_MODALIDAD_GASTO,
+  NOMBRE_TIPO_GASTO,
+  TIPOS_GASTO_PREVISTO,
   type AFavorDe,
   type EstadoRendicion,
   type ModalidadGasto,
@@ -83,6 +85,10 @@ export interface Gasto {
   id: number;
   /** Viene del registro diario: el concepto y el monto se corrigen en el servicio. */
   deServicio: boolean;
+  /** REQ-140: se anticipó y aún no se registra en un día del servicio. */
+  previsto?: boolean;
+  /** Lo que se había previsto, si el gasto del día viene de un previsto. */
+  montoPrevisto?: string | null;
   /** Lo registró el líder desde la app de campo. */
   desdeCampo?: boolean;
   fecha: string;
@@ -195,6 +201,14 @@ export function cambiosDe(antes: Valores, ahora: Valores): Record<string, string
           : valor;
   }
   return cambios;
+}
+
+function MarcaPrevisto({ className }: { className?: string }) {
+  return (
+    <Badge variant="outline" className={cn('font-normal', className)}>
+      Previsto
+    </Badge>
+  );
 }
 
 function EstadoGasto({ estado }: { estado: EstadoRendicion }) {
@@ -468,7 +482,10 @@ function FormularioGasto({
       if (valores.montoEstimado.trim() === '') {
         return fallar('montoEstimado', 'Indica el monto estimado');
       }
-      if (valores.responsableId === '') {
+      if (gasto.previsto && valores.servicioId === '') {
+        return fallar('servicioId', 'Un gasto previsto necesita su servicio');
+      }
+      if (valores.responsableId === '' && !gasto.previsto) {
         return fallar('responsableId', 'El gasto necesita un responsable');
       }
     }
@@ -494,7 +511,10 @@ function FormularioGasto({
     <form onSubmit={enviar} noValidate className="flex flex-col gap-5">
       <Bloque titulo="Gasto">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Dato etiqueta="Fecha">{formatearFecha(gasto.fecha)}</Dato>
+          <Dato etiqueta={gasto.previsto ? 'Fecha prevista' : 'Fecha'}>
+            {formatearFecha(gasto.fecha)}
+            {gasto.previsto ? <MarcaPrevisto className="ml-2" /> : null}
+          </Dato>
           <Dato etiqueta="Base">{gasto.base.nombre}</Dato>
           <Dato etiqueta="Tipo">{gasto.tipo}</Dato>
           {gasto.servicio ? (
@@ -521,6 +541,13 @@ function FormularioGasto({
               <Dato etiqueta="Monto estimado">
                 <span className="cifras">{formatearDinero(gasto.montoEstimado, gasto.moneda)}</span>
               </Dato>
+              {gasto.montoPrevisto ? (
+                <Dato etiqueta="Monto previsto">
+                  <span className="cifras">
+                    {formatearDinero(gasto.montoPrevisto, gasto.moneda)}
+                  </span>
+                </Dato>
+              ) : null}
             </>
           ) : null}
           <Dato etiqueta="Registrado por">
@@ -541,9 +568,13 @@ function FormularioGasto({
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <Campo
-                etiqueta="Servicio (opcional)"
+                etiqueta={gasto.previsto ? 'Servicio' : 'Servicio (opcional)'}
                 id={`${id}-servicioId`}
-                ayuda="Asocia el gasto a un servicio, abierto o ya ejecutado. No entra a su valorización."
+                ayuda={
+                  gasto.previsto
+                    ? 'Al ejecutarlo, tráelo desde «Registrar gasto» en el día del servicio.'
+                    : 'Asocia el gasto a un servicio, abierto o ya ejecutado. No entra a su valorización.'
+                }
               >
                 <BuscadorServicio
                   id={`${id}-servicioId`}
@@ -817,6 +848,7 @@ const NUEVO_INICIAL = {
   montoEstimado: '',
   moneda: 'PEN',
   modalidad: '',
+  tipo: 'OTRO',
 };
 
 /** Gasto registrado en el módulo, a cargo de un responsable y con un servicio opcional. */
@@ -835,6 +867,9 @@ function DialogoNuevoGasto({
   const personal = useOpcionesPersonal();
   const [valores, setValores] = useState({ ...NUEVO_INICIAL, fecha: hoyISO() });
   const [servicio, setServicio] = useState<ServicioElegido | null>(null);
+  const [marcado, setMarcado] = useState(false);
+  // Solo se prevé mientras el servicio no se inicia (REQ-140).
+  const previsto = marcado && servicio?.admitePrevisto === true;
   const [error, setError] = useState<string | null>(null);
   const cambiar = (campo: keyof typeof NUEVO_INICIAL) => (valor: string) =>
     setValores((v) => ({ ...v, [campo]: valor }));
@@ -846,7 +881,9 @@ function DialogoNuevoGasto({
         servicioId: servicio?.id ?? null,
         // Con servicio, la base es la suya.
         baseId: servicio ? null : Number(valores.baseId),
-        responsableId: Number(valores.responsableId),
+        previsto,
+        tipo: previsto ? valores.tipo : null,
+        responsableId: valores.responsableId ? Number(valores.responsableId) : null,
         concepto: valores.concepto.trim(),
         detalle: valores.detalle.trim() || null,
         montoEstimado: valores.montoEstimado.trim(),
@@ -854,10 +891,11 @@ function DialogoNuevoGasto({
         modalidad: valores.modalidad || null,
       }),
     onSuccess: async (creado) => {
-      toast.success('Gasto registrado');
+      toast.success(previsto ? 'Gasto previsto registrado' : 'Gasto registrado');
       await queryClient.invalidateQueries({ queryKey: ['gastos'] });
       setValores({ ...NUEVO_INICIAL, fecha: hoyISO() });
       setServicio(null);
+      setMarcado(false);
       onAbiertoChange(false);
       onCreado(creado);
     },
@@ -869,7 +907,7 @@ function DialogoNuevoGasto({
     const faltas: [boolean, string, string][] = [
       [valores.fecha === '', 'fecha', 'Indica la fecha del gasto'],
       [!servicio && valores.baseId === '', 'baseId', 'Elige la base'],
-      [valores.responsableId === '', 'responsableId', 'Elige al responsable'],
+      [!previsto && valores.responsableId === '', 'responsableId', 'Elige al responsable'],
       [valores.concepto.trim().length < 2, 'concepto', 'Indica el concepto'],
       [
         !MONTO_VALIDO.test(valores.montoEstimado.trim()),
@@ -895,7 +933,7 @@ function DialogoNuevoGasto({
         onAbiertoChange(estado);
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Registrar gasto</DialogTitle>
           <DialogDescription>
@@ -911,12 +949,47 @@ function DialogoNuevoGasto({
           >
             <BuscadorServicio id={`${id}-servicioId`} valor={servicio} onCambiar={setServicio} />
           </Campo>
+          {servicio?.admitePrevisto ? (
+            <div className="grid gap-3">
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={marcado}
+                  onChange={(evento) => setMarcado(evento.target.checked)}
+                  className="mt-0.5 size-4 accent-primary"
+                />
+                <span>
+                  Es un gasto previsto
+                  <span className="block text-xs text-muted-foreground">
+                    El servicio aún no se inicia: la fecha puede ser futura y el responsable, quedar
+                    pendiente.
+                  </span>
+                </span>
+              </label>
+              {previsto ? (
+                <Campo etiqueta="Tipo de gasto" id={`${id}-tipo`}>
+                  <Select value={valores.tipo} onValueChange={cambiar('tipo')}>
+                    <SelectTrigger id={`${id}-tipo`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TIPOS_GASTO_PREVISTO.map((tipo) => (
+                        <SelectItem key={tipo} value={tipo}>
+                          {NOMBRE_TIPO_GASTO[tipo]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Campo>
+              ) : null}
+            </div>
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Campo etiqueta="Fecha" id={`${id}-fecha`}>
+            <Campo etiqueta={previsto ? 'Fecha prevista' : 'Fecha'} id={`${id}-fecha`}>
               <Input
                 id={`${id}-fecha`}
                 type="date"
-                max={hoyISO()}
+                max={previsto ? undefined : hoyISO()}
                 value={valores.fecha}
                 onChange={(evento) => cambiar('fecha')(evento.target.value)}
               />
@@ -945,7 +1018,7 @@ function DialogoNuevoGasto({
             </Campo>
           </div>
           <Campo
-            etiqueta="Responsable"
+            etiqueta={previsto ? 'Responsable (opcional)' : 'Responsable'}
             id={`${id}-responsableId`}
             ayuda="Quien recibe el dinero y sustenta el gasto."
           >
@@ -1276,6 +1349,7 @@ export function PaginaGastos() {
           opciones={[
             { valor: 'servicio', nombre: 'De un servicio' },
             { valor: 'sin-servicio', nombre: 'Sin servicio' },
+            { valor: 'previsto', nombre: 'Previstos' },
           ]}
           ancho="w-40"
         />
@@ -1365,6 +1439,7 @@ export function PaginaGastos() {
                           <span className="line-clamp-2">{fila.concepto}</span>
                         </Button>
                         <span className="block text-xs text-muted-foreground">{fila.tipo}</span>
+                        {fila.previsto ? <MarcaPrevisto className="mt-1" /> : null}
                       </TableCell>
                       <TableCell className="max-w-48 min-w-36 px-3 whitespace-normal">
                         {fila.responsable?.nombre ?? (

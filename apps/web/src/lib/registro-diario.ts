@@ -109,6 +109,50 @@ export interface DatosGasto {
   moneda?: 'USD' | 'PEN';
   cobrable?: boolean;
   archivoId?: number;
+  /** REQ-140: gasto previsto que este concreta. */
+  previstoId?: number;
+}
+
+/** Gasto previsto o asociado desde el módulo Gastos, de `GET /servicios/:id/gastos-asociados`. */
+export interface GastoAsociado {
+  id: number;
+  previsto: boolean;
+  codigoTipo: TipoGastoDia | null;
+  tipo: string;
+  /** ISO (día): la prevista si aún no se ejecuta. */
+  fecha: string;
+  concepto: string;
+  detalle: string | null;
+  moneda: 'USD' | 'PEN';
+  montoEstimado: string | null;
+  montoDepositado: string | null;
+  responsable: { id: number; nombre: string } | null;
+}
+
+/** Bajo la clave del servicio: refrescar el servicio los refresca. */
+export function useGastosAsociados(servicioId: number) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'gastos-asociados'],
+    queryFn: () => api.get<GastoAsociado[]>(`/servicios/${servicioId}/gastos-asociados`),
+  });
+}
+
+export interface DatosGastoPrevisto {
+  tipo: TipoGastoDia;
+  fecha: string;
+  concepto: string;
+  detalle: string | null;
+  montoEstimado: string;
+  moneda: 'USD' | 'PEN';
+  responsableId: number | null;
+}
+
+export function registrarGastoPrevisto(servicioId: number, datos: DatosGastoPrevisto) {
+  return api.post<GastoAsociado>(`/servicios/${servicioId}/gastos-previstos`, datos);
+}
+
+export function eliminarGastoPrevisto(servicioId: number, gastoId: number, motivo: string) {
+  return api.post(`/servicios/${servicioId}/gastos-previstos/${gastoId}/eliminar`, { motivo });
 }
 
 export interface ResultadoGasto {

@@ -91,6 +91,16 @@ function abrir(modulos: string[]) {
           cliente: 'Otro cliente ficticio S.A.C.',
           estado: 'EJECUTADO',
           base: { id: 1, nombre: 'Lima' },
+          admitePrevisto: false,
+        },
+        {
+          id: 11,
+          codigoActa: 'ACTA-DEMO-0011',
+          instalacion: '900888',
+          cliente: 'Cliente por ejecutar ficticio',
+          estado: 'PROGRAMADO',
+          base: { id: 1, nombre: 'Lima' },
+          admitePrevisto: true,
         },
       ],
     },
@@ -178,6 +188,27 @@ describe('Módulo Gastos (REQ-098)', () => {
     await userEvent.click(dialogo.getByRole('button', { name: 'Registrar gasto' }));
     expect(await screen.findByText('Gasto registrado')).toBeInTheDocument();
     expect(creados[0]).toMatchObject({ servicioId: 9, baseId: null, montoEstimado: '18.40' });
+  });
+
+  it('anticipa un gasto de un servicio sin iniciar (REQ-140)', async () => {
+    const { creados } = abrir(['GASTOS']);
+    await screen.findByText('ACTA-DEMO-0001');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar gasto' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+    expect(dialogo.queryByRole('checkbox')).not.toBeInTheDocument();
+    await userEvent.type(dialogo.getByLabelText('Servicio (opcional)'), '900888');
+    await userEvent.click(await dialogo.findByRole('option', { name: /ACTA-DEMO-0011/ }));
+    await userEvent.click(dialogo.getByRole('checkbox', { name: /Es un gasto previsto/ }));
+    await userEvent.type(dialogo.getByLabelText('Concepto'), 'Hospedaje');
+    await userEvent.type(dialogo.getByLabelText('Monto estimado'), '200');
+    await userEvent.click(dialogo.getByRole('button', { name: 'Registrar gasto' }));
+    expect(await screen.findByText('Gasto previsto registrado')).toBeInTheDocument();
+    expect(creados[0]).toMatchObject({
+      servicioId: 11,
+      previsto: true,
+      tipo: 'OTRO',
+      responsableId: null,
+    });
   });
 
   it('elimina con motivo un gasto del registro diario y avisa del depósito', async () => {
