@@ -11,6 +11,7 @@ import {
   LoaderCircleIcon,
   MapPinIcon,
   PencilIcon,
+  RotateCcwIcon,
   ShuffleIcon,
   Trash2Icon,
   XCircleIcon,
@@ -957,11 +958,24 @@ export function PaginaFichaServicio({
       <AvisosImportacion servicio={servicio} operar={operar} />
 
       {servicio.anuladoEn ? (
-        <div role="status" className="mb-5 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
-          <p className="font-medium">
-            Servicio anulado el {formatearFechaHora(servicio.anuladoEn)}.
-          </p>
-          {servicio.motivoAnulacion ? <p>Motivo: {servicio.motivoAnulacion}</p> : null}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          <div role="status">
+            <p className="font-medium">
+              Servicio anulado el {formatearFechaHora(servicio.anuladoEn)}.
+            </p>
+            {servicio.motivoAnulacion ? <p>Motivo: {servicio.motivoAnulacion}</p> : null}
+          </div>
+          {operar ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-foreground"
+              onClick={() => setAccion({ tipo: 'reactivar', servicio: ref })}
+            >
+              <RotateCcwIcon aria-hidden="true" />
+              Reactivar
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

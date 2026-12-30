@@ -844,6 +844,78 @@ describe('Servicios (registro, estados y bolsa)', () => {
     expect(detalle.body.motivoAnulacion).toBe('Registrado por error');
   });
 
+  it('los anulados se listan aparte y se reactivan con motivo (REQ-137)', async () => {
+    const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
+    const e = await escenario();
+    const enviar = (ruta: string, cuerpo: object) =>
+      request(app.getHttpServer())
+        .post(`/api/servicios${ruta}`)
+        .set(coordinacion.auth)
+        .send(cuerpo);
+    const acta = unico('ACTA');
+    const cuerpo = {
+      codigoActa: acta,
+      instalacionId: e.instalacionId,
+      actividadId: e.actividadId,
+      fechaLimite: '2026-12-31',
+    };
+    const programado = (await enviar('', cuerpo).expect(201)).body.id as number;
+    const ejecutado = (await enviar('', { ...cuerpo, codigoActa: unico('ACTA') }).expect(201)).body
+      .id as number;
+    await crearPreliminar(programado);
+    await programarUnDia(programado, coordinacion.auth);
+    await prisma.servicio.update({
+      where: { id: ejecutado },
+      data: { estado: 'EJECUTADO', inicioReal: new Date() },
+    });
+    await enviar(`/${programado}/reactivar`, { motivo: 'No está anulado' }).expect(409);
+    for (const id of [programado, ejecutado]) {
+      await enviar(`/${id}/anular`, { motivo: 'Registrado por error' }).expect(201);
+    }
+
+    // El acta sigue siendo única: el mensaje dice cómo recuperar el anulado.
+    const repetido = await enviar('', cuerpo).expect(409);
+    expect(repetido.body.message).toContain('reactívalo');
+
+    const listar = (filtro: string) =>
+      request(app.getHttpServer())
+        .get(`/api/servicios?actividadId=${e.actividadId}${filtro}`)
+        .set(coordinacion.auth)
+        .expect(200);
+    const anulados = await listar('&soloAnulados=true');
+    expect(anulados.body.datos.map((s: { id: number }) => s.id).sort()).toEqual(
+      [programado, ejecutado].sort(),
+    );
+    expect(anulados.body.datos[0].motivoAnulacion).toBe('Registrado por error');
+    expect((await listar('')).body.datos).toEqual([]);
+
+    await enviar(`/${programado}/reactivar`, {}).expect(400);
+    const vuelto = await enviar(`/${programado}/reactivar`, { motivo: 'Solgas lo confirmó' });
+    expect(vuelto.status).toBe(201);
+    // Su programación se liberó al anularlo: vuelve pendiente y se puede programar otra vez.
+    expect(vuelto.body).toMatchObject({
+      estado: 'PENDIENTE',
+      anuladoEn: null,
+      motivoAnulacion: null,
+      cuadrillaId: null,
+      fechaProgramada: null,
+    });
+    await programarUnDia(programado, coordinacion.auth, '2026-12-08');
+    const otro = await enviar(`/${ejecutado}/reactivar`, { motivo: 'Solgas lo confirmó' });
+    expect(otro.body.estado).toBe('EJECUTADO');
+    expect((await listar('&soloAnulados=true')).body.datos).toEqual([]);
+
+    const historial = await prisma.historialServicio.findFirstOrThrow({
+      where: { servicioId: programado, tipo: 'CAMBIO_ESTADO' },
+    });
+    expect(historial.comentario).toBe('Servicio reactivado: Solgas lo confirmó');
+    expect(
+      await prisma.bitacora.count({
+        where: { entidad: 'Servicio', entidadId: String(programado), accion: 'REACTIVAR' },
+      }),
+    ).toBe(1);
+  });
+
   it('la bolsa busca por código de acta o número de instalación', async () => {
     const coordinacion = await crearUsuarioConToken(app, prisma, 'COORDINACION');
     const e = await escenario();
