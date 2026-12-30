@@ -5,6 +5,8 @@ import { D, redondear, sumar } from './formato.js';
 /**
  * Datos de la «Ficha de control operativo» (prevalorización) tal como se imprimen.
  *
+ * REQ-134: el documento lo ve Solgas. Los costos de CITEC no se leen ni se imprimen aquí.
+ *
  * Los montos salen de lo guardado en la versión: subtotales de línea (`ingresoUsd`) y totales
  * de la versión (`ingresoUsd`, `igvUsd`, `totalUsd`). No se vuelve a calcular nada distinto de
  * lo que muestra la pantalla; solo se agrupan las líneas por sección y se suma el recargo
@@ -40,12 +42,9 @@ export const seleccionFicha = {
       unidad: true,
       cantidad: true,
       moneda: true,
-      costoUnitario: true,
       precioUnitario: true,
-      montoPropuesto: true,
       cobrable: true,
       aplicaRecargo: true,
-      costoUsd: true,
       ingresoUsd: true,
       partida: { select: { codigo: true } },
       material: { select: { codigo: true } },
@@ -96,15 +95,11 @@ export interface LineaFicha {
   descripcion: string;
   unidad: string | null;
   cantidad: Prisma.Decimal;
-  /** Costo de compra unitario en USD. */
-  costoUnitarioUsd: Prisma.Decimal;
   /** Precio unitario al cliente en USD. */
   precioUnitarioUsd: Prisma.Decimal;
   /** Subtotal guardado de la línea (0 si no es cobrable). */
   totalUsd: Prisma.Decimal;
   cobrable: boolean;
-  /** Grúa: monto propuesto por el supervisor del cliente, en USD. */
-  montoPropuestoUsd: Prisma.Decimal | null;
 }
 
 export interface SeccionFicha {
@@ -276,11 +271,9 @@ export function armarFicha(registro: RegistroFicha): FichaPrevalorizacion {
         descripcion: l.descripcion,
         unidad: l.unidad,
         cantidad: D(l.cantidad),
-        costoUnitarioUsd: aUsd(l.costoUnitario, l.moneda),
         precioUnitarioUsd: aUsd(l.precioUnitario, l.moneda),
         totalUsd: D(l.ingresoUsd),
         cobrable: l.cobrable,
-        montoPropuestoUsd: l.montoPropuesto === null ? null : aUsd(l.montoPropuesto, l.moneda),
       }));
     const sumaLineas = sumar(lineas.map((l) => l.totalUsd));
     if (seccion === SeccionLinea.MANO_OBRA) {

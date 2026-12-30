@@ -41,7 +41,7 @@ function totalExcel(hoja: ExcelJS.Worksheet, etiqueta: string): number | undefin
   hoja.eachRow((fila) => {
     const texto = fila.getCell(1).value;
     if (valor === undefined && typeof texto === 'string' && texto.startsWith(etiqueta)) {
-      valor = fila.getCell(8).value as number;
+      valor = fila.getCell(7).value as number;
     }
   });
   return valor;
@@ -264,11 +264,15 @@ describe(
         'Los precios no incluyen IGV',
         'Elaborado por',
         'Revisado por',
-        'Costo propuesto supervisor USD',
         'Ingeniero Demo',
         'Líder Ficticio',
       ]) {
         expect(html).toContain(texto);
+      }
+      // REQ-134: Solgas no ve costos ni el monto propuesto (100, 50, 40, 200 y 300 en las líneas).
+      expect(html).not.toMatch(/costo/i);
+      for (const costo of ['100.00', '50.00', '40.00', '200.00', '300.00']) {
+        expect(html).not.toContain(`>${costo}<`);
       }
       // REQ-078: en borrador sigue siendo la ficha; sin el texto del factor ni conformidad.
       expect(html).toContain('<h1>FICHA DE CONTROL OPERATIVO</h1>');
@@ -377,6 +381,12 @@ describe(
       expect(totalExcel(hoja, ETIQUETAS_TOTALES.conIgv)).toBe(729.24);
       expect(totalExcel(hoja, ETIQUETAS_TOTALES.soles)).toBe(2771.11);
       expect(totalExcel(hoja, 'SUBTOTAL B.1')).toBe(156);
+      // REQ-134: tampoco lleva costos; la última columna es el total.
+      const textos: string[] = [];
+      hoja.eachRow((fila) => fila.eachCell((celda) => textos.push(String(celda.value))));
+      expect(textos.filter((texto) => /costo/i.test(texto))).toEqual([]);
+      expect(hoja.actualColumnCount).toBe(7);
+      for (const costo of ['100', '50', '40', '200', '300']) expect(textos).not.toContain(costo);
     });
 
     it('niega el PDF y el Excel a un analista de otra base (403)', async () => {
