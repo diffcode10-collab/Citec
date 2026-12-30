@@ -34,6 +34,7 @@ import {
   SinFechaLimiteBadge,
   VencidoBadge,
 } from '@/components/estado-badge';
+import { AvisoUbicacion } from '@/components/aviso-ubicacion';
 import { PageHeader } from '@/components/page-header';
 import { PrioridadBadge } from '@/components/prioridad-badge';
 import { Badge } from '@/components/ui/badge';
@@ -95,7 +96,7 @@ export const PESTANAS_FICHA: readonly PestanaFicha[] = ['resumen', 'ejecucion', 
 
 /** REQ-131: la ubicación registrada en la instalación o, si le falta, la de Solgas. */
 function Ubicacion({
-  instalacion: { latitud, longitud },
+  instalacion: { latitud, longitud, solgas },
 }: {
   instalacion: ServicioDetalle['instalacion'];
 }) {
@@ -116,6 +117,7 @@ function Ubicacion({
             Ver en Google Maps
             <span className="sr-only"> (se abre en otra pestaña)</span>
           </a>
+          <AvisoUbicacion registrada={{ latitud, longitud }} solgas={solgas} />
         </span>
       ) : null}
     </Dato>

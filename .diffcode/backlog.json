@@ -1964,6 +1964,20 @@
         "Se ven aunque la base de Solgas no tenga la instalación",
         "Es la misma ubicación que usan la app, la nota diaria y el acta"
       ]
+    },
+    {
+      "codigo": "REQ-132",
+      "nombre": "Aviso de ubicación dudosa de una instalación",
+      "descripcion": "Al revisar las coordenadas de producción aparecieron instalaciones sin el signo menos, que caen fuera del Perú, y otras lejos de la ubicación que tiene Solgas. El sistema avisa para que CITEC las corrija.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "modulo": "Observaciones de CITEC (diciembre)",
+      "criterios_aceptacion": [
+        "Avisa si la ubicación cae fuera del Perú y dice si falta el signo menos o si las coordenadas están intercambiadas",
+        "Avisa si está a más de 5 km de la ubicación que tiene Solgas",
+        "El aviso sale al editar la instalación, en su detalle y en la ficha del servicio, y no impide guardar",
+        "En Maestros → Instalaciones se filtran las que tienen la ubicación por revisar"
+      ]
     }
   ]
 }

@@ -85,6 +85,8 @@ export interface DatosSolgas {
   distritoOsinergmin: string | null;
   provinciaOsinergmin: string | null;
   departamentoOsinergmin: string | null;
+  latitud?: string | null;
+  longitud?: string | null;
   tanquesSap: TanqueSap[];
 }
 

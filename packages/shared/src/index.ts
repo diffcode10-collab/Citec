@@ -36,6 +36,7 @@ export * from './servicio';
 export * from './stock-materiales';
 export * from './tablero';
 export * from './ubicacion-foto';
+export * from './ubicacion-instalacion';
 export * from './valorizacion';
 export * from './expediente-acta';
 export * from './vencimientos-instalacion';
