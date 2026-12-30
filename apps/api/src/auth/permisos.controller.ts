@@ -1,7 +1,13 @@
 import { Body, Controller, Get, Put } from '@nestjs/common';
 import { MODULOS_RESTRINGIDOS } from '@citec/shared';
 import { z } from 'zod';
-import { Roles, ROLES_ADMIN, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import {
+  PermiteClaveTemporal,
+  Roles,
+  ROLES_ADMIN,
+  UsuarioActual,
+  UsuarioSesion,
+} from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { Rol } from '../generated/prisma/enums.js';
 import { PermisosService } from './permisos.service.js';
@@ -19,6 +25,7 @@ export class PermisosController {
 
   /** Módulos restringidos que ve quien tiene la sesión: arma su menú. */
   @Get('mios')
+  @PermiteClaveTemporal()
   async mios(@UsuarioActual() usuario: UsuarioSesion) {
     return { modulos: await this.permisos.modulosDe(usuario.rol) };
   }

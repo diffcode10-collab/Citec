@@ -1,16 +1,37 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { Publico, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
+import { PermiteClaveTemporal, Publico, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { AccesosService, type Origen } from './accesos.service.js';
 import { AuthService, DIAS_SESION } from './auth.service.js';
+import { RecuperacionService } from './recuperacion.service.js';
 
 const COOKIE = 'citec_rt';
 
 const credenciales = z.object({
   usuario: z.string().min(1, 'Ingresa tu usuario').max(60),
   clave: z.string().min(1, 'Ingresa tu contraseña').max(200),
+});
+
+const recuperacion = z.object({
+  usuario: z.string().trim().min(1, 'Ingresa tu usuario o tu correo').max(160),
+});
+
+const origenDe = (peticion: Request): Origen => ({
+  ip: peticion.ip,
+  agente: peticion.headers['user-agent'],
 });
 
 const cambioClave = z.object({
@@ -22,6 +43,8 @@ const cambioClave = z.object({
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly accesos: AccesosService,
+    private readonly recuperacion: RecuperacionService,
     private readonly config: ConfigService,
   ) {}
 
@@ -36,7 +59,7 @@ export class AuthController {
     const { refreshToken, ...resultado } = await this.auth.iniciarSesion(
       datos.usuario,
       datos.clave,
-      peticion.headers['user-agent'],
+      origenDe(peticion),
     );
     this.ponerCookie(respuesta, refreshToken);
     return resultado;
@@ -48,7 +71,7 @@ export class AuthController {
   async refresh(@Req() peticion: Request, @Res({ passthrough: true }) respuesta: Response) {
     const { refreshToken, ...resultado } = await this.auth.renovar(
       peticion.cookies?.[COOKIE],
-      peticion.headers['user-agent'],
+      origenDe(peticion),
     );
     this.ponerCookie(respuesta, refreshToken);
     return resultado;
@@ -62,28 +85,57 @@ export class AuthController {
     respuesta.clearCookie(COOKIE, { path: '/api/auth' });
   }
 
+  /** «Olvidé mi contraseña» (REQ-128). La respuesta no dice si la cuenta existe. */
+  @Publico()
+  @Post('recuperar')
+  @HttpCode(202)
+  async recuperar(
+    @Body(new ZodPipe(recuperacion)) datos: z.infer<typeof recuperacion>,
+    @Req() peticion: Request,
+  ) {
+    await this.recuperacion.pedir(datos.usuario, origenDe(peticion));
+    return { ok: true };
+  }
+
   @Get('yo')
-  yo(@UsuarioActual() usuario: UsuarioSesion) {
+  @PermiteClaveTemporal()
+  yo(@UsuarioActual() { sesionId: _sesionId, ...usuario }: UsuarioSesion) {
     return usuario;
   }
 
+  /** Sesiones abiertas de quien pregunta (REQ-128). */
+  @Get('sesiones')
+  sesiones(@UsuarioActual() usuario: UsuarioSesion) {
+    return this.accesos.sesiones(usuario.id, usuario.sesionId);
+  }
+
+  @Post('sesiones/cerrar-otras')
+  @HttpCode(200)
+  cerrarOtras(@UsuarioActual() usuario: UsuarioSesion) {
+    return this.accesos.cerrarTodas(usuario.id, usuario.id, usuario.sesionId);
+  }
+
+  @Post('sesiones/:id/cerrar')
+  @HttpCode(204)
+  async cerrarUna(
+    @UsuarioActual() usuario: UsuarioSesion,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    await this.accesos.cerrarUna(usuario.id, id);
+  }
+
   /**
-   * Cambia la clave del usuario en sesión. Conserva la sesión desde la que se cambia
-   * (su cookie de refresco viaja porque la ruta está bajo `/api/auth`) y cierra las demás.
+   * Cambia la clave del usuario en sesión. Conserva la sesión desde la que se cambia y cierra
+   * las demás.
    */
   @Post('cambiar-clave')
+  @PermiteClaveTemporal()
   @HttpCode(204)
   async cambiarClave(
     @UsuarioActual() usuario: UsuarioSesion,
     @Body(new ZodPipe(cambioClave)) datos: z.infer<typeof cambioClave>,
-    @Req() peticion: Request,
   ) {
-    await this.auth.cambiarClave(
-      usuario.id,
-      datos.claveActual,
-      datos.claveNueva,
-      peticion.cookies?.[COOKIE],
-    );
+    await this.auth.cambiarClave(usuario, datos.claveActual, datos.claveNueva);
   }
 
   private ponerCookie(respuesta: Response, token: string) {

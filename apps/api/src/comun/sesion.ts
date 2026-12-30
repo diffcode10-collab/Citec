@@ -18,11 +18,17 @@ export interface UsuarioSesion {
   bases: string[];
   /** Ficha de personal del usuario de campo (REQ-101); los demás roles no la tienen. */
   personaId?: number | null;
+  /** Sesión con la que llega la petición (REQ-128). */
+  sesionId?: string;
 }
 
 export const CLAVE_PUBLICO = 'publico';
 /** Marca una ruta que no exige sesión (login, refresh, health). */
 export const Publico = () => SetMetadata(CLAVE_PUBLICO, true);
+
+export const CLAVE_TEMPORAL = 'permiteClaveTemporal';
+/** Ruta que se puede usar aunque falte cambiar la contraseña temporal (REQ-128). */
+export const PermiteClaveTemporal = () => SetMetadata(CLAVE_TEMPORAL, true);
 
 export const CLAVE_ROLES = 'roles';
 /** Restringe la ruta a los roles indicados. Sin este decorador basta con tener sesión. */

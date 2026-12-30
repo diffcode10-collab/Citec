@@ -187,24 +187,30 @@ model Base {
 }
 
 model Usuario {
-  id               Int       @id @default(autoincrement())
-  usuario          String    @unique @db.VarChar(60)
-  nombre           String    @db.VarChar(120)
-  correo           String?   @db.VarChar(160)
-  claveHash        String
-  rol              Rol
-  activo           Boolean   @default(true)
-  debeCambiarClave Boolean   @default(false)
-  intentosFallidos Int       @default(0)
-  bloqueadoHasta   DateTime?
-  ultimoAcceso     DateTime?
-  creadoEn         DateTime  @default(now())
-  actualizadoEn    DateTime  @updatedAt
+  id                   Int       @id @default(autoincrement())
+  usuario              String    @unique @db.VarChar(60)
+  nombre               String    @db.VarChar(120)
+  correo               String?   @db.VarChar(160)
+  claveHash            String
+  rol                  Rol
+  activo               Boolean   @default(true)
+  debeCambiarClave     Boolean   @default(false)
+  intentosFallidos     Int       @default(0)
+  bloqueadoHasta       DateTime?
+  ultimoAcceso         DateTime?
+  /// REQ-128: contraseña temporal pedida con «Olvidé mi contraseña». La actual sigue valiendo
+  /// hasta que se use la temporal.
+  claveTemporalHash    String?
+  claveTemporalExpira  DateTime?
+  recuperacionPedidaEn DateTime?
+  creadoEn             DateTime  @default(now())
+  actualizadoEn        DateTime  @updatedAt
   /// Ficha de personal del usuario de campo (REQ-101): dice qué servicios son suyos.
-  personaId        Int?      @unique
+  personaId            Int?      @unique
 
   persona                 Persona?                 @relation(fields: [personaId], references: [id])
   operacionesCampo        OperacionCampo[]
+  accesos                 RegistroAcceso[]
   trabajosCampo           TrabajoCampo[]
   reportesCampo           ReporteCampo[]           @relation("ReporteCampoAutor")
   reportesAtendidos       ReporteCampo[]           @relation("ReporteCampoAtendidoPor")
@@ -252,17 +258,47 @@ model UsuarioBase {
 
 /// Refresh tokens. Se guarda solo el hash; cerrar sesión lo revoca.
 model Sesion {
-  id         String    @id @default(uuid()) @db.Uuid
-  usuarioId  Int
-  tokenHash  String    @unique
-  expiraEn   DateTime
-  revocadaEn DateTime?
-  creadaEn   DateTime  @default(now())
-  agente     String?   @db.VarChar(300)
-  usuario    Usuario   @relation(fields: [usuarioId], references: [id])
+  id                String    @id @default(uuid()) @db.Uuid
+  usuarioId         Int
+  tokenHash         String    @unique
+  expiraEn          DateTime
+  revocadaEn        DateTime?
+  creadaEn          DateTime  @default(now())
+  agente            String?   @db.VarChar(300)
+  ip                String?   @db.VarChar(45)
+  ultimoUsoEn       DateTime  @default(now())
+  /// REQ-128: token anterior. Vale hasta que se use el nuevo, por si dos pestañas renuevan a la vez.
+  tokenAnteriorHash String?   @unique
+  usuario           Usuario   @relation(fields: [usuarioId], references: [id])
 
   @@index([usuarioId])
   @@map("sesion")
+}
+
+enum ResultadoAcceso {
+  INGRESO
+  INGRESO_TEMPORAL
+  CLAVE_INCORRECTA
+  CUENTA_BLOQUEADA
+  USUARIO_INACTIVO
+  CANAL_INCORRECTO
+  RECUPERACION_ENVIADA
+  RECUPERACION_FALLIDA
+  RECUPERACION_SIN_CORREO
+}
+
+/// Historial de ingresos e intentos por usuario (REQ-128). Solo se inserta.
+model RegistroAcceso {
+  id        Int             @id @default(autoincrement())
+  usuarioId Int
+  resultado ResultadoAcceso
+  ip        String?         @db.VarChar(45)
+  agente    String?         @db.VarChar(300)
+  fecha     DateTime        @default(now())
+  usuario   Usuario         @relation(fields: [usuarioId], references: [id])
+
+  @@index([usuarioId, fecha])
+  @@map("registro_acceso")
 }
 
 /// Registro transversal de cambios. Solo se inserta; nunca se actualiza ni se borra.

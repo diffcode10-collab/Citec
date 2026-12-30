@@ -130,6 +130,9 @@ const NOMBRE_ACCION: Record<string, string> = {
   PERMISO: 'Cambio de permiso',
   CONTROL_ADMINISTRATIVO: 'Control administrativo',
   RESTABLECER_CLAVE: 'Contraseña restablecida',
+  RECUPERACION: 'Contraseña temporal enviada',
+  CLAVE_TEMPORAL: 'Ingreso con contraseña temporal',
+  CERRAR_SESIONES: 'Cierre de sesiones',
 };
 
 const ACCIONES_DESTRUCTIVAS = new Set([
