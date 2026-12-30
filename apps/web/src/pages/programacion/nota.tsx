@@ -9,7 +9,7 @@ import {
   textoNumeroDia,
 } from '@citec/shared';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createElement, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BotonDescarga } from '@/components/boton-descarga';
 import { PageHeader } from '@/components/page-header';
 import { SelectorBase } from '@/components/selector-base';
@@ -17,7 +17,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
 import { useFiltroBase } from '@/lib/bases';
 import { useDescarga } from '@/lib/control';
@@ -48,11 +47,6 @@ function fechaUTC(iso: string): Date {
   return new Date(`${iso}T00:00:00Z`);
 }
 
-/** «1 servicio» / «3 servicios», con su palabra en singular o plural. */
-function contar(n: number, singular: string, plural: string): string {
-  return `${n} ${n === 1 ? singular : plural}`;
-}
-
 function capitalizar(texto: string): string {
   return texto ? texto.charAt(0).toUpperCase() + texto.slice(1) : texto;
 }
@@ -61,7 +55,6 @@ function capitalizar(texto: string): string {
 interface GrupoCuadrilla {
   id: number;
   codigo: string;
-  nombre: string | null;
   servicios: ServicioAgenda[];
 }
 
@@ -79,7 +72,7 @@ function ordenarServicios(a: ServicioAgenda, b: ServicioAgenda): number {
   );
 }
 
-/** Agrupa los servicios por cuadrilla y los ordena para que la nota salga estable. */
+/** Agrupa los servicios por cuadrilla y los ordena para que las notas salgan siempre en el mismo orden. */
 function agruparPorCuadrilla(servicios: ServicioAgenda[]): GrupoCuadrilla[] {
   const porCuadrilla = new Map<number, GrupoCuadrilla>();
   for (const servicio of servicios) {
@@ -88,7 +81,6 @@ function agruparPorCuadrilla(servicios: ServicioAgenda[]): GrupoCuadrilla[] {
       grupo = {
         id: servicio.cuadrillaId,
         codigo: servicio.cuadrilla.codigo,
-        nombre: servicio.cuadrilla.nombre,
         servicios: [],
       };
       porCuadrilla.set(servicio.cuadrillaId, grupo);
@@ -159,8 +151,8 @@ function nombreDeCuadrilla(servicio: ServicioAgenda): string {
 }
 
 /**
- * Nota de un solo servicio (REQ-093), para enviarla por separado a su equipo: el mismo detalle
- * que lleva en la nota del día, con su base, su fecha y su cuadrilla.
+ * Nota de un servicio (REQ-093), en texto plano para enviarla a su equipo por WhatsApp: su base,
+ * su fecha, su cuadrilla y el detalle del servicio.
  */
 export function construirNotaServicio(
   servicio: ServicioAgenda,
@@ -182,57 +174,36 @@ const claveDeNota = (servicio: ServicioAgenda) =>
   `${servicio.id}-${servicio.dia?.id ?? servicio.fechaProgramada}`;
 
 /**
- * Texto plano de la programación del día, listo para pegar en WhatsApp: encabezado con base
- * y fecha, un resumen por cuadrilla (con cuántos servicios) y el detalle de cada servicio.
- * Si no hay nada programado, el propio texto lo dice.
+ * Las notas del día, una por servicio (REQ-145), ordenadas por cuadrilla, hora y prioridad. Ya no
+ * hay una nota que resuma todos los servicios.
  */
-export function construirNota(
+export function construirNotas(
   servicios: ServicioAgenda[],
   baseNombre: string,
   fecha: string,
   material?: Materiales,
-): string {
-  const encabezado = [
-    `📋 Programación diaria — ${baseNombre || 'Base'}`,
-    `📅 ${capitalizar(fmtFechaLarga.format(fechaUTC(fecha)))}`,
-  ];
-
-  if (servicios.length === 0) {
-    return [...encabezado, '', 'Sin servicios programados para esta fecha.'].join('\n');
-  }
-
-  const grupos = agruparPorCuadrilla(servicios);
-  const lineas = [
-    ...encabezado,
-    '',
-    `Resumen: ${contar(servicios.length, 'servicio', 'servicios')} en ${contar(
-      grupos.length,
-      'cuadrilla',
-      'cuadrillas',
-    )}.`,
-  ];
-
-  for (const grupo of grupos) {
-    const nombreCuadrilla = grupo.nombre ? `${grupo.codigo} · ${grupo.nombre}` : grupo.codigo;
-    lineas.push('');
-    lineas.push(
-      `👥 ${nombreCuadrilla} — ${contar(grupo.servicios.length, 'servicio', 'servicios')}`,
-    );
-    for (const servicio of grupo.servicios) {
-      lineas.push('');
-      lineas.push(...lineasDeServicio(servicio, material));
-    }
-  }
-
-  return lineas.join('\n');
+) {
+  return agruparPorCuadrilla(servicios).flatMap((grupo) =>
+    grupo.servicios.map((servicio) => ({
+      clave: claveDeNota(servicio),
+      servicio,
+      texto: construirNotaServicio(servicio, baseNombre, fecha, material),
+    })),
+  );
 }
 
 // ───────────── Página ─────────────
 
-type EstadoCopia = 'inactivo' | 'ok' | 'error';
-
-/** La nota de una base: su descarga, el texto para WhatsApp y una nota por servicio. */
-function NotaDeBase({ base, fecha, conTitulo }: { base: Base; fecha: string; conTitulo: boolean }) {
+/** Las notas de una base: la descarga del formato FO-OP-08 y una nota por servicio. */
+function NotasDeBase({
+  base,
+  fecha,
+  conTitulo,
+}: {
+  base: Base;
+  fecha: string;
+  conTitulo: boolean;
+}) {
   const notaId = useId();
   const baseId = base.id;
   const baseNombre = base.nombre;
@@ -247,71 +218,8 @@ function NotaDeBase({ base, fecha, conTitulo }: { base: Base; fecha: string; con
   );
   // La agenda repite el servicio por cada día suyo: aquí se cuenta una vez.
   const conFaltantes = [...material.values()].filter((m) => m.estado === 'FALTA').length;
-  const nota = useMemo(
-    () => construirNota(servicios, baseNombre, fecha, material),
-    [servicios, baseNombre, fecha, material],
-  );
-
-  // ── Copiar al portapapeles con confirmación accesible (región role="status") ──
-  const [estadoCopia, setEstadoCopia] = useState<EstadoCopia>('inactivo');
-  const [mensajeCopia, setMensajeCopia] = useState('');
-  const ultimoMensaje = useRef('');
-  const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (temporizador.current) clearTimeout(temporizador.current);
-    };
-  }, []);
-
-  function anunciar(texto: string) {
-    // VoiceOver ignora un mensaje idéntico al anterior: un espacio fino lo diferencia sin leerse.
-    let mensaje = texto;
-    if (mensaje === ultimoMensaje.current) mensaje += '\u00A0';
-    ultimoMensaje.current = mensaje;
-    setMensajeCopia(mensaje);
-  }
-
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(nota);
-      setEstadoCopia('ok');
-      anunciar('Copiado');
-    } catch {
-      // El portapapeles puede estar denegado o sin contexto seguro: también lo avisamos.
-      setEstadoCopia('error');
-      anunciar('No se pudo copiar');
-    }
-    if (temporizador.current) clearTimeout(temporizador.current);
-    temporizador.current = setTimeout(() => {
-      setEstadoCopia('inactivo');
-      setMensajeCopia('');
-      ultimoMensaje.current = '';
-    }, 2500);
-  }
-
-  // ── Compartir: Web Share API si existe; si no, enlace a WhatsApp ──
-  const compartirNativo = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-  const waHref = useMemo(() => `https://wa.me/?text=${encodeURIComponent(nota)}`, [nota]);
-
-  async function compartir() {
-    try {
-      await navigator.share({ title: `Programación — ${baseNombre}`, text: nota });
-    } catch {
-      // El usuario canceló el diálogo nativo o no se pudo compartir: sin acción.
-    }
-  }
-
-  // ── REQ-093: una nota por servicio, en el mismo orden que la nota del día ──
-  const notasPorServicio = useMemo(
-    () =>
-      agruparPorCuadrilla(servicios).flatMap((grupo) =>
-        grupo.servicios.map((servicio) => ({
-          clave: claveDeNota(servicio),
-          servicio,
-          texto: construirNotaServicio(servicio, baseNombre, fecha, material),
-        })),
-      ),
+  const notas = useMemo(
+    () => construirNotas(servicios, baseNombre, fecha, material),
     [servicios, baseNombre, fecha, material],
   );
   const [copiaServicio, setCopiaServicio] = useState<{ clave: string; ok: boolean } | null>(null);
@@ -332,6 +240,17 @@ function NotaDeBase({ base, fecha, conTitulo }: { base: Base; fecha: string; con
     setCopiaServicio({ clave, ok });
     if (temporizadorServicio.current) clearTimeout(temporizadorServicio.current);
     temporizadorServicio.current = setTimeout(() => setCopiaServicio(null), 2500);
+  }
+
+  // Compartir: Web Share API si existe; si no, enlace a WhatsApp.
+  const compartirNativo = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  async function compartir(titulo: string, texto: string) {
+    try {
+      await navigator.share({ title: titulo, text: texto });
+    } catch {
+      // El usuario canceló el diálogo nativo o no se pudo compartir: sin acción.
+    }
   }
 
   // Espera también el material: una nota copiada antes saldría sin sus faltantes.
@@ -392,14 +311,13 @@ function NotaDeBase({ base, fecha, conTitulo }: { base: Base; fecha: string; con
               className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
             >
               No hay servicios programados el {capitalizar(fmtFechaLarga.format(fechaUTC(fecha)))}
-              {baseNombre ? ` en ${baseNombre}` : ''}. Igual puedes copiar la nota: avisa que el día
-              está libre.
+              {baseNombre ? ` en ${baseNombre}` : ''}.
             </div>
           ) : null}
 
           {materialDelDia.isError ? (
             <p role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
-              La nota salió sin el material: {mensajeDeError(materialDelDia.error)}
+              Las notas salieron sin el material: {mensajeDeError(materialDelDia.error)}
             </p>
           ) : conFaltantes > 0 ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-advertencia-fondo px-4 py-3 text-sm text-advertencia">
@@ -416,89 +334,28 @@ function NotaDeBase({ base, fecha, conTitulo }: { base: Base; fecha: string; con
             </p>
           ) : null}
 
-          <div className="grid gap-1.5">
-            <Label htmlFor={notaId}>Nota para WhatsApp</Label>
-            <Textarea
-              id={notaId}
-              readOnly
-              spellCheck={false}
-              value={nota}
-              rows={vacio ? 5 : 12}
-              className="max-h-[65vh] overflow-auto font-mono text-sm leading-relaxed"
-            />
-          </div>
-
-          <div
-            className="flex flex-wrap items-center gap-2"
-            role="group"
-            aria-label="Acciones de la nota"
-          >
-            <Button type="button" onClick={() => void copiar()}>
-              {estadoCopia === 'ok' ? (
-                <CheckIcon aria-hidden="true" />
-              ) : (
-                <CopyIcon aria-hidden="true" />
-              )}
-              Copiar
-            </Button>
-
-            {compartirNativo ? (
-              <Button type="button" variant="outline" onClick={() => void compartir()}>
-                <Share2Icon aria-hidden="true" />
-                Compartir
-              </Button>
-            ) : (
-              <Button asChild variant="outline">
-                <a href={waHref} target="_blank" rel="noopener noreferrer">
-                  <Share2Icon aria-hidden="true" />
-                  Compartir por WhatsApp
-                </a>
-              </Button>
-            )}
-
-            {/* La región viva es la confirmación visible y la que anuncian los lectores de pantalla. */}
-            <span
-              role="status"
-              aria-live="polite"
-              className={cn(
-                'inline-flex items-center gap-1 text-sm font-medium transition-opacity',
-                estadoCopia === 'inactivo' ? 'opacity-0' : 'opacity-100',
-                estadoCopia === 'error' ? 'text-error' : 'text-primary',
-              )}
+          {notas.length > 0 ? (
+            <ul
+              aria-label={conTitulo ? `Notas de ${baseNombre}` : 'Notas por servicio'}
+              className="grid gap-3 xl:grid-cols-2"
             >
-              {estadoCopia === 'ok' ? (
-                <CheckIcon aria-hidden="true" className="size-4" />
-              ) : estadoCopia === 'error' ? (
-                <CircleAlertIcon aria-hidden="true" className="size-4" />
-              ) : null}
-              {mensajeCopia}
-            </span>
-          </div>
-
-          {notasPorServicio.length > 0 ? (
-            <section aria-labelledby={`${notaId}-servicios`} className="mt-4 flex flex-col gap-3">
-              <div>
-                <h2 id={`${notaId}-servicios`} className="text-base font-semibold">
-                  Una nota por servicio
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Para enviar a cada equipo solo lo suyo. Cada nota lleva su cuadrilla, su personal
-                  y los datos de la instalación.
-                </p>
-              </div>
-              <ul className="grid gap-3 xl:grid-cols-2">
-                {notasPorServicio.map(({ clave, servicio, texto }) => {
-                  const copia = copiaServicio?.clave === clave ? copiaServicio : null;
-                  const titulo = `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`;
-                  return (
-                    <li key={clave} className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-sm font-semibold break-words">{titulo}</h3>
-                          <p className="text-xs text-muted-foreground">
-                            {nombreDeCuadrilla(servicio)} · Acta {servicio.codigoActa}
-                          </p>
-                        </div>
+              {notas.map(({ clave, servicio, texto }) => {
+                const copia = copiaServicio?.clave === clave ? copiaServicio : null;
+                const titulo = `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`;
+                return (
+                  <li key={clave} className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        {createElement(
+                          conTitulo ? 'h3' : 'h2',
+                          { className: 'text-sm font-semibold break-words' },
+                          titulo,
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          {nombreDeCuadrilla(servicio)} · Acta {servicio.codigoActa}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
                           variant="outline"
@@ -513,23 +370,47 @@ function NotaDeBase({ base, fecha, conTitulo }: { base: Base; fecha: string; con
                           )}
                           {copia ? (copia.ok ? 'Copiado' : 'No se pudo copiar') : 'Copiar'}
                         </Button>
+                        {compartirNativo ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void compartir(titulo, texto)}
+                            aria-label={`Compartir la nota de ${titulo}`}
+                          >
+                            <Share2Icon aria-hidden="true" />
+                            Compartir
+                          </Button>
+                        ) : (
+                          <Button asChild variant="outline" size="sm">
+                            <a
+                              href={`https://wa.me/?text=${encodeURIComponent(texto)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Compartir por WhatsApp la nota de ${titulo}`}
+                            >
+                              <Share2Icon aria-hidden="true" />
+                              WhatsApp
+                            </a>
+                          </Button>
+                        )}
                       </div>
-                      <pre className="max-h-64 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
-                        {texto}
-                      </pre>
-                    </li>
-                  );
-                })}
-              </ul>
-              <span role="status" aria-live="polite" className="sr-only">
-                {copiaServicio
-                  ? copiaServicio.ok
-                    ? 'Nota del servicio copiada'
-                    : 'No se pudo copiar la nota del servicio'
-                  : ''}
-              </span>
-            </section>
+                    </div>
+                    <pre className="max-h-64 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+                      {texto}
+                    </pre>
+                  </li>
+                );
+              })}
+            </ul>
           ) : null}
+          <span role="status" aria-live="polite" className="sr-only">
+            {copiaServicio
+              ? copiaServicio.ok
+                ? 'Nota del servicio copiada'
+                : 'No se pudo copiar la nota del servicio'
+              : ''}
+          </span>
         </div>
       )}
     </section>
@@ -544,7 +425,7 @@ export function PaginaNotaDiaria() {
     <>
       <PageHeader
         titulo="Nota diaria"
-        descripcion="Genera el texto de la programación del día, por base, para copiarlo o compartirlo por WhatsApp."
+        descripcion="Una nota por cada servicio del día, con su cuadrilla, su personal y los datos de la instalación, para enviarla por WhatsApp."
       />
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
@@ -582,7 +463,7 @@ export function PaginaNotaDiaria() {
       ) : (
         <div className="flex flex-col gap-6">
           {mostradas.map((base) => (
-            <NotaDeBase key={base.id} base={base} fecha={fecha} conTitulo={mostradas.length > 1} />
+            <NotasDeBase key={base.id} base={base} fecha={fecha} conTitulo={mostradas.length > 1} />
           ))}
         </div>
       )}

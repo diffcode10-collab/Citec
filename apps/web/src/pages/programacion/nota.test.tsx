@@ -6,7 +6,7 @@ import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
 import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
-import { construirNota } from './nota';
+import { construirNotas } from './nota';
 
 /** Hoy en Lima (igual que `hoyISO`), que es la fecha por defecto del selector. */
 const HOY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date());
@@ -108,40 +108,47 @@ function abrir(
   return fetchSimulado;
 }
 
+/** El texto de las notas del día, una detrás de otra. */
+const textoDeNotas = (servicios: unknown) =>
+  construirNotas(servicios as Parameters<typeof construirNotas>[0], 'Lima', HOY)
+    .map((nota) => nota.texto)
+    .join('\n\n');
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe('Nota diaria para WhatsApp', () => {
-  it('arma la nota con el resumen por cuadrilla y el detalle de cada servicio', async () => {
+  it('muestra una nota por servicio, sin la nota resumen del día (REQ-145)', async () => {
     abrir();
 
     expect(await screen.findByRole('heading', { name: 'Nota diaria' })).toBeInTheDocument();
-
-    const textarea = (await screen.findByLabelText('Nota para WhatsApp')) as HTMLTextAreaElement;
-    // Resumen por cuadrilla (nombre y cuántos servicios).
-    expect(textarea.value).toContain('CTL-01');
-    expect(textarea.value).toContain('Alfa');
-    expect(textarea.value).toContain('2 servicios');
-    // Detalle de un servicio (instalación, actividad y sus marcas).
-    expect(textarea.value).toContain('000777');
-    expect(textarea.value).toContain('Mantenimiento');
-    expect(textarea.value).toContain('Requiere homologación');
-    expect(textarea.value).toContain('Coordinado con cliente');
-    // La prioridad se lee como texto (REQ-055).
-    expect(textarea.value).toContain('Prioridad alta');
-    // El servicio se identifica por su código de acta; la OT ya no aparece.
-    expect(textarea.value).toContain('Acta ACTA-CTL-12345678');
-    // REQ-059: quién va ese día.
-    expect(textarea.value).toContain('   Personal: Juan Pérez (líder), Elsa Díaz');
-    expect(textarea.value).not.toMatch(/\bOT\b/);
+    const notas = within(
+      await screen.findByRole('list', { name: 'Notas por servicio' }),
+    ).getAllByRole('listitem');
+    expect(notas).toHaveLength(2);
+    const [primera, segunda] = notas as [HTMLElement, HTMLElement];
+    expect(primera).toHaveTextContent('CTL-01 · Alfa');
+    expect(primera).toHaveTextContent('Inst. 000777');
+    expect(primera).toHaveTextContent('Mantenimiento · Acta ACTA-CTL-12345678');
+    // La prioridad se lee como texto (REQ-055) y se ve quién va ese día (REQ-059).
+    expect(primera).toHaveTextContent('Prioridad alta');
+    expect(primera).toHaveTextContent('Requiere homologación');
+    expect(primera).toHaveTextContent('Personal: Juan Pérez (líder), Elsa Díaz');
+    expect(primera).not.toHaveTextContent('000888');
+    expect(segunda).toHaveTextContent('Inst. 000888');
+    expect(segunda).toHaveTextContent('Coordinado con cliente');
+    // La nota que reunía todos los servicios ya no existe.
+    expect(screen.queryByLabelText('Nota para WhatsApp')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copiar' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Resumen:/)).not.toBeInTheDocument();
   });
 
   it('dice a qué servicio le falta material y a cuál le alcanza (REQ-113)', async () => {
     abrir();
-    const textarea = (await screen.findByLabelText('Nota para WhatsApp')) as HTMLTextAreaElement;
-    expect(textarea.value).toContain('⚠️ Falta material: Válvula ficticia (2 und)');
-    expect(textarea.value).toContain('📦 Material: Completo');
+    const notas = await screen.findByRole('list', { name: 'Notas por servicio' });
+    expect(notas).toHaveTextContent('⚠️ Falta material: Válvula ficticia (2 und)');
+    expect(notas).toHaveTextContent('📦 Material: Completo');
     expect(screen.getByText('A 1 servicio le falta material.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ver el requerimiento' })).toHaveAttribute(
       'href',
@@ -149,30 +156,13 @@ describe('Nota diaria para WhatsApp', () => {
     );
   });
 
-  it('copia la nota con la Clipboard API y muestra la confirmación «Copiado»', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-
-    abrir();
-
-    const boton = await screen.findByRole('button', { name: 'Copiar' });
-    fireEvent.click(boton);
-
-    expect(writeText).toHaveBeenCalledTimes(1);
-    expect(String(writeText.mock.calls[0]?.[0])).toContain('CTL-01');
-    expect(await screen.findByText('Copiado')).toBeInTheDocument();
-  });
-
-  it('REQ-093: además del resumen, ofrece una nota por servicio para copiarla por separado', async () => {
+  it('REQ-093: copia la nota de un servicio, solo con lo suyo', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     abrir();
 
-    const seccion = within(await screen.findByRole('region', { name: 'Una nota por servicio' }));
-    const notas = seccion.getAllByRole('listitem');
-    // Una por servicio del día; el resumen total sigue arriba.
-    expect(notas).toHaveLength(2);
-    expect(screen.getByLabelText('Nota para WhatsApp')).toBeInTheDocument();
+    const lista = within(await screen.findByRole('list', { name: 'Notas por servicio' }));
+    const notas = lista.getAllByRole('listitem');
 
     const nota = within(
       notas.find((item) => within(item).queryByRole('heading', { name: /000777/ }))!,
@@ -185,17 +175,28 @@ describe('Nota diaria para WhatsApp', () => {
     expect(texto).toContain('👥 CTL-01');
     expect(texto).toContain('Inst. 000777');
     expect(texto).toContain('Personal: Juan Pérez (líder), Elsa Díaz');
-    expect(texto).not.toContain('Resumen:');
+    expect(texto).not.toContain('000888');
     expect(await nota.findByRole('button', { name: /^Copiar la nota de/ })).toHaveTextContent(
       'Copiado',
     );
+  });
+
+  it('comparte por WhatsApp la nota de un solo servicio (REQ-145)', async () => {
+    abrir();
+    const enlace = await screen.findByRole('link', {
+      name: /^Compartir por WhatsApp la nota de Inst\. 000777/,
+    });
+    const url = new URL(enlace.getAttribute('href')!);
+    expect(url.origin).toBe('https://wa.me');
+    expect(url.searchParams.get('text')).toContain('Inst. 000777');
+    expect(url.searchParams.get('text')).not.toContain('000888');
   });
 
   it('respeta permisos: un analista solo ve su base, no las demás', async () => {
     // El backend solo devuelve la base permitida (Lima) para este analista.
     abrir(USUARIO_DE_PRUEBA);
 
-    await screen.findByRole('button', { name: 'Copiar' });
+    await screen.findByRole('list', { name: 'Notas por servicio' });
     expect(screen.getByText('Lima')).toBeInTheDocument();
     expect(screen.queryByText('Norte')).not.toBeInTheDocument();
     expect(screen.queryByText('Sur')).not.toBeInTheDocument();
@@ -225,15 +226,15 @@ describe('Nota diaria para WhatsApp', () => {
     expect(screen.queryByRole('option', { name: 'Sur' })).not.toBeInTheDocument();
   });
 
-  it('Coordinación arranca en todas las bases, con una nota por cada una (REQ-143)', async () => {
+  it('Coordinación arranca en todas las bases, con las notas de cada una (REQ-143)', async () => {
     abrir({ ...USUARIO_DE_PRUEBA, rol: 'COORDINACION', bases: [] }, TRES_BASES);
 
     const selector = await screen.findByRole('combobox', { name: 'Base' });
     expect(selector).toHaveTextContent('Todas las bases');
     for (const base of ['Norte', 'Lima', 'Sur']) {
       const seccion = within(await screen.findByRole('region', { name: base }));
-      const nota = (await seccion.findByLabelText('Nota para WhatsApp')) as HTMLTextAreaElement;
-      expect(nota.value).toContain(`Programación diaria — ${base}`);
+      const notas = await seccion.findByRole('list', { name: `Notas de ${base}` });
+      expect(notas).toHaveTextContent(`Programación — ${base}`);
       expect(
         seccion.getByRole('button', { name: 'Programación diaria (PDF)' }),
       ).toBeInTheDocument();
@@ -242,7 +243,8 @@ describe('Nota diaria para WhatsApp', () => {
     await userEvent.click(selector);
     expect(await screen.findAllByRole('option')).toHaveLength(4);
     await userEvent.click(screen.getByRole('option', { name: 'Sur' }));
-    await waitFor(() => expect(screen.getAllByLabelText('Nota para WhatsApp')).toHaveLength(1));
+    expect(await screen.findByRole('list', { name: 'Notas por servicio' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Norte' })).not.toBeInTheDocument();
   });
 
   it('descarga la programación diaria (FO-OP-08) con el token, para la base y la fecha', async () => {
@@ -254,7 +256,7 @@ describe('Nota diaria para WhatsApp', () => {
     const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const fetchSimulado = abrir();
 
-    await screen.findByRole('button', { name: 'Copiar' });
+    await screen.findByRole('list', { name: 'Notas por servicio' });
     fireEvent.click(screen.getByRole('button', { name: 'Programación diaria (PDF)' }));
 
     await waitFor(() => expect(clic).toHaveBeenCalledTimes(1));
@@ -285,15 +287,11 @@ describe('Nota diaria: prioridad (REQ-055)', () => {
       horaProgramada: '08:00',
       instalacion: { id, numero, razonSocial: `Cliente ${numero}` },
     });
-    const nota = construirNota(
-      [
-        servicio(1, '000001', null),
-        servicio(2, '000002', 'BAJA'),
-        servicio(3, '000003', 'ALTA'),
-      ] as Parameters<typeof construirNota>[0],
-      'Lima',
-      HOY,
-    );
+    const nota = textoDeNotas([
+      servicio(1, '000001', null),
+      servicio(2, '000002', 'BAJA'),
+      servicio(3, '000003', 'ALTA'),
+    ]);
     const orden = ['000003', '000002', '000001'].map((numero) => nota.indexOf(numero));
     expect(orden).toEqual([...orden].sort((a, b) => a - b));
     expect(nota).toContain('Prioridad baja');
@@ -302,47 +300,39 @@ describe('Nota diaria: prioridad (REQ-055)', () => {
 
 describe('Nota diaria: turnos del día (REQ-080)', () => {
   it('un día con dos turnos muestra los dos horarios', () => {
-    const nota = construirNota(
-      [
-        {
-          ...AGENDA[0]!,
-          horaProgramada: '08:00',
-          horaFin: '18:00',
-          turnos: [
-            { horaInicio: '08:00', horaFin: '12:00' },
-            { horaInicio: '14:00', horaFin: '18:00' },
-          ],
-        },
-      ] as Parameters<typeof construirNota>[0],
-      'Lima',
-      HOY,
-    );
+    const nota = textoDeNotas([
+      {
+        ...AGENDA[0]!,
+        horaProgramada: '08:00',
+        horaFin: '18:00',
+        turnos: [
+          { horaInicio: '08:00', horaFin: '12:00' },
+          { horaInicio: '14:00', horaFin: '18:00' },
+        ],
+      },
+    ]);
     expect(nota).toContain('• 08:00–12:00 y 14:00–18:00');
   });
 });
 
 describe('Nota diaria: datos de la instalación (REQ-086)', () => {
   it('cada servicio lleva los datos de la instalación, «---» y el servicio con su comentario', () => {
-    const nota = construirNota(
-      [
-        {
-          ...AGENDA[0]!,
-          nota: {
-            numeroInstalacion: '000777',
-            nombreInstalacion: 'AGRICOLA FICTICIA S.A.',
-            direccion: 'Carretera Ficticia km 1',
-            mapa: 'https://maps.example/abc',
-            ubigeo: 'DISTRITO - PROVINCIA - DEPARTAMENTO',
-            contacto: 'Persona Ficticia - 900 000 001 / contacto@example.com',
-            serie: 'T1234567 - 1000',
-            servicio: 'Mantenimiento',
-            comentario: null,
-          },
+    const nota = textoDeNotas([
+      {
+        ...AGENDA[0]!,
+        nota: {
+          numeroInstalacion: '000777',
+          nombreInstalacion: 'AGRICOLA FICTICIA S.A.',
+          direccion: 'Carretera Ficticia km 1',
+          mapa: 'https://maps.example/abc',
+          ubigeo: 'DISTRITO - PROVINCIA - DEPARTAMENTO',
+          contacto: 'Persona Ficticia - 900 000 001 / contacto@example.com',
+          serie: 'T1234567 - 1000',
+          servicio: 'Mantenimiento',
+          comentario: null,
         },
-      ] as Parameters<typeof construirNota>[0],
-      'Lima',
-      HOY,
-    );
+      },
+    ]);
     expect(nota).toContain(
       [
         'N° Instalación: 000777',
@@ -364,25 +354,21 @@ describe('Nota diaria: datos de la instalación (REQ-086)', () => {
 describe('Nota diaria: programación por días (REQ-057)', () => {
   it('cada día de un servicio de varios días dice qué día del plan es y su horario', () => {
     const base = AGENDA[0]!;
-    const nota = construirNota(
-      [
-        {
-          ...base,
-          horaProgramada: '08:00',
-          horaFin: '12:00',
-          dia: { id: 51, numero: 2, total: 4, estado: 'PROGRAMADO' },
-        },
-        {
-          ...base,
-          id: 11,
-          horaProgramada: '13:00',
-          instalacion: { id: 4, numero: '000888', razonSocial: 'Otro Cliente S.A.' },
-          dia: { id: 52, numero: 1, total: 1, estado: 'PROGRAMADO' },
-        },
-      ] as Parameters<typeof construirNota>[0],
-      'Lima',
-      HOY,
-    );
+    const nota = textoDeNotas([
+      {
+        ...base,
+        horaProgramada: '08:00',
+        horaFin: '12:00',
+        dia: { id: 51, numero: 2, total: 4, estado: 'PROGRAMADO' },
+      },
+      {
+        ...base,
+        id: 11,
+        horaProgramada: '13:00',
+        instalacion: { id: 4, numero: '000888', razonSocial: 'Otro Cliente S.A.' },
+        dia: { id: 52, numero: 1, total: 1, estado: 'PROGRAMADO' },
+      },
+    ]);
     expect(nota).toContain('• 08:00–12:00 · Día 2/4 · Inst. 000777');
     // Un servicio de un solo día no lleva el número de día.
     expect(nota).toContain('• 13:00 · Inst. 000888');
