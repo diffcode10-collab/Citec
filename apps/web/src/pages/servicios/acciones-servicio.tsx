@@ -9,8 +9,8 @@ import {
   erroresDeTurnos,
   MAX_TURNOS_DIA,
   resumenTurnos,
-  textoRango,
   turnosDe,
+  avisoFechaLimite,
   validarPlan,
 } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -564,7 +564,7 @@ function diaParaPlan(dia: DiaFormulario) {
   };
 }
 
-function esquemaProgramar(plazo: { desde: string; hasta: string | null }) {
+function esquemaProgramar(plazo: { desde: string; limite: string | null }) {
   return z
     .object({
       /** REQ-087: opcional; vacío es una cuadrilla armada con el personal elegido. */
@@ -604,7 +604,7 @@ function esquemaProgramar(plazo: { desde: string; hasta: string | null }) {
       // Las mismas reglas que valida la API (`@citec/shared`), para avisar antes de enviar.
       const { errores } = validarPlan({
         fechaAsignacion: plazo.desde,
-        fechaLimite: plazo.hasta,
+        fechaLimite: plazo.limite,
         inicioTentativo: valores.inicioTentativo,
         finTentativo: valores.finTentativo,
         diasRequeridos: Number(valores.diasRequeridos),
@@ -634,15 +634,15 @@ function horarioPorDefecto(inicioTentativo: string, finTentativo: string) {
 }
 
 /**
- * Plazo en que se eligen los días: de la asignación (o de hoy, si ya pasó) a la fecha límite.
- * Sin fecha límite (REQ-054) no hay tope.
+ * Los días se eligen desde la asignación (o desde hoy, si ya pasó). La fecha límite es solo una
+ * referencia (REQ-136); puede faltar (REQ-054).
  */
-function plazoDelServicio(servicio: ServicioRef): { desde: string; hasta: string | null } {
+function plazoDelServicio(servicio: ServicioRef): { desde: string; limite: string | null } {
   const hoy = hoyISO();
   const asignacion = servicio.fechaAsignacion?.slice(0, 10) ?? hoy;
   return {
     desde: asignacion > hoy ? asignacion : hoy,
-    hasta: servicio.fechaLimite?.slice(0, 10) ?? null,
+    limite: servicio.fechaLimite?.slice(0, 10) ?? null,
   };
 }
 
@@ -669,7 +669,7 @@ export function DialogoProgramar({
 }) {
   const queryClient = useQueryClient();
   const plazo = plazoDelServicio(servicio);
-  const plazoVencido = plazo.hasta !== null && plazo.hasta < plazo.desde;
+  const plazoVencido = plazo.limite !== null && plazo.limite < plazo.desde;
   const form = useForm<ValoresProgramar>({
     resolver: zodResolver(esquemaProgramar(plazo)),
     defaultValues: {
@@ -715,6 +715,13 @@ export function DialogoProgramar({
       ? { desde: inicioTentativo.slice(0, 10), hasta: finTentativo.slice(0, 10) }
       : null;
   const errorDias = form.formState.errors.dias?.message;
+  // Si ya venció, lo dice el aviso de arriba: repetirlo por cada día no agrega nada.
+  const avisoLimite = plazoVencido
+    ? null
+    : avisoFechaLimite(
+        dias.map((d) => d.fecha),
+        plazo.limite,
+      );
   const personal = form.watch('personal');
   const cuadrillaId = Number(form.watch('cuadrillaId')) || null;
   const personalPorDia = form.watch('personalPorDia');
@@ -913,7 +920,6 @@ export function DialogoProgramar({
 
   const enviando = form.formState.isSubmitting;
   const minimo = `${plazo.desde}T00:00`;
-  const maximo = plazo.hasta ? `${plazo.hasta}T23:59` : undefined;
 
   return (
     <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
@@ -921,10 +927,14 @@ export function DialogoProgramar({
         <DialogHeader>
           <DialogTitle>Programar servicio</DialogTitle>
           <DialogDescription>
-            Acta {servicio.codigoActa}. Indica el inicio y fin tentativos, los días a trabajar{' '}
-            {textoRango(plazo.desde, plazo.hasta)}
-            {plazo.hasta === null ? ' (sin fecha límite)' : ''}, el personal y el vehículo. Los días
-            no tienen que ser seguidos.
+            Acta {servicio.codigoActa}. Indica el inicio y fin tentativos, los días a trabajar desde
+            el {formatearFecha(plazo.desde)}, el personal y el vehículo. Los días no tienen que ser
+            seguidos.{' '}
+            {plazo.limite === null
+              ? 'No tiene fecha límite.'
+              : plazoVencido
+                ? null
+                : `Fecha límite: ${formatearFecha(plazo.limite)}.`}
           </DialogDescription>
         </DialogHeader>
         <AntesDeProgramar servicioId={servicio.id} />
@@ -950,18 +960,6 @@ export function DialogoProgramar({
               </Button>
             </DialogFooter>
           </div>
-        ) : plazoVencido ? (
-          <div className="flex flex-col gap-4">
-            <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
-              La fecha límite ({formatearFecha(plazo.hasta)}) ya pasó: no quedan días para
-              programar. Actualiza la fecha límite en la ficha del servicio.
-            </p>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={onCerrar}>
-                Volver
-              </Button>
-            </DialogFooter>
-          </div>
         ) : (
           <Form {...form}>
             <form
@@ -969,6 +967,13 @@ export function DialogoProgramar({
               noValidate
               className="flex flex-col gap-4"
             >
+              {plazoVencido ? (
+                <p className="flex items-start gap-1.5 rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia">
+                  <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  La fecha límite ({formatearFecha(plazo.limite)}) ya pasó. Puedes programarlo
+                  igual.
+                </p>
+              ) : null}
               <div className="grid gap-4 sm:grid-cols-[1fr_1fr_9.5rem]">
                 <FormField
                   control={form.control}
@@ -980,7 +985,6 @@ export function DialogoProgramar({
                         <Input
                           type="datetime-local"
                           min={minimo}
-                          max={maximo}
                           required
                           disabled={enviando}
                           {...field}
@@ -1004,7 +1008,6 @@ export function DialogoProgramar({
                         <Input
                           type="datetime-local"
                           min={inicioTentativo || minimo}
-                          max={maximo}
                           required
                           disabled={enviando}
                           {...field}
@@ -1069,7 +1072,7 @@ export function DialogoProgramar({
                     mes={mes}
                     onCambiarMes={setMes}
                     desde={plazo.desde}
-                    hasta={plazo.hasta}
+                    limite={plazoVencido ? null : plazo.limite}
                     tentativo={tentativo}
                     seleccion={dias.map((d) => d.fecha)}
                     onAlternar={alternarDia}
@@ -1103,6 +1106,11 @@ export function DialogoProgramar({
                         </>
                       )}
                     </p>
+                    {avisoLimite ? (
+                      <p role="status" className="text-sm text-advertencia">
+                        {avisoLimite}
+                      </p>
+                    ) : null}
                     {dias.length > 0 ? (
                       <ul className="flex flex-col divide-y rounded-md border">
                         {dias.map((dia) => {

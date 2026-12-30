@@ -55,17 +55,18 @@ afterEach(() => {
 });
 
 describe('Programar servicio por días (REQ-057)', () => {
-  it('muestra el plazo y solo deja marcar los días entre la asignación y la fecha límite', () => {
-    const { dialogo } = abrir();
+  it('deja marcar días desde la asignación y avisa los que pasan la fecha límite (REQ-136)', async () => {
+    const { dialogo, usuario } = abrir();
     expect(
-      dialogo.getByText(/los días a trabajar del 05\/01\/2099 al 25\/01\/2099/),
+      dialogo.getByText(/desde el 05\/01\/2099.*Fecha límite: 25\/01\/2099/),
     ).toBeInTheDocument();
     expect(dialogo.getByRole('checkbox', { name: nombreDiaPrueba('2099-01-04') })).toBeDisabled();
     expect(dialogo.getByRole('checkbox', { name: nombreDiaPrueba('2099-01-05') })).toBeEnabled();
-    expect(dialogo.getByRole('checkbox', { name: nombreDiaPrueba('2099-01-25') })).toBeEnabled();
-    expect(dialogo.getByRole('checkbox', { name: nombreDiaPrueba('2099-01-26') })).toBeDisabled();
-    // Del mes de la fecha límite no se avanza.
-    expect(dialogo.getByRole('button', { name: 'Mes siguiente' })).toBeDisabled();
+    expect(dialogo.getByRole('button', { name: 'Mes siguiente' })).toBeEnabled();
+    const pasado = dialogo.getByRole('checkbox', { name: nombreDiaPrueba('2099-01-26') });
+    expect(pasado).toBeEnabled();
+    await usuario.click(pasado);
+    expect(dialogo.getByText('El día 26/01 pasa la fecha límite (25/01/2099)')).toBeInTheDocument();
   });
 
   it('elige días no seguidos, cada uno con su horario, y los envía en orden', async () => {
@@ -117,13 +118,17 @@ describe('Programar servicio por días (REQ-057)', () => {
     ).not.toBeChecked();
   });
 
-  it('si la fecha límite ya pasó, avisa que no quedan días para programar', () => {
-    const { dialogo } = abrir({
-      fechaAsignacion: '2020-01-01T00:00:00.000Z',
+  it('si la fecha límite ya pasó, lo dice y se programa igual (REQ-136)', async () => {
+    const { dialogo, enviados, usuario } = abrir({
       fechaLimite: '2020-02-01T00:00:00.000Z',
     });
-    expect(dialogo.getByRole('alert')).toHaveTextContent('La fecha límite (01/02/2020) ya pasó');
-    expect(dialogo.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
+    expect(
+      dialogo.getByText(/La fecha límite \(01\/02\/2020\) ya pasó. Puedes programarlo igual/),
+    ).toBeInTheDocument();
+    await completarProgramacion(dialogo, usuario, { dias: ['2099-01-07'], cantidad: 1 });
+    await usuario.click(dialogo.getByRole('button', { name: 'Programar' }));
+    await vi.waitFor(() => expect(enviados).toHaveLength(1));
+    expect(enviados[0]).toMatchObject({ dias: [{ fecha: '2099-01-07' }] });
   });
 });
 

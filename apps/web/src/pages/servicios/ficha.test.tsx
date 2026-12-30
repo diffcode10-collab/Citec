@@ -560,7 +560,7 @@ describe('Ficha del servicio', () => {
     expect(dialogo.queryByRole('combobox', { name: 'Cuadrilla' })).not.toBeInTheDocument();
     expect(dialogo.getByLabelText('Inicio tentativo')).toHaveValue('');
     expect(dialogo.getByLabelText('Cantidad de días')).toHaveValue('1');
-    // El calendario solo deja marcar días del plazo (aquí, desde hoy hasta la fecha límite).
+    // El calendario deja marcar días desde hoy.
     expect(dialogo.getByRole('group', { name: /\d{4}/ })).toBeInTheDocument();
     // Sin días programados no aparece la lista de días.
     expect(screen.queryByRole('heading', { name: 'Días de trabajo' })).not.toBeInTheDocument();
