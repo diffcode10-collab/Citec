@@ -2125,6 +2125,20 @@
         "El Excel y el PDF llevan lo mismo que la pantalla"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-142",
+      "nombre": "Eliminar prevalorizaciones que sobran",
+      "descripcion": "Observación de CITEC (29/12/2026). Si se hacen varias versiones de la prevalorización y una está de más, se puede eliminar y queda en la bitácora.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Se elimina con motivo, desde la pestaña Valorización o la ficha de prevalorización",
+        "La bitácora guarda quién, cuándo, el motivo y la copia completa de la versión con sus líneas",
+        "No se elimina una versión final o por validar, ni la que tiene gastos de días trabajados",
+        "No se elimina la preliminar que necesita un servicio programado o una versión posterior; el sistema dice por qué"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

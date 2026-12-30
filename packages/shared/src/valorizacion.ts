@@ -265,3 +265,52 @@ export function superaTolerancia(
   if (base.isZero()) return !diferencia.isZero();
   return diferencia.div(base).times(100).gt(toleranciaPorcentaje);
 }
+
+/**
+ * Por qué una versión de la valorización no se puede eliminar (REQ-142), o `null` si se puede.
+ * Se eliminan las que sobran: nunca lo validado, lo que ya tiene trabajo real detrás ni la
+ * preliminar que otra regla necesita (R1 para programar y ejecutar; R5 para comparar).
+ */
+export function motivoNoEliminarVersion({
+  version,
+  hayPosteriores,
+  tieneRegistroDiario,
+  tieneTrabajoCampo,
+  servicio,
+}: {
+  version: { estado: string };
+  /** Hay versiones con número mayor. */
+  hayPosteriores: boolean;
+  /** Alguna línea viene de un gasto de un día trabajado. */
+  tieneRegistroDiario: boolean;
+  /** El líder marcó actividades de esta versión desde la app. */
+  tieneTrabajoCampo: boolean;
+  servicio: {
+    estado: string;
+    inicioReal: string | Date | null;
+    anuladoEn: string | Date | null;
+    montoPresentado: { toString(): string } | null;
+  };
+}): string | null {
+  if (servicio.anuladoEn) return 'El servicio está anulado';
+  if (servicio.montoPresentado !== null) return 'El servicio ya tiene monto presentado a Solgas';
+  if (version.estado === 'POR_VALIDAR') {
+    return 'Espera la validación de Coordinación; si la observa, se podrá eliminar';
+  }
+  if (!['BORRADOR', 'PRELIMINAR', 'EN_ACTUALIZACION', 'OBSERVADA'].includes(version.estado)) {
+    return 'Coordinación ya la validó como final';
+  }
+  if (tieneRegistroDiario) return 'Tiene gastos registrados en los días trabajados';
+  if (tieneTrabajoCampo) return 'El líder ya marcó actividades de esta versión desde la app';
+  if (version.estado !== 'PRELIMINAR') return null;
+  if (hayPosteriores) {
+    return 'Las versiones posteriores se comparan con la preliminar; elimina primero las posteriores';
+  }
+  if (servicio.inicioReal || servicio.estado === 'EJECUTADO') {
+    return 'El servicio ya se inició y necesita su prevalorización cerrada (regla R1)';
+  }
+  if (servicio.estado === 'PROGRAMADO' || servicio.estado === 'REPROGRAMADO') {
+    return 'El servicio está programado y necesita su prevalorización cerrada (regla R1); quítalo primero de la programación';
+  }
+  return null;
+}

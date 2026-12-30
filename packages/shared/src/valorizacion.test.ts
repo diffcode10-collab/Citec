@@ -8,6 +8,7 @@ import {
   precioDesdeCosto,
   SECCIONES,
   superaTolerancia,
+  motivoNoEliminarVersion,
 } from './valorizacion';
 
 // Valores ficticios, con la misma estructura que la ficha de control operativo.
@@ -166,5 +167,55 @@ describe('bloques de la ficha (REQ-135)', () => {
       'B.3',
       'B.3',
     ]);
+  });
+});
+
+describe('motivoNoEliminarVersion (REQ-142)', () => {
+  const caso = {
+    version: { estado: 'EN_ACTUALIZACION' },
+    hayPosteriores: false,
+    tieneRegistroDiario: false,
+    tieneTrabajoCampo: false,
+    servicio: {
+      estado: 'EJECUTADO',
+      inicioReal: '2026-12-01',
+      anuladoEn: null,
+      montoPresentado: null,
+    },
+  };
+  const pendiente = { ...caso.servicio, estado: 'PENDIENTE', inicioReal: null };
+
+  it('deja eliminar lo que sobra', () => {
+    expect(motivoNoEliminarVersion(caso)).toBeNull();
+    expect(motivoNoEliminarVersion({ ...caso, version: { estado: 'BORRADOR' } })).toBeNull();
+    expect(
+      motivoNoEliminarVersion({ ...caso, version: { estado: 'PRELIMINAR' }, servicio: pendiente }),
+    ).toBeNull();
+  });
+
+  it('protege lo validado y lo que ya tiene trabajo detrás', () => {
+    expect(motivoNoEliminarVersion({ ...caso, version: { estado: 'FINAL' } })).toMatch(/final/);
+    expect(motivoNoEliminarVersion({ ...caso, version: { estado: 'POR_VALIDAR' } })).toMatch(
+      /validación/,
+    );
+    expect(motivoNoEliminarVersion({ ...caso, tieneRegistroDiario: true })).toMatch(/gastos/);
+    expect(motivoNoEliminarVersion({ ...caso, tieneTrabajoCampo: true })).toMatch(/app/);
+    expect(
+      motivoNoEliminarVersion({ ...caso, servicio: { ...caso.servicio, montoPresentado: '10' } }),
+    ).toMatch(/presentado/);
+  });
+
+  it('protege la preliminar que otra regla necesita', () => {
+    const preliminar = { ...caso, version: { estado: 'PRELIMINAR' } };
+    expect(motivoNoEliminarVersion(preliminar)).toMatch(/R1/);
+    expect(
+      motivoNoEliminarVersion({
+        ...preliminar,
+        servicio: { ...pendiente, estado: 'PROGRAMADO' },
+      }),
+    ).toMatch(/programado/);
+    expect(
+      motivoNoEliminarVersion({ ...preliminar, hayPosteriores: true, servicio: pendiente }),
+    ).toMatch(/posteriores/);
   });
 });

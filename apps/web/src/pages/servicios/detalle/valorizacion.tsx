@@ -35,6 +35,7 @@ import { useServicio } from '../servicio-comun';
 import { CompararVersiones } from './valorizacion/comparar';
 import { LiquidacionSolgas } from './valorizacion/control-solgas';
 import {
+  BotonEliminarVersion,
   DialogoEnviarValidacion,
   DialogoMonto,
   DialogoNuevaVersion,
@@ -208,8 +209,12 @@ function LineaDeTiempo({
   versiones,
   actual,
   codigoActa,
+  servicioId,
+  operar,
 }: {
   versiones: ResumenVersion[];
+  servicioId: number;
+  operar: boolean;
   actual: ValorizacionActual;
   codigoActa?: string;
 }) {
@@ -274,6 +279,7 @@ function LineaDeTiempo({
               }}
               codigoActa={codigoActa}
             />
+            {operar ? <BotonEliminarVersion servicioId={servicioId} version={version} /> : null}
           </li>
         );
       })}
@@ -518,7 +524,13 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
           titulo="Versiones"
           descripcion="Cada cambio después de la preliminar crea una versión nueva."
         >
-          <LineaDeTiempo versiones={versiones} actual={v} codigoActa={codigoActa} />
+          <LineaDeTiempo
+            versiones={versiones}
+            actual={v}
+            codigoActa={codigoActa}
+            servicioId={servicioId}
+            operar={operar && !anulado}
+          />
         </Bloque>
       </div>
 
