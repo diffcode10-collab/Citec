@@ -2167,6 +2167,19 @@
         "Un rango al revés o demasiado largo se avisa y no cambia lo que se ve"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-145",
+      "nombre": "Nota diaria: solo una nota por servicio",
+      "descripcion": "Observación de CITEC (29/12/2026). Se quita la nota diaria que resume todos los servicios del día. Quedan las notas por servicio.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Nota diaria muestra una nota por cada servicio del día y ya no la nota resumen",
+        "Cada nota se copia y se comparte por WhatsApp por separado",
+        "Un día sin servicios lo dice y no ofrece nada para copiar"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }
