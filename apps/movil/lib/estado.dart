@@ -82,6 +82,10 @@ class EstadoApp extends ChangeNotifier {
   /// Hay algo guardado en el teléfono (por enviar o rechazado sin revisar).
   int get avisosSinLeer => avisos.where((a) => !a.leido).length;
 
+  /// Hay un informe enviado y la cuadrilla espera el OK para cerrar.
+  bool get esperandoOk =>
+      dias.any((d) => d.estado == EstadoDia.enCurso && (d.envio?.esperaOk ?? false));
+
   bool get hayPendientes => operaciones.isNotEmpty || fotos.isNotEmpty;
 
   List<FotoLocal> fotosDe(int servicioId) =>
@@ -335,6 +339,16 @@ class EstadoApp extends ChangeNotifier {
       conPosicion: false,
     );
   }
+
+  /// Envía el informe para el OK del analista: sale después de sus fotos.
+  Future<void> enviarInforme(DiaServicio dia) => _registrar(dia, TipoOperacion.enviarInforme);
+
+  /// Sin señal: [analista] dio el OK por teléfono. Permite cerrar; en el sistema lo confirma después.
+  Future<void> validarInternamente(DiaServicio dia, String analista) => _registrar(
+        dia,
+        TipoOperacion.okInterno,
+        datos: {'analista': analista.trim()},
+      );
 
   /// El archivo de una foto del informe si está en el teléfono: por enviar o ya enviada.
   File? archivoDe(Toma toma) {

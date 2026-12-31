@@ -210,6 +210,14 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
 - **Grúa pedida y contratada (REQ-147):** un servicio **pide grúa** si la última versión de su ficha tiene una línea de grúa (alquiler de grúa, o una partida o facilidad cuyo nombre la menciona). Mientras nadie la contrate y el servicio no se haya ejecutado, **Gerencia** la ve en la campana del sistema y recibe un correo por servicio (configurable). **Gerencia, Coordinación o el analista** la marcan como contratada, con proveedor y nota; quitar la marca pide motivo. Todo queda en la bitácora.
 - El **requerimiento de materiales** lista lo contratado con su tipo, su descripción adicional y si la grúa está contratada o por contratar.
 
+### Informe de campo y OK del analista (REQ-148, REQ-151, fuera del contrato)
+
+- El informe lo llena y lo envía **cualquier técnico** de la cuadrilla. El líder inicia y cierra el día y registra los gastos.
+- Al terminar el servicio, en su **último día**, la cuadrilla envía el informe con las fotos obligatorias y al menos una foto.
+- **Sin el OK del analista, la app no cierra el servicio.** El OK es uno por servicio. Lo dan los analistas de la base y Coordinación, que también lo pueden **devolver** diciendo qué falta. Devuelto, se corrige y se envía otro; todos los envíos se conservan.
+- **Sin señal:** el técnico llama al analista y registra en la app quién le dio el OK. Con eso puede cerrar. Queda en la bitácora que fue por falta de señal, con ambos nombres y la hora, y el analista lo **confirma** en el sistema cuando le llega.
+- Cerrar un día sin ejecutarlo, o cerrar desde la oficina, no pide el OK. Desde la oficina siguen mandando las fotos obligatorias o un motivo (REQ-125).
+
 ## 6. Programación (prioridad nueva; ver [05-cronograma-repriorizado.md](05-cronograma-repriorizado.md))
 
 - **Bolsa de servicios:** una fila por servicio (instalación + actividad). Hoy hay 511: Norte 275, Sur 140 y Lima 96.

@@ -9,6 +9,7 @@ import '../modelos.dart';
 import '../tema.dart';
 import '../ui/campo_texto.dart';
 import '../ui/comunes.dart';
+import 'envio_informe.dart';
 import 'fotos.dart';
 
 /// Trabajos realizados: el informe del servicio, punto por punto. La plantilla de la actividad da
@@ -26,7 +27,9 @@ class PantallaInforme extends StatelessWidget {
     if (dia == null) {
       return const Scaffold(body: Column(children: [Cabecera(titulo: 'Trabajos realizados')]));
     }
-    final puede = sePuedeInformar(dia, estado.hoy);
+    final puede = sePuedeCorregir(dia, estado.hoy);
+    final porEnviar = sePuedeEnviarInforme(dia, estado.hoy);
+    final aprobado = dia.envio?.aprobado ?? false;
     final siguiente = siguienteFoto(dia);
     final conPlantilla = dia.casilleros.isNotEmpty;
 
@@ -56,28 +59,37 @@ class PantallaInforme extends StatelessWidget {
         const FranjaSync(),
         Expanded(
           child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+            EstadoDelEnvio(dia: dia),
             for (final (i, punto) in dia.casilleros.indexed) fila(punto, numero: i + 1),
             if (dia.puntos.isNotEmpty) Seccion(conPlantilla ? 'Agregados' : 'Lo que se hizo'),
             for (final punto in dia.puntos) fila(punto),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Aviso.info(
-                texto: !puede
-                    ? dia.soyLider
-                        ? 'Inicia el día para empezar a llenar el informe.'
-                        : 'El informe se llena desde el día del servicio.'
-                    : conPlantilla
-                        ? 'Si hiciste algo que no está en la lista, agrégalo como otro trabajo. '
-                            'Todo se guarda en el teléfono y se envía solo cuando hay señal.'
-                        : 'Agrega cada trabajo que haces con sus fotos de antes y después. '
-                            'Todo se guarda en el teléfono y se envía solo cuando hay señal.',
+            if (!aprobado)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Aviso.info(
+                  texto: !puede
+                      ? dia.soyLider
+                          ? 'Inicia el día para empezar a llenar el informe.'
+                          : 'El informe se llena desde el día del servicio.'
+                      : conPlantilla
+                          ? 'Si hiciste algo que no está en la lista, agrégalo como otro trabajo. '
+                              'Todo se guarda en el teléfono y se envía solo cuando hay señal.'
+                          : 'Agrega cada trabajo que haces con sus fotos de antes y después. '
+                              'Todo se guarda en el teléfono y se envía solo cuando hay señal.',
+                ),
               ),
-            ),
           ]),
         ),
         if (puede)
           PieFijo(hijos: [
-            if (siguiente != null) ...[
+            if (porEnviar) ...[
+              BotonEnviarInforme(dia: dia),
+              OutlinedButton.icon(
+                onPressed: agregar,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Agregar otro trabajo'),
+              ),
+            ] else if (siguiente != null) ...[
               FilledButton.icon(
                 onPressed: () =>
                     ir(PantallaCamara(diaId: dia.id, clave: siguiente.clave, seguir: true)),
@@ -215,7 +227,7 @@ class PantallaPunto extends StatelessWidget {
         ]),
       );
     }
-    final puede = sePuedeInformar(dia, estado.hoy);
+    final puede = sePuedeCorregir(dia, estado.hoy);
 
     void camara({String? momento, Toma? reemplaza}) => Navigator.of(context).push(
           MaterialPageRoute<void>(

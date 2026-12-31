@@ -31,6 +31,7 @@ import {
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { Rol } from '../generated/prisma/enums.js';
 import { EjecucionModule } from '../ejecucion/ejecucion.module.js';
+import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { CampoService } from './campo.service.js';
 import {
   AtenderReporte,
@@ -41,6 +42,8 @@ import {
   credencialesCampo,
   DescartarReporte,
   descartarReporte,
+  DevolverInforme,
+  devolverInforme,
   EnvioFoto,
   envioFoto,
   EnvioOperaciones,
@@ -48,6 +51,7 @@ import {
   TokenCampo,
   tokenCampo,
 } from './esquemas.js';
+import { InformeCampoService, ROLES_OK_INFORME } from './informe.service.js';
 import { ReportesCampoService } from './reportes.service.js';
 
 /**
@@ -176,9 +180,46 @@ export class ReportesCampoController {
   }
 }
 
+/** El informe que envía la cuadrilla y el OK del analista (REQ-151). No lleva montos. */
+@Controller()
+export class InformeCampoController {
+  constructor(private readonly informes: InformeCampoService) {}
+
+  @Get('servicios/:id/informe-campo')
+  delServicio(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.informes.delServicio(id, usuario);
+  }
+
+  @Get('servicios/:id/informe-campo/fotos/:adjuntoId')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async abrirFoto(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('adjuntoId', ParseIntPipe) adjuntoId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return entregar(await this.informes.abrirFoto(id, adjuntoId, usuario), true);
+  }
+
+  @Post('informes-campo/:id/aprobar')
+  @Roles(...ROLES_OK_INFORME)
+  aprobar(@Param('id', ParseIntPipe) id: number, @UsuarioActual() autor: UsuarioSesion) {
+    return this.informes.aprobar(id, autor);
+  }
+
+  @Post('informes-campo/:id/devolver')
+  @Roles(...ROLES_OK_INFORME)
+  devolver(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(devolverInforme)) datos: DevolverInforme,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.informes.devolver(id, datos.motivo, autor);
+  }
+}
+
 @Module({
-  imports: [EjecucionModule, ActaLiquidacionModule, ArchivosModule],
-  controllers: [CampoController, ReportesCampoController],
-  providers: [CampoService, ReportesCampoService],
+  imports: [EjecucionModule, ActaLiquidacionModule, ArchivosModule, NotificacionesModule],
+  controllers: [CampoController, ReportesCampoController, InformeCampoController],
+  providers: [CampoService, ReportesCampoService, InformeCampoService],
 })
 export class CampoModule {}

@@ -6,6 +6,7 @@ import { useServicio } from '../servicio-comun';
 import { Adicionales } from './ejecucion/adicionales';
 import { Documentos } from './ejecucion/documentos';
 import { GastosPrevistos } from './ejecucion/gastos-previstos';
+import { InformeDeCampo } from './ejecucion/informe-campo';
 import { InicioCulminacion, type ServicioConEjecucion } from './ejecucion/inicio-culminacion';
 import { RegistroDiario } from './ejecucion/registro-diario';
 import { NovedadesDeCampo } from './ejecucion/novedades-campo';
@@ -13,7 +14,7 @@ import { TrabajosDeCampo } from './ejecucion/trabajos-campo';
 
 /**
  * Pestaña «Ejecución» de la ficha del servicio: inicio y culminación con el plazo de
- * valorización (REQ-027, regla R3), lo que el líder informó desde la app (REQ-104, REQ-105), registro diario de lo realizado y gastado (REQ-058),
+ * valorización (REQ-027, regla R3), el informe de campo con el OK del analista (REQ-151), lo que el líder informó desde la app (REQ-104, REQ-105), registro diario de lo realizado y gastado (REQ-058),
  * los gastos que se anticipan antes de ejecutar (REQ-140), documentos de sustento (REQ-029) y adicionales con su sustento obligatorio (REQ-028, regla R2).
  * Comparte la consulta `['servicio', id]` con la ficha.
  */
@@ -47,6 +48,7 @@ export function PestanaEjecucion({ servicioId }: { servicioId: number }) {
   return (
     <div className="flex flex-col gap-6">
       <InicioCulminacion servicio={servicio} operar={operar} />
+      <InformeDeCampo servicioId={servicio.id} />
       <NovedadesDeCampo servicioId={servicio.id} puedeAtender={operar && !anulado} />
       <TrabajosDeCampo servicioId={servicio.id} />
       {verMontos ? <GastosPrevistos servicio={servicio} operar={operar} /> : null}

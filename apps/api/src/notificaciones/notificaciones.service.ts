@@ -63,6 +63,7 @@ export const TIPOS_NOTIFICACION = {
   FECHA_LIMITE: 'FECHA_LIMITE',
   DOCUMENTO_PERSONAL: 'DOCUMENTO_PERSONAL',
   GRUA_SOLICITADA: 'GRUA_SOLICITADA',
+  INFORME_CAMPO: 'INFORME_CAMPO',
   SIN_INICIO: 'SIN_INICIO',
   SIN_EVIDENCIAS: 'SIN_EVIDENCIAS',
   CIERRE_DOCUMENTARIO: 'CIERRE_DOCUMENTARIO',
@@ -712,6 +713,37 @@ export class NotificacionesService {
       );
     }
     return { pedidas: pedidas.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Informe de campo (REQ-151) ─────────────────────────────
+
+  /** La cuadrilla espera el OK para cerrar el servicio: avisa una vez por envío. */
+  async avisarInformeDeCampo(informeId: number) {
+    const { enviadoEn, enviadoPor, servicio } = await this.prisma.informeCampo.findUniqueOrThrow({
+      where: { id: informeId },
+      select: {
+        enviadoEn: true,
+        enviadoPor: { select: { nombre: true } },
+        servicio: { select: seleccionServicio },
+      },
+    });
+    return this.notificar(
+      {
+        clave: `INFORME_CAMPO:${informeId}`,
+        tipo: TIPOS_NOTIFICACION.INFORME_CAMPO,
+        asunto: `Informe de campo por aprobar: acta ${servicio.codigoActa}`,
+        parrafos: [
+          `${enviadoPor.nombre} envió el informe de campo el ${formatoFechaHora(enviadoEn)}. ` +
+            'La cuadrilla espera tu OK para cerrar el servicio.',
+          lineasServicio(servicio),
+          'Revísalo en la ficha del servicio, pestaña Ejecución: dale el OK o devuélvelo con lo que falta.',
+        ],
+        destinatarios: await this.destinatarios(servicio.baseId),
+        entidad: 'Servicio',
+        entidadId: servicio.id,
+      },
+      { enSegundoPlano: true },
+    );
   }
 
   // ───────────────────────────── Cierre documentario (REQ-119) ─────────────────────────────

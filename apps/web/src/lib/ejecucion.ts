@@ -469,6 +469,68 @@ export function useReportesCampo(servicioId: number) {
   });
 }
 
+// ───────────── Informe de campo y OK del analista (REQ-151) ─────────────
+
+interface Persona {
+  id: number;
+  nombre: string;
+}
+
+export interface EnvioInforme {
+  id: number;
+  estado: 'ENVIADO' | 'APROBADO' | 'DEVUELTO';
+  enviadoPor: Persona;
+  enviadoEn: string;
+  /** Sin señal: quién dio el OK por teléfono, cuándo y qué técnico lo registró. */
+  okInternoDe: string | null;
+  okInternoEn: string | null;
+  okInternoPor: Persona | null;
+  resueltoPor: Persona | null;
+  resueltoEn: string | null;
+  nota: string | null;
+}
+
+export interface FotoInforme {
+  adjuntoId: number;
+  momento: 'ANTES' | 'DESPUES' | null;
+  descripcion: string | null;
+  tomadaEn: string | null;
+  por: string | null;
+}
+
+export interface PuntoInforme {
+  clave: string;
+  descripcion: string;
+  /** Lo agregó la cuadrilla: no está en la plantilla. */
+  agregado: boolean;
+  /** Solo en los puntos de video. */
+  verificado: boolean | null;
+  falta: string | null;
+  fotos: FotoInforme[];
+}
+
+export interface InformeCampo {
+  /** El vigente primero. */
+  envios: EnvioInforme[];
+  puedeResolver: boolean;
+  puntos: PuntoInforme[];
+}
+
+export function useInformeCampo(servicioId: number) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'informe-campo'],
+    queryFn: () => api.get<InformeCampo>(`/servicios/${servicioId}/informe-campo`),
+  });
+}
+
+export function aprobarInformeCampo(id: number) {
+  return api.post<EnvioInforme>(`/informes-campo/${id}/aprobar`);
+}
+
+export function devolverInformeCampo(id: number, motivo: string) {
+  return api.post<EnvioInforme>(`/informes-campo/${id}/devolver`, { motivo });
+}
+
 /** Reporte por atender, con el servicio al que pertenece. */
 export interface ReportePendiente extends ReporteCampo {
   servicio: { id: number; codigoActa: string; instalacion: { razonSocial: string } };

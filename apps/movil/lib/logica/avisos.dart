@@ -92,7 +92,7 @@ bool _porHacer(DiaServicio dia, String hoy) =>
 /// Compara lo que había en el teléfono con lo que acaba de bajar y arma los avisos: servicios
 /// nuevos, cambios de fecha u hora y servicios que salieron de la lista. De la programación solo
 /// mira lo que está por hacer (de [hoy] en adelante y sin iniciar). También avisa lo que la oficina
-/// decidió sobre los adicionales del líder.
+/// decidió sobre los adicionales y sobre el informe.
 List<AvisoCampo> avisosDeCambios(
   List<DiaServicio> antes,
   List<DiaServicio> ahora, {
@@ -152,6 +152,28 @@ List<AvisoCampo> avisosDeCambios(
           '${dia.cliente}: ${a.descripcion}',
           if (!autorizado && a.respuesta != null) a.respuesta!,
         ].join('. '),
+        dia.id,
+      ));
+    }
+  }
+
+  for (final dia in ahora) {
+    final envio = dia.envio;
+    final previo = previos[dia.id];
+    if (envio == null || previo == null || envio.estado == previo.envio?.estado) continue;
+    if (envio.aprobado) {
+      avisos.add(aviso(
+        AvisoCampo.autorizado,
+        'Informe aprobado',
+        '${dia.cliente}: ${envio.resueltoPor ?? 'el analista'} dio el OK.'
+            '${dia.estado == EstadoDia.ejecutado ? '' : ' Ya se puede cerrar el servicio.'}',
+        dia.id,
+      ));
+    } else if (envio.devuelto) {
+      avisos.add(aviso(
+        AvisoCampo.rechazado,
+        'Informe devuelto',
+        [dia.cliente, ?envio.nota].join(': '),
         dia.id,
       ));
     }

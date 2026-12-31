@@ -135,6 +135,10 @@ const NOMBRE_ACCION: Record<string, string> = {
   RECUPERACION: 'Contraseña temporal enviada',
   CLAVE_TEMPORAL: 'Ingreso con contraseña temporal',
   CERRAR_SESIONES: 'Cierre de sesiones',
+  ENVIAR_INFORME: 'Envío del informe de campo',
+  VALIDAR_INTERNAMENTE: 'OK del analista dado sin señal',
+  APROBAR_INFORME: 'OK al informe de campo',
+  DEVOLVER_INFORME: 'Informe de campo devuelto',
 };
 
 const ACCIONES_DESTRUCTIVAS = new Set([

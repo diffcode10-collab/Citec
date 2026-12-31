@@ -27,6 +27,7 @@ import { EstadoDia } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES } from '../programacion/resumen.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
+import { type InformeDeCampo, InformeCampoService } from './informe.service.js';
 import {
   type AdicionalDeCampo,
   type IncidenteDeCampo,
@@ -41,6 +42,7 @@ import {
   datosFotoTrabajo,
   datosGasto,
   datosIncidente,
+  datosOkInterno,
   datosPunto,
   datosSinEjecutar,
   MODALIDAD_DE_PAGADOR,
@@ -122,7 +124,7 @@ const seleccionDia = {
       },
       expedienteActa: { select: seleccionRecibido },
       condicionHoraria: { select: { nombre: true } },
-      base: { select: { codigo: true } },
+      base: { select: { id: true, codigo: true } },
       instalacion: {
         select: {
           numero: true,
@@ -180,6 +182,7 @@ export class CampoService {
     private readonly expediente: ExpedienteService,
     private readonly archivos: ArchivosService,
     private readonly reportes: ReportesCampoService,
+    private readonly informes: InformeCampoService,
   ) {}
 
   // ───────────── Bajada: lo programado ─────────────
@@ -228,27 +231,32 @@ export class CampoService {
     }));
 
     const servicioIds = [...new Set(dias.map((d) => d.servicio.id))];
-    const [pendientes, conPreliminar, totales, informados] = await Promise.all([
-      this.prisma.servicioDia.findMany({
-        where: { servicioId: { in: servicioIds }, estado: { in: DIAS_PENDIENTES } },
-        orderBy: [...orden],
-        select: { id: true, servicioId: true, numero: true, estado: true },
-      }),
-      this.prisma.versionValorizacion.findMany({
-        where: {
-          servicioId: { in: servicioIds },
-          OR: [{ estado: 'PRELIMINAR' }, { cerradoEn: { not: null } }],
-        },
-        distinct: ['servicioId'],
-        select: { servicioId: true },
-      }),
-      this.prisma.servicioDia.groupBy({
-        by: ['servicioId'],
-        where: { servicioId: { in: servicioIds }, estado: { in: ESTADOS_VISIBLES } },
-        _count: { _all: true },
-      }),
-      this.reportes.informadosEn(servicioIds),
-    ]);
+    const baseIds = [...new Set(dias.map((d) => d.servicio.base.id))];
+    const [pendientes, conPreliminar, totales, informados, enviados, analistas] = await Promise.all(
+      [
+        this.prisma.servicioDia.findMany({
+          where: { servicioId: { in: servicioIds }, estado: { in: DIAS_PENDIENTES } },
+          orderBy: [...orden],
+          select: { id: true, servicioId: true, numero: true, estado: true },
+        }),
+        this.prisma.versionValorizacion.findMany({
+          where: {
+            servicioId: { in: servicioIds },
+            OR: [{ estado: 'PRELIMINAR' }, { cerradoEn: { not: null } }],
+          },
+          distinct: ['servicioId'],
+          select: { servicioId: true },
+        }),
+        this.prisma.servicioDia.groupBy({
+          by: ['servicioId'],
+          where: { servicioId: { in: servicioIds }, estado: { in: ESTADOS_VISIBLES } },
+          _count: { _all: true },
+        }),
+        this.reportes.informadosEn(servicioIds),
+        this.informes.vigentesDe(dias.map((d) => d.id)),
+        this.informes.analistasDe(baseIds),
+      ],
+    );
     const siguiente = new Map<number, { id: number; numero: number }>();
     for (const p of pendientes) if (!siguiente.has(p.servicioId)) siguiente.set(p.servicioId, p);
     const listos = new Set(conPreliminar.map((v) => v.servicioId));
@@ -269,6 +277,8 @@ export class CampoService {
           bloqueo: this.bloqueoDe(dia, siguiente.get(dia.servicio.id), listos),
           adicionales: informados.get(dia.servicio.id)?.adicionales ?? [],
           incidentes: informados.get(dia.servicio.id)?.incidentes ?? [],
+          informe: enviados.get(dia.id) ?? null,
+          analistas: analistas.get(dia.servicio.base.id) ?? [],
         }),
       ),
     };
@@ -307,6 +317,8 @@ export class CampoService {
       bloqueo: Bloqueo | null;
       adicionales: AdicionalDeCampo[];
       incidentes: IncidenteDeCampo[];
+      informe: InformeDeCampo | null;
+      analistas: string[];
     },
   ) {
     const { servicio, personal, gastos, cuadrilla, vehiculo, reportesCampo, ...resto } = dia;
@@ -337,6 +349,9 @@ export class CampoService {
       puntos: trabajosAgregados(servicio),
       adicionales: extra.adicionales,
       incidentes: extra.incidentes,
+      // El envío del informe y el OK del analista (REQ-151).
+      informe: extra.informe,
+      analistas: extra.analistas,
       // Lo que el líder informó al no poder ejecutar el día; lo resuelve la oficina (REQ-105).
       sinEjecutar: sinEjecutar
         ? { resultado: sinEjecutar.tipo, motivo: sinEjecutar.descripcion }
@@ -589,6 +604,7 @@ export class CampoService {
         );
       }
       const datos = this.validar(datosCierre, operacion.datos);
+      await this.informes.exigirOk(servicioId, dia.id);
       const cierre = await this.ejecucion.culminar(
         servicioId,
         { ...datos, fechaHora: momento },
@@ -677,6 +693,21 @@ export class CampoService {
           autor,
         )),
       };
+    }
+    if (operacion.tipo === 'ENVIAR_INFORME') {
+      this.exigirQueToca(dia);
+      return this.informes.enviar(
+        { operacionId: operacion.id, servicioId, diaId: dia.id, momento },
+        usuario,
+      );
+    }
+    if (operacion.tipo === 'OK_INTERNO') {
+      this.exigirQueToca(dia);
+      const { analista } = this.validar(datosOkInterno, operacion.datos);
+      return this.informes.validarInternamente(
+        { servicioId, diaId: dia.id, analista, momento },
+        usuario,
+      );
     }
     if (operacion.tipo === 'DESCRIBIR') {
       this.exigirQueToca(dia);

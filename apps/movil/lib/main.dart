@@ -74,7 +74,8 @@ class AppCampo extends StatefulWidget {
   State<AppCampo> createState() => _AppCampoState();
 }
 
-/// Decide cuándo sincronizar: al volver a la app, al recuperar la señal y cada dos minutos.
+/// Decide cuándo sincronizar: al volver a la app, al recuperar la señal y cada dos minutos (cada
+/// medio minuto si se espera el OK del informe).
 class _AppCampoState extends State<AppCampo> with WidgetsBindingObserver {
   StreamSubscription<List<ConnectivityResult>>? _red;
   Timer? _reloj;
@@ -97,7 +98,9 @@ class _AppCampoState extends State<AppCampo> with WidgetsBindingObserver {
     _red = Connectivity().onConnectivityChanged.listen((redes) {
       if (redes.any((r) => r != ConnectivityResult.none)) widget.estado.sincronizar();
     });
-    _reloj = Timer.periodic(const Duration(minutes: 2), (_) => widget.estado.sincronizar());
+    _reloj = Timer.periodic(const Duration(seconds: 30), (reloj) {
+      if (reloj.tick % 4 == 0 || widget.estado.esperandoOk) widget.estado.sincronizar();
+    });
   }
 
   @override
