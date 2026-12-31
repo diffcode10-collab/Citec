@@ -13,6 +13,7 @@ import '../logica/sello.dart';
 import '../modelos.dart';
 import '../tema.dart';
 import '../servicios/archivos.dart';
+import '../ui/campo_texto.dart';
 import '../ui/comunes.dart';
 
 /// Para los formularios que llevan una foto propia (comprobante, sustento): la toma con la cámara de
@@ -147,6 +148,9 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
 
   /// Foto recién tomada, a la espera de que se acepte o se repita.
   FotoTomada? _porRevisar;
+
+  /// Se ve movida o desenfocada: se avisa, pero la persona decide.
+  bool _borrosa = false;
   late final _descripcion = TextEditingController(text: widget.reemplaza?.descripcion);
 
   Posicion? _posicion;
@@ -245,7 +249,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
       final cuando = DateTime.now();
       final posicion = _posicion;
       final cruda = await toma.readAsBytes();
-      Uint8List sellada;
+      FotoSellada sellada;
       try {
         sellada = await compute(sellarFoto, (
           bytes: cruda,
@@ -260,20 +264,21 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
         ));
       } on Object {
         // Sin sello antes que sin foto: los datos viajan igual junto a la imagen.
-        sellada = cruda;
+        sellada = (bytes: cruda, borrosa: false);
       }
       final carpeta = await Directory(await carpetaDeFotos()).create(recursive: true);
       final ruta = p.join(carpeta.path, '${cuando.microsecondsSinceEpoch}.jpg');
-      await File(ruta).writeAsBytes(sellada, flush: true);
+      await File(ruta).writeAsBytes(sellada.bytes, flush: true);
       try {
         await File(toma.path).delete();
       } on FileSystemException {
         // El temporal de la cámara lo limpia Android.
       }
       unawaited(HapticFeedback.mediumImpact());
+      _borrosa = sellada.borrosa;
       _porRevisar = (
         ruta: ruta,
-        bytes: sellada.length,
+        bytes: sellada.bytes.length,
         tomadaEn: cuando,
         latitud: posicion?.latitud,
         longitud: posicion?.longitud,
@@ -359,6 +364,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
           titulo: casillero?.descripcion ?? widget.titulo!,
           momento: momento,
           descripcion: suelta ? null : _descripcion,
+          borrosa: _borrosa,
           ocupada: _guardando,
           alRepetir: _repetir,
           alAceptar: () => unawaited(_aceptar(dia, casillero, momento)),
@@ -626,6 +632,7 @@ class RevisionDeFoto extends StatelessWidget {
     required this.titulo,
     required this.momento,
     required this.descripcion,
+    required this.borrosa,
     required this.ocupada,
     required this.alRepetir,
     required this.alAceptar,
@@ -637,6 +644,7 @@ class RevisionDeFoto extends StatelessWidget {
 
   /// Vacío si la foto no se describe (comprobantes y sustentos).
   final TextEditingController? descripcion;
+  final bool borrosa;
   final bool ocupada;
   final VoidCallback alRepetir;
   final VoidCallback alAceptar;
@@ -662,6 +670,14 @@ class RevisionDeFoto extends StatelessWidget {
               ),
             ),
           ),
+          if (borrosa)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 0),
+              child: Aviso(
+                titulo: 'La foto se ve borrosa.',
+                texto: 'Repítela con el teléfono quieto. Si se entiende, guárdala igual.',
+              ),
+            ),
           if (descripcion != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),

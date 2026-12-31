@@ -2,8 +2,13 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import 'nitidez.dart';
+
 /// Lo que viaja al hilo que sella la foto.
 typedef PedidoSello = ({Uint8List bytes, List<String> lineas});
+
+/// La foto sellada y si conviene volver a tomarla.
+typedef FotoSellada = ({Uint8List bytes, bool borrosa});
 
 /// Lado mayor de la foto guardada: suficiente para el informe y liviana para subir con poca señal.
 const ladoMaximoFoto = 1600;
@@ -100,22 +105,24 @@ void _escribir(img.Image foto, String texto, {required int x, required int y}) {
   }
 }
 
-/// Endereza la foto, la reduce y le graba el sello en una franja al pie. Si no se puede leer,
-/// devuelve los bytes tal cual: la foto no se pierde por el sello.
-Uint8List sellarFoto(PedidoSello pedido) {
+/// Endereza la foto, la reduce, mide su nitidez y le graba el sello en una franja al pie. Si no se
+/// puede leer, devuelve los bytes tal cual: la foto no se pierde por el sello.
+FotoSellada sellarFoto(PedidoSello pedido) {
   img.Image? leida;
   try {
     leida = img.decodeJpg(pedido.bytes);
   } on Object {
     leida = null;
   }
-  if (leida == null) return pedido.bytes;
+  if (leida == null) return (bytes: pedido.bytes, borrosa: false);
   var foto = img.bakeOrientation(leida);
   if (foto.width > ladoMaximoFoto || foto.height > ladoMaximoFoto) {
     foto = foto.width >= foto.height
         ? img.copyResize(foto, width: ladoMaximoFoto, interpolation: img.Interpolation.average)
         : img.copyResize(foto, height: ladoMaximoFoto, interpolation: img.Interpolation.average);
   }
+  // Antes del sello: sus letras son nítidas y engañarían a la medida.
+  final borrosa = nitidez(foto) < nitidezMinima;
   const margen = 16;
   const renglon = 32;
   final renglones = [
@@ -134,5 +141,5 @@ Uint8List sellarFoto(PedidoSello pedido) {
   for (final (i, texto) in renglones.indexed) {
     _escribir(foto, texto, x: margen, y: arriba + margen ~/ 2 + i * renglon);
   }
-  return img.encodeJpg(foto, quality: 82);
+  return (bytes: img.encodeJpg(foto, quality: 82), borrosa: borrosa);
 }

@@ -2245,6 +2245,21 @@
         "En una rotación el acta muestra el tanque retirado y el nuevo, y los accesorios del nuevo"
       ],
       "modulo": "Acta de liquidación"
+    },
+    {
+      "codigo": "REQ-150",
+      "nombre": "Dictado de descripciones y aviso de foto borrosa",
+      "descripcion": "Pedido de CITEC del 31/12/2026 para la app de campo: el técnico habla y la app escribe la descripción, y si una foto sale borrosa se le avisa para que la repita.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Los cuadros de descripción tienen un micrófono que transcribe lo que se habla; el audio no se guarda",
+        "El dictado sigue tras una pausa corta y termina con el silencio o con el mismo botón",
+        "Lo dictado se puede corregir antes de guardar",
+        "Sin permiso de micrófono o sin servicio de voz, la app lo dice y se puede escribir",
+        "Al tomar una foto movida o desenfocada, la app avisa y ofrece repetirla, sin impedir guardarla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../logica/proyeccion.dart';
 import '../modelos.dart';
 import '../tema.dart';
+import '../ui/campo_texto.dart';
 import '../ui/comunes.dart';
 import 'adicionales.dart';
 import 'fotos.dart';

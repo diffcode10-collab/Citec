@@ -80,6 +80,7 @@ El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando 
 |---|---|
 | REQ-147 Servicios contratados y grúa por contratar | Amplía la ficha de prevalorización (REQ-009 y siguientes) y el requerimiento de materiales con los tipos de contratación, el margen por línea, la marca de grúa contratada y la campana de avisos |
 | REQ-148 Informe de campo | La app de la Fase 3 era solo para el líder y marcaba partidas; ahora toda la cuadrilla llena el informe con fotos descritas, trabajos agregados y reemplazos, y llega al acta |
+| REQ-150 Dictado y aviso de foto borrosa | No estaban en la propuesta de la app. El dictado usa el reconocimiento de voz del teléfono, sin costo por uso |
 
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 

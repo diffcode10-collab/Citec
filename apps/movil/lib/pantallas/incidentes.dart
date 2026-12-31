@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../logica/proyeccion.dart';
 import '../modelos.dart';
 import '../tema.dart';
+import '../ui/campo_texto.dart';
 import '../ui/comunes.dart';
 import 'fotos.dart';
 
