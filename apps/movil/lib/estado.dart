@@ -91,7 +91,12 @@ class EstadoApp extends ChangeNotifier {
   List<FotoLocal> fotosDe(int servicioId) =>
       fotos.where((f) => f.servicioId == servicioId).toList();
 
-  DiaServicio? dia(int id) => dias.where((d) => d.id == id).firstOrNull;
+  /// Un día del teléfono o, si ya no está ahí, el que se abrió desde el historial.
+  DiaServicio? dia(int id) =>
+      dias.where((d) => d.id == id).firstOrNull ?? _consultados[id];
+
+  /// Días de hace más de 15 días que se abrieron desde el historial. No se guardan.
+  final _consultados = <int, DiaServicio>{};
 
   List<Operacion> operacionesDe(int diaId) =>
       operaciones.where((o) => o.diaId == diaId).toList();
@@ -168,6 +173,7 @@ class EstadoApp extends ChangeNotifier {
     operaciones = const [];
     fotos = const [];
     avisos = const [];
+    _consultados.clear();
     sincronizadoEn = null;
     sinConexion = false;
     fase = Fase.sinSesion;
@@ -369,6 +375,16 @@ class EstadoApp extends ChangeNotifier {
     final bytes = await api.traerFoto(toma.adjuntoId!);
     if (toma.id != null) await copias?.guardar(toma.id!, bytes);
     return bytes;
+  }
+
+  /// Busca en todo lo que la persona hizo. Lanza [ErrorApi], [SinConexion] o [SesionVencida].
+  Future<PaginaHistorial> buscarHistorial({String q = '', int pagina = 1}) =>
+      api.historial(q: q, pagina: pagina);
+
+  /// Deja listo un día del historial para verlo con [dia]: si no está en el teléfono, lo pide.
+  Future<void> abrirDelHistorial(int id) async {
+    if (dia(id) != null) return;
+    _consultados[id] = (await api.delHistorial(id)).comoConsulta();
   }
 
   /// Informa un trabajo fuera de lo cotizado, con su foto de sustento. [cantidad] ya validada con

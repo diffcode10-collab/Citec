@@ -74,7 +74,9 @@ class EnvioInforme {
     );
   }
 
-  static const _enviado = 'ENVIADO';
+  static const enviado = 'ENVIADO';
+  static const conOk = 'APROBADO';
+  static const porCorregir = 'DEVUELTO';
 
   final String estado;
   final DateTime enviadoEn;
@@ -90,8 +92,8 @@ class EnvioInforme {
   /// Qué hay que corregir, si lo devolvieron.
   final String? nota;
 
-  bool get aprobado => estado == 'APROBADO';
-  bool get devuelto => estado == 'DEVUELTO';
+  bool get aprobado => estado == conOk;
+  bool get devuelto => estado == porCorregir;
 
   /// Ya se puede cerrar: con el OK en el sistema o con el que se dio sin señal.
   bool get tieneOk => aprobado || (!devuelto && okInternoDe != null);
@@ -105,7 +107,7 @@ class EnvioInforme {
         okInternoDe: analista,
       );
 
-  static EnvioInforme nuevo(DateTime cuando) => EnvioInforme(estado: _enviado, enviadoEn: cuando);
+  static EnvioInforme nuevo(DateTime cuando) => EnvioInforme(estado: enviado, enviadoEn: cuando);
 
   Map<String, dynamic> aJson() => {
         'estado': estado,
@@ -742,6 +744,11 @@ class DiaServicio {
 
   bool get esUltimoDia => numero >= total;
 
+  /// Viene del historial, de hace más de 15 días: se consulta, pero ya no se le agrega nada.
+  bool get soloConsulta => _j['consulta'] == true;
+
+  DiaServicio comoConsulta() => DiaServicio({..._j, 'consulta': true});
+
   /// «el día 1» o «el servicio», según dure varios días o uno.
   String get nombreCorto => total > 1 ? 'el día $numero' : 'el servicio';
 
@@ -929,4 +936,85 @@ class Descarga {
         hasta: j['hasta'] as String?,
         persona: ((j['persona'] as Map<String, dynamic>?)?['nombre'] ?? '') as String,
       );
+}
+
+/// Un día ya trabajado, tal como se lista en el historial.
+class FilaHistorial {
+  const FilaHistorial({
+    required this.id,
+    required this.numero,
+    required this.total,
+    required this.fecha,
+    required this.codigoActa,
+    required this.actividad,
+    required this.cliente,
+    required this.numeroInstalacion,
+    this.distrito,
+    this.fotos = 0,
+    this.informe,
+  });
+
+  factory FilaHistorial.deJson(Map<String, dynamic> j) => FilaHistorial(
+        id: j['id'] as int,
+        numero: j['numero'] as int,
+        total: j['total'] as int,
+        fecha: j['fecha'] as String,
+        codigoActa: j['codigoActa'] as String,
+        actividad: j['actividad'] as String,
+        cliente: j['cliente'] as String,
+        numeroInstalacion: j['numeroInstalacion'] as String,
+        distrito: j['distrito'] as String?,
+        fotos: (j['fotos'] ?? 0) as int,
+        informe: j['informe'] as String?,
+      );
+
+  /// El mismo resumen, de un día que está en el teléfono.
+  factory FilaHistorial.deDia(DiaServicio dia) => FilaHistorial(
+        id: dia.id,
+        numero: dia.numero,
+        total: dia.total,
+        fecha: dia.fecha,
+        codigoActa: dia.codigoActa,
+        actividad: dia.actividad,
+        cliente: dia.cliente,
+        numeroInstalacion: dia.numeroInstalacion,
+        distrito: dia.distrito,
+        fotos: dia.informe.expand((c) => c.tomas).where((t) => t.diaId == dia.id).length,
+        informe: dia.envio?.estado,
+      );
+
+  final int id;
+  final int numero;
+  final int total;
+
+  /// Fecha programada, `AAAA-MM-DD`.
+  final String fecha;
+  final String codigoActa;
+  final String actividad;
+  final String cliente;
+  final String numeroInstalacion;
+  final String? distrito;
+
+  /// Fotos que se tomaron ese día.
+  final int fotos;
+
+  /// Estado del informe del día (`EnvioInforme.estado`). Vacío si no se envió desde la app.
+  final String? informe;
+}
+
+/// Una página del historial que respondió el servidor.
+class PaginaHistorial {
+  const PaginaHistorial({required this.total, required this.pagina, required this.filas});
+
+  factory PaginaHistorial.deJson(Map<String, dynamic> j) => PaginaHistorial(
+        total: j['total'] as int,
+        pagina: j['pagina'] as int,
+        filas: [
+          for (final d in j['dias'] as List) FilaHistorial.deJson(d as Map<String, dynamic>),
+        ],
+      );
+
+  final int total;
+  final int pagina;
+  final List<FilaHistorial> filas;
 }

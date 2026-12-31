@@ -167,6 +167,18 @@ class PantallaDetalle extends StatelessWidget {
                         ].join(' '),
                       ),
                     ),
+                  if (dia.sinEjecutar == null && estaAtrasado(dia, estado.hoy))
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                      child: Aviso(
+                        icono: Icons.schedule_rounded,
+                        titulo: 'Este día era el ${fechaLarga(dia.fecha).toLowerCase()}.',
+                        texto: dia.soyLider
+                            ? 'Inícialo si lo van a trabajar ahora, o pide a la oficina que lo '
+                                'reprograme.'
+                            : 'Sigue pendiente hasta que se trabaje o la oficina lo reprograme.',
+                      ),
+                    ),
                   if (motivo != null && dia.soyLider)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
@@ -207,7 +219,7 @@ class PantallaDetalle extends StatelessWidget {
             },
           ),
         ),
-        if (dia.soyLider)
+        if (dia.soyLider && !dia.soloConsulta)
           PieFijo(
             hijos: switch (dia.estado) {
               EstadoDia.programado => [
@@ -544,7 +556,7 @@ class PantallaGastos extends StatelessWidget {
               ),
           ]),
         ),
-        if (dia != null)
+        if (dia != null && !dia.soloConsulta)
           PieFijo(hijos: [
             FilledButton.icon(
               onPressed: () => Navigator.of(context).push(

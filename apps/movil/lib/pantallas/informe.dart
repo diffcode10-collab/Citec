@@ -63,7 +63,7 @@ class PantallaInforme extends StatelessWidget {
             for (final (i, punto) in dia.casilleros.indexed) fila(punto, numero: i + 1),
             if (dia.puntos.isNotEmpty) Seccion(conPlantilla ? 'Agregados' : 'Lo que se hizo'),
             for (final punto in dia.puntos) fila(punto),
-            if (!aprobado)
+            if (!aprobado && !dia.soloConsulta)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Aviso.info(

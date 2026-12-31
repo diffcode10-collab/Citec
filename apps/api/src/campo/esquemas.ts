@@ -21,6 +21,14 @@ export const cambioClaveCampo = z.object({
 });
 export type CambioClaveCampo = z.infer<typeof cambioClaveCampo>;
 
+/** Historial de la app (REQ-159): por instalación, cliente, acta o actividad. */
+export const filtroHistorial = z.object({
+  q: z.string().trim().max(100).optional(),
+  pagina: z.coerce.number().int().min(1).default(1),
+  porPagina: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type FiltroHistorial = z.infer<typeof filtroHistorial>;
+
 /**
  * Operaciones que la app de campo envía como JSON (REQ-101, REQ-103 a REQ-105, REQ-148, REQ-151).
  * `TRABAJO` ya no sale de la app: se acepta por los teléfonos con una versión anterior.

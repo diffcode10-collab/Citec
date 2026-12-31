@@ -28,14 +28,20 @@ void main() {
     expect(avisos.single.diaId, isNull);
   });
 
-  test('lo ya iniciado, lo pasado y lo que no cambió no avisan', () {
-    final antes = [
-      diaDePrueba(),
-      diaDePrueba(id: 2, fecha: '2026-12-20'),
-      diaDePrueba(id: 3, estado: EstadoDia.ejecutado),
-    ];
-    expect(cambios(antes, [diaDePrueba()]), isEmpty);
+  test('lo ya iniciado, lo atrasado que sigue ahí y lo que no cambió no avisan', () {
+    final antes = [diaDePrueba(), diaDePrueba(id: 3, estado: EstadoDia.ejecutado)];
+    final atrasado = diaDePrueba(id: 2, fecha: '2026-12-20');
+    expect(cambios(antes, [diaDePrueba(), atrasado]), isEmpty);
+    expect(cambios([...antes, atrasado], [diaDePrueba(), atrasado]), isEmpty);
     expect(cambios(const [], [diaDePrueba(estado: EstadoDia.enCurso)]), isEmpty);
+  });
+
+  test('REQ-159: avisa cuando la oficina reprograma o retira un día atrasado', () {
+    final atrasado = diaDePrueba(fecha: '2026-12-20');
+    expect(cambios([atrasado], const []).single.tipo, AvisoCampo.retirado);
+    final reprogramado = cambios([atrasado], [diaDePrueba(fecha: '2026-12-26')]).single;
+    expect(reprogramado.tipo, AvisoCampo.cambio);
+    expect(reprogramado.texto, contains('antes 20/12 08:00, ahora 26/12 08:00'));
   });
 
   test('avisa una sola vez lo que la oficina decidió sobre un adicional', () {

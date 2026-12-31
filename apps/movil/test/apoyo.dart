@@ -17,6 +17,7 @@ DiaServicio diaDePrueba({
   bool soyLider = true,
   Map<String, dynamic>? informe,
   List<String> analistas = const [],
+  String? finReal,
 }) =>
     DiaServicio({
       'id': id,
@@ -30,7 +31,7 @@ DiaServicio diaDePrueba({
       'informe': informe,
       'analistas': analistas,
       'inicioReal': null,
-      'finReal': null,
+      'finReal': finReal,
       'realizado': null,
       'bloqueo': bloqueo,
       'bloqueoCodigo': bloqueoCodigo,
