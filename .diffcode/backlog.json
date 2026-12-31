@@ -2329,6 +2329,56 @@
         "La bitácora guarda con qué avisos se generó cada versión"
       ],
       "modulo": "Acta de liquidación"
+    },
+    {
+      "codigo": "REQ-155",
+      "nombre": "Menú ordenado por el flujo del trabajo",
+      "descripcion": "El menú mezclaba grupos con opciones sueltas y repartía los materiales entre Planificación y Maestros. Se reagrupa sin quitar pantallas ni cambiar permisos o direcciones.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Los grupos son Servicios, Planificación, Almacén, Administración, Reportes, Maestros y Configuración",
+        "Almacén reúne entregas y movimientos, stock por base y requerimiento",
+        "Administración reúne acta de liquidación, control de cobro y gastos, según el permiso de cada rol",
+        "Tipo de cambio y Parámetros están en Configuración",
+        "Un grupo con una sola pantalla visible se muestra como entrada suelta",
+        "Ningún nombre del menú sale cortado"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-156",
+      "nombre": "Filtros compactos en la bolsa de servicios",
+      "descripcion": "La bolsa mostraba veinte controles y «Listos para programar» contaba servicios que el sistema no deja programar. Queda a la vista lo de uso diario y el resto se agrupa, sin perder ningún filtro.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Buscar, base, estado, actividad y el rango «Desde» y «Hasta» están siempre a la vista en escritorio",
+        "El rango filtra por fecha programada o por fecha límite",
+        "Sin ficha, base por confirmar y cambios de Solgas están en «Por completar», con su cantidad",
+        "Homologación, liquidación y lote de Solgas están en «Más filtros»",
+        "Cada filtro puesto sale como etiqueta y se quita con un clic",
+        "«Listos para programar» solo incluye servicios con la prevalorización cerrada y sin homologación pendiente",
+        "La búsqueda se hace al escribir"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-157",
+      "nombre": "Plantilla de Excel para cargar ingresos de almacén",
+      "descripcion": "Los ingresos se registraban uno por uno y por base. Con una plantilla se cargan de una vez los de Norte, Lima y Sur. Fuera del contrato: amplía los movimientos de almacén (REQ-116).",
+      "prioridad": "media",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Un solo archivo sirve para todas las bases: fecha, base, material, cantidad y guía o factura",
+        "La plantilla trae la lista de materiales activos con su código",
+        "Antes de guardar se revisa: cuántos ingresos entran en cada base y qué filas tienen error",
+        "Con un error no se guarda ninguna fila",
+        "Un ingreso ya registrado no se repite",
+        "Avisa los ingresos de fecha anterior al último conteo, que no cambian el stock",
+        "Cada quien carga solo en sus bases"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

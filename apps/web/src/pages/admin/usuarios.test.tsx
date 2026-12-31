@@ -9,7 +9,7 @@ import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
 
 const ADMINISTRATIVO = {
   codigo: 'ADMINISTRATIVO',
-  nombre: 'Administrativo',
+  nombre: 'Control de cobro',
   descripcion: 'Control de cobro por servicio.',
   roles: ['GERENCIA', 'COORDINACION', 'ADMINISTRACION'],
 };
@@ -54,7 +54,7 @@ describe('Permisos de módulos (REQ-096)', () => {
     const cambios = abrir('GERENCIA');
 
     const casilla = await screen.findByRole('checkbox', {
-      name: 'Analista entra a Administrativo',
+      name: 'Analista entra a Control de cobro',
     });
     expect(casilla).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Analista entra a Gastos' })).toBeChecked();
@@ -63,7 +63,7 @@ describe('Permisos de módulos (REQ-096)', () => {
 
     await userEvent.click(casilla);
 
-    expect(await screen.findByText('Analista ahora entra a Administrativo')).toBeInTheDocument();
+    expect(await screen.findByText('Analista ahora entra a Control de cobro')).toBeInTheDocument();
     expect(cambios).toEqual([{ rol: 'ANALISTA', modulo: 'ADMINISTRATIVO', permitido: true }]);
   });
 
@@ -71,7 +71,7 @@ describe('Permisos de módulos (REQ-096)', () => {
     abrir('COORDINACION');
 
     const casilla = await screen.findByRole('checkbox', {
-      name: 'Analista entra a Administrativo',
+      name: 'Analista entra a Control de cobro',
     });
     expect(casilla).toBeDisabled();
     expect(screen.getByText(/Solo Gerencia puede cambiarlos/)).toBeInTheDocument();

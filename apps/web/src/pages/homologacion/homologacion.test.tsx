@@ -172,7 +172,7 @@ describe('Módulo de Homologación (REQ-056)', () => {
     const menu = screen.getByRole('navigation', { name: 'Principal' });
     expect(within(menu).getByRole('link', { name: 'Homologación' })).toBeInTheDocument();
     expect(within(menu).queryByRole('link', { name: 'Inicio' })).not.toBeInTheDocument();
-    expect(within(menu).queryByRole('link', { name: 'Reportes' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('link', { name: 'Reportes en Excel' })).not.toBeInTheDocument();
     expect(
       within(menu).queryByRole('link', { name: 'Actividades y partidas' }),
     ).not.toBeInTheDocument();

@@ -50,16 +50,18 @@ const seleccionEjecucion = {
   culminadoPor: { select: { id: true, nombre: true } },
 } as const satisfies Prisma.ServicioSelect;
 
+/** Versión de valorización cerrada: la PRELIMINAR o cualquiera con fecha de cierre. */
+export const VERSION_CERRADA = {
+  OR: [{ estado: 'PRELIMINAR' }, { cerradoEn: { not: null } }],
+} satisfies Prisma.VersionValorizacionWhereInput;
+
 /**
  * Regla R1: ¿el servicio tiene una versión de valorización cerrada?
  * La v1 cerrada es la PRELIMINAR; las versiones posteriores también cuentan como cerradas.
  */
 export async function tienePreliminar(db: Tx | PrismaService, servicioId: number) {
   const version = await db.versionValorizacion.findFirst({
-    where: {
-      servicioId,
-      OR: [{ estado: 'PRELIMINAR' }, { cerradoEn: { not: null } }],
-    },
+    where: { servicioId, ...VERSION_CERRADA },
     select: { id: true },
   });
   return version !== null;

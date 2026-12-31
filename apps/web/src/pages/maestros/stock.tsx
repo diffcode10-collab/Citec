@@ -3,7 +3,7 @@
  * (por fecha de conteo) es el stock vigente; un conteo errado se corrige con otro o se anula con
  * motivo. Cada material puede tener un stock mínimo por base: los que están por debajo se marcan
  * aquí y llegan como aviso por correo. Los movimientos de almacén posteriores al conteo ya están
- * sumados en el stock (REQ-116); se registran en «Almacén».
+ * sumados en el stock (REQ-116); se registran en Almacén → Entregas y movimientos.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';

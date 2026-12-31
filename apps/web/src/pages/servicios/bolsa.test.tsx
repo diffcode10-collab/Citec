@@ -1,6 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
@@ -75,10 +75,16 @@ function abrir(
   return simulacion;
 }
 
+/** Elige un valor en un filtro de la barra. */
+async function elegir(usuario: UserEvent, filtro: string, opcion: string) {
+  await usuario.click(await screen.findByRole('combobox', { name: filtro }));
+  await usuario.click(await screen.findByRole('option', { name: opcion }));
+}
+
 /** Abre «Programar» desde la vista «Listos para programar» y devuelve el diálogo. */
 async function abrirProgramar() {
   const usuario = userEvent.setup();
-  await usuario.click(await screen.findByRole('button', { name: 'Listos para programar' }));
+  await elegir(usuario, 'Estado', 'Listos para programar');
   await usuario.click(
     await screen.findByRole('button', { name: 'Programar el servicio ACTA-CTL-12345678' }),
   );
@@ -90,7 +96,7 @@ describe('Bolsa de servicios', () => {
   it('lista los servicios de la bolsa', async () => {
     abrir(USUARIO_DE_PRUEBA);
 
-    expect(await screen.findByRole('heading', { name: 'Servicios' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Bolsa de servicios' })).toBeInTheDocument();
     expect(await screen.findByText('ACTA-CTL-12345678')).toBeInTheDocument();
     // El código de acta identifica al servicio; la columna OT ya no existe.
     expect(screen.getByRole('columnheader', { name: 'Código de acta' })).toBeInTheDocument();
@@ -134,9 +140,11 @@ describe('Bolsa de servicios', () => {
     expect(filtro).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(filtro);
     expect(filtro).toHaveAttribute('aria-pressed', 'true');
-    // El rango de fecha límite no aplica a quien no la tiene.
-    expect(screen.getByLabelText('Límite desde')).toBeDisabled();
-    expect(screen.getByLabelText('Límite hasta')).toBeDisabled();
+    // El rango por fecha límite no aplica a quien no la tiene; por fecha programada, sí.
+    expect(screen.getByLabelText('Desde')).toBeEnabled();
+    await elegir(userEvent.setup(), 'Fecha que se filtra', 'Fecha límite');
+    expect(screen.getByLabelText('Desde')).toBeDisabled();
+    expect(screen.getByLabelText('Hasta')).toBeDisabled();
     await vi.waitFor(() =>
       expect(
         simulacion.mock.calls.some(([url]) => String(url).includes('semaforo=SIN_FECHA_LIMITE')),
@@ -166,14 +174,12 @@ describe('Bolsa de servicios', () => {
       },
     });
     const usuario = userEvent.setup();
-    await usuario.click(await screen.findByRole('button', { name: 'Listos para programar' }));
-    const filtro = screen.getByRole('button', { name: 'Anulados' });
-    await usuario.click(filtro);
-    expect(filtro).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Listos para programar' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
+    await elegir(usuario, 'Estado', 'Listos para programar');
+    await elegir(usuario, 'Estado', 'Anulados');
+    expect(screen.getByRole('button', { name: 'Quitar el filtro Anulados' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Quitar el filtro Listos para programar' }),
+    ).toBeNull();
     await vi.waitFor(() =>
       expect(simulacion.mock.calls.some(([url]) => String(url).includes('soloAnulados=true'))).toBe(
         true,
@@ -244,21 +250,95 @@ describe('Bolsa de servicios', () => {
     const usuario = userEvent.setup();
     await screen.findByText('ACTA-CTL-12345678');
 
-    await usuario.click(screen.getByRole('combobox', { name: 'Homologación' }));
-    await usuario.click(await screen.findByRole('option', { name: 'Requiere homologación' }));
+    await usuario.click(screen.getByRole('button', { name: 'Más filtros' }));
+    await elegir(usuario, 'Homologación', 'Requiere homologación');
     await vi.waitFor(() =>
       expect(
         simulacion.mock.calls.some(([url]) => String(url).includes('requiereHomologacion=true')),
       ).toBe(true),
     );
 
-    await usuario.click(screen.getByRole('combobox', { name: 'Homologación' }));
-    await usuario.click(await screen.findByRole('option', { name: 'Observado' }));
+    await elegir(usuario, 'Homologación', 'Observado');
     await vi.waitFor(() =>
       expect(
         simulacion.mock.calls.some(([url]) => String(url).includes('estadoHomologacion=OBSERVADO')),
       ).toBe(true),
     );
+  });
+
+  it('REQ-156: el rango de fechas está a la vista y filtra por lo programado o por el límite', async () => {
+    const simulacion = abrir(USUARIO_DE_PRUEBA);
+    const usuario = userEvent.setup();
+    await screen.findByText('ACTA-CTL-12345678');
+    const pidio = (...partes: string[]) =>
+      vi.waitFor(() =>
+        expect(
+          simulacion.mock.calls.some(([url]) => partes.every((p) => String(url).includes(p))),
+        ).toBe(true),
+      );
+
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2027-01-01' } });
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2027-01-31' } });
+    await pidio('desde=2027-01-01', 'hasta=2027-01-31', 'porFecha=PROGRAMADA');
+    expect(
+      screen.getByRole('button', {
+        name: 'Quitar el filtro Programado: 01/01/2027 al 31/01/2027',
+      }),
+    ).toBeInTheDocument();
+
+    await elegir(usuario, 'Fecha que se filtra', 'Fecha límite');
+    await pidio('desde=2027-01-01', 'hasta=2027-01-31', 'porFecha=LIMITE');
+    await usuario.click(
+      screen.getByRole('button', { name: 'Quitar el filtro Límite: 01/01/2027 al 31/01/2027' }),
+    );
+    expect(screen.getByLabelText('Desde')).toHaveValue('');
+    expect(screen.getByLabelText('Hasta')).toHaveValue('');
+  });
+
+  it('REQ-156: reúne los datos por completar, con su cantidad, y «Limpiar todo» los quita', async () => {
+    const simulacion = abrir(USUARIO_DE_PRUEBA, {
+      'GET /servicios': {
+        status: 200,
+        cuerpo: {
+          ...BOLSA,
+          porCompletar: { sinFicha: 12, baseSinConfirmar: 5, revisarImportacion: 0 },
+        },
+      },
+    });
+    const usuario = userEvent.setup();
+    await screen.findByText('ACTA-CTL-12345678');
+
+    await usuario.click(screen.getByRole('button', { name: 'Por completar' }));
+    const sinFicha = await screen.findByRole('menuitemcheckbox', { name: /^Sin ficha\s*12$/ });
+    await usuario.click(sinFicha);
+    // El menú sigue abierto para marcar más de uno.
+    await usuario.click(screen.getByRole('menuitemcheckbox', { name: /^Base por confirmar/ }));
+    await vi.waitFor(() =>
+      expect(
+        simulacion.mock.calls.some(
+          ([url]) =>
+            String(url).includes('sinFicha=true') && String(url).includes('baseSinConfirmar=true'),
+        ),
+      ).toBe(true),
+    );
+    await usuario.keyboard('{Escape}');
+    expect(
+      screen.getByRole('button', { name: /^Por completar\s*2\s*puestos$/ }),
+    ).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Limpiar todo' }));
+    expect(screen.queryByRole('group', { name: 'Filtros puestos' })).toBeNull();
+  });
+
+  it('REQ-156: busca mientras se escribe, sin pulsar un botón', async () => {
+    const simulacion = abrir(USUARIO_DE_PRUEBA);
+    await screen.findByText('ACTA-CTL-12345678');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar' }), 'ficticio');
+    await vi.waitFor(() =>
+      expect(simulacion.mock.calls.some(([url]) => String(url).includes('q=ficticio'))).toBe(true),
+    );
+    // Se busca al terminar de escribir, no en cada letra.
+    expect(simulacion.mock.calls.some(([url]) => /[?&]q=fict(&|$)/.test(String(url)))).toBe(false);
   });
 
   it('no ofrece «Programar» mientras la homologación no esté concluida (REQ-056)', async () => {
@@ -277,7 +357,7 @@ describe('Bolsa de servicios', () => {
     expect(within(fila).getByText('Observado')).toBeInTheDocument();
     expect(within(fila).queryByText('Homologación lista')).not.toBeInTheDocument();
 
-    await usuario.click(screen.getByRole('button', { name: 'Listos para programar' }));
+    await elegir(usuario, 'Estado', 'Listos para programar');
     expect(
       screen.queryByRole('button', { name: 'Programar el servicio ACTA-CTL-12345678' }),
     ).not.toBeInTheDocument();
@@ -302,7 +382,7 @@ describe('Bolsa de servicios', () => {
 
     await screen.findByText('ACTA-CTL-12345678');
     expect(screen.queryByRole('button', { name: /Nuevo servicio/ })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Listos para programar' }));
+    await elegir(userEvent.setup(), 'Estado', 'Listos para programar');
     await screen.findByText('ACTA-CTL-12345678');
     expect(
       screen.queryByRole('button', { name: 'Programar el servicio ACTA-CTL-12345678' }),

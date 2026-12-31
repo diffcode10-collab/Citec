@@ -892,7 +892,7 @@ export class NotificacionesService {
             `Hay ${lista.length} material(es) de la base ${base.nombre} (${base.codigo}) con el ` +
               'stock por debajo del mínimo.',
             items.join('\n'),
-            'Solicita la reposición o registra el nuevo conteo en Maestros > Stock por base.',
+            'Solicita la reposición o registra el nuevo conteo en Almacén > Stock por base.',
           ],
           destinatarios: await this.destinatarios(baseId),
           entidad: 'Base',

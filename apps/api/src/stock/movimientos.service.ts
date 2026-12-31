@@ -6,7 +6,15 @@ import {
 } from '@nestjs/common';
 import { estadoEntrega } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
-import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
+import {
+  ArchivoSubido,
+  crearPlantilla,
+  leerExcel,
+  marcarRepetidos,
+  normalizar,
+  ResultadoImportacion,
+} from '../comun/excel.js';
+import { esGlobal, exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import {
   DemandaMaterialesService,
   entregadoPorServicio,
@@ -19,6 +27,23 @@ import { leerExistencias } from './stock.service.js';
 
 /** Tope de la lista: los más recientes. */
 const MAX_MOVIMIENTOS = 500;
+
+/** Columnas de la plantilla de ingresos (REQ-157). */
+export const COLUMNAS_INGRESOS = [
+  'Fecha',
+  'Base',
+  'Material',
+  'Cantidad',
+  'Guía o factura',
+] as const;
+
+/** Resultado de importar ingresos. `existentes` son los que ya estaban registrados. */
+export interface ResultadoImportacionIngresos extends ResultadoImportacion {
+  /** Ingresos nuevos de cada base. */
+  porBase: { base: string; ingresos: number }[];
+  /** De los nuevos, los de fecha anterior al último conteo: no cambian el stock. */
+  antesDelConteo: number;
+}
 
 const seleccion = {
   id: true,
@@ -45,6 +70,14 @@ const seleccion = {
 const presentar = <T extends { fecha: Date }>(m: T) => ({ ...m, fecha: aDia(m.fecha) });
 
 const diaLegible = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
+
+/** Lo que identifica un ingreso para no cargarlo dos veces. */
+const claveIngreso = (i: {
+  baseId: number;
+  materialId: number;
+  fecha: Date;
+  referencia: string | null;
+}) => `${i.baseId}|${i.materialId}|${aDia(i.fecha)}|${normalizar(i.referencia ?? '')}`;
 
 /** Un registro de almacén a la vez por base: dos salidas juntas no pueden sacar lo mismo. */
 const bloquearAlmacen = (tx: Tx, baseId: number) =>
@@ -305,6 +338,201 @@ export class MovimientosStockService {
     });
   }
 
+  /** Plantilla de ingresos, con la lista de materiales activos para copiar el código. */
+  async plantillaIngresos(): Promise<Buffer> {
+    const materiales = await this.prisma.material.findMany({
+      where: { activo: true },
+      orderBy: { descripcion: 'asc' },
+      select: { codigo: true, descripcion: true, unidad: true },
+    });
+    return crearPlantilla(
+      'Ingresos',
+      COLUMNAS_INGRESOS,
+      [aDia(hoy()), 'Lima', 'MAT-001', 10, 'Guía 001-0001'],
+      [
+        {
+          nombre: 'Materiales',
+          columnas: ['Código', 'Descripción', 'Unidad'],
+          filas: materiales.map((m) => [m.codigo, m.descripcion, m.unidad]),
+        },
+      ],
+    );
+  }
+
+  /**
+   * Ingresos de una o varias bases desde un solo Excel (REQ-157). Uno ya registrado (misma base,
+   * fecha, material, cantidad y guía) no se repite, para no duplicar el stock. Todo o nada: con un
+   * error no se graba ninguna fila.
+   */
+  async importarIngresos(
+    archivo: ArchivoSubido | undefined,
+    simular: boolean,
+    autor: UsuarioSesion,
+  ): Promise<ResultadoImportacionIngresos> {
+    const { filas, errores } = await leerExcel(archivo, COLUMNAS_INGRESOS, {
+      hoja: 'Ingresos',
+      opcionales: ['Guía o factura'],
+    });
+    const hoyDia = hoy();
+    const leidas = filas.map((fila) => {
+      const fecha = fila.fecha('Fecha');
+      if (fecha && fecha > hoyDia) fila.error('Fecha', 'La fecha no puede ser posterior a hoy');
+      const cantidad = fila.decimal('Cantidad', 10, 4);
+      if (cantidad?.isZero()) fila.error('Cantidad', 'Debe ser mayor que 0');
+      return {
+        fila,
+        fecha,
+        base: fila.texto('Base', 60),
+        material: fila.texto('Material', 40)?.toUpperCase(),
+        cantidad,
+        referencia: fila.texto('Guía o factura', 120, false) ?? null,
+      };
+    });
+
+    const [materiales, bases] = await Promise.all([
+      this.prisma.material.findMany({
+        where: { codigo: { in: [...new Set(leidas.flatMap((l) => l.material ?? []))] } },
+        select: { id: true, codigo: true, activo: true },
+      }),
+      this.prisma.base.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, codigo: true, nombre: true },
+      }),
+    ]);
+    const materialPorCodigo = new Map(materiales.map((m) => [m.codigo.toUpperCase(), m]));
+    // La base se puede escribir con su código o con su nombre.
+    const basePorTexto = new Map(
+      bases.flatMap((b) => [
+        [normalizar(b.nombre), b] as const,
+        [normalizar(b.codigo), b] as const,
+      ]),
+    );
+
+    const ubicadas = leidas.map((l) => {
+      const material = l.material ? materialPorCodigo.get(l.material) : undefined;
+      if (l.material && !material) {
+        l.fila.error('Material', `No existe un material con el código ${l.material}`);
+      } else if (material && !material.activo) {
+        l.fila.error('Material', `El material ${l.material} está inactivo`);
+      }
+      const base = l.base ? basePorTexto.get(normalizar(l.base)) : undefined;
+      if (l.base && !base) {
+        l.fila.error(
+          'Base',
+          `No existe la base ${l.base}: usa ${bases.map((b) => b.nombre).join(', ')}`,
+        );
+      } else if (base && !esGlobal(autor) && !autor.baseIds.includes(base.id)) {
+        l.fila.error('Base', `No tienes permiso sobre la base ${base.nombre}`);
+      }
+      return { ...l, material, base };
+    });
+    marcarRepetidos(
+      ubicadas.map(({ fila, fecha, base, material, referencia }) => ({
+        fila,
+        codigo:
+          fecha && base && material
+            ? claveIngreso({ baseId: base.id, materialId: material.id, fecha, referencia })
+            : undefined,
+      })),
+      'Material',
+      'Fila repetida: junta las cantidades del mismo material, base, fecha y guía',
+    );
+
+    const validas = ubicadas.flatMap(({ fila, fecha, base, material, cantidad, referencia }) =>
+      fecha && base && material && cantidad && !fila.conErrores
+        ? [
+            {
+              fila,
+              base,
+              dato: { baseId: base.id, materialId: material.id, fecha, cantidad, referencia },
+            },
+          ]
+        : [],
+    );
+    const donde = {
+      baseIds: [...new Set(validas.map((v) => v.dato.baseId))].sort((a, b) => a - b),
+      materialIds: [...new Set(validas.map((v) => v.dato.materialId))],
+    };
+    const [registrados, existencias] = await Promise.all([
+      this.ingresosRegistrados(this.prisma, donde),
+      leerExistencias(this.prisma, donde),
+    ]);
+    const conteos = new Map(
+      existencias.map((e) => [`${e.baseId}|${e.materialId}`, e.fechaConteo] as const),
+    );
+    const nuevos = validas.filter(({ fila, dato }) => {
+      const cantidades = registrados.get(claveIngreso(dato));
+      if (!cantidades) return true;
+      if (cantidades.some((c) => c.equals(dato.cantidad))) return false;
+      // Sin guía no se sabe si es otro ingreso del mismo día: se registra.
+      if (!dato.referencia) return true;
+      fila.error(
+        'Cantidad',
+        `Ese material ya ingresó con la guía ${dato.referencia} y otra cantidad (${cantidades.join(', ')}): si está errado, anúlalo primero`,
+      );
+      return false;
+    });
+
+    const resultado: ResultadoImportacionIngresos = {
+      filas: filas.length,
+      nuevas: nuevos.length,
+      existentes: validas.filter((v) => !v.fila.conErrores).length - nuevos.length,
+      porBase: bases.flatMap((b) => {
+        const ingresos = nuevos.filter((n) => n.base.id === b.id).length;
+        return ingresos > 0 ? [{ base: b.nombre, ingresos }] : [];
+      }),
+      antesDelConteo: nuevos.filter(({ dato }) => {
+        const conteo = conteos.get(`${dato.baseId}|${dato.materialId}`);
+        return conteo && aDia(dato.fecha) < conteo;
+      }).length,
+      errores: errores.sort((a, b) => a.fila - b.fila),
+      simulado: simular,
+      cargado: false,
+    };
+    if (simular || errores.length > 0) return resultado;
+
+    const origen = `Importación desde Excel: ${archivo!.originalname}`.slice(0, 300);
+    await this.prisma.$transaction(
+      async (tx) => {
+        for (const baseId of donde.baseIds) await bloquearAlmacen(tx, baseId);
+        // Alguien pudo cargar el mismo archivo mientras tanto.
+        const ahora = await this.ingresosRegistrados(tx, donde);
+        const duplicado = nuevos.some(
+          ({ dato }) =>
+            (ahora.get(claveIngreso(dato))?.length ?? 0) !==
+            (registrados.get(claveIngreso(dato))?.length ?? 0),
+        );
+        if (duplicado) {
+          throw new ConflictException(
+            'Otro usuario acaba de registrar ingresos de este archivo. Valídalo de nuevo',
+          );
+        }
+        const creados = [];
+        for (const { dato } of nuevos) {
+          creados.push(
+            await tx.movimientoStock.create({
+              data: { ...dato, tipo: 'INGRESO', registradoPorId: autor.id },
+              select: seleccion,
+            }),
+          );
+        }
+        await this.bitacora.registrarVarios(
+          creados.map((m) => ({
+            entidad: 'MovimientoStock',
+            entidadId: m.id,
+            accion: 'CREAR',
+            despues: presentar(m),
+            motivo: origen,
+            usuarioId: autor.id,
+          })),
+          tx,
+        );
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+    return { ...resultado, cargado: true };
+  }
+
   /** Un movimiento errado se anula con motivo: deja de contar en el stock y queda a la vista. */
   async anular(id: number, motivo: string, autor: UsuarioSesion) {
     return this.prisma.$transaction(async (tx) => {
@@ -351,6 +579,28 @@ export class MovimientosStockService {
   }
 
   // ───────────── Apoyo ─────────────
+
+  /** Cantidades de los ingresos vigentes, por base, fecha, material y guía. */
+  private async ingresosRegistrados(
+    cliente: PrismaService | Tx,
+    { baseIds, materialIds }: { baseIds: number[]; materialIds: number[] },
+  ) {
+    const ingresos = await cliente.movimientoStock.findMany({
+      where: {
+        tipo: 'INGRESO',
+        anuladoEn: null,
+        baseId: { in: baseIds },
+        materialId: { in: materialIds },
+      },
+      select: { baseId: true, materialId: true, fecha: true, referencia: true, cantidad: true },
+    });
+    const cantidades = new Map<string, Prisma.Decimal[]>();
+    for (const ingreso of ingresos) {
+      const clave = claveIngreso(ingreso);
+      cantidades.set(clave, [...(cantidades.get(clave) ?? []), ingreso.cantidad]);
+    }
+    return cantidades;
+  }
 
   private async exigirBaseDelIngreso(tx: Tx, baseId: number, autor: UsuarioSesion) {
     exigirBase(autor, baseId);
