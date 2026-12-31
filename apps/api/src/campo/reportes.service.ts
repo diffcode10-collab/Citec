@@ -22,9 +22,11 @@ export interface TrabajoCotizado {
   marcadoPor: string | null;
 }
 
-/** Adicional informado por el líder, como lo ve en la app. */
+/** Adicional informado desde campo, como lo ve la cuadrilla en la app. */
 export interface AdicionalDeCampo {
   operacionId: string;
+  /** Quién lo informó. */
+  por: string;
   descripcion: string;
   cantidad: string;
   conFoto: boolean;
@@ -33,9 +35,10 @@ export interface AdicionalDeCampo {
   respuesta: string | null;
 }
 
-/** Incidente reportado por el líder, como lo ve en la app. */
+/** Incidente reportado desde campo, como lo ve la cuadrilla en la app. */
 export interface IncidenteDeCampo {
   operacionId: string;
+  por: string;
   descripcion: string;
   ocurridoEn: Date;
 }
@@ -49,8 +52,8 @@ export const HORAS_INFORME_INCIDENTE = 12;
 const SIN_EJECUTAR = ['NO_EJECUTADO', 'REPROGRAMAR'];
 
 const FRASE_REPORTE: Record<TipoReporte, string> = {
-  ADICIONAL: 'el líder informó un adicional',
-  INCIDENTE: 'el líder reportó un incidente',
+  ADICIONAL: 'se informó un adicional',
+  INCIDENTE: 'se reportó un incidente',
   NO_EJECUTADO: 'el líder informó que el día no se ejecutó',
   REPROGRAMAR: 'el líder pidió reprogramar el día',
 };
@@ -120,7 +123,7 @@ function estadoAdicional(
 }
 
 /**
- * Lo que el líder informa desde la app (REQ-104, REQ-105): qué partidas cotizadas se hicieron, qué
+ * Lo que la cuadrilla informa desde la app (REQ-104, REQ-105): qué partidas cotizadas se hicieron, qué
  * adicionales e incidentes hubo y qué días no se pudieron ejecutar. La oficina decide con las reglas de la web.
  */
 @Injectable()
@@ -169,15 +172,16 @@ export class ReportesCampoService {
     return porServicio;
   }
 
-  /** Adicionales (con lo que decidió la oficina) e incidentes que este líder informó. */
-  async informadosPor(
+  /**
+   * Adicionales (con lo que decidió la oficina) e incidentes de cada servicio, los haya informado
+   * quien los haya informado: así dos compañeros no informan lo mismo (REQ-148).
+   */
+  async informadosEn(
     servicioIds: number[],
-    usuarioId: number,
   ): Promise<Map<number, { adicionales: AdicionalDeCampo[]; incidentes: IncidenteDeCampo[] }>> {
     const reportes = await this.prisma.reporteCampo.findMany({
       where: {
         servicioId: { in: servicioIds },
-        creadoPorId: usuarioId,
         tipo: { in: ['ADICIONAL', 'INCIDENTE'] },
       },
       orderBy: { id: 'asc' },
@@ -191,6 +195,7 @@ export class ReportesCampoService {
       const suyos = porServicio.get(reporte.servicioId) ?? { adicionales: [], incidentes: [] };
       const comun = {
         operacionId: reporte.operacionCampoId,
+        por: reporte.creadoPor.nombre,
         descripcion: reporte.descripcion,
       };
       if (reporte.tipo === 'INCIDENTE') {

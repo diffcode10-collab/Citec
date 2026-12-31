@@ -89,7 +89,7 @@ export function NovedadesDeCampo({
   return (
     <Seccion
       titulo="Novedades de campo"
-      descripcion="Lo que el líder informó desde la app. Un día sin ejecutar se resuelve al reprogramarlo o anularlo."
+      descripcion="Lo que la cuadrilla informó desde la app. Un día sin ejecutar se resuelve al reprogramarlo o anularlo."
     >
       <ul className="flex flex-col divide-y rounded-md border">
         {novedades.map((novedad) => (

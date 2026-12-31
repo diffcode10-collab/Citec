@@ -712,7 +712,7 @@ export function Adicionales({
       toast.error(mensajeDeError(error));
       throw error;
     }
-    toast.success('Descartado. El líder verá el motivo en su app.');
+    toast.success('Descartado. La cuadrilla verá el motivo en su app.');
     await refrescarServicio(queryClient, servicioId);
   }
 
@@ -886,7 +886,9 @@ export function Adicionales({
         onAbiertoChange={(abierto) => (abierto ? undefined : setADescartar(null))}
         titulo="Descartar adicional informado"
         descripcion={
-          aDescartar ? `«${aDescartar.descripcion}». El líder verá el motivo en su app.` : undefined
+          aDescartar
+            ? `«${aDescartar.descripcion}». La cuadrilla verá el motivo en su app.`
+            : undefined
         }
         etiqueta="Motivo"
         textoConfirmar="Descartar"

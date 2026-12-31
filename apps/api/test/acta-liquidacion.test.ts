@@ -507,6 +507,39 @@ describe('Acta de liquidación: expediente para Solgas (REQ-099)', { timeout: 12
     expect(borrador).toContain('class="centro falta"');
     const definitivo = htmlExpediente(expediente, { imagenes: new Map(), borrador: false });
     expect(definitivo).not.toContain(' falta"');
+
+    // REQ-148: lo que se escribió en la foto sale a su pie; sin texto, la foto queda como antes.
+    const foto = (id: number, descripcion: string | null) => ({
+      id,
+      archivo: { id, nombre: `${id}.jpg`, mime: 'image/jpeg' },
+      momento: null,
+      descripcion,
+      campo: null,
+    });
+    const conTexto = htmlExpediente(
+      {
+        ...expediente,
+        grupos: [
+          {
+            id: 1,
+            descripcion: 'Válvula demo',
+            modo: 'LIBRE',
+            fotosMinimas: 0,
+            obligatorio: false,
+            verificado: false,
+            completo: true,
+            falta: null,
+            deCampo: true,
+            fotos: [foto(1, `Con óxido ${XSS}`), foto(2, null)],
+          },
+        ],
+      },
+      { imagenes: new Map(), borrador: false },
+    );
+    expect(conTexto).toContain('<p class="texto-foto">Con óxido &lt;script&gt;');
+    expect(conTexto).not.toContain(XSS);
+    expect(conTexto.match(/class="foto con-texto"/g)).toHaveLength(1);
+    expect(conTexto.match(/class="foto"/g)).toHaveLength(1);
   });
 
   it('une el acta con los anexos y avisa si un PDF no se puede incluir', async () => {

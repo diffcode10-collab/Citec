@@ -232,7 +232,7 @@ export class EjecucionService {
         if (faltan.length > 0) {
           if (!datos.motivoSinFotos) {
             throw new BadRequestException({
-              message: `${textoSinFotos(faltan)}. Espera a que el líder las envíe o indica por qué se culmina sin ellas`,
+              message: `${textoSinFotos(faltan)}. Espera a que la cuadrilla las envíe o indica por qué se culmina sin ellas`,
               errores: { motivoSinFotos: ['Indica por qué se culmina sin las fotos'] },
             });
           }

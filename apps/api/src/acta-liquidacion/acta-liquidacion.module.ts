@@ -34,6 +34,8 @@ import {
   ActualizarTanque,
   consultaLista,
   ConsultaLista,
+  describirFoto,
+  DescribirFoto,
   grupoFoto,
   GrupoFoto,
   guardarExpediente,
@@ -62,7 +64,7 @@ interface Abierto {
 }
 
 /** Devuelve un archivo guardado. `enLinea` lo muestra en la página (miniaturas, vista previa). */
-function entregar(abierto: Abierto, enLinea = false) {
+export function entregar(abierto: Abierto, enLinea = false) {
   return new StreamableFile(abierto.flujo as never, {
     type: abierto.mime,
     length: abierto.tamano,
@@ -123,6 +125,15 @@ export class ExpedienteController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.expedientes.subirFoto(grupoId, archivo, autor);
+  }
+
+  @Put('adjuntos/:adjuntoId')
+  describirFoto(
+    @Param('adjuntoId', ParseIntPipe) adjuntoId: number,
+    @Body(new ZodPipe(describirFoto)) datos: DescribirFoto,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.expedientes.describirFoto(adjuntoId, datos.descripcion, autor);
   }
 
   @Post('adjuntos/:adjuntoId/retirar')

@@ -1,3 +1,4 @@
+import { MAXIMO_DESCRIPCION_FOTO } from '@citec/shared';
 import { z } from 'zod';
 import { culminar } from '../ejecucion/esquemas.js';
 import { cantidad, dinero, moneda } from '../tarifario/utiles.js';
@@ -20,12 +21,17 @@ export const cambioClaveCampo = z.object({
 });
 export type CambioClaveCampo = z.infer<typeof cambioClaveCampo>;
 
-/** Operaciones que la app de campo envía como JSON (REQ-101, REQ-103 a REQ-105). */
+/**
+ * Operaciones que la app de campo envía como JSON (REQ-101, REQ-103 a REQ-105, REQ-148).
+ * `TRABAJO` ya no sale de la app: se acepta por los teléfonos con una versión anterior.
+ */
 export const TIPOS_OPERACION = [
   'INICIAR',
   'CERRAR_DIA',
   'GASTO',
   'VIDEO',
+  'PUNTO',
+  'DESCRIBIR',
   'TRABAJO',
   'ADICIONAL',
   'INCIDENTE',
@@ -40,6 +46,8 @@ export const NOMBRE_OPERACION: Record<TipoOperacion, string> = {
   CERRAR_DIA: 'Cerrar el día',
   GASTO: 'Registrar un gasto',
   VIDEO: 'Marcar un video',
+  PUNTO: 'Agregar un trabajo al informe',
+  DESCRIBIR: 'Corregir una descripción',
   TRABAJO: 'Marcar un trabajo realizado',
   ADICIONAL: 'Informar un adicional',
   INCIDENTE: 'Reportar un incidente',
@@ -48,10 +56,22 @@ export const NOMBRE_OPERACION: Record<TipoOperacion, string> = {
   FOTO: 'Subir una foto',
 };
 
+/**
+ * Lo que solo hace el líder: mover el día y registrar gastos. El informe (fotos, trabajos y
+ * videos), los adicionales y los incidentes los llena cualquier técnico de la cuadrilla (REQ-148).
+ */
+export const SOLO_LIDER: ReadonlySet<TipoOperacion> = new Set([
+  'INICIAR',
+  'CERRAR_DIA',
+  'GASTO',
+  'NO_EJECUTADO',
+  'REPROGRAMAR',
+]);
+
 const id = z.number('Indica un id').int().positive();
 
 /**
- * Sobre de una operación. `id` lo genera el teléfono (UUID): identifica la acción del líder y hace
+ * Sobre de una operación. `id` lo genera el teléfono (UUID): identifica la acción del técnico y hace
  * que un reenvío no se aplique dos veces. `datos` se valida según el tipo al aplicarla, para que un
  * dato inválido rechace esa operación y no todo el envío.
  */
@@ -60,7 +80,7 @@ export const operacion = z.object({
   tipo: z.enum(TIPOS_OPERACION, 'Tipo de operación desconocido'),
   servicioId: id,
   diaId: id,
-  /** Hora del teléfono cuando el líder hizo la acción (puede ser horas antes del envío). */
+  /** Hora del teléfono cuando se hizo la acción (puede ser horas antes del envío). */
   ocurridoEn: z.iso
     .datetime({ offset: true, error: 'La fecha y hora debe ser ISO 8601 con zona horaria' })
     .transform((v) => new Date(v)),
@@ -104,22 +124,62 @@ const casillero = {
   tanqueId: id.nullish().transform((v) => v ?? null),
 };
 
+/** Lo que se ve o se hizo en la foto (REQ-148): texto escrito o dictado. Vacío equivale a nada. */
+const descripcionFoto = z
+  .string()
+  .trim()
+  .max(MAXIMO_DESCRIPCION_FOTO, `Máximo ${MAXIMO_DESCRIPCION_FOTO} caracteres`)
+  .nullish()
+  .transform((v) => v || null);
+
+const deLaFoto = {
+  descripcion: descripcionFoto,
+  /** Operación de la foto que esta reemplaza: la anterior sale del informe. */
+  reemplazaA: z
+    .uuid()
+    .nullish()
+    .transform((v) => v ?? null),
+};
+
 /** Foto de un casillero de la plantilla de informe (REQ-103). El archivo viaja aparte. */
 export const datosFoto = z.object({
   ...casillero,
+  ...deLaFoto,
   momento: z
     .enum(['ANTES', 'DESPUES'])
     .nullish()
     .transform((v) => v ?? null),
 });
 
-/** El video no se sube: el líder solo marca que lo grabó. */
+/** Foto de un trabajo que el técnico agregó: `referencia` es la operación `PUNTO` (REQ-148). */
+export const datosFotoTrabajo = z.object({
+  ...deLaFoto,
+  referencia: z.uuid('Indica a qué trabajo pertenece la foto'),
+});
+
+const descripcionTrabajo = z
+  .string('Describe el trabajo')
+  .trim()
+  .min(3, 'Describe el trabajo')
+  .max(300, 'Máximo 300 caracteres');
+
+/** Trabajo que la plantilla no pide y el técnico agrega al informe (REQ-148). */
+export const datosPunto = z.object({ descripcion: descripcionTrabajo });
+
+/** Corrige lo escrito en una foto, o en un trabajo agregado, por el id de su operación. */
+export const datosDescribirFoto = z.object({ foto: z.uuid(), descripcion: descripcionFoto });
+export const datosDescribirTrabajo = z.object({
+  trabajo: z.uuid(),
+  descripcion: descripcionTrabajo,
+});
+
+/** El video no se sube: solo se marca que se grabó. */
 export const datosVideo = z.object({ ...casillero, verificado: z.boolean().default(true) });
 
 /** Partida cotizada que el líder marca como hecha (o desmarca) (REQ-104). */
 export const datosTrabajo = z.object({ lineaId: id, realizado: z.boolean().default(true) });
 
-/** Adicional que el líder propone: sin monto ni partida, que los pone la oficina (REQ-104). */
+/** Adicional que se propone desde campo: sin monto ni partida, que los pone la oficina (REQ-104). */
 export const datosAdicional = z.object({
   descripcion: z
     .string('Describe el adicional')
@@ -147,13 +207,13 @@ export const datosSinEjecutar = z.object({
     .max(1000, 'Máximo 1000 caracteres'),
 });
 
-/** La oficina anota qué hizo con lo que el líder informó. */
+/** La oficina anota qué hizo con lo que se informó desde campo. */
 export const atenderReporte = z.object({
   nota: z.string('Indica qué se hizo').trim().min(3, 'Indica qué se hizo').max(500),
 });
 export type AtenderReporte = z.infer<typeof atenderReporte>;
 
-/** La oficina descarta lo que el líder informó, con su motivo. */
+/** La oficina descarta lo que se informó desde campo, con su motivo. */
 export const descartarReporte = z.object({
   motivo: z.string('Indica el motivo').trim().min(3, 'Indica el motivo').max(500),
 });
@@ -167,13 +227,19 @@ export const envioFoto = z.object({
   id: z.uuid('El identificador de la foto debe ser un UUID'),
   servicioId: z.coerce.number().int().positive(),
   diaId: z.coerce.number().int().positive(),
-  /** A qué pertenece la foto: un casillero de la lista, un gasto o un reporte. */
-  destino: z.preprocess(opcional, z.enum(['CASILLERO', 'GASTO', 'REPORTE']).default('CASILLERO')),
-  /** Para `GASTO` y `REPORTE`: el id de la operación que lo registró. */
+  /** A qué pertenece: un casillero de la lista, un trabajo agregado, un gasto o un reporte. */
+  destino: z.preprocess(
+    opcional,
+    z.enum(['CASILLERO', 'PUNTO', 'GASTO', 'REPORTE']).default('CASILLERO'),
+  ),
+  /** Para `PUNTO`, `GASTO` y `REPORTE`: el id de la operación que lo registró. */
   referencia: z.preprocess(opcional, z.uuid().optional()),
   plantillaItemId: z.preprocess(opcional, z.coerce.number().int().positive().optional()),
   tanqueId: z.preprocess(opcional, z.coerce.number().int().positive().optional()),
   momento: z.preprocess(opcional, z.enum(['ANTES', 'DESPUES']).optional()),
+  descripcion: z.preprocess(opcional, z.string().max(2000).optional()),
+  /** Operación de la foto que esta reemplaza (REQ-148). */
+  reemplazaA: z.preprocess(opcional, z.uuid().optional()),
   ocurridoEn: z.iso
     .datetime({ offset: true, error: 'La fecha y hora debe ser ISO 8601 con zona horaria' })
     .transform((v) => new Date(v)),

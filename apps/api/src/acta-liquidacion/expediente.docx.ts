@@ -396,7 +396,10 @@ export async function wordExpediente(
   ];
 
   const hojas = hojasDeFotos(
-    e.grupos.map((g) => ({ descripcion: g.descripcion, fotos: g.fotos.map((f) => f.archivo.id) })),
+    e.grupos.map((g) => ({
+      descripcion: g.descripcion,
+      fotos: g.fotos.map((f) => ({ id: f.archivo.id, texto: f.descripcion })),
+    })),
   );
   const informe = [
     salto(),
@@ -466,11 +469,12 @@ export async function wordExpediente(
       salto(),
       ...(i === 0 ? [titulo('5. TRABAJOS REALIZADOS EN EL TANQUE')] : []),
       ...(hoja.descripcion ? [parrafo(`(${hoja.descripcion})`, { centro: true })] : []),
-      ...hoja.fotos.map((id) =>
+      ...hoja.fotos.flatMap(({ id, texto }) => [
         imagenes.has(id)
-          ? imagen(imagenes.get(id), 520, 400)
+          ? imagen(imagenes.get(id), 520, texto ? 340 : 400)
           : parrafo('[Foto en un formato que Word no abre: ver el PDF]', { centro: true }),
-      ),
+        ...(texto ? [parrafo(texto)] : []),
+      ]),
     ]),
     salto(),
     titulo('6. CONCLUSIONES'),
