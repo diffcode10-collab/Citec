@@ -5,7 +5,7 @@ import '../ui/comunes.dart';
 import 'ingreso.dart';
 
 /// Versión que se muestra en Ajustes. Va junto con `version` de `pubspec.yaml`.
-const versionApp = '1.0.0';
+const versionApp = '1.1.0';
 
 /// Ajustes: quién usa la app, la apariencia y el cierre de sesión.
 class PantallaCuenta extends StatelessWidget {
