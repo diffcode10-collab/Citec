@@ -107,7 +107,7 @@ function EnlaceMenu({
         // Indicador ámbar de la entrada activa: único uso del acento de marca en el menú.
         'data-[activa=true]:before:absolute data-[activa=true]:before:inset-y-1.5 data-[activa=true]:before:left-0 data-[activa=true]:before:w-[3px] data-[activa=true]:before:rounded-full data-[activa=true]:before:bg-brand-accent',
         colapsado && 'justify-center px-0',
-        anidada && !colapsado && 'h-8',
+        anidada && !colapsado && 'h-8 gap-2 px-2',
       )}
     >
       <Icono aria-hidden="true" className="size-4 shrink-0" />
@@ -139,7 +139,10 @@ function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: 
   const [manual, setManual] = useState<Record<string, boolean>>({});
 
   return (
-    <nav aria-label="Principal" className="flex-1 overflow-y-auto px-2 py-3">
+    <nav
+      aria-label="Principal"
+      className="flex-1 overflow-y-auto px-2 py-3 [scrollbar-color:var(--primary-700)_transparent] [scrollbar-width:thin]"
+    >
       {bloqueado && !colapsado ? (
         <p className="flex items-start gap-2 px-3 py-2 text-xs text-primary-200">
           <KeyRoundIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
@@ -200,7 +203,7 @@ function Navegacion({ colapsado, onNavegar }: { colapsado: boolean; onNavegar?: 
             <ul
               id={panelId}
               hidden={!abierto}
-              className="mt-0.5 ml-5 flex flex-col gap-0.5 border-l border-sidebar-border pl-2"
+              className="mt-0.5 ml-5 flex flex-col gap-0.5 border-l border-sidebar-border pl-1.5"
             >
               {enlaces}
             </ul>
@@ -316,7 +319,7 @@ export function AppShell() {
       <aside
         className={cn(
           'hidden shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex',
-          colapsado ? 'w-14' : 'w-60',
+          colapsado ? 'w-14' : 'w-64',
         )}
       >
         <Marca colapsado={colapsado} />

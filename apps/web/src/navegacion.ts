@@ -3,17 +3,20 @@ import type { LinkProps } from '@tanstack/react-router';
 import {
   ArrowLeftRightIcon,
   BookOpenIcon,
+  BoxesIcon,
   BriefcaseIcon,
   Building2Icon,
   CalendarCheck2Icon,
   CalendarDaysIcon,
   CalendarRangeIcon,
+  ChartColumnIcon,
   ClipboardListIcon,
   ClipboardPlusIcon,
   DatabaseIcon,
   FileCheck2Icon,
   FileSpreadsheetIcon,
   FileUpIcon,
+  HandCoinsIcon,
   HistoryIcon,
   HouseIcon,
   LandmarkIcon,
@@ -26,6 +29,7 @@ import {
   PackageOpenIcon,
   SettingsIcon,
   ShieldCheckIcon,
+  ShoppingCartIcon,
   SlidersHorizontalIcon,
   TruckIcon,
   UserCogIcon,
@@ -103,9 +107,11 @@ const OPERACION: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'SUPERVISOR', 'AN
 const SIN_SOMA: readonly Rol[] = ROLES.filter((rol) => rol !== 'SOMA');
 
 /**
- * Menú lateral. Los maestros, parámetros y reportes los puede leer cualquier rol salvo el SOMA
- * (la API solo restringe la edición, y al SOMA los montos), así que solo llevan `roles` para
- * excluirlo; la pantalla oculta lo que no puede editar.
+ * Menú lateral, ordenado por el flujo del trabajo (REQ-155): el servicio, su planificación, el
+ * almacén, lo administrativo y los reportes; al final, los datos base y la configuración.
+ * Los maestros, parámetros y reportes los puede leer cualquier rol salvo el SOMA (la API solo
+ * restringe la edición, y al SOMA los montos), así que solo llevan `roles` para excluirlo; la
+ * pantalla oculta lo que no puede editar.
  * Para agregar una pantalla: declara la ruta en `router.tsx` y súmala aquí.
  */
 export const MENU: GrupoMenu[] = [
@@ -113,18 +119,17 @@ export const MENU: GrupoMenu[] = [
     entradas: [{ titulo: 'Inicio', ruta: '/', icono: HouseIcon, exacta: true, roles: SIN_SOMA }],
   },
   {
-    titulo: 'Gestión de servicios',
+    titulo: 'Servicios',
     icono: BriefcaseIcon,
     entradas: [
-      { titulo: 'Servicios', ruta: '/servicios', icono: ClipboardListIcon },
-      {
-        titulo: 'Homologación',
-        ruta: '/homologacion',
-        icono: ShieldCheckIcon,
-        roles: ROLES_HOMOLOGACION,
-      },
+      { titulo: 'Bolsa de servicios', ruta: '/servicios', icono: ClipboardListIcon },
       // «Importar de Solgas» cuelga de /operaciones: el menú solo marca la entrada más específica.
-      { titulo: 'Operaciones', ruta: '/operaciones', icono: ClipboardPlusIcon, roles: OPERACION },
+      {
+        titulo: 'Alta de servicios',
+        ruta: '/operaciones',
+        icono: ClipboardPlusIcon,
+        roles: OPERACION,
+      },
       {
         titulo: 'Importar de Solgas',
         ruta: '/operaciones/importar',
@@ -132,13 +137,19 @@ export const MENU: GrupoMenu[] = [
         // El archivo trae las tres bases: lo cargan Gerencia y Coordinación (REQ-050).
         roles: SOLO_ADMIN,
       },
+      {
+        titulo: 'Homologación',
+        ruta: '/homologacion',
+        icono: ShieldCheckIcon,
+        roles: ROLES_HOMOLOGACION,
+      },
     ],
   },
   {
     titulo: 'Planificación',
     icono: CalendarDaysIcon,
     entradas: [
-      // «Plan de acción», «Nota diaria» y «Requerimiento» cuelgan de /programacion.
+      // «Plan semanal», «Plan de acción», «Nota diaria» y «Requerimiento» cuelgan de /programacion.
       { titulo: 'Programación', ruta: '/programacion', icono: CalendarRangeIcon, exacta: true },
       // REQ-115: lo confirma quien programa.
       {
@@ -150,35 +161,44 @@ export const MENU: GrupoMenu[] = [
       // REQ-064: servicios que requieren acción por reprogramaciones o vencimientos.
       { titulo: 'Plan de acción', ruta: '/programacion/plan-accion', icono: ListTodoIcon },
       { titulo: 'Nota diaria', ruta: '/programacion/nota', icono: MessageSquareShareIcon },
-      {
-        titulo: 'Requerimiento de materiales',
-        ruta: '/programacion/requerimiento',
-        icono: PackageOpenIcon,
-        roles: SIN_SOMA,
-      },
-      // REQ-116: entregas a los servicios, movimientos y pedido sugerido.
-      { titulo: 'Almacén', ruta: '/almacen', icono: WarehouseIcon, roles: SIN_SOMA },
     ],
   },
   {
+    titulo: 'Almacén',
+    icono: WarehouseIcon,
     entradas: [
-      { titulo: 'Reportes', ruta: '/reportes', icono: FileSpreadsheetIcon, roles: SIN_SOMA },
-      // REQ-152: qué hizo cada persona y a quién le falta trabajo.
+      // REQ-116: entregas a los servicios, movimientos y pedido sugerido.
       {
-        titulo: 'Reporte de personal',
-        ruta: '/reportes/personal',
-        icono: UserRoundCheckIcon,
-        roles: SOLO_ADMIN,
+        titulo: 'Entregas y movimientos',
+        ruta: '/almacen',
+        icono: PackageOpenIcon,
+        roles: SIN_SOMA,
+      },
+      // REQ-067: el conteo físico y el mínimo de cada base.
+      { titulo: 'Stock por base', ruta: '/maestros/stock', icono: BoxesIcon, roles: SIN_SOMA },
+      {
+        titulo: 'Requerimiento',
+        ruta: '/programacion/requerimiento',
+        icono: ShoppingCartIcon,
+        roles: SIN_SOMA,
       },
     ],
   },
   {
     // Módulos de acceso restringido (REQ-096): Gerencia decide qué roles los ven.
+    titulo: 'Administración',
+    icono: LandmarkIcon,
     entradas: [
       {
-        titulo: 'Administrativo',
+        titulo: 'Acta de liquidación',
+        ruta: '/acta-liquidacion',
+        icono: FileCheck2Icon,
+        modulo: 'ACTA_LIQUIDACION',
+      },
+      {
+        titulo: 'Control de cobro',
         ruta: '/administrativo',
-        icono: LandmarkIcon,
+        icono: HandCoinsIcon,
         modulo: 'ADMINISTRATIVO',
       },
       {
@@ -187,11 +207,24 @@ export const MENU: GrupoMenu[] = [
         icono: ReceiptTextIcon,
         modulo: 'GASTOS',
       },
+    ],
+  },
+  {
+    titulo: 'Reportes',
+    icono: ChartColumnIcon,
+    entradas: [
       {
-        titulo: 'Acta de liquidación',
-        ruta: '/acta-liquidacion',
-        icono: FileCheck2Icon,
-        modulo: 'ACTA_LIQUIDACION',
+        titulo: 'Reportes en Excel',
+        ruta: '/reportes',
+        icono: FileSpreadsheetIcon,
+        roles: SIN_SOMA,
+      },
+      // REQ-152: qué hizo cada persona y a quién le falta trabajo.
+      {
+        titulo: 'Reporte de personal',
+        ruta: '/reportes/personal',
+        icono: UserRoundCheckIcon,
+        roles: SOLO_ADMIN,
       },
     ],
   },
@@ -209,34 +242,34 @@ export const MENU: GrupoMenu[] = [
         roles: SIN_SOMA,
       },
       { titulo: 'Materiales', ruta: '/maestros/materiales', icono: PackageIcon, roles: SIN_SOMA },
-      { titulo: 'Stock por base', ruta: '/maestros/stock', icono: WarehouseIcon, roles: SIN_SOMA },
       { titulo: 'Catálogos', ruta: '/maestros/catalogos', icono: BookOpenIcon, roles: SIN_SOMA },
-      {
-        titulo: 'Parámetros',
-        ruta: '/maestros/parametros',
-        icono: SlidersHorizontalIcon,
-        roles: SIN_SOMA,
-      },
-      {
-        titulo: 'Tipo de cambio',
-        ruta: '/maestros/tipo-de-cambio',
-        icono: ArrowLeftRightIcon,
-        roles: SIN_SOMA,
-      },
     ],
   },
   {
     titulo: 'Configuración',
     icono: SettingsIcon,
     entradas: [
+      // Los lee cualquier rol que ve montos; solo Gerencia y Coordinación los cambian.
+      {
+        titulo: 'Tipo de cambio',
+        ruta: '/maestros/tipo-de-cambio',
+        icono: ArrowLeftRightIcon,
+        roles: SIN_SOMA,
+      },
+      {
+        titulo: 'Parámetros',
+        ruta: '/maestros/parametros',
+        icono: SlidersHorizontalIcon,
+        roles: SIN_SOMA,
+      },
       { titulo: 'Usuarios', ruta: '/admin/usuarios', icono: UserCogIcon, roles: SOLO_ADMIN },
-      { titulo: 'Bitácora', ruta: '/admin/bitacora', icono: HistoryIcon, roles: SOLO_ADMIN },
       {
         titulo: 'Notificaciones',
         ruta: '/admin/notificaciones',
         icono: MailIcon,
         roles: SOLO_ADMIN,
       },
+      { titulo: 'Bitácora', ruta: '/admin/bitacora', icono: HistoryIcon, roles: SOLO_ADMIN },
     ],
   },
 ];
@@ -251,14 +284,16 @@ function entradaPermitida(
 }
 
 /**
- * Menú visible para un rol: quita las entradas restringidas y los grupos que quedan vacíos.
+ * Menú visible para un rol: quita las entradas restringidas y los grupos que quedan vacíos. Un
+ * grupo al que solo le queda una entrada se muestra como entrada suelta: desplegarlo sobra.
  * `modulos` son los módulos de acceso restringido que el rol tiene permitidos (REQ-096).
  */
 export function menuPara(rol: Rol, modulos: readonly ModuloRestringido[] = []): GrupoMenu[] {
-  return MENU.map((grupo) => ({
-    ...grupo,
-    entradas: grupo.entradas.filter((entrada) => entradaPermitida(entrada, rol, modulos)),
-  })).filter((grupo) => grupo.entradas.length > 0);
+  return MENU.flatMap((grupo) => {
+    const entradas = grupo.entradas.filter((entrada) => entradaPermitida(entrada, rol, modulos));
+    if (entradas.length === 0) return [];
+    return [entradas.length === 1 ? { entradas } : { ...grupo, entradas }];
+  });
 }
 
 function entradaDeRuta(ruta: string): EntradaMenu | undefined {

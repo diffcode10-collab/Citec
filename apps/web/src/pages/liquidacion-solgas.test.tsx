@@ -39,7 +39,7 @@ describe('Bolsa: filtro por estado de liquidación (REQ-068)', () => {
   it('filtra por cada estado de liquidación', async () => {
     const { simulacion } = abrirBolsa('/servicios');
     const usuario = userEvent.setup();
-    await screen.findByRole('heading', { name: 'Servicios' });
+    await screen.findByRole('heading', { name: 'Bolsa de servicios' });
 
     const filtro = await screen.findByRole('combobox', { name: 'Liquidación' });
     await vi.waitFor(() => expect(filtro).toHaveTextContent('Cualquier liquidación'));
@@ -88,7 +88,7 @@ describe('Bolsa: filtro por estado de liquidación (REQ-068)', () => {
   it('el SOMA no ve el filtro de liquidación (no ve montos)', async () => {
     abrirBolsa('/servicios?liquidacion=POR_ENVIAR', { ...USUARIO_DE_PRUEBA, rol: 'SOMA' });
 
-    await screen.findByRole('heading', { name: 'Servicios' });
+    await screen.findByRole('heading', { name: 'Bolsa de servicios' });
     await screen.findByRole('combobox', { name: 'Homologación' });
     expect(screen.queryByRole('combobox', { name: 'Liquidación' })).toBeNull();
   });

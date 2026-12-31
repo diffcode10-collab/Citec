@@ -72,9 +72,12 @@ describe('acceso a la app', () => {
     const router = abrirApp('/servicios');
     const teclado = await ingresar('analista.demo', 'clave-de-prueba');
 
-    expect(await screen.findByRole('heading', { name: 'Servicios' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Bolsa de servicios' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/servicios');
-    expect(screen.getByRole('link', { name: 'Servicios' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Bolsa de servicios' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
     expect(screen.getByText('Analista')).toBeInTheDocument();
 
     await teclado.click(screen.getByRole('button', { name: /Cuenta de Ana Lista Demo/ }));
@@ -130,11 +133,10 @@ describe('menú y permisos por rol', () => {
       expect(within(menu).queryByRole('link', { name: 'Usuarios', ...enMenu })).toBeNull();
       expect(within(menu).queryByRole('link', { name: 'Bitácora', ...enMenu })).toBeNull();
       expect(within(menu).queryByRole('link', { name: 'Notificaciones', ...enMenu })).toBeNull();
-      expect(within(menu).queryByRole('button', { name: 'Configuración' })).toBeNull();
-      // Los maestros y parámetros los lee cualquier rol: siguen en el menú.
-      expect(
-        within(menu).getByRole('link', { name: 'Parámetros', hidden: true }),
-      ).toBeInTheDocument();
+      // El tipo de cambio y los parámetros los lee cualquier rol: siguen en Configuración.
+      await userEvent.click(within(menu).getByRole('button', { name: 'Configuración' }));
+      expect(within(menu).getByRole('link', { name: 'Tipo de cambio' })).toBeInTheDocument();
+      expect(within(menu).getByRole('link', { name: 'Parámetros' })).toBeInTheDocument();
       expect(api.mock.calls.some(([url]) => String(url).includes('/bitacora'))).toBe(false);
     },
   );
@@ -151,7 +153,7 @@ describe('menú y permisos por rol', () => {
 
   it.each([
     ['/programacion/nota', 'Nota diaria'],
-    ['/programacion/requerimiento', 'Requerimiento de materiales'],
+    ['/programacion/requerimiento', 'Requerimiento'],
   ])('en %s solo se resalta su entrada, no también «Programación»', async (ruta, titulo) => {
     abrirComo('COORDINACION', ruta);
 
@@ -160,12 +162,49 @@ describe('menú y permisos por rol', () => {
       'aria-current',
       'page',
     );
-    expect(within(menu).getByRole('link', { name: 'Programación' })).not.toHaveAttribute(
-      'aria-current',
-    );
+    // «Requerimiento» está en Almacén: «Programación» queda en su grupo, contraído (REQ-155).
+    expect(
+      within(menu).getByRole('link', { name: 'Programación', hidden: true }),
+    ).not.toHaveAttribute('aria-current');
+    expect(menu.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   });
 
-  it('en Importar de Solgas solo se resalta esa entrada, no también «Operaciones»', async () => {
+  it('REQ-155: ordena el menú por el flujo del trabajo', async () => {
+    abrirComo('COORDINACION', '/servicios');
+
+    const menu = await screen.findByRole('navigation', { name: 'Principal' });
+    await within(menu).findByRole('button', { name: 'Servicios' });
+    const grupos = within(menu)
+      .getAllByRole('button')
+      .map((boton) => boton.textContent);
+    expect(grupos).toEqual([
+      'Servicios',
+      'Planificación',
+      'Almacén',
+      'Reportes',
+      'Maestros',
+      'Configuración',
+    ]);
+    await userEvent.click(within(menu).getByRole('button', { name: 'Almacén' }));
+    expect(within(menu).getByRole('link', { name: 'Entregas y movimientos' })).toBeInTheDocument();
+    expect(within(menu).getByRole('link', { name: 'Stock por base' })).toBeInTheDocument();
+    expect(within(menu).getByRole('link', { name: 'Requerimiento' })).toBeInTheDocument();
+    await userEvent.click(within(menu).getByRole('button', { name: 'Configuración' }));
+    expect(within(menu).getByRole('link', { name: 'Tipo de cambio' })).toBeInTheDocument();
+  });
+
+  it('REQ-155: un grupo con una sola pantalla visible sale como entrada suelta', async () => {
+    // El Analista no ve «Reporte de personal»: le queda solo «Reportes en Excel».
+    abrirComo('ANALISTA', '/servicios');
+
+    const menu = await screen.findByRole('navigation', { name: 'Principal' });
+    expect(
+      await within(menu).findByRole('link', { name: 'Reportes en Excel' }),
+    ).toBeInTheDocument();
+    expect(within(menu).queryByRole('button', { name: 'Reportes' })).toBeNull();
+  });
+
+  it('en Importar de Solgas solo se resalta esa entrada, no también «Alta de servicios»', async () => {
     abrirComo('COORDINACION', '/operaciones/importar');
 
     const menu = await screen.findByRole('navigation', { name: 'Principal' });
@@ -173,7 +212,7 @@ describe('menú y permisos por rol', () => {
       'aria-current',
       'page',
     );
-    expect(within(menu).getByRole('link', { name: 'Operaciones' })).not.toHaveAttribute(
+    expect(within(menu).getByRole('link', { name: 'Alta de servicios' })).not.toHaveAttribute(
       'aria-current',
     );
     expect(menu.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
@@ -183,7 +222,7 @@ describe('menú y permisos por rol', () => {
     abrirComo('COORDINACION', '/servicios');
 
     const menu = await screen.findByRole('navigation', { name: 'Principal' });
-    const gestion = await within(menu).findByRole('button', { name: 'Gestión de servicios' });
+    const gestion = await within(menu).findByRole('button', { name: 'Servicios' });
     const maestros = within(menu).getByRole('button', { name: 'Maestros' });
     expect(gestion).toHaveAttribute('aria-expanded', 'true');
     expect(maestros).toHaveAttribute('aria-expanded', 'false');
@@ -195,7 +234,7 @@ describe('menú y permisos por rol', () => {
 
     await userEvent.click(gestion);
     expect(gestion).toHaveAttribute('aria-expanded', 'false');
-    expect(within(menu).queryByRole('link', { name: 'Servicios' })).toBeNull();
+    expect(within(menu).queryByRole('link', { name: 'Bolsa de servicios' })).toBeNull();
   });
 
   it('las iniciales del avatar solo toman letras', async () => {

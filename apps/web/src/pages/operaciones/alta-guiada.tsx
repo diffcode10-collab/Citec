@@ -1428,7 +1428,7 @@ export function PaginaAltaGuiada() {
   return (
     <>
       <PageHeader
-        titulo="Operaciones · Alta guiada"
+        titulo="Alta de servicios"
         descripcion="Arma las fichas de control operativo de una instalación: elige las actividades, los códigos de acta de Solgas y las actividades secundarias de cada acta."
         acciones={
           importaSolgas ? (

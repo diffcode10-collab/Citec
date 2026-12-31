@@ -411,6 +411,6 @@ describe('Operaciones: alta guiada', () => {
     expect(
       await screen.findByRole('heading', { name: 'No tienes acceso a esta pantalla' }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Operaciones' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Alta de servicios' })).not.toBeInTheDocument();
   });
 });

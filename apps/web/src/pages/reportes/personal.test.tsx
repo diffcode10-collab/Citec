@@ -151,7 +151,7 @@ describe('Reporte de personal (REQ-152)', () => {
 
   it('no aparece en el menú de un analista', async () => {
     abrir('ANALISTA');
-    expect((await screen.findAllByText('Reportes')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Reportes en Excel')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('link', { name: 'Reporte de personal' })).not.toBeInTheDocument();
   });
 });

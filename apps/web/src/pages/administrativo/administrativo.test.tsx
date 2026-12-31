@@ -124,6 +124,6 @@ describe('Módulo Administrativo (REQ-097)', () => {
 
     expect(await screen.findByText('No tienes acceso a esta pantalla')).toBeInTheDocument();
     expect(screen.queryByText('ACTA-DEMO-0001')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Administrativo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Control de cobro' })).not.toBeInTheDocument();
   });
 });

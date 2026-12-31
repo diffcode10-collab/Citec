@@ -192,7 +192,7 @@ describe('Mi cuenta', () => {
 
     await llenarFormulario('clave-temporal-1', 'clave-nueva-segura');
 
-    expect(await screen.findByRole('heading', { name: 'Servicios' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Bolsa de servicios' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/servicios');
     expect(obtenerSesion().usuario?.debeCambiarClave).toBe(false);
   });

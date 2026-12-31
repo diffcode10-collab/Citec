@@ -687,8 +687,8 @@ export function PaginaAdministrativo() {
   return (
     <>
       <PageHeader
-        titulo="Administrativo"
-        descripcion="Control de cobro por servicio. Los datos del servicio se llenan solos; el resto se registra al abrir cada fila."
+        titulo="Control de cobro"
+        descripcion="Cobro de cada servicio. Los datos del servicio se llenan solos; el resto se registra al abrir cada fila."
         acciones={
           <Button variant="outline" onClick={descargar} disabled={descargando}>
             {descargando ? (
