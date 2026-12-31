@@ -135,7 +135,12 @@ export const filtroBolsa = z.object({
   estado: z.enum(EstadoServicio, 'Estado no válido').optional(),
   desde: fecha.optional(),
   hasta: fecha.optional(),
-  /** Solo los servicios listos para programar (pendientes y sin cuadrilla). */
+  /** Qué fecha filtran `desde` y `hasta`: la límite o los días programados (REQ-156). */
+  porFecha: z.enum(['LIMITE', 'PROGRAMADA'], 'Fecha no válida').default('LIMITE'),
+  /**
+   * Solo los que se pueden programar ya: pendientes, sin cuadrilla, con la prevalorización
+   * cerrada (regla R1) y sin homologación por concluir (REQ-156).
+   */
   listos: booleanoConsulta,
   /** `true`: solo los que no tienen fecha límite (REQ-054); `false`: solo los que la tienen. */
   sinFechaLimite: booleanoConsulta,

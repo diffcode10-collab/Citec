@@ -11,6 +11,9 @@ const PUNTO: Record<CategoriaSemaforo, string> = {
   SIN_FECHA_LIMITE: 'bg-neutral-400',
 };
 
+/** «Vence en» solo se lee en voz alta: sin él, las seis categorías entran en una línea (REQ-156). */
+const PREFIJO = 'Vence en ';
+
 /**
  * Semáforo del backlog (REQ-112): cuántos servicios abiertos hay en cada categoría. Elegir una
  * filtra la bolsa; volver a elegirla quita el filtro.
@@ -28,10 +31,12 @@ export function FiltroSemaforo({
     <div
       role="group"
       aria-label="Semáforo de los servicios abiertos"
-      className="flex flex-wrap gap-2"
+      className="flex flex-wrap gap-1.5"
     >
       {CATEGORIAS_SEMAFORO.map((categoria) => {
         const activa = elegida === categoria;
+        const etiqueta = ETIQUETA_SEMAFORO[categoria];
+        const conPrefijo = etiqueta.startsWith(PREFIJO);
         return (
           <button
             key={categoria}
@@ -39,7 +44,7 @@ export function FiltroSemaforo({
             aria-pressed={activa}
             onClick={() => onElegir(activa ? null : categoria)}
             className={cn(
-              'inline-flex min-h-9 items-center gap-2 rounded-md border bg-card px-3 text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              'inline-flex min-h-8 items-center gap-1.5 rounded-md border bg-card px-2.5 text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               activa && 'border-primary bg-primary-50 font-medium',
             )}
           >
@@ -47,7 +52,10 @@ export function FiltroSemaforo({
               aria-hidden="true"
               className={cn('size-2.5 shrink-0 rounded-full', PUNTO[categoria])}
             />
-            {ETIQUETA_SEMAFORO[categoria]}{' '}
+            <span>
+              {conPrefijo ? <span className="sr-only">{PREFIJO}</span> : null}
+              {conPrefijo ? etiqueta.slice(PREFIJO.length) : etiqueta}
+            </span>{' '}
             <span className="cifras font-semibold tabular-nums">{conteo?.[categoria] ?? '–'}</span>
           </button>
         );
