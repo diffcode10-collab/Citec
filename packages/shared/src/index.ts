@@ -41,3 +41,6 @@ export * from './ubicacion-instalacion';
 export * from './valorizacion';
 export * from './expediente-acta';
 export * from './vencimientos-instalacion';
+export * from './bitacora';
+export * from './reporte-personal';
+export * from './roles';

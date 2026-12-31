@@ -57,10 +57,12 @@ class _CampoTextoState extends State<CampoTexto> {
     unawaited(HapticFeedback.lightImpact());
     setState(() => _dictando = true);
     var fin = FinDictado.conVoz;
+    var seOyo = false;
     // El teléfono corta en cada pausa: se sigue escuchando mientras la persona hable.
     while (mounted && _dictando && fin == FinDictado.conVoz && !_lleno) {
       final antes = widget.controlador.text.trimRight();
       fin = await CampoTexto.oido.escuchar((texto) {
+        seOyo = true;
         if (mounted && _dictando) _poner(antes, texto);
       });
     }
@@ -69,7 +71,9 @@ class _CampoTextoState extends State<CampoTexto> {
     if (fin == FinDictado.sinPermiso) {
       avisar(context, 'Para dictar, permite el micrófono en los ajustes del teléfono.');
     } else if (fin == FinDictado.noDisponible) {
-      avisar(context, 'Sin señal no se puede dictar en este teléfono. Escríbelo.');
+      avisar(context, 'No se pudo dictar. Revisa la señal o escríbelo.');
+    } else if (!seOyo) {
+      avisar(context, 'No se oyó nada. Toca el micrófono y habla.');
     }
   }
 

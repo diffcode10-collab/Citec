@@ -154,7 +154,7 @@ export function LiquidacionSolgas({
           </dl>
           {datos.control ? (
             <p className="text-xs text-muted-foreground">
-              Última actualización: {formatearFechaHora(datos.control.actualizadoEn)}. Los cambios
+              Última actualización: {formatearFechaHora(datos.control.actualizadoEn)} Los cambios
               quedan en la bitácora.
             </p>
           ) : null}

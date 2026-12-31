@@ -2277,6 +2277,24 @@
         "La bitácora guarda quién envió, quién dio el OK y cuándo, y si fue sin señal"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-152",
+      "nombre": "Reporte semanal de personal",
+      "descripcion": "Pedido de CITEC del 31/12/2026: Gerencia y Coordinación ven qué hizo cada persona de las cuadrillas y cada usuario del sistema por día, semana o mes, dónde estuvo, sus horas-hombre por actividad y a quién le falta trabajo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Solo lo ven Gerencia y Coordinación",
+        "Se consulta por día, semana o mes y por base",
+        "Cada persona muestra sus servicios, instalaciones, días y horas programadas y ejecutadas",
+        "Señala a quien no tiene asignación o tiene poca, y lo pone primero",
+        "Suma las horas-hombre por actividad",
+        "Muestra lo que registró cada usuario del sistema según la bitácora",
+        "Se descarga en Excel",
+        "La jornada y el mínimo de ocupación se cambian en Parámetros"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

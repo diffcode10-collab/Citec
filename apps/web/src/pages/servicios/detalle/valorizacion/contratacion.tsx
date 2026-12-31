@@ -365,6 +365,7 @@ export function DialogoContratacion({
       guardarVersionEnCache(queryClient, servicioId, resultado);
       void refrescarValorizacion(queryClient, servicioId);
       void queryClient.invalidateQueries({ queryKey: claveGrua(servicioId) });
+      void queryClient.invalidateQueries({ queryKey: ['avisos'] });
       toast.success(editando ? 'Línea actualizada' : 'Servicio contratado agregado', {
         description: esGrua && !editando ? 'Gerencia recibe el aviso para contratarla.' : undefined,
       });

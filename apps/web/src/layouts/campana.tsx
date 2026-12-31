@@ -27,7 +27,7 @@ export function Campana({ rol }: { rol: Rol }) {
 
 function CampanaDeAvisos() {
   const [abierta, setAbierta] = useState(false);
-  const { data: avisos } = useQuery({
+  const { data: avisos, refetch } = useQuery({
     queryKey: ['avisos'],
     queryFn: () => api.get<Aviso[]>('/avisos'),
     refetchInterval: CADA_MS,
@@ -47,7 +47,14 @@ function CampanaDeAvisos() {
 
   const total = avisos?.length ?? 0;
   return (
-    <Popover open={abierta} onOpenChange={setAbierta}>
+    <Popover
+      open={abierta}
+      onOpenChange={(abrir) => {
+        setAbierta(abrir);
+        // Al abrirla se ve lo de ese momento, no lo de la última consulta.
+        if (abrir) void refetch();
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           variant="ghost"

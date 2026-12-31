@@ -82,6 +82,7 @@ El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando 
 | REQ-148 Informe de campo | La app de la Fase 3 era solo para el líder y marcaba partidas; ahora toda la cuadrilla llena el informe con fotos descritas, trabajos agregados y reemplazos, y llega al acta |
 | REQ-150 Dictado y aviso de foto borrosa | No estaban en la propuesta de la app. El dictado usa el reconocimiento de voz del teléfono, sin costo por uso |
 | REQ-151 OK del analista para cerrar | En la propuesta el líder cerraba el servicio por su cuenta. Agrega el envío del informe, la respuesta del analista, el OK dado sin señal y sus avisos |
+| REQ-152 Reporte de personal | M7 contempla reportes en Excel de los servicios, no el seguimiento de las horas y la ocupación de cada persona ni de lo que registra cada usuario |
 
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 

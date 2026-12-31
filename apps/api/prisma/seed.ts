@@ -289,6 +289,24 @@ const parametros: [string, string, string, TipoParametro, string, string?][] = [
     '6',
     'Días de trabajo de la semana desde el lunes (6 = lunes a sábado). Con ellos se calcula la capacidad semanal de cada cuadrilla',
   ],
+  // REQ-152: reporte de personal. La migración 20261231140000_reporte_de_personal los crea en las
+  // bases ya desplegadas.
+  [
+    'HORAS_JORNADA',
+    'programacion',
+    'Jornada normal de una persona (horas)',
+    'NUMERO',
+    '8',
+    'Horas de un día normal de trabajo. Con ellas y los días laborables, el reporte de personal calcula la ocupación de cada persona',
+  ],
+  [
+    'OCUPACION_MINIMA',
+    'programacion',
+    'Poca asignación: ocupación menor de (%)',
+    'PORCENTAJE',
+    '50',
+    'El reporte de personal señala con «poca asignación» a quien queda por debajo de este porcentaje de su jornada',
+  ],
   // REQ-083: alertas de los vehículos. La migración 20261222140000_vehiculos los crea en las bases
   // ya desplegadas.
   [

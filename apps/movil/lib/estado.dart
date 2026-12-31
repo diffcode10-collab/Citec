@@ -341,13 +341,16 @@ class EstadoApp extends ChangeNotifier {
   }
 
   /// Envía el informe para el OK del analista: sale después de sus fotos.
-  Future<void> enviarInforme(DiaServicio dia) => _registrar(dia, TipoOperacion.enviarInforme);
+  /// No espera al GPS, que va en cada foto: la respuesta se ve al instante.
+  Future<void> enviarInforme(DiaServicio dia) =>
+      _registrar(dia, TipoOperacion.enviarInforme, conPosicion: false);
 
   /// Sin señal: [analista] dio el OK por teléfono. Permite cerrar; en el sistema lo confirma después.
   Future<void> validarInternamente(DiaServicio dia, String analista) => _registrar(
         dia,
         TipoOperacion.okInterno,
         datos: {'analista': analista.trim()},
+        conPosicion: false,
       );
 
   /// El archivo de una foto del informe si está en el teléfono: por enviar o ya enviada.
