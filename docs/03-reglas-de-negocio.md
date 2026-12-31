@@ -202,6 +202,10 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
 - **Versiones:** cada «Generar PDF» guarda una versión nueva (número, páginas, fecha y usuario); las anteriores se conservan y se pueden descargar. Si el expediente cambia después, vuelve a «En armado» hasta generar de nuevo. El PDF puede pesar hasta **200 MB** (REQ-149); los archivos que se suben siguen con su límite de 20 MB.
 - **Estado del expediente:** sin empezar → en armado → generado → enviado (cuando el servicio tiene fecha de envío a Solgas, sección 4.2).
 - **Word:** se descarga un Word editable con las partes generadas (carátula, cotización e informe). No se guarda ni reemplaza al PDF, y no incluye los anexos ni el legajo.
+- **Avisos antes de generar (REQ-154):** el acta señala lo que Solgas suele observar. **No impiden generar el PDF**; los que había quedan en la bitácora de la versión.
+  - **Número de cotización repetido:** está en la valorización o en el acta de otro servicio no anulado. Dos versiones del mismo servicio pueden compartirlo.
+  - **Precio sobre el contrato:** la línea cobra más que la tarifa de su partida contractual vigente en la fecha con que se valorizó. Si las monedas difieren, se compara con el tipo de cambio de la versión. Los materiales y las líneas sin partida no se comparan: el maestro guarda su costo, no un precio de contrato.
+  - **Hospedaje o alimentación:** alguna línea los cobra. Dice también si falta el sustento económico.
 - **Nada se borra:** fotos, grupos, anexos y documentos del legajo se **retiran** (quedan guardados y en la bitácora). Un PDF protegido o dañado entre los anexos detiene la generación con un mensaje que nombra el archivo.
 
 ## 5. Otros (no contractual)

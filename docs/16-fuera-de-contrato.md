@@ -62,6 +62,7 @@ El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando 
 |---|---|
 | REQ-149 Rotación con dos tanques, sustento económico, nota al pie, más tipos de anexo, OT automática y expedientes grandes | Amplía el módulo Acta de liquidación (REQ-099), que ya va a la adenda. Implementado en `dev` el 31/12/2026 |
 | REQ-153 Informe largo de 13 secciones, con accesorios en redes y equipos de la instalación | Amplía el mismo módulo. Desarrollado el 31/12/2026 |
+| REQ-154 Avisos antes de generar el acta | Amplía el mismo módulo. Desarrollado el 31/12/2026 |
 
 ### Gráficos del panel (pedido del 24/12/2026)
 

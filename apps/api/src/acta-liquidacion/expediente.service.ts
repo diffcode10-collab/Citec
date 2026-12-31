@@ -16,6 +16,7 @@ import {
   plazoCierre,
   type TipoAnexo,
   vaTrasLaCotizacion,
+  type AvisoActa,
 } from '@citec/shared';
 import { extname } from 'node:path';
 import { ArchivoRecibido } from '../archivos/almacenamiento.js';
@@ -41,6 +42,7 @@ import {
   Ordenar,
   TANQUE_POR_ESCRIBIR,
 } from './esquemas.js';
+import { avisosDelActa } from './avisos.js';
 import {
   armarExpediente,
   candidatosATanqueNuevo,
@@ -89,6 +91,9 @@ export function exigirExtension(
     throw new BadRequestException(mensaje);
   }
 }
+
+/** El expediente con lo que conviene revisar antes de enviarlo (REQ-154). */
+export type ExpedienteConAvisos = ExpedienteArmado & { avisos: AvisoActa[] };
 
 @Injectable()
 export class ExpedienteService {
@@ -179,8 +184,13 @@ export class ExpedienteService {
     }));
   }
 
-  async obtener(servicioId: number, usuario: UsuarioSesion): Promise<ExpedienteArmado> {
-    return armarExpediente(await this.leer(this.prisma, servicioId, usuario), hoy());
+  async obtener(servicioId: number, usuario: UsuarioSesion): Promise<ExpedienteConAvisos> {
+    const servicio = await this.leer(this.prisma, servicioId, usuario);
+    const expediente = armarExpediente(servicio, hoy());
+    return {
+      ...expediente,
+      avisos: await avisosDelActa(this.prisma, servicio, expediente, usuario),
+    };
   }
 
   /** Propuesta de conclusiones; no guarda nada. */
@@ -1052,7 +1062,15 @@ export class ExpedienteService {
             entidad: 'ExpedienteActa',
             entidadId: expedienteId,
             accion: 'GENERAR',
-            despues: { servicioId, version: numero, paginas },
+            despues: {
+              servicioId,
+              version: numero,
+              paginas,
+              // Se generó a pesar de estos avisos (REQ-154).
+              ...(expediente.avisos.length > 0 && {
+                avisos: expediente.avisos.map((a) => a.texto),
+              }),
+            },
             usuarioId: autor.id,
           },
           tx,

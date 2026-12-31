@@ -2313,6 +2313,22 @@
         "El Word lleva las mismas secciones que el PDF"
       ],
       "modulo": "Acta de liquidación"
+    },
+    {
+      "codigo": "REQ-154",
+      "nombre": "Avisos antes de generar el acta de liquidación",
+      "descripcion": "Solgas observó expedientes ya enviados por números de cotización repetidos, precios mayores que los del contrato y cobros de hospedaje o alimentación. El acta debe señalarlo antes de enviarla.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Avisa si el número de cotización ya está en otra acta y dice en cuál",
+        "Dos versiones del mismo servicio y los servicios anulados no cuentan como repetidos",
+        "Avisa qué precios superan la tarifa del contrato vigente en la fecha con que se valorizó",
+        "Avisa si se cobra hospedaje o alimentación y si falta el sustento económico",
+        "Los avisos se ven en el acta y al generar el PDF, y no impiden generarlo",
+        "La bitácora guarda con qué avisos se generó cada versión"
+      ],
+      "modulo": "Acta de liquidación"
     }
   ]
 }
