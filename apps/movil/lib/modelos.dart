@@ -49,7 +49,7 @@ abstract final class TipoOperacion {
       };
 }
 
-/// Envío del informe y el OK del analista. Sin ese OK no se cierra el servicio desde la app.
+/// Envío del informe de un día y el OK del analista. Sin ese OK no se cierra el día desde la app.
 class EnvioInforme {
   const EnvioInforme({
     required this.estado,
@@ -281,6 +281,8 @@ class Toma {
     this.descripcion,
     this.por,
     this.tomadaEn,
+    this.diaId,
+    this.aprobada = false,
   });
 
   /// Operación que la subió. Vacío: la agregó la oficina, y desde la app no se vuelve a tomar.
@@ -297,6 +299,15 @@ class Toma {
   final String? por;
   final DateTime? tomadaEn;
 
+  /// Día de trabajo en que se tomó. Vacío: la agregó la oficina.
+  final int? diaId;
+
+  /// El analista ya dio el OK a su día: la foto queda como está.
+  final bool aprobada;
+
+  /// Se puede describir o volver a tomar desde la app.
+  bool get sePuedeCambiar => id != null && !aprobada;
+
   factory Toma.deJson(Map<String, dynamic> j) => Toma(
         id: j['operacionId'] as String?,
         adjuntoId: j['adjuntoId'] as int?,
@@ -304,6 +315,8 @@ class Toma {
         descripcion: j['descripcion'] as String?,
         por: j['por'] as String?,
         tomadaEn: DateTime.tryParse((j['tomadaEn'] ?? '') as String)?.toLocal(),
+        diaId: j['diaId'] as int?,
+        aprobada: j['aprobado'] == true,
       );
 
   Map<String, dynamic> aJson() => {
@@ -313,6 +326,8 @@ class Toma {
         'descripcion': descripcion,
         'por': por,
         'tomadaEn': tomadaEn?.toUtc().toIso8601String(),
+        'diaId': diaId,
+        'aprobado': aprobada,
       };
 
   Toma describir(String? texto) => Toma(
@@ -322,6 +337,8 @@ class Toma {
         descripcion: texto,
         por: por,
         tomadaEn: tomadaEn,
+        diaId: diaId,
+        aprobada: aprobada,
       );
 }
 
@@ -338,13 +355,15 @@ class Casillero {
     required this.obligatorio,
     this.tomas = const [],
     this.verificado = false,
-  }) : puntoId = null;
+  })  : puntoId = null,
+        aprobado = false;
 
   /// Trabajo que la plantilla no pide. [puntoId] es la operación que lo agregó.
   const Casillero.agregado({
     required String this.puntoId,
     required this.descripcion,
     this.tomas = const [],
+    this.aprobado = false,
   })  : clave = '$_prefijo$puntoId',
         plantillaItemId = null,
         tanqueId = null,
@@ -370,6 +389,10 @@ class Casillero {
 
   /// Solo para video: se marcó que se grabó.
   final bool verificado;
+
+  /// Solo en un trabajo agregado: el analista ya dio el OK al día en que se agregó, y lo escrito
+  /// queda como está.
+  final bool aprobado;
 
   bool get esAgregado => puntoId != null;
   bool get esVideo => modo == ModoCasillero.video;
@@ -419,10 +442,11 @@ class Casillero {
         puntoId: j['operacionId'] as String,
         descripcion: j['descripcion'] as String,
         tomas: _tomas(j),
+        aprobado: j['aprobado'] == true,
       );
 
   Map<String, dynamic> aJson() => {
-        if (esAgregado) 'operacionId': puntoId,
+        if (esAgregado) ...{'operacionId': puntoId, 'aprobado': aprobado},
         if (!esAgregado) ...{
           'clave': clave,
           'plantillaItemId': plantillaItemId,
@@ -441,6 +465,7 @@ class Casillero {
           puntoId: puntoId!,
           descripcion: descripcion ?? this.descripcion,
           tomas: tomas ?? this.tomas,
+          aprobado: aprobado,
         )
       : Casillero(
           clave: clave,
@@ -532,6 +557,7 @@ class FotoLocal {
         momento: momento,
         descripcion: descripcion,
         tomadaEn: tomadaEn,
+        diaId: diaId,
       );
 
   /// Campos del formulario que espera `POST /campo/fotos` (el archivo va aparte).
@@ -715,6 +741,13 @@ class DiaServicio {
       ];
 
   bool get esUltimoDia => numero >= total;
+
+  /// «el día 1» o «el servicio», según dure varios días o uno.
+  String get nombreCorto => total > 1 ? 'el día $numero' : 'el servicio';
+
+  /// Tiene al menos una foto de este día. Las que agregó la oficina valen para cualquiera.
+  bool get tieneFotosDelDia =>
+      informe.any((c) => c.tomas.any((t) => t.diaId == null || t.diaId == id));
 
   bool get tieneUbicacion => (latitud != null && longitud != null) || enlaceMapa != null;
 

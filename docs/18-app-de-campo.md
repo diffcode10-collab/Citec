@@ -44,12 +44,12 @@ Operaciones:
 | Tipo | Datos | Regla que reutiliza |
 | --- | --- | --- |
 | `INICIAR` | — | Inicio del día (`EjecucionService.iniciar`). Exige prevalorización cerrada (R1) y que sea el siguiente día por trabajar. |
-| `CERRAR_DIA` | `realizado`, `horasEjecutadas`, `odometroKm`, `comentario` (opcionales) | Cierre del día (`EjecucionService.culminar`). Al cerrar el último día el servicio queda ejecutado; ese día exige el OK del informe (REQ-151). |
+| `CERRAR_DIA` | `realizado`, `horasEjecutadas`, `odometroKm`, `comentario` (opcionales) | Cierre del día (`EjecucionService.culminar`). Al cerrar el último día el servicio queda ejecutado; cada día exige el OK a su informe (REQ-158). |
 | `GASTO` | `concepto`, `detalle`, `monto`, `moneda`, `pagador` (`LIDER` o `DEPOSITO`) | Gasto «otro» del registro diario (`RegistroDiarioService.registrarGasto`). En el módulo Gastos queda con el líder como responsable y la modalidad según quién pagó: reembolso si lo pagó él, adelanto si CITEC le depositó (REQ-105). |
 | `VIDEO` | `plantillaItemId`, `tanqueId`, `verificado` | Marca que el video del casillero se grabó (REQ-103). El video no se sube. |
 | `PUNTO` | `descripcion` | Agrega al informe un trabajo que la plantilla no pide (REQ-148). Sus fotos llegan después, con `destino=PUNTO`. |
 | `DESCRIBIR` | `foto` o `trabajo` (id de su operación) y `descripcion` | Corrige lo escrito en una foto ya enviada o en un trabajo agregado (REQ-148). |
-| `ENVIAR_INFORME` | — | Envía el informe para el OK del analista (REQ-151). Solo el último día, con las fotos obligatorias y al menos una foto. Si ya hay uno enviado o aprobado, no lo repite. |
+| `ENVIAR_INFORME` | — | Envía el informe **del día** para el OK del analista (REQ-151, REQ-158). Pide al menos una foto de ese día; en el último, además, las obligatorias de la plantilla. Si ese día ya tiene uno enviado o aprobado, no lo repite. |
 | `OK_INTERNO` | `analista` (nombre) | Sin señal: el analista dio el OK por teléfono (REQ-151). Permite cerrar; el analista lo confirma después. |
 | `TRABAJO` | `lineaId`, `realizado` | Solo lo envían las versiones anteriores de la app: marcaba una partida cotizada como hecha (REQ-104). |
 | `ADICIONAL` | `descripcion`, `cantidad` | Propone un adicional para que la oficina lo registre o lo descarte (REQ-104). |
@@ -71,13 +71,16 @@ Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del
 - **Toda la cuadrilla ve el mismo informe**, con el nombre de quien tomó cada foto.
 - Las partidas cotizadas ya no bajan a la app. Lo que se marcó antes se sigue viendo en la pestaña «Ejecución» del servicio.
 
-### El OK del analista (REQ-151)
+### El OK del analista, cada día (REQ-151, REQ-158)
 
-Al terminar, un técnico toca «Enviar informe al analista». Los analistas de la base y Coordinación lo ven en la campana del sistema y, si el correo está configurado, reciben un aviso. Lo revisan con sus fotos en la pestaña «Ejecución» del servicio (`GET /servicios/:id/informe-campo`) y responden ahí o desde el Acta de liquidación: **dar el OK** (`POST /informes-campo/:id/aprobar`) o **devolver** con lo que falta (`…/devolver`).
+Al terminar **cada día de trabajo**, un técnico toca «Enviar informe al analista». En un servicio de tres días hay tres envíos y tres OK (indicación de CITEC del 31/12/2026; antes era uno solo, al final). Los analistas de la base y Coordinación lo ven en la campana del sistema y, si el correo está configurado, reciben un aviso. Lo revisan con sus fotos en la pestaña «Ejecución» del servicio (`GET /servicios/:id/informe-campo`) y responden ahí o desde el Acta de liquidación: **dar el OK** (`POST /informes-campo/:id/aprobar`) o **devolver** con lo que falta (`…/devolver`).
 
-- **Sin el OK, `CERRAR_DIA` del último día se rechaza.** Los días intermedios y los cierres sin ejecutar no lo piden.
+- **Sin el OK, `CERRAR_DIA` se rechaza**, sea el día que sea. Los cierres sin ejecutar no lo piden.
+- **Qué se exige:** cada día, al menos una foto suya. Las obligatorias de la plantilla se completan a lo largo del servicio y se piden en el último: las de «después» no existen antes.
+- **La web muestra el avance por día:** en «Ejecución», cada día trae sus fotos, su estado y su propio botón para dar el OK. Las fotos aparecen a medida que llegan, sin esperar el envío.
 - **Devuelto:** la app avisa, muestra la nota y deja corregir y enviar otra vez. Cada envío queda guardado.
-- **Aprobado:** el informe ya no se cambia desde la app. Lo que otro teléfono tenía por subir sí se recibe.
+- **Aprobado:** lo de ese día ya no se cambia desde la app (ni volver a tomar sus fotos ni corregir sus textos). Los otros días siguen abiertos. Lo que otro teléfono tenía por subir sí se recibe.
+- **En «Acta de liquidación»** el servicio aparece desde que llegan sus fotos, marcado «En ejecución · 1 de 2 días cerrados». El PDF definitivo sigue esperando la valorización FINAL.
 - **Sin señal:** la app ofrece «Registrar el OK del analista», con los nombres de la base o uno escrito. Con eso se cierra. El sistema lo muestra al analista como «Validado sin señal: falta confirmarlo».
 - **Qué queda:** el historial del servicio y la bitácora guardan quién envió, quién dio el OK o lo devolvió, y el OK dado sin señal, con la hora del teléfono.
 
@@ -121,12 +124,12 @@ El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app
 - **Foto borrosa (REQ-150):** al tomarla, el teléfono mide si salió movida o desenfocada y avisa en la revisión, con «Repetir» a la mano. Solo avisa: no impide guardarla. La medida compara los bordes finos con los gruesos (`lib/logica/nitidez.dart`) y se hace en el teléfono, sin señal. Con fotos reales de expedientes, 1 de 63 nítidas dio una falsa alarma y más del 90 % de sus copias borrosas se detectó.
 - **Dictado (REQ-150):** todos los cuadros de texto largos tienen un micrófono. Se toca, se habla y el texto aparece mientras tanto; se puede corregir. **El audio no se guarda ni se envía a CITEC:** solo queda el texto. Lo transcribe el reconocimiento de voz del propio teléfono (`speech_to_text`). La app pide primero que se haga dentro del teléfono; si no tiene el español descargado, usa el servicio de voz de Android, que **envía el audio a Google** y necesita señal. Para dictar sin señal hay que descargar el español una vez en Ajustes de Android → Reconocimiento de voz sin conexión.
 - **Copias en el teléfono:** la foto enviada se conserva mientras el servicio esté en la lista, para verla sin señal. Las de los compañeros se piden al servidor al abrirlas.
-- **Envío de fotos:** se guardan en el teléfono y se suben de una en una después de los registros; «Envíos» muestra cuántas faltan y cuánto pesan. En el último día, «Culminar servicio» pide las obligatorias y el OK del analista (REQ-151).
+- **Envío de fotos:** se guardan en el teléfono y se suben de una en una después de los registros; «Envíos» muestra cuántas faltan y cuánto pesan. «Cerrar el día» pide el OK del analista (REQ-158).
 - **Gasto (REQ-105):** además del concepto y el monto, «¿Quién pagó?» (Yo lo pagué / Me depositaron) y la foto del comprobante, tomada con la cámara de la app. El comprobante sube después de su gasto.
 - **Adicionales (REQ-104):** lo informado, con su estado. «Informar un adicional» pide qué se hizo, la cantidad y la foto de sustento (obligatoria).
 - **Incidentes (REQ-105):** la lista de lo reportado y «Reportar un incidente», con foto opcional.
-- **Cerrar servicio (REQ-105):** primero el resultado (Ejecutado, No ejecutado, Hay que reprogramar) y luego el resumen. «Ejecutado» exige las fotos obligatorias; los otros dos, el motivo.
-- **Orden de envío:** primero los registros y después las fotos; una foto no sube mientras quede en cola algún registro de su día. El envío del informe, el OK y el cierre que le siguen son la excepción: esperan a que suban las fotos del informe, porque el servidor revisa que esté completo.
+- **Cerrar servicio (REQ-105):** primero el resultado (Ejecutado, No ejecutado, Hay que reprogramar) y luego el resumen. «Ejecutado» exige el OK del informe del día; los otros dos, el motivo. Si quedan días, la app lo dice antes y después de cerrar: «Cierras solo el día 1. Sigue el día 2 de 2: 08/01».
+- **Orden de envío:** primero los registros y después las fotos; una foto no sube mientras quede en cola algún registro de su día. El envío del informe, el OK y el cierre que le siguen son la excepción: esperan a que suban las fotos del informe, porque el servidor revisa que esté completo. Si se juntaron varios días sin señal, cada día sale entero antes que el siguiente.
 - **Avisos (REQ-106):** en cada descarga la app compara lo nuevo con lo que tenía y avisa los servicios nuevos, los cambios de fecha u hora y los que salieron de la lista. Solo mira lo que falta hacer. El servidor informa hasta qué fecha llega la descarga (`hasta`) para no avisar como nuevo un servicio que solo entró en la ventana de 14 días. Se guardan los últimos 40 en el teléfono.
 - **Apariencia (REQ-106):** Automático (la del teléfono), Claro u Oscuro. La elección se conserva al cerrar sesión. Las dos paletas están en `lib/tema.dart`.
 - **Estado de envío siempre visible:** franja «Todo enviado · actualizado 7:44», «Sin señal. N registros guardados en el teléfono», «Enviando…» o «N registros no se aceptaron». Cada servicio muestra además lo suyo, y «Envíos» lleva el conteo en la barra inferior.

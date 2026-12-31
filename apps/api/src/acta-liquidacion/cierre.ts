@@ -10,6 +10,21 @@ export const EJECUTADOS = {
   OR: [{ estado: 'EJECUTADO' }, { culminadoEn: { not: null } }],
 } as const satisfies Prisma.ServicioWhereInput;
 
+/**
+ * Servicios que la cuadrilla todavía trabaja y ya mandan fotos desde la app (REQ-158): entran para
+ * que el analista vea el avance. El PDF definitivo sigue esperando la valorización FINAL.
+ */
+export const EN_EJECUCION_CON_FOTOS = {
+  anuladoEn: null,
+  culminadoEn: null,
+  estado: { notIn: ['CANCELADO', 'EJECUTADO'] },
+  expedienteActa: {
+    adjuntos: {
+      some: { clase: 'FOTO', retiradoEn: null, operacionCampoId: { not: null } },
+    },
+  },
+} as const satisfies Prisma.ServicioWhereInput;
+
 /** Sin PDF definitivo del expediente ni fecha de envío a Solgas. */
 export const SIN_ACTA_DEFINITIVA = {
   AND: [

@@ -12,6 +12,7 @@ import {
   seleccionPlantilla,
   seleccionRecibido,
   textoSinFotos,
+  type TomaRecibida,
   trabajosAgregados,
 } from '../acta-liquidacion/evidencias.js';
 import { ExpedienteService } from '../acta-liquidacion/expediente.service.js';
@@ -22,16 +23,10 @@ import { Rol } from '../generated/prisma/enums.js';
 import { NotificacionesService } from '../notificaciones/notificaciones.module.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES, DIAS_VIGENTES } from '../programacion/resumen.js';
+import { INFORME_POR_RESOLVER } from './por-resolver.js';
 
 /** Quiénes dan el OK al informe: el analista de la base y Coordinación (REQ-151). */
 export const ROLES_OK_INFORME: Rol[] = [Rol.ANALISTA, Rol.COORDINACION];
-
-/** Espera respuesta. Si el día se movió de fecha o el servicio se canceló, ya no hay qué aprobar. */
-export const INFORME_POR_RESOLVER = {
-  estado: 'ENVIADO',
-  dia: { estado: { in: DIAS_VIGENTES } },
-  servicio: { anuladoEn: null, estado: { not: 'CANCELADO' } },
-} as const satisfies Prisma.InformeCampoWhereInput;
 
 export type EstadoInforme = 'ENVIADO' | 'APROBADO' | 'DEVUELTO';
 
@@ -76,14 +71,20 @@ const paraLaApp = (informe: InformeLeido): InformeDeCampo => ({
   nota: informe.nota,
 });
 
+/** De qué día es algo del informe, y si el analista ya le dio el OK a ese día. */
+export interface OrigenDeCampo {
+  diaId: number | null;
+  aprobado: boolean;
+}
+
 const devuelto = (nota: string | null) =>
   `El analista devolvió el informe${nota ? `: ${nota}` : ''}. Corrígelo y envíalo de nuevo`;
 
 /**
- * El OK del analista (REQ-151). Al terminar el servicio, un técnico envía el informe y el analista
- * de la base o Coordinación lo aprueban o lo devuelven. Sin ese OK la app no cierra el último día.
- * Sin señal, el técnico registra quién se lo dio por teléfono y el analista lo confirma después.
- * Cada envío queda guardado: uno devuelto no se reescribe, se envía otro.
+ * El OK del analista (REQ-151), por cada día trabajado (REQ-158). Al terminar el día, un técnico
+ * envía el informe y el analista de la base o Coordinación lo aprueban o lo devuelven. Sin ese OK la
+ * app no cierra el día. Sin señal, el técnico registra quién se lo dio por teléfono y el analista lo
+ * confirma después. Cada envío queda guardado: uno devuelto no se reescribe, se envía otro.
  */
 @Injectable()
 export class InformeCampoService {
@@ -106,6 +107,36 @@ export class InformeCampoService {
       select: seleccionInforme,
     });
     return new Map(informes.map((i) => [i.servicioDiaId, paraLaApp(i)]));
+  }
+
+  /**
+   * De qué día es cada foto y cada trabajo agregado, por la operación que lo subió. Lo que subió la
+   * oficina no tiene día.
+   */
+  async origenDe(servicioIds: number[]): Promise<Map<string, OrigenDeCampo>> {
+    const [operaciones, informes] = await Promise.all([
+      this.prisma.operacionCampo.findMany({
+        where: {
+          servicioId: { in: servicioIds },
+          tipo: { in: ['FOTO', 'PUNTO'] },
+          estado: 'APLICADA',
+        },
+        select: { id: true, diaId: true },
+      }),
+      this.prisma.informeCampo.findMany({
+        where: { servicioId: { in: servicioIds } },
+        orderBy: { id: 'asc' },
+        select: { servicioDiaId: true, estado: true },
+      }),
+    ]);
+    // El último envío de cada día es el que vale.
+    const estados = new Map(informes.map((i) => [i.servicioDiaId, i.estado]));
+    return new Map(
+      operaciones.map(({ id, diaId }) => [
+        id,
+        { diaId, aprobado: diaId !== null && estados.get(diaId) === 'APROBADO' },
+      ]),
+    );
   }
 
   /** Nombres de quienes pueden dar el OK en cada base, para elegirlos sin señal. */
@@ -132,27 +163,21 @@ export class InformeCampoService {
   // ───────────── Lo que envía la app ─────────────
 
   /**
-   * Envía el informe para el OK. Si un compañero ya lo envió, o ya está aprobado, no se repite.
-   * Las fotos llegan antes: la app espera a que suban.
+   * Envía el informe del día para el OK. Si un compañero ya lo envió, o ya está aprobado, no se
+   * repite. Las fotos llegan antes: la app espera a que suban. Cada día lleva al menos una foto
+   * suya; las que la plantilla obliga se completan en el último (las de «después» no existen antes).
    */
   async enviar(
     datos: { operacionId: string; servicioId: number; diaId: number; momento: Date },
     autor: UsuarioSesion,
   ): Promise<Prisma.InputJsonObject> {
-    if (!(await this.esElUltimo(this.prisma, datos.servicioId, datos.diaId))) {
-      throw new ConflictException('El informe se envía el último día del servicio');
+    if (await this.esElUltimo(this.prisma, datos.servicioId, datos.diaId)) {
+      const faltan = await evidenciasPendientes(this.prisma, datos.servicioId);
+      if (faltan.length > 0) throw new ConflictException(textoSinFotos(faltan));
     }
-    const faltan = await evidenciasPendientes(this.prisma, datos.servicioId);
-    if (faltan.length > 0) throw new ConflictException(textoSinFotos(faltan));
-    const fotos = await this.prisma.expedienteAdjunto.count({
-      where: {
-        clase: 'FOTO',
-        retiradoEn: null,
-        grupo: { retiradoEn: null },
-        expediente: { servicioId: datos.servicioId },
-      },
-    });
-    if (fotos === 0) throw new ConflictException('Agrega al menos una foto antes de enviarlo');
+    if (!(await this.tieneFotos(datos.servicioId, datos.diaId))) {
+      throw new ConflictException('Agrega al menos una foto de este día antes de enviarlo');
+    }
 
     const { informeId, nuevo } = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "servicio" WHERE "id" = ${datos.servicioId} FOR UPDATE`;
@@ -183,7 +208,7 @@ export class InformeCampoService {
         servicioId: datos.servicioId,
         informeId: creado.id,
         accion: 'ENVIAR_INFORME',
-        comentario: `App de campo: ${autor.nombre} envió el informe${vigente ? ' corregido' : ''} para el OK del analista`,
+        comentario: `App de campo: ${autor.nombre} envió el informe${vigente ? ' corregido' : ''}${await this.delDia(tx, datos)} para el OK del analista`,
         cambio: { estado: 'ENVIADO', enviadoEn: datos.momento.toISOString() },
         usuarioId: autor.id,
       });
@@ -228,7 +253,8 @@ export class InformeCampoService {
         accion: 'VALIDAR_INTERNAMENTE',
         comentario:
           `App de campo: validado internamente. Por falta de señal, ${autor.nombre} se comunicó ` +
-          `con ${datos.analista}, que le dio el OK del informe. Falta que el analista lo confirme`,
+          `con ${datos.analista}, que le dio el OK del informe${await this.delDia(tx, datos)}. ` +
+          'Falta que el analista lo confirme',
         cambio: { okInternoDe: datos.analista, okInternoEn: datos.momento.toISOString() },
         usuarioId: autor.id,
       });
@@ -236,22 +262,37 @@ export class InformeCampoService {
     });
   }
 
-  /** Lanza 409 si el último día del servicio se quiere cerrar desde la app sin el OK. */
-  async exigirOk(servicioId: number, diaId: number): Promise<void> {
-    if (!(await this.esElUltimo(this.prisma, servicioId, diaId))) return;
+  /** Lanza 409 si el día se quiere cerrar desde la app sin su OK (REQ-158). */
+  async exigirOk(diaId: number): Promise<void> {
     const vigente = await this.vigente(this.prisma, diaId);
     if (!vigente) {
-      throw new ConflictException('Primero envía el informe y espera el OK del analista');
+      throw new ConflictException('Primero envía el informe del día y espera el OK del analista');
     }
     if (vigente.estado === 'DEVUELTO') throw new ConflictException(devuelto(vigente.nota));
     if (vigente.estado === 'ENVIADO' && !vigente.okInternoDe) {
-      throw new ConflictException('El informe todavía no tiene el OK del analista');
+      throw new ConflictException('El informe del día todavía no tiene el OK del analista');
+    }
+  }
+
+  /** Lo que el analista ya aprobó no se cambia desde la app, ni desde otro día del servicio. */
+  async exigirSinOk(operacionId: string): Promise<void> {
+    const original = await this.prisma.operacionCampo.findUnique({
+      where: { id: operacionId },
+      select: { diaId: true },
+    });
+    if (!original?.diaId) return;
+    const vigente = await this.vigente(this.prisma, original.diaId);
+    if (vigente?.estado === 'APROBADO') {
+      throw new ConflictException('El analista ya dio el OK a ese día: lo aprobado no se cambia');
     }
   }
 
   // ───────────── Lo que decide la oficina ─────────────
 
-  /** El informe con sus fotos y todos sus envíos, para revisarlo desde el servicio. Sin montos. */
+  /**
+   * El informe con sus fotos, y cada día con sus envíos, para revisarlo mientras el servicio avanza
+   * (REQ-158). Sin montos. Un día que se reprogramó solo sale si ya tenía algo.
+   */
   async delServicio(servicioId: number, usuario: UsuarioSesion) {
     const servicio = await this.prisma.servicio.findUnique({
       where: { id: servicioId },
@@ -269,36 +310,77 @@ export class InformeCampoService {
             },
           },
         },
-        informesCampo: { orderBy: { id: 'desc' }, select: seleccionInforme },
       },
     });
     if (!servicio) throw new NotFoundException('No se encontró el servicio');
     exigirBase(usuario, servicio.baseId);
-    const porResolver = await this.prisma.informeCampo.count({
-      where: { AND: [INFORME_POR_RESOLVER, { id: servicio.informesCampo[0]?.id ?? 0 }] },
-    });
+
+    const origen = await this.origenDe([servicioId]);
+    const casilleros = casillerosConRecibido(servicio);
+    const agregados = trabajosAgregados(servicio);
+    const fotosDe = (tomas: TomaRecibida[]) =>
+      tomas.map((t) => ({ ...t, diaId: origen.get(t.operacionId ?? '')?.diaId ?? null }));
+    const conFotos = [...casilleros, ...agregados]
+      .flatMap((punto) => fotosDe(punto.tomas))
+      .flatMap((foto) => foto.diaId ?? []);
+    const [dias, porResolver] = await Promise.all([
+      this.prisma.servicioDia.findMany({
+        where: {
+          servicioId,
+          OR: [
+            { estado: { in: DIAS_VIGENTES } },
+            { informesCampo: { some: {} } },
+            { id: { in: conFotos } },
+          ],
+        },
+        orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          numero: true,
+          fecha: true,
+          estado: true,
+          informesCampo: { orderBy: { id: 'desc' }, select: seleccionInforme },
+        },
+      }),
+      this.prisma.informeCampo.findMany({
+        where: { AND: [INFORME_POR_RESOLVER, { servicioId }] },
+        select: { id: true },
+      }),
+    ]);
+    const esperan = new Set(porResolver.map((i) => i.id));
     const series = new Map(servicio.instalacion.tanques.map((t) => [t.id, t.serie]));
-    const varios = new Set(casillerosConRecibido(servicio).map((c) => c.tanqueId)).size > 1;
+    const varios = new Set(casilleros.map((c) => c.tanqueId)).size > 1;
     return {
-      envios: servicio.informesCampo,
-      puedeResolver: porResolver > 0 && ROLES_OK_INFORME.includes(usuario.rol),
+      totalDias: dias.filter((d) => DIAS_VIGENTES.includes(d.estado)).length,
+      dias: dias.map(({ informesCampo: envios, ...dia }) => ({
+        ...dia,
+        fecha: dia.fecha.toISOString().slice(0, 10),
+        /** Falso: se movió de fecha o se anuló después de haber informado. */
+        vigente: DIAS_VIGENTES.includes(dia.estado),
+        /** El vigente primero. */
+        envios,
+        puedeResolver:
+          envios[0] !== undefined &&
+          esperan.has(envios[0].id) &&
+          ROLES_OK_INFORME.includes(usuario.rol),
+      })),
       puntos: [
-        ...casillerosConRecibido(servicio).map((c) => ({
+        ...casilleros.map((c) => ({
           clave: c.clave,
           descripcion:
             varios && c.tanqueId ? `${c.descripcion} · ${series.get(c.tanqueId)}` : c.descripcion,
           agregado: false,
           verificado: c.modo === 'VIDEO' ? c.verificado : null,
           falta: faltaEnCasillero(c),
-          fotos: c.tomas,
+          fotos: fotosDe(c.tomas),
         })),
-        ...trabajosAgregados(servicio).map((t) => ({
+        ...agregados.map((t) => ({
           clave: t.operacionId,
           descripcion: t.descripcion,
           agregado: true,
           verificado: null,
           falta: null,
-          fotos: t.tomas,
+          fotos: fotosDe(t.tomas),
         })),
       ],
     };
@@ -353,6 +435,10 @@ export class InformeCampoService {
           } este informe`,
         );
       }
+      const delDia = await this.delDia(tx, {
+        servicioId: informe.servicioId,
+        diaId: informe.servicioDiaId,
+      });
       const confirma = informe.okInternoDe
         ? ` (confirma el OK dado sin señal, registrado a nombre de ${informe.okInternoDe})`
         : '';
@@ -362,8 +448,8 @@ export class InformeCampoService {
         accion: estado === 'APROBADO' ? 'APROBAR_INFORME' : 'DEVOLVER_INFORME',
         comentario:
           estado === 'APROBADO'
-            ? `${autor.nombre} dio el OK al informe de campo${confirma}`
-            : `${autor.nombre} devolvió el informe de campo: ${nota}`,
+            ? `${autor.nombre} dio el OK al informe de campo${delDia}${confirma}`
+            : `${autor.nombre} devolvió el informe de campo${delDia}: ${nota}`,
         cambio: { estado, resueltoEn: resueltoEn.toISOString() },
         motivo: nota,
         usuarioId: autor.id,
@@ -381,6 +467,36 @@ export class InformeCampoService {
       orderBy: { id: 'desc' },
       select: { id: true, estado: true, okInternoDe: true, nota: true },
     });
+  }
+
+  /** El día ya tiene una foto suya en el informe. Las que subió la oficina valen para cualquiera. */
+  private async tieneFotos(servicioId: number, diaId: number): Promise<boolean> {
+    const delDia = await this.prisma.operacionCampo.findMany({
+      where: { servicioId, diaId, tipo: 'FOTO', estado: 'APLICADA' },
+      select: { id: true },
+    });
+    const foto = await this.prisma.expedienteAdjunto.findFirst({
+      where: {
+        clase: 'FOTO',
+        retiradoEn: null,
+        grupo: { retiradoEn: null },
+        expediente: { servicioId },
+        OR: [{ operacionCampoId: null }, { operacionCampoId: { in: delDia.map((o) => o.id) } }],
+      },
+      select: { id: true },
+    });
+    return foto !== null;
+  }
+
+  /** « del día 1 de 2» para el historial; vacío si el servicio es de un solo día. */
+  private async delDia(tx: Tx, de: { servicioId: number; diaId: number }): Promise<string> {
+    const [dia, total] = await Promise.all([
+      tx.servicioDia.findUniqueOrThrow({ where: { id: de.diaId }, select: { numero: true } }),
+      tx.servicioDia.count({
+        where: { servicioId: de.servicioId, estado: { in: DIAS_VIGENTES } },
+      }),
+    ]);
+    return total > 1 ? ` del día ${dia.numero} de ${total}` : '';
   }
 
   /** Al servicio no le queda otro día por trabajar. */

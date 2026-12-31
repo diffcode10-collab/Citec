@@ -38,6 +38,10 @@ export interface FilaExpediente {
   estado: EstadoExpediente;
   /** REQ-119: plazo para completar el informe y el acta; `null` si ya no corre. */
   cierre: PlazoCierre | null;
+  /** Informes de campo que esperan el OK del analista (REQ-158). */
+  porAprobar: number;
+  /** Solo mientras la cuadrilla trabaja: cuánto va y cuántas fotos llegaron. */
+  avance: { diasCerrados: number; dias: number; fotos: number } | null;
 }
 
 export interface CampoExpedienteApi {
@@ -142,6 +146,8 @@ export interface Expediente {
   actividad: string;
   anulado: boolean;
   tieneFinal: boolean;
+  /** Falso mientras la cuadrilla todavía trabaja: las fotos siguen llegando (REQ-158). */
+  culminado: boolean;
   estado: EstadoExpediente;
   campos: CampoExpedienteApi[];
   cotizacion: {

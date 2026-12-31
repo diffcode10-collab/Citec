@@ -99,7 +99,14 @@ Operacion operacionDePrueba(
     );
 
 /// Foto que ya está en el servidor. Sin [id], la agregó la oficina.
-Map<String, dynamic> tomaDePrueba(String? id, {int adjuntoId = 1, String? momento, String? texto}) =>
+Map<String, dynamic> tomaDePrueba(
+  String? id, {
+  int adjuntoId = 1,
+  String? momento,
+  String? texto,
+  int diaId = 1,
+  bool aprobado = false,
+}) =>
     {
       'adjuntoId': adjuntoId,
       'operacionId': id,
@@ -107,6 +114,8 @@ Map<String, dynamic> tomaDePrueba(String? id, {int adjuntoId = 1, String? moment
       'descripcion': texto,
       'tomadaEn': '2026-12-23T14:30:00.000Z',
       'por': id == null ? null : 'Marco Demo',
+      'diaId': id == null ? null : diaId,
+      'aprobado': aprobado,
     };
 
 /// Lista de fotos ficticia: una foto obligatoria, un antes y después, un video y una opcional.
