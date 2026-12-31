@@ -134,6 +134,10 @@ const descripcionFoto = z
 
 const deLaFoto = {
   descripcion: descripcionFoto,
+  momento: z
+    .enum(['ANTES', 'DESPUES'])
+    .nullish()
+    .transform((v) => v ?? null),
   /** Operación de la foto que esta reemplaza: la anterior sale del informe. */
   reemplazaA: z
     .uuid()
@@ -142,14 +146,7 @@ const deLaFoto = {
 };
 
 /** Foto de un casillero de la plantilla de informe (REQ-103). El archivo viaja aparte. */
-export const datosFoto = z.object({
-  ...casillero,
-  ...deLaFoto,
-  momento: z
-    .enum(['ANTES', 'DESPUES'])
-    .nullish()
-    .transform((v) => v ?? null),
-});
+export const datosFoto = z.object({ ...casillero, ...deLaFoto });
 
 /** Foto de un trabajo que el técnico agregó: `referencia` es la operación `PUNTO` (REQ-148). */
 export const datosFotoTrabajo = z.object({

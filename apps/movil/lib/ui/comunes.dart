@@ -139,7 +139,7 @@ class Cabecera extends StatelessWidget {
       );
 }
 
-/// Franja de envío a todo el ancho: el líder sabe siempre si su trabajo ya llegó.
+/// Franja de envío a todo el ancho: se sabe siempre si el trabajo ya llegó.
 class FranjaSync extends StatelessWidget {
   const FranjaSync({super.key, this.alTocar});
 
@@ -571,6 +571,42 @@ class Campo extends StatelessWidget {
               child: Text(ayuda!, style: TextStyle(fontSize: 13, color: Marca.textoTenue)),
             ),
         ]),
+      );
+}
+
+/// Cuadro de texto para describir lo que se hizo o lo que pasó.
+class CampoTexto extends StatelessWidget {
+  const CampoTexto({
+    super.key,
+    required this.controlador,
+    required this.pista,
+    required this.maximo,
+    this.lineas = 2,
+    this.lineasMaximas = 5,
+    this.error,
+    this.alCambiar,
+    this.enfocar = false,
+  });
+
+  final TextEditingController controlador;
+  final String pista;
+  final int maximo;
+  final int lineas;
+  final int lineasMaximas;
+  final String? error;
+  final ValueChanged<String>? alCambiar;
+  final bool enfocar;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: controlador,
+        autofocus: enfocar,
+        minLines: lineas,
+        maxLines: lineasMaximas,
+        maxLength: maximo,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(hintText: pista, counterText: '', errorText: error),
+        onChanged: alCambiar,
       );
 }
 

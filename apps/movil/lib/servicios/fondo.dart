@@ -2,7 +2,9 @@ import 'package:workmanager/workmanager.dart';
 
 import '../datos/api.dart';
 import '../datos/base_local.dart';
+import '../datos/copias_fotos.dart';
 import '../logica/segundo_plano.dart';
+import 'archivos.dart';
 import 'conexion.dart';
 import 'notificaciones.dart';
 
@@ -19,6 +21,7 @@ void alDespertar() => Workmanager().executeTask((tarea, _) async {
           almacen: almacen,
           api: ApiCampo(base: apiUrl, credenciales: CredencialesSeguras()),
           notificar: Notificaciones.mostrar,
+          copias: CopiasDeFotos(await carpetaDeFotos()),
         );
       } finally {
         await almacen.cerrar();

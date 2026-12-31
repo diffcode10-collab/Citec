@@ -110,31 +110,69 @@ void main() {
     expect(agenda.anteriores.map((d) => d.id), [4]);
   });
 
-  test('la partida marcada y el adicional valen para todos los días del servicio', () {
+  test('el trabajo agregado y el adicional valen para todos los días del servicio', () {
     final dias = [
-      diaDePrueba(total: 2, estado: EstadoDia.enCurso, trabajos: trabajosDePrueba()),
-      diaDePrueba(id: 2, numero: 2, total: 2, trabajos: trabajosDePrueba()),
-      diaDePrueba(id: 3, servicioId: 11, trabajos: trabajosDePrueba()),
+      diaDePrueba(total: 2, estado: EstadoDia.enCurso),
+      diaDePrueba(id: 2, numero: 2, total: 2),
+      diaDePrueba(id: 3, servicioId: 11, fotos: casillerosDePrueba()),
     ];
     final ops = [
-      operacionDePrueba('a', TipoOperacion.trabajo, datos: {'lineaId': 71, 'realizado': true}),
+      operacionDePrueba('a', TipoOperacion.punto, datos: {'descripcion': 'Cambio de manguera'}),
       operacionDePrueba('b', TipoOperacion.adicional,
-          datos: {'descripcion': 'Cambio de manguera', 'cantidad': '3'}),
+          datos: {'descripcion': 'Pintado demo', 'cantidad': '3'}),
     ];
-    final vista = proyectar(dias, ops);
-    expect(vista.map(resumenTrabajos), [
-      '1 de 2 partidas · 1 adicional',
-      '1 de 2 partidas · 1 adicional',
-      '0 de 2 partidas',
+    final fotos = [fotoDePrueba('f', 0, punto: 'a', momento: Momento.antes, descripcion: 'Rota')];
+    final vista = proyectar(dias, ops, fotos);
+    expect(vista.map(resumenInforme), [
+      '1 trabajo agregado',
+      '1 trabajo agregado',
+      '0 de 4 · faltan 3 obligatorias',
     ]);
-    expect(vista.first.adicionales.single.estado, EstadoAdicional.pendiente);
-    // Lo ya aplicado no se duplica si la operación sigue en la cola.
-    expect(proyectar(vista, ops).first.adicionales, hasLength(1));
-    // Se puede desmarcar.
-    final desmarcado = proyectar(vista, [
-      operacionDePrueba('c', TipoOperacion.trabajo, datos: {'lineaId': 71, 'realizado': false}),
-    ]);
-    expect(desmarcado.first.trabajos.every((t) => !t.realizado), isTrue);
+    expect(vista.map(resumenAdicionales), ['1 informado', '1 informado', 'Ninguno informado']);
+    final punto = vista.first.puntos.single;
+    expect((punto.descripcion, punto.completo), ('Cambio de manguera', true));
+    expect((punto.tomas.single.momento, punto.tomas.single.descripcion), (Momento.antes, 'Rota'));
+    // Lo ya aplicado no se duplica si sigue en la cola.
+    final otra = proyectar(vista, ops, fotos).first;
+    expect((otra.adicionales.length, otra.puntos.length, otra.puntos.single.fotos), (1, 1, 1));
+    // Se corrige lo escrito en el trabajo y en la foto.
+    final corregida = proyectar(vista, [
+      operacionDePrueba('c', TipoOperacion.describir,
+          datos: {'trabajo': 'a', 'descripcion': 'Cambio de dos mangueras'}),
+      operacionDePrueba('d', TipoOperacion.describir, datos: {'foto': 'f', 'descripcion': null}),
+    ]).last;
+    expect(corregida.puntos, isEmpty, reason: 'el servicio 11 no tiene ese trabajo');
+    final primero = proyectar(vista, [
+      operacionDePrueba('c', TipoOperacion.describir,
+          datos: {'trabajo': 'a', 'descripcion': 'Cambio de dos mangueras'}),
+      operacionDePrueba('d', TipoOperacion.describir, datos: {'foto': 'f', 'descripcion': null}),
+    ]).first.puntos.single;
+    expect((primero.descripcion, primero.tomas.single.descripcion),
+        ('Cambio de dos mangueras', null));
+  });
+
+  test('una foto vuelta a tomar ocupa el lugar de la anterior', () {
+    final casilleros = casillerosDePrueba();
+    casilleros[0] = {
+      ...casilleros[0],
+      'tomas': [tomaDePrueba('a', texto: 'Borrosa'), tomaDePrueba('b', adjuntoId: 2)],
+    };
+    final dia = diaDePrueba(estado: EstadoDia.enCurso, fotos: casilleros);
+    final vista = proyectar([dia], const [], [
+      fotoDePrueba('c', 1, reemplazaA: 'a', descripcion: 'Nítida'),
+    ]).single;
+    final tomas = vista.casilleros.first.tomas;
+    expect(tomas.map((t) => t.id), ['c', 'b']);
+    expect(tomas.first.descripcion, 'Nítida');
+    expect(tomas.first.adjuntoId, isNull, reason: 'todavía no llega al servidor');
+  });
+
+  test('un compañero llena el informe desde la fecha; el líder, después de iniciar', () {
+    const hoy = '2026-12-23';
+    expect(sePuedeInformar(diaDePrueba(), hoy), isFalse);
+    expect(sePuedeInformar(diaDePrueba(estado: EstadoDia.enCurso), hoy), isTrue);
+    expect(sePuedeInformar(diaDePrueba(soyLider: false), hoy), isTrue);
+    expect(sePuedeInformar(diaDePrueba(soyLider: false, fecha: '2026-12-24'), hoy), isFalse);
   });
 
   test('cerrar sin ejecutar devuelve el día a programado, y se puede volver a iniciar', () {

@@ -8,10 +8,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'datos/api.dart';
 import 'datos/base_local.dart';
+import 'datos/copias_fotos.dart';
 import 'estado.dart';
 import 'pantallas/detalle.dart';
 import 'pantallas/hoy.dart';
 import 'pantallas/ingreso.dart';
+import 'servicios/archivos.dart';
 import 'servicios/conexion.dart';
 import 'servicios/fondo.dart';
 import 'servicios/notificaciones.dart';
@@ -27,6 +29,7 @@ Future<void> main() async {
     almacen: await BaseLocal.abrir(),
     api: ApiCampo(base: apiUrl, credenciales: CredencialesSeguras()),
     ubicar: _ubicar,
+    copias: CopiasDeFotos(await carpetaDeFotos()),
   );
   await estado.ponerEnUso(true);
   await Fondo.iniciar();

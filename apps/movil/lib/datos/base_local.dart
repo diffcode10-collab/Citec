@@ -18,7 +18,7 @@ class BaseLocal implements Almacen {
     final ruta = p.join(await getDatabasesPath(), 'citec_campo.db');
     final db = await openDatabase(
       ruta,
-      version: 3,
+      version: 4,
       singleInstance: !aparte,
       onConfigure: (db) async {
         // La tarea de fondo usa otra conexión: con WAL se lee mientras la otra escribe, y si las
@@ -29,9 +29,15 @@ class BaseLocal implements Almacen {
       onUpgrade: (db, anterior, _) async {
         if (anterior < 2) {
           await db.execute(_tablaFoto);
-        } else if (anterior < 3) {
+          return;
+        }
+        if (anterior < 3) {
           await db.execute("ALTER TABLE foto ADD COLUMN destino TEXT NOT NULL DEFAULT 'CASILLERO'");
           await db.execute('ALTER TABLE foto ADD COLUMN referencia TEXT');
+        }
+        if (anterior < 4) {
+          await db.execute('ALTER TABLE foto ADD COLUMN descripcion TEXT');
+          await db.execute('ALTER TABLE foto ADD COLUMN reemplaza_a TEXT');
         }
       },
       onCreate: (db, _) async {
@@ -76,7 +82,9 @@ class BaseLocal implements Almacen {
       estado TEXT NOT NULL,
       error TEXT,
       destino TEXT NOT NULL DEFAULT 'CASILLERO',
-      referencia TEXT
+      referencia TEXT,
+      descripcion TEXT,
+      reemplaza_a TEXT
     )''';
 
   @override
@@ -100,6 +108,8 @@ class BaseLocal implements Almacen {
           error: f['error'] as String?,
           destino: f['destino'] as String,
           referencia: f['referencia'] as String?,
+          descripcion: f['descripcion'] as String?,
+          reemplazaA: f['reemplaza_a'] as String?,
         ),
     ];
   }
@@ -121,6 +131,8 @@ class BaseLocal implements Almacen {
         'error': f.error,
         'destino': f.destino,
         'referencia': f.referencia,
+        'descripcion': f.descripcion,
+        'reemplaza_a': f.reemplazaA,
       });
 
   @override
@@ -130,6 +142,10 @@ class BaseLocal implements Almacen {
         where: 'id = ?',
         whereArgs: [id],
       );
+
+  @override
+  Future<void> describirFoto(String id, String? descripcion) =>
+      _db.update('foto', {'descripcion': descripcion}, where: 'id = ?', whereArgs: [id]);
 
   @override
   Future<void> quitarFoto(String id) => _db.delete('foto', where: 'id = ?', whereArgs: [id]);

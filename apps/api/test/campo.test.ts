@@ -900,6 +900,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       id: randomUUID(),
       destino: 'PUNTO',
       referencia: trabajo.id,
+      momento: 'ANTES',
       ocurridoEn: haceMinutos(35),
       descripcion: 'Manguera anterior',
     };
@@ -991,7 +992,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     expect(grupos[3]).toMatchObject({ deCampo: true, modo: 'LIBRE' });
     const [foto] = grupos[3].fotos;
     expect(foto).toMatchObject({
-      momento: null,
+      momento: 'Antes',
       descripcion: 'Manguera anterior, agrietada',
       campo: { por: 'Líder de prueba' },
     });

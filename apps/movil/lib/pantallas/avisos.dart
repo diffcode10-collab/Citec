@@ -5,7 +5,7 @@ import '../tema.dart';
 import '../ui/comunes.dart';
 import 'detalle.dart';
 
-/// Avisos: lo que cambió en la programación del líder desde la última vez que miró.
+/// Avisos: lo que cambió en la programación desde la última vez que miró.
 class PantallaAvisos extends StatefulWidget {
   const PantallaAvisos({super.key});
 

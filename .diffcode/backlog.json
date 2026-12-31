@@ -2211,6 +2211,22 @@
         "El requerimiento de materiales muestra el tipo de contratación, la descripción adicional y si la grúa está contratada"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-148",
+      "nombre": "Informe de campo que llena toda la cuadrilla",
+      "descripcion": "Pedido de CITEC del 31/12/2026. «Trabajos realizados» de la app deja de marcar partidas y pasa a ser el informe del servicio: cada punto de la plantilla y los trabajos agregados llevan fotos con descripción, y el analista lo recibe en su Acta de liquidación.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Cualquier técnico de la cuadrilla llena el informe; solo el líder inicia, cierra y registra gastos",
+        "Cada foto lleva una descripción que el analista puede corregir y que se imprime en el acta",
+        "El técnico agrega trabajos que la plantilla no pide, con fotos de antes y después",
+        "Una foto se puede volver a tomar: la nueva ocupa su lugar y la anterior se conserva",
+        "El sello de la foto lleva fecha y hora, coordenadas, y nombre de la instalación con su número",
+        "Todo funciona sin señal y se envía al recuperarla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

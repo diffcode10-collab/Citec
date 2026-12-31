@@ -831,7 +831,7 @@ export class CampoService {
   private puntoDeFoto(datos: Operacion['datos']) {
     if (datos['destino'] === 'PUNTO') {
       const { referencia, ...foto } = this.validar(datosFotoTrabajo, datos);
-      return { ...foto, momento: null, destino: { trabajo: referencia } };
+      return { ...foto, destino: { trabajo: referencia } };
     }
     const { plantillaItemId, tanqueId, ...foto } = this.validar(datosFoto, datos);
     return { ...foto, destino: { plantillaItemId, tanqueId } };
