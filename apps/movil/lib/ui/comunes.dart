@@ -331,13 +331,17 @@ class Aviso extends StatelessWidget {
       : icono = Icons.info_outline_rounded,
         _tono = 2;
 
+  const Aviso.exito({super.key, required this.texto, this.titulo, this.accion})
+      : icono = Icons.check_circle_outline_rounded,
+        _tono = 3;
+
   final String texto;
   final String? titulo;
   final IconData icono;
   final int _tono;
 
-  Color get fondo => [Marca.ambarSuave, Marca.errorSuave, Marca.azulSuave][_tono];
-  Color get color => [Marca.ambarTexto, Marca.error, Marca.azulOscuro][_tono];
+  Color get fondo => [Marca.ambarSuave, Marca.errorSuave, Marca.azulSuave, Marca.exitoSuave][_tono];
+  Color get color => [Marca.ambarTexto, Marca.error, Marca.azulOscuro, Marca.exito][_tono];
   final Widget? accion;
 
   @override

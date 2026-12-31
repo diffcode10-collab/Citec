@@ -10,6 +10,7 @@ import '../tema.dart';
 import '../ui/campo_texto.dart';
 import '../ui/comunes.dart';
 import 'adicionales.dart';
+import 'envio_informe.dart';
 import 'fotos.dart';
 import 'incidentes.dart';
 import 'informe.dart';
@@ -88,9 +89,14 @@ class PantallaDetalle extends StatelessWidget {
     final faltanFotos = fotosObligatoriasPendientes(dia);
     final noCulminar = motivoNoCulminar(dia);
     final puedeInformar = sePuedeInformar(dia, estado.hoy);
+    final porEnviar = sePuedeEnviarInforme(dia, estado.hoy);
 
     void irAlInforme() => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => PantallaInforme(diaId: dia.id)),
+        );
+
+    void irAlCierre() => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => PantallaCierre(diaId: dia.id)),
         );
 
     final lineaInforme = Linea(
@@ -127,6 +133,7 @@ class PantallaDetalle extends StatelessWidget {
     );
 
     final tareas = [
+      EstadoDelEnvio(dia: dia),
       lineaInforme,
       lineaAdicionales,
       if (dia.soyLider) lineaGastos,
@@ -216,15 +223,20 @@ class PantallaDetalle extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 13.5, color: Marca.textoSuave),
                     ),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: Marca.exito),
-                    // Se puede entrar aunque falten fotos: el día también se cierra sin ejecutar.
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => PantallaCierre(diaId: dia.id)),
+                  if (porEnviar) BotonEnviarInforme(dia: dia),
+                  // Se puede entrar aunque falte algo: el día también se cierra sin ejecutar.
+                  if (noCulminar != null)
+                    OutlinedButton(
+                      onPressed: irAlCierre,
+                      child: Text(accionDia('Cerrar', dia)),
+                    )
+                  else
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: Marca.exito),
+                      onPressed: irAlCierre,
+                      icon: const Icon(Icons.check_rounded),
+                      label: Text(accionDia('Cerrar', dia)),
                     ),
-                    icon: const Icon(Icons.check_rounded),
-                    label: Text(accionDia('Cerrar', dia)),
-                  ),
                 ],
               _ => [
                   OutlinedButton.icon(

@@ -2242,6 +2242,23 @@
         "Al tomar una foto movida o desenfocada, la app avisa y ofrece repetirla, sin impedir guardarla"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-151",
+      "nombre": "Envío del informe y OK del analista para cerrar",
+      "descripcion": "Pedido de CITEC del 31/12/2026 para la app de campo: al terminar, la cuadrilla envía el informe y el analista da el OK. Sin ese OK no se cierra el servicio en la app. Si no hay señal, se registra el OK que el analista dio por teléfono.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Cualquier técnico de la cuadrilla envía el informe el último día, con las fotos obligatorias",
+        "Los analistas de la base y Coordinación reciben el aviso en la campana y por correo si está configurado",
+        "Dan el OK o devuelven el informe con lo que falta, viendo sus fotos",
+        "La app no cierra el servicio sin el OK; los días intermedios y los cierres sin ejecutar no lo piden",
+        "Sin señal, el técnico registra el nombre del analista que dio el OK por teléfono y puede cerrar",
+        "El analista confirma después el OK dado sin señal",
+        "La bitácora guarda quién envió, quién dio el OK y cuándo, y si fue sin señal"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

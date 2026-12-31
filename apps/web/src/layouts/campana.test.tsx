@@ -32,6 +32,7 @@ describe('Campana de avisos (REQ-147)', () => {
     montar('GERENCIA', [
       {
         clave: 'GRUA:10',
+        tipo: 'GRUA',
         titulo: 'Grúa por contratar',
         detalle: 'Cliente Ficticio · 000777 · CTL',
         servicioId: 10,
@@ -41,6 +42,23 @@ describe('Campana de avisos (REQ-147)', () => {
     expect(await screen.findByRole('link', { name: /Grúa por contratar/ })).toHaveAttribute(
       'href',
       '/servicios/10',
+    );
+  });
+
+  it('REQ-151: el informe por aprobar abre la pestaña Ejecución', async () => {
+    montar('ANALISTA', [
+      {
+        clave: 'INFORME:3',
+        tipo: 'INFORME_CAMPO',
+        titulo: 'Informe de campo por aprobar',
+        detalle: 'Cliente Ficticio · 000777 · CTL',
+        servicioId: 10,
+      },
+    ]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Avisos: 1 pendiente' }));
+    expect(await screen.findByRole('link', { name: /Informe de campo/ })).toHaveAttribute(
+      'href',
+      '/servicios/10?pestana=ejecucion',
     );
   });
 

@@ -8,15 +8,16 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { api } from '@/lib/api';
 import type { Rol } from '@/lib/sesion';
 
-/** Algo que espera a este usuario, de `GET /avisos`. Se va solo cuando se resuelve (REQ-147). */
+/** Algo que espera a este usuario, de `GET /avisos`. Se va solo cuando se resuelve (REQ-147, REQ-151). */
 interface Aviso {
   clave: string;
+  tipo: 'GRUA' | 'INFORME_CAMPO';
   titulo: string;
   detalle: string;
   servicioId: number;
 }
 
-const ROLES_CON_AVISOS: readonly Rol[] = ['GERENCIA'];
+const ROLES_CON_AVISOS: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'ANALISTA'];
 const CADA_MS = 60_000;
 
 /** Campana del encabezado: lo pendiente de cada usuario, aunque no tenga correo configurado. */
@@ -82,6 +83,7 @@ function CampanaDeAvisos() {
                 <Link
                   to="/servicios/$servicioId"
                   params={{ servicioId: String(aviso.servicioId) }}
+                  search={aviso.tipo === 'INFORME_CAMPO' ? { pestana: 'ejecucion' } : {}}
                   onClick={() => setAbierta(false)}
                   className="block px-3 py-2.5 text-sm outline-none hover:bg-primary-50 focus-visible:bg-primary-50"
                 >

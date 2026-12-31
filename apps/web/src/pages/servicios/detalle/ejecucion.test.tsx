@@ -90,6 +90,10 @@ function abrir(extra: Manejadores = {}) {
     'GET /servicios/10/registro-diario': { status: 200, cuerpo: [] },
     'GET /servicios/10/gastos-asociados': { status: 200, cuerpo: [] },
     'GET /servicios/10/reportes-campo': { status: 200, cuerpo: { trabajos: [], reportes: [] } },
+    'GET /servicios/10/informe-campo': {
+      status: 200,
+      cuerpo: { envios: [], puedeResolver: false, puntos: [] },
+    },
     'GET /servicios/10/evidencias-pendientes': { status: 200, cuerpo: { faltan: [] } },
     'GET /cuadrillas': { status: 200, cuerpo: [] },
     'GET /parametros': {
@@ -121,7 +125,105 @@ function llamadas(simulacion: ReturnType<typeof simularApi>, metodo: string, rut
   );
 }
 
+/** Informe enviado por la cuadrilla, con una foto (REQ-151). */
+const INFORME = {
+  envios: [
+    {
+      id: 3,
+      estado: 'ENVIADO',
+      enviadoPor: { id: 8, nombre: 'Marco Demo' },
+      enviadoEn: '2026-03-15T20:00:00.000Z',
+      okInternoDe: null as string | null,
+      okInternoEn: null as string | null,
+      okInternoPor: null as object | null,
+      resueltoPor: null as object | null,
+      resueltoEn: null as string | null,
+      nota: null as string | null,
+    },
+  ],
+  puedeResolver: true,
+  puntos: [
+    {
+      clave: 'p1',
+      descripcion: 'Cambio de manguera ficticia',
+      agregado: true,
+      verificado: null,
+      falta: null,
+      fotos: [
+        {
+          adjuntoId: 40,
+          momento: 'DESPUES',
+          descripcion: 'Manguera nueva',
+          tomadaEn: '2026-03-15T19:00:00.000Z',
+          por: 'Marco Demo',
+        },
+      ],
+    },
+  ],
+};
+
 describe('Pestaña Ejecución', () => {
+  it('REQ-151: el analista revisa el informe de campo, y lo devuelve', async () => {
+    const informe = structuredClone(INFORME);
+    const cuerpos: unknown[] = [];
+    const ana = { id: 1, nombre: 'Ana Demo' };
+    abrir({
+      'GET /servicios/10/informe-campo': () => ({ status: 200, cuerpo: informe }),
+      'POST /informes-campo/3/devolver': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        Object.assign(informe.envios[0]!, {
+          estado: 'DEVUELTO',
+          resueltoPor: ana,
+          resueltoEn: '2026-03-15T21:00:00.000Z',
+          nota: 'Falta la placa',
+        });
+        informe.puedeResolver = false;
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const bloque = await screen.findByRole('region', { name: 'Informe de campo' });
+    expect(within(bloque).getByText('Espera el OK del analista')).toBeInTheDocument();
+    expect(within(bloque).getByText(/Lo envió Marco Demo/)).toBeInTheDocument();
+    await userEvent.click(within(bloque).getByRole('button', { name: /Ampliar la foto 1/ }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Manguera nueva · Marco Demo');
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(within(bloque).getByRole('button', { name: 'Devolver' }));
+    await userEvent.type(await screen.findByLabelText(/Qué hay que corregir/), 'Falta la placa');
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Devolver' }),
+    );
+    expect(await within(bloque).findByText(/Devuelto por Ana Demo/)).toBeInTheDocument();
+    expect(within(bloque).getByText('Por corregir: Falta la placa')).toBeInTheDocument();
+    expect(cuerpos).toEqual([{ motivo: 'Falta la placa' }]);
+    expect(within(bloque).queryByRole('button', { name: 'Devolver' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-151: confirma el OK que se dio sin señal', async () => {
+    const informe = structuredClone(INFORME);
+    Object.assign(informe.envios[0]!, {
+      okInternoDe: 'Ana Demo',
+      okInternoEn: '2026-03-15T20:30:00.000Z',
+      okInternoPor: { id: 8, nombre: 'Marco Demo' },
+    });
+    abrir({
+      'GET /servicios/10/informe-campo': () => ({ status: 200, cuerpo: informe }),
+      'POST /informes-campo/3/aprobar': () => {
+        Object.assign(informe.envios[0]!, {
+          estado: 'APROBADO',
+          resueltoPor: { id: 1, nombre: 'Ana Demo' },
+          resueltoEn: '2026-03-15T22:00:00.000Z',
+        });
+        informe.puedeResolver = false;
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const bloque = await screen.findByRole('region', { name: 'Informe de campo' });
+    expect(within(bloque).getByText(/Marco Demo registró el OK de Ana Demo/)).toBeInTheDocument();
+    await userEvent.click(within(bloque).getByRole('button', { name: 'Confirmar el OK' }));
+    expect(await within(bloque).findByText(/Ana Demo dio el OK/)).toBeInTheDocument();
+  });
+
   it('culmina el servicio y muestra el plazo de valorización', async () => {
     let culminado = false;
     const cuerpos: unknown[] = [];
