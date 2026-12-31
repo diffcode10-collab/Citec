@@ -68,6 +68,12 @@ El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando 
 |---|---|
 | REQ-128 Contraseña temporal por correo, historial de ingresos y sesiones abiertas | Amplía el inicio de sesión (REQ-004) ya entregado. Los límites y controles del servidor son mejoras de seguridad |
 
+### Observaciones de CITEC (pedido del 31/12/2026)
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-147 Servicios contratados y grúa por contratar | Amplía la ficha de prevalorización (REQ-009 y siguientes) y el requerimiento de materiales con los tipos de contratación, el margen por línea, la marca de grúa contratada y la campana de avisos |
+
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 
 CITEC y DIFFCODE acordaron incluirlas en la Fase 1, pero falta dejarlo por escrito (cláusula 19.4). Si no se firma un intercambio sin costo, van a la adenda.

@@ -62,7 +62,13 @@ import { api, ApiError, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBases, useCuadrillas } from '@/lib/datos';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
-import { puedeEliminar, puedeOperar, puedeVerMontos, ROLES_HOMOLOGACION } from '@/lib/permisos';
+import {
+  puedeContratarGrua,
+  puedeEliminar,
+  puedeOperar,
+  puedeVerMontos,
+  ROLES_HOMOLOGACION,
+} from '@/lib/permisos';
 import { HomologacionListaBadge } from '@/components/homologacion-badge';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
 import { ContactoConCliente } from './contacto-cliente';
@@ -378,6 +384,7 @@ function Resumen({
   verHomologacion,
   verMontos,
   operar,
+  contratar,
 }: {
   servicio: ServicioDetalle;
   /** El rol puede abrir el módulo de Homologación (REQ-056). */
@@ -386,6 +393,8 @@ function Resumen({
   verMontos: boolean;
   /** El rol puede cambiar la programación (días de trabajo, REQ-057). */
   operar: boolean;
+  /** El rol marca la grúa como contratada (REQ-147). */
+  contratar: boolean;
 }) {
   const escalar = textoEscalamiento(servicio);
   // Por qué no se pueden cambiar los días: servicio cerrado o anulado, u homologación pendiente.
@@ -517,7 +526,9 @@ function Resumen({
 
         <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
 
-        {verMontos ? <GruaDelServicioSeccion servicio={servicio} operar={operar} /> : null}
+        {verMontos ? (
+          <GruaDelServicioSeccion servicio={servicio} operar={operar} contratar={contratar} />
+        ) : null}
 
         {servicio.lote || servicio.servicioSolgas || servicio.clasificacion || servicio.alcance ? (
           <Bloque titulo="Datos de Solgas">
@@ -998,6 +1009,7 @@ export function PaginaFichaServicio({
               verHomologacion={verHomologacion}
               verMontos={verMontos}
               operar={operar}
+              contratar={puedeContratarGrua(usuario?.rol)}
             />
           </TabsContent>
           <TabsContent value="ejecucion">
@@ -1013,6 +1025,7 @@ export function PaginaFichaServicio({
           verHomologacion={verHomologacion}
           verMontos={verMontos}
           operar={operar}
+          contratar={puedeContratarGrua(usuario?.rol)}
         />
       )}
 

@@ -19,6 +19,7 @@ import { leerSinEvidencias, leerSinInicio } from '../alertas/atencion.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { Notificacion, Prisma } from '../generated/prisma/client.js';
 import { EstadoNotificacion, Rol } from '../generated/prisma/enums.js';
+import { leerGruasPedidas } from '../grua/pedidas.js';
 import { leerVencimientosInstalacion } from '../instalaciones/vencimientos.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -61,6 +62,7 @@ export const TIPOS_NOTIFICACION = {
   ADICIONAL_PENDIENTE: 'ADICIONAL_PENDIENTE',
   FECHA_LIMITE: 'FECHA_LIMITE',
   DOCUMENTO_PERSONAL: 'DOCUMENTO_PERSONAL',
+  GRUA_SOLICITADA: 'GRUA_SOLICITADA',
   SIN_INICIO: 'SIN_INICIO',
   SIN_EVIDENCIAS: 'SIN_EVIDENCIAS',
   CIERRE_DOCUMENTARIO: 'CIERRE_DOCUMENTARIO',
@@ -152,17 +154,20 @@ export class NotificacionesService {
    * Correos de los destinatarios de un aviso sobre una base: usuarios activos con correo,
    * ANALISTA de esa base y todo COORDINACION, más los usuarios extra indicados. Sin duplicados.
    */
-  async destinatarios(baseId: number, usuariosExtra: number[] = []): Promise<string[]> {
+  destinatarios(baseId: number, usuariosExtra: number[] = []): Promise<string[]> {
+    return this.correosDe({
+      OR: [
+        { rol: Rol.ANALISTA, bases: { some: { baseId } } },
+        { rol: Rol.COORDINACION },
+        ...(usuariosExtra.length ? [{ id: { in: usuariosExtra } }] : []),
+      ],
+    });
+  }
+
+  /** Correos de los usuarios activos que cumplen la condición, sin duplicados. */
+  private async correosDe(quienes: Prisma.UsuarioWhereInput): Promise<string[]> {
     const usuarios = await this.prisma.usuario.findMany({
-      where: {
-        activo: true,
-        correo: { not: null },
-        OR: [
-          { rol: Rol.ANALISTA, bases: { some: { baseId } } },
-          { rol: Rol.COORDINACION },
-          ...(usuariosExtra.length ? [{ id: { in: usuariosExtra } }] : []),
-        ],
-      },
+      where: { AND: [quienes, { activo: true, correo: { not: null } }] },
       select: { correo: true },
       orderBy: { id: 'asc' },
     });
@@ -668,6 +673,45 @@ export class NotificacionesService {
       );
     }
     return { hoy, sinEvidencias: servicios.length, notificaciones: resumen };
+  }
+
+  // ───────────────────────────── Grúa solicitada (REQ-147) ─────────────────────────────
+
+  /**
+   * Avisa a Gerencia que una ficha pide grúa y todavía no se contrató, una vez por servicio. Se
+   * llama al guardar la línea y en una revisión periódica, por si la grúa entró por otro camino
+   * (una sugerencia aceptada o un adicional). El envío no se espera.
+   */
+  async avisarGruasSolicitadas(servicioId?: number) {
+    const pedidas = (
+      await leerGruasPedidas(this.prisma, servicioId === undefined ? {} : { id: servicioId })
+    ).filter((g) => g.contratadaEn === null);
+    const resumen = resumenVacio();
+    if (pedidas.length === 0) return { pedidas: 0, notificaciones: resumen };
+    const destinatarios = await this.correosDe({ rol: Rol.GERENCIA });
+    for (const grua of pedidas) {
+      contar(
+        resumen,
+        await this.notificar(
+          {
+            clave: `GRUA_SOLICITADA:${grua.servicioId}`,
+            tipo: TIPOS_NOTIFICACION.GRUA_SOLICITADA,
+            asunto: `Grúa por contratar: acta ${grua.codigoActa}`,
+            parrafos: [
+              `La prevalorización del servicio pide grúa: ${grua.descripciones.join('; ')}.` +
+                (grua.detalle ? `\n${grua.detalle}` : ''),
+              lineasServicio(grua),
+              'Cuando la contrates, márcalo en la ficha del servicio, sección Grúa.',
+            ],
+            destinatarios,
+            entidad: 'Servicio',
+            entidadId: grua.servicioId,
+          },
+          { enSegundoPlano: true },
+        ),
+      );
+    }
+    return { pedidas: pedidas.length, notificaciones: resumen };
   }
 
   // ───────────────────────────── Cierre documentario (REQ-119) ─────────────────────────────

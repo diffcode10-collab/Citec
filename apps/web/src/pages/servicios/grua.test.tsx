@@ -38,6 +38,8 @@ const COTIZACION = {
   },
 };
 const GRUA = {
+  pedida: null,
+  contratacion: null,
   necesidad: 'SI',
   segunRegla: 'SI',
   corregida: false,
@@ -48,7 +50,7 @@ const GRUA = {
   cotizaciones: [COTIZACION],
 };
 
-function montar(grua: object = GRUA, operar = true) {
+function montar(grua: object = GRUA, operar = true, contratar = false) {
   const enviados: { ruta: string; cuerpo: unknown }[] = [];
   const anotar =
     (ruta: string) =>
@@ -60,6 +62,7 @@ function montar(grua: object = GRUA, operar = true) {
     'GET /servicios/10/grua': { status: 200, cuerpo: grua },
     'PUT /servicios/10/grua': anotar('marca'),
     'PUT /servicios/10/grua/horas': anotar('horas'),
+    'PUT /servicios/10/grua/contratacion': anotar('contratacion'),
     'POST /servicios/10/grua/cotizaciones': anotar('cotizar'),
     'POST /servicios/10/grua/cotizaciones/1/elegir': anotar('elegir'),
   });
@@ -68,6 +71,7 @@ function montar(grua: object = GRUA, operar = true) {
       <GruaDelServicioSeccion
         servicio={{ id: 10, anuladoEn: null } as unknown as ServicioDetalle}
         operar={operar}
+        contratar={contratar}
       />
     </QueryClientProvider>,
   );
@@ -132,6 +136,52 @@ describe('Grúa del servicio (REQ-118)', () => {
       soat: true,
       poliza: false,
     });
+  });
+
+  it('REQ-147: la grúa que pide la ficha se marca como contratada y se puede deshacer', async () => {
+    const user = userEvent.setup();
+    const pedida = { descripciones: ['Alquiler de grúa ficticia'], detalle: 'Turno noche' };
+    const enviados = montar(
+      { ...GRUA, pedida, cotizaciones: [{ ...COTIZACION, elegidaEn: '2026-12-30T00:00:00Z' }] },
+      true,
+      true,
+    );
+    expect(await screen.findByText('Por contratar')).toBeInTheDocument();
+    expect(screen.getByText('Turno noche')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Marcar como contratada' }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    // Propone el proveedor de la cotización elegida.
+    expect(dialogo.getByLabelText('Proveedor (opcional)')).toHaveValue('Grúas Ficticias');
+    await user.click(dialogo.getByRole('button', { name: 'Marcar como contratada' }));
+    await vi.waitFor(() => expect(enviados).toHaveLength(1));
+    expect(enviados[0]).toEqual({
+      ruta: 'contratacion',
+      cuerpo: { contratada: true, proveedor: 'Grúas Ficticias', nota: null },
+    });
+  });
+
+  it('REQ-147: muestra quién la contrató y pide motivo para quitar la marca', async () => {
+    const user = userEvent.setup();
+    const enviados = montar(
+      {
+        ...GRUA,
+        contratacion: {
+          en: '2026-12-30T15:00:00.000Z',
+          por: { id: 1, nombre: 'Gerente Demo' },
+          proveedor: 'Grúas Uno',
+          nota: null,
+        },
+      },
+      true,
+      true,
+    );
+    expect(await screen.findByText('Contratada con Grúas Uno')).toBeInTheDocument();
+    expect(screen.getByText(/Gerente Demo/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Quitar marca' }));
+    await user.type(screen.getByRole('textbox', { name: /Motivo/ }), 'El proveedor canceló');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await vi.waitFor(() => expect(enviados).toHaveLength(1));
+    expect(enviados[0]!.cuerpo).toEqual({ contratada: false, nota: 'El proveedor canceló' });
   });
 
   it('sin permiso solo consulta', async () => {

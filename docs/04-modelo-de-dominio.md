@@ -57,7 +57,8 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  ├─ Valorizacion
  │     └─ VersionValorizacion (v1 PRELIMINAR, v2…, estado, montos, usuario, fecha)
  │           └─ LineaValorizacion (partida | material | otro, cant., tarifa congelada, subtotal,
- │                                  origen: prevalorizada/sugerida/adicional/ajuste/registro diario → GastoDia)
+ │                                  origen: prevalorizada/sugerida/adicional/ajuste/registro diario → GastoDia;
+ │                                  en B.3: qué se contrata, proveedor, descripción adicional y moneda del costo, REQ-147)
  ├─ Adicional (partida, cant., motivo, sustento adjunto, estado autorización: pendiente/autorizado/rechazado)
  ├─ Otro (tipo, costo est./real, margen, precio, cobrable, aprobación Solgas, cotizaciones ≥2, requisitos especiales)
  ├─ Montos (preliminar, final, presentado, aprobado) + Diferencia (Δ1, Δ2, Δ3, motivo, comentario)

@@ -33,6 +33,7 @@ export * from './riesgo-reprogramacion';
 export * from './plan-semanal';
 export * from './semaforo-backlog';
 export * from './servicio';
+export * from './servicio-contratado';
 export * from './stock-materiales';
 export * from './tablero';
 export * from './ubicacion-foto';

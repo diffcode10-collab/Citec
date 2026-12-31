@@ -203,6 +203,12 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
 - Si no es cobrable, solo suma al costo, pero queda mapeado.
 - La grúa requiere plan de izaje, operador y rigger certificados, certificado de operatividad, SOAT y póliza vigentes.
 - Mínimo dos cotizaciones por «otro».
+- **Servicios contratados a terceros (REQ-147, fuera del contrato):** en B.3 hay tres tipos: **servicio por cuarta categoría**, **contratación a otra empresa** y **alquiler de grúa**. Cada línea guarda el costo del proveedor (en su propia moneda), el precio a Solgas, el proveedor y una **descripción adicional**; la pantalla muestra el **margen**.
+  - El costo, el proveedor, la descripción adicional y el margen son **internos**: no salen en la prevalorización (PDF o Excel) que recibe Solgas.
+  - La grúa puede elegirse como partida del tarifario: el precio a Solgas toma la **tarifa vigente** y se puede corregir. Sin partida ni precio, el precio es costo × factor.
+  - Excepción a «ningún otro se registra sin costo»: el **costo de la grúa puede quedar por negociar** al pedirla. Se exige antes de enviar la valorización a validación.
+- **Grúa pedida y contratada (REQ-147):** un servicio **pide grúa** si la última versión de su ficha tiene una línea de grúa (alquiler de grúa, o una partida o facilidad cuyo nombre la menciona). Mientras nadie la contrate y el servicio no se haya ejecutado, **Gerencia** la ve en la campana del sistema y recibe un correo por servicio (configurable). **Gerencia, Coordinación o el analista** la marcan como contratada, con proveedor y nota; quitar la marca pide motivo. Todo queda en la bitácora.
+- El **requerimiento de materiales** lista lo contratado con su tipo, su descripción adicional y si la grúa está contratada o por contratar.
 
 ## 6. Programación (prioridad nueva; ver [05-cronograma-repriorizado.md](05-cronograma-repriorizado.md))
 

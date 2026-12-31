@@ -185,6 +185,178 @@ describe('Grúa y cotizaciones (REQ-118)', { timeout: 60_000 }, () => {
     await accion(dos.id, 'elegir', 'Otra vez').expect(409);
   });
 
+  describe('servicios contratados en B.3 (REQ-147)', () => {
+    let gerencia: Usuario;
+    beforeAll(async () => {
+      gerencia = await crearUsuarioConToken(app, prisma, 'GERENCIA');
+      await prisma.tipoCambio.upsert({
+        where: { fecha: new Date('2026-01-01T00:00:00.000Z') },
+        update: {},
+        create: {
+          fecha: new Date('2026-01-01T00:00:00.000Z'),
+          compra: 3.7,
+          venta: 3.8,
+          fuente: 'MANUAL',
+        },
+      });
+    });
+
+    const abrirFicha = async (servicioId: number) => {
+      const { body } = await pedir('post', `/servicios/${servicioId}/valorizacion`, {}).expect(201);
+      return {
+        id: body.id as number,
+        tipoCambio: Number(body.tipoCambio),
+        factor: Number(body.factorRentabilidad),
+      };
+    };
+    const agregar = (versionId: number, datos: object) =>
+      pedir('post', `/valorizaciones/${versionId}/lineas`, {
+        seccion: 'OTRO',
+        cantidad: '1',
+        ...datos,
+      });
+
+    it('guarda el costo en soles y el precio en dólares, y avisa a Gerencia una vez', async () => {
+      const id = await crearServicio(1000);
+      const ficha = await abrirFicha(id);
+      const { body } = await agregar(ficha.id, {
+        descripcion: 'Alquiler de grúa ficticia',
+        tipoContratacion: 'GRUA',
+        proveedor: 'Grúas Uno',
+        detalle: 'Brazo de 20 m, turno noche',
+        costoUnitario: '380',
+        monedaCosto: 'PEN',
+        precioUnitario: '150',
+        moneda: 'USD',
+      }).expect(201);
+      const [linea] = body.lineas;
+      expect(linea).toMatchObject({
+        seccion: 'GRUA',
+        tipoContratacion: 'GRUA',
+        proveedor: 'Grúas Uno',
+        detalle: 'Brazo de 20 m, turno noche',
+        moneda: 'USD',
+        monedaCosto: 'PEN',
+      });
+      expect(Number(linea.costoUsd)).toBeCloseTo(380 / ficha.tipoCambio, 2);
+      expect(Number(linea.ingresoUsd)).toBe(150);
+
+      const avisos = () => prisma.notificacion.count({ where: { clave: `GRUA_SOLICITADA:${id}` } });
+      expect(await avisos()).toBe(1);
+      await pedir('post', `/valorizaciones/${ficha.id}/lineas/${linea.id}/editar`, {
+        precioUnitario: '160',
+      }).expect(201);
+      expect(await avisos()).toBe(1);
+
+      const pendiente = async (usuario: Usuario) =>
+        (await pedir('get', '/avisos', undefined, usuario).expect(200)).body.some(
+          (a: { servicioId: number }) => a.servicioId === id,
+        );
+      expect(await pendiente(gerencia)).toBe(true);
+      expect(await pendiente(analista)).toBe(false);
+
+      // El analista la marca como contratada: sale de los pendientes y se puede deshacer.
+      const contratada = await pedir('put', `/servicios/${id}/grua/contratacion`, {
+        contratada: true,
+        proveedor: 'Grúas Uno',
+        nota: 'Llega a las 22:00',
+      }).expect(200);
+      expect(contratada.body.contratacion).toMatchObject({
+        proveedor: 'Grúas Uno',
+        nota: 'Llega a las 22:00',
+        por: { id: expect.any(Number) },
+      });
+      expect(contratada.body.pedida.descripciones).toEqual(['Alquiler de grúa ficticia']);
+      expect(await pendiente(gerencia)).toBe(false);
+      const requerimiento = await pedir(
+        'get',
+        `/requerimiento-materiales?baseId=${baseId}&desde=2026-12-01&hasta=2026-12-31`,
+      ).expect(200);
+      expect(
+        requerimiento.body.actividades.find(
+          (a: { descripcion: string }) => a.descripcion === 'Alquiler de grúa ficticia',
+        ),
+      ).toMatchObject({
+        tipoContratacion: 'GRUA',
+        servicios: [{ gruaContratada: true, detalle: 'Brazo de 20 m, turno noche' }],
+      });
+      await pedir('put', `/servicios/${id}/grua/contratacion`, { contratada: false }).expect(400);
+      await pedir('put', `/servicios/${id}/grua/contratacion`, {
+        contratada: false,
+        nota: 'El proveedor canceló',
+      }).expect(200);
+      expect(await pendiente(gerencia)).toBe(true);
+      expect(
+        await prisma.bitacora.count({
+          where: { entidad: 'GruaServicio', entidadId: String(id), accion: 'QUITAR_CONTRATACION' },
+        }),
+      ).toBe(1);
+      const supervisor = await crearUsuarioConToken(app, prisma, 'SUPERVISOR', [baseId]);
+      await pedir(
+        'put',
+        `/servicios/${id}/grua/contratacion`,
+        { contratada: true },
+        supervisor,
+      ).expect(403);
+    });
+
+    it('la grúa puede quedar por negociar con la tarifa del contrato; lo demás exige su costo', async () => {
+      const partida = await prisma.partida.create({
+        data: {
+          codigo: unico('GR').toUpperCase(),
+          descripcion: 'Servicio de grúa ficticio',
+          unidad: 'DIA',
+          tarifas: {
+            create: {
+              monto: 200,
+              moneda: 'USD',
+              vigenteDesde: new Date('2026-01-01T00:00:00.000Z'),
+            },
+          },
+        },
+      });
+      const ficha = await abrirFicha(await crearServicio(1000));
+      const grua = await agregar(ficha.id, {
+        descripcion: partida.descripcion,
+        tipoContratacion: 'GRUA',
+        partidaId: partida.id,
+        monedaCosto: 'PEN',
+      }).expect(201);
+      expect(Number(grua.body.lineas[0].precioUnitario)).toBe(200);
+      expect(Number(grua.body.lineas[0].costoUnitario)).toBe(0);
+      await agregar(ficha.id, { descripcion: 'Izaje', tipoContratacion: 'GRUA' }).expect(400);
+
+      const empresa = { descripcion: 'Obra civil', tipoContratacion: 'EMPRESA' };
+      await agregar(ficha.id, { ...empresa, precioUnitario: '90' }).expect(400);
+      const conCosto = await agregar(ficha.id, {
+        ...empresa,
+        costoUnitario: '100',
+        monedaCosto: 'PEN',
+      }).expect(201);
+      const linea = conCosto.body.lineas.find(
+        (l: { tipoContratacion: string }) => l.tipoContratacion === 'EMPRESA',
+      );
+      // Sin precio: costo × factor, en la moneda del costo.
+      expect(linea).toMatchObject({ seccion: 'OTRO', moneda: 'PEN', monedaCosto: null });
+      expect(Number(linea.precioUnitario)).toBeCloseTo(100 * ficha.factor, 4);
+      await agregar(ficha.id, { ...empresa, seccion: 'SUMINISTRO', costoUnitario: '10' }).expect(
+        400,
+      );
+
+      // Cambiar qué se contrata mueve la línea a su sección.
+      const cambiada = await pedir(
+        'post',
+        `/valorizaciones/${ficha.id}/lineas/${linea.id}/editar`,
+        {
+          tipoContratacion: 'GRUA',
+        },
+      ).expect(201);
+      expect(cambiada.body.lineas.find((l: { id: number }) => l.id === linea.id).seccion).toBe(
+        'GRUA',
+      );
+    });
+  });
+
   it('respeta roles y bases', async () => {
     const id = await crearServicio(1000);
     const soma = await crearUsuarioConToken(app, prisma, 'SOMA', [baseId]);
