@@ -5,6 +5,8 @@
  * foto, y la app de campo la usará para exigir las evidencias.
  */
 
+import { SECCION_FOTO_POR_DEFECTO, type MotivoSinFoto, type SeccionFoto } from './informe-largo';
+
 export const MODOS_ITEM_INFORME = ['FOTO', 'ANTES_DESPUES', 'VIDEO'] as const;
 export type ModoItemInforme = (typeof MODOS_ITEM_INFORME)[number];
 /** Un grupo de fotos agregado a mano en el acta no viene de una plantilla. */
@@ -44,6 +46,8 @@ export interface ItemDePlantilla {
   /** Se repite por cada tanque del servicio. */
   porTanque: boolean;
   obligatorio: boolean;
+  /** Sección del informe largo donde sale (REQ-153); el corto no la usa. */
+  seccion?: SeccionFoto;
 }
 
 export interface CasilleroDePlantilla {
@@ -53,6 +57,7 @@ export interface CasilleroDePlantilla {
   modo: ModoItemInforme;
   fotosMinimas: number;
   obligatorio: boolean;
+  seccion: SeccionFoto;
 }
 
 /**
@@ -70,6 +75,7 @@ export function casillerosDePlantilla(
     modo: item.modo,
     fotosMinimas: fotosMinimasDelModo(item.modo, item.fotosMinimas),
     obligatorio: item.obligatorio,
+    seccion: item.seccion ?? SECCION_FOTO_POR_DEFECTO,
   });
   let i = 0;
   while (i < items.length) {
@@ -111,17 +117,20 @@ export interface EstadoDeCasillero {
   fotos: number;
   /** En un ítem de video: ya se comprobó que el video existe. */
   verificado: boolean;
+  /** Por qué no lleva foto (REQ-153): con motivo, el casillero está completo. */
+  sinFoto?: MotivoSinFoto | null;
 }
 
 /** Fotos que aún le faltan al casillero (0 si está completo o es un video). */
 export function fotosPendientes(casillero: EstadoDeCasillero): number {
-  if (casillero.modo === 'VIDEO' || casillero.modo === 'LIBRE') return 0;
+  if (casillero.modo === 'VIDEO' || casillero.modo === 'LIBRE' || casillero.sinFoto) return 0;
   return Math.max(casillero.fotosMinimas - casillero.fotos, 0);
 }
 
-/** `true` si el casillero ya cumple: tiene sus fotos, o su video está verificado. */
+/** `true` si ya cumple: tiene sus fotos, un motivo para no llevarlas o su video verificado. */
 export function casilleroCompleto(casillero: EstadoDeCasillero): boolean {
   if (casillero.modo === 'VIDEO') return casillero.verificado;
+  if (casillero.sinFoto) return true;
   if (casillero.modo === 'LIBRE') return casillero.fotos > 0;
   return fotosPendientes(casillero) === 0;
 }

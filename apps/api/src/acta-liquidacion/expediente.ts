@@ -7,6 +7,8 @@ import {
   claveCasillero,
   CODIGO_SERVICIO_ROTACION,
   conSeriesDeRotacion,
+  elementosDelActa,
+  elementosDeParte,
   estadoExpediente,
   faltaEnCasillero,
   grupoCotizacion,
@@ -15,6 +17,7 @@ import {
   MARCA_NOTA_COTIZACION,
   marcasDeSustento,
   normalizarAccesorios,
+  normalizarElementos,
   opcionTipoInstalacion,
   proponerConclusiones,
   TITULO_GRUPO_COTIZACION,
@@ -22,9 +25,16 @@ import {
   type AccesoriosTanque,
   type CampoExpediente,
   type ClaveCampoExpediente,
+  type ClaveElemento,
+  type Elemento,
+  type FormatoInforme,
   type ItemDePlantilla,
   type ModoCasillero,
   type ModoItemInforme,
+  type MotivoSinFoto,
+  type Observaciones,
+  type ObservacionesEquipos,
+  type SeccionFoto,
   type ConclusionPropuesta,
   type EstadoExpediente,
   type GrupoCotizacion,
@@ -90,6 +100,7 @@ export const seleccionExpediente = {
           id: true,
           nombre: true,
           titulo: true,
+          formato: true,
           conclusiones: true,
           activo: true,
           items: {
@@ -102,6 +113,7 @@ export const seleccionExpediente = {
               fotosMinimas: true,
               porTanque: true,
               obligatorio: true,
+              seccion: true,
             },
           },
         },
@@ -123,6 +135,7 @@ export const seleccionExpediente = {
       contactoTelefono: true,
       contactoCorreo: true,
       ruc: true,
+      elementos: true,
       tipo: { select: { codigo: true } },
       rubro: { select: { nombre: true } },
       tanques: { where: { activo: true }, select: seleccionTanque, orderBy: { serie: 'asc' } },
@@ -203,6 +216,8 @@ export const seleccionExpediente = {
           obligatorio: true,
           verificado: true,
           operacionCampoId: true,
+          seccion: true,
+          sinFoto: true,
           fotos: {
             where: { retiradoEn: null },
             orderBy: [{ orden: 'asc' }, { id: 'asc' }],
@@ -335,6 +350,12 @@ export interface GrupoArmado {
   falta: string | null;
   /** Lo agregó un técnico desde la app de campo, aparte de la plantilla (REQ-148). */
   deCampo: boolean;
+  /** Sección del informe largo donde sale (REQ-153). */
+  seccion: SeccionFoto;
+  /** Tanque del casillero o del trabajo; `null` si es de toda la instalación. */
+  tanqueId: number | null;
+  /** Por qué no lleva foto; `null` si la lleva o si falta. */
+  sinFoto: MotivoSinFoto | null;
   fotos: {
     id: number;
     archivo: ArchivoArmado;
@@ -378,6 +399,7 @@ export function casillerosDelServicio(servicio: RegistroExpediente) {
   const items: ItemDePlantilla[] = plantilla.items.map((i) => ({
     ...i,
     modo: i.modo as ModoItemInforme,
+    seccion: i.seccion as SeccionFoto,
   }));
   return casillerosDePlantilla(
     items,
@@ -413,6 +435,17 @@ export interface ExpedienteArmado {
     candidatos: TanqueArmado[];
   } | null;
   documentos: ReturnType<typeof marcasDeSustento>;
+  /** Informe corto o largo (REQ-153). */
+  formato: FormatoInforme;
+  /** El de la plantilla de la actividad: rige si el acta no elige otro. */
+  formatoAutomatico: FormatoInforme;
+  /** Accesorios en redes y equipos que imprime el informe largo. */
+  elementos: Record<ClaveElemento, Elemento[]>;
+  /** Los guardados en la instalación, para saber qué corrige el acta. */
+  elementosInstalacion: Record<ClaveElemento, Elemento[]>;
+  recomendaciones: string[];
+  observaciones: Observaciones;
+  observacionesEquipos: ObservacionesEquipos;
   /** `null` si todavía no se escribieron. */
   conclusiones: string[] | null;
   grupos: GrupoArmado[];
@@ -757,6 +790,7 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
         obligatorio: g.obligatorio,
         verificado: g.verificado,
         fotos: g.fotos.length,
+        sinFoto: g.sinFoto as MotivoSinFoto | null,
       };
       return {
         id: g.id,
@@ -768,6 +802,9 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
         completo: casilleroCompleto(estado),
         falta: faltaEnCasillero(estado),
         deCampo: g.operacionCampoId !== null,
+        seccion: g.seccion as SeccionFoto,
+        tanqueId: g.tanqueId,
+        sinFoto: estado.sinFoto,
         fotos: g.fotos.map((f) => ({
           id: f.id,
           archivo: archivo(f.archivo),
@@ -821,6 +858,10 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
     generadoPor: v.generadoPor?.nombre ?? null,
   }));
   const tieneFinal = servicio.versiones.length > 0;
+  const formatoAutomatico = (registroPlantilla?.formato ?? 'CORTO') as FormatoInforme;
+  const formato = datos.formatoInforme ?? formatoAutomatico;
+  const deInstalacion = normalizarElementos(servicio.instalacion.elementos);
+  const elementos = elementosDelActa(deInstalacion, normalizarElementos(datos.elementos));
 
   const faltantes: string[] = [];
   if (!tieneFinal) faltantes.push('La valorización FINAL (sin ella no hay cotización ni montos)');
@@ -841,6 +882,12 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
     if (tanque.rol !== 'RETIRADO' && Object.keys(tanque.accesorios).length === 0) {
       faltantes.push(`${nombre}: accesorios`);
     }
+  }
+  if (
+    formato === 'LARGO' &&
+    elementosDeParte('RED').every((tipo) => elementos[tipo.clave as ClaveElemento].length === 0)
+  ) {
+    faltantes.push('Accesorios en redes de la instalación: ninguno registrado');
   }
   if (plantilla && plantilla.porAplicar > 0 && !grupos.some((g) => g.modo !== 'LIBRE')) {
     faltantes.push(`Fotos del informe: aplica la plantilla «${plantilla.nombre}»`);
@@ -889,6 +936,13 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
     tanques,
     rotacion,
     documentos,
+    formato,
+    formatoAutomatico,
+    elementos,
+    elementosInstalacion: elementosDelActa(deInstalacion, {}),
+    recomendaciones: datos.recomendaciones,
+    observaciones: datos.observaciones,
+    observacionesEquipos: datos.observacionesEquipos,
     conclusiones: datos.conclusiones,
     grupos,
     plantilla,

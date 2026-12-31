@@ -30,6 +30,8 @@ import { ZodPipe } from '../comun/zod.pipe.js';
 import { DocumentosModule } from '../documentos/documentos.module.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import {
+  actualizarElementos,
+  ActualizarElementos,
   actualizarTanque,
   ActualizarTanque,
   consultaLista,
@@ -213,6 +215,25 @@ export class ExpedienteController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.expedientes.aplicarPlantilla(servicioId, autor);
+  }
+
+  /** «No cuenta con dicho elemento» en todos los opcionales que siguen sin foto (REQ-153). */
+  @Post(':servicioId/grupos/no-cuenta')
+  marcarQueNoCuenta(
+    @Param('servicioId', ParseIntPipe) servicioId: number,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.expedientes.marcarQueNoCuenta(servicioId, autor);
+  }
+
+  /** Lleva a la instalación los accesorios en redes y los equipos escritos en el acta (REQ-153). */
+  @Put(':servicioId/elementos')
+  actualizarElementos(
+    @Param('servicioId', ParseIntPipe) servicioId: number,
+    @Body(new ZodPipe(actualizarElementos)) datos: ActualizarElementos,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.expedientes.actualizarElementos(servicioId, datos, autor);
   }
 
   @Put(':servicioId/grupos/orden')

@@ -1,12 +1,20 @@
 import type {
   AccesoriosTanque,
+  ClaveElemento,
+  Elemento,
+  ElementosInstalacion,
   EstadoExpediente,
+  FormatoInforme,
   GrupoCotizacion,
   ModoCasillero,
   ModoItemInforme,
+  MotivoSinFoto,
+  Observaciones,
+  ObservacionesEquipos,
   ParteExpediente,
   PlazoCierre,
   RolTanque,
+  SeccionFoto,
   TipoAnexo,
   UbicacionDeFoto,
 } from '@citec/shared';
@@ -109,6 +117,11 @@ export interface GrupoDeFotosApi {
   falta: string | null;
   /** Lo agregó un técnico desde la app de campo, aparte de la plantilla (REQ-148). */
   deCampo?: boolean;
+  /** Sección del informe largo donde sale (REQ-153). */
+  seccion: SeccionFoto;
+  tanqueId: number | null;
+  /** Por qué no lleva foto; `null` si la lleva o si falta. */
+  sinFoto: MotivoSinFoto | null;
   fotos: {
     id: number;
     archivo: ArchivoExpediente;
@@ -140,6 +153,15 @@ export interface Expediente {
   /** Solo en una rotación: el tanque nuevo elegido y los que se pueden elegir (REQ-149). */
   rotacion: { tanqueNuevoId: number | null; candidatos: TanqueExpediente[] } | null;
   documentos: { numero: number; nombre: string; automatico: boolean; marcado: boolean }[];
+  /** Informe corto o largo (REQ-153); el automático es el de la plantilla de la actividad. */
+  formato: FormatoInforme;
+  formatoAutomatico: FormatoInforme;
+  /** Accesorios en redes y equipos del acta, y los guardados en la instalación. */
+  elementos: Record<ClaveElemento, Elemento[]>;
+  elementosInstalacion: Record<ClaveElemento, Elemento[]>;
+  recomendaciones: string[];
+  observaciones: Observaciones;
+  observacionesEquipos: ObservacionesEquipos;
   conclusiones: string[] | null;
   grupos: GrupoDeFotosApi[];
   /** Plantilla de informe de la actividad (REQ-100); `null` si no tiene una activa. */
@@ -203,6 +225,13 @@ export interface GuardarExpediente {
     gruposLinea: Record<string, GrupoCotizacion>;
     lineasConNota: string[];
     tanqueNuevoId: number | null;
+    /** `null`: el de la plantilla. */
+    formatoInforme: FormatoInforme | null;
+    /** Solo los tipos que difieren de los de la instalación. */
+    elementos: ElementosInstalacion;
+    recomendaciones: string[];
+    observaciones: Observaciones;
+    observacionesEquipos: ObservacionesEquipos;
   };
   responsableId: number | null;
   cotizadorId: number | null;
@@ -223,12 +252,15 @@ export interface ItemPlantillaInforme {
   fotosMinimas: number;
   porTanque: boolean;
   obligatorio: boolean;
+  /** Sección del informe largo donde sale su foto (REQ-153). */
+  seccion: SeccionFoto;
 }
 
 export interface PlantillaInforme {
   id: number;
   nombre: string;
   titulo: string;
+  formato: FormatoInforme;
   conclusiones: string[];
   activo: boolean;
   actividades: { id: number; nombre: string }[];
