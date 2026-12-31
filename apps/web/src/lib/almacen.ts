@@ -1,6 +1,7 @@
 import type { EstadoEntrega, TipoMovimientoStock } from '@citec/shared';
 import { type QueryClient, useQuery } from '@tanstack/react-query';
 import { api } from './api';
+import type { ResultadoImportacion } from './archivos';
 
 /** Almacén (REQ-116): entregas por servicio, movimientos y pedido sugerido. Decimales como texto. */
 
@@ -75,6 +76,14 @@ export interface PedidoSugerido {
   valorUsd: string;
   sinPrecio: number;
   porVerificar: string[];
+}
+
+/** Respuesta de `POST /stock-materiales/movimientos/importar` (REQ-157). */
+export interface ResultadoImportacionIngresos extends ResultadoImportacion {
+  /** Ingresos nuevos de cada base. */
+  porBase: { base: string; ingresos: number }[];
+  /** De los nuevos, los de fecha anterior al último conteo: no cambian el stock. */
+  antesDelConteo: number;
 }
 
 /** Stock de la base, de `GET /stock-materiales`. */

@@ -2362,6 +2362,23 @@
         "La búsqueda se hace al escribir"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-157",
+      "nombre": "Plantilla de Excel para cargar ingresos de almacén",
+      "descripcion": "Los ingresos se registraban uno por uno y por base. Con una plantilla se cargan de una vez los de Norte, Lima y Sur. Fuera del contrato: amplía los movimientos de almacén (REQ-116).",
+      "prioridad": "media",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Un solo archivo sirve para todas las bases: fecha, base, material, cantidad y guía o factura",
+        "La plantilla trae la lista de materiales activos con su código",
+        "Antes de guardar se revisa: cuántos ingresos entran en cada base y qué filas tienen error",
+        "Con un error no se guarda ninguna fila",
+        "Un ingreso ya registrado no se repite",
+        "Avisa los ingresos de fecha anterior al último conteo, que no cambian el stock",
+        "Cada quien carga solo en sus bases"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }
