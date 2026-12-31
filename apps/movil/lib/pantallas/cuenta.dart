@@ -5,7 +5,7 @@ import '../ui/comunes.dart';
 import 'ingreso.dart';
 
 /// Versión que se muestra en Ajustes. Va junto con `version` de `pubspec.yaml`.
-const versionApp = '1.0.0';
+const versionApp = '1.1.0';
 
 /// Ajustes: quién usa la app, la apariencia y el cierre de sesión.
 class PantallaCuenta extends StatelessWidget {
@@ -53,7 +53,10 @@ class PantallaCuenta extends StatelessWidget {
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                     ),
                     Text(
-                      ['Líder de cuadrilla', ?cuadrilla].join(' · '),
+                      [
+                        if (estado.dias.any((d) => d.soyLider)) 'Líder de cuadrilla',
+                        ?cuadrilla,
+                      ].join(' · '),
                       style: TextStyle(fontSize: 14, color: Marca.textoSuave),
                     ),
                   ]),

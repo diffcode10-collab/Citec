@@ -1,3 +1,4 @@
+import type { TipoContratacion } from '@citec/shared';
 import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, ApiError, refrescarSesion } from './api';
 import type { RefCatalogo } from './datos';
@@ -167,8 +168,15 @@ export interface ActividadRequerida {
   unidad: string | null;
   /** «Actividades» o «Facilidades y otras actividades». */
   bloque: string;
+  /** REQ-147: qué se contrata a un tercero, si es el caso. */
+  tipoContratacion?: TipoContratacion | null;
   cantidadTotal: string;
-  servicios: Omit<ServicioRequerimiento, 'origen'>[];
+  servicios: (Omit<ServicioRequerimiento, 'origen'> & {
+    /** Descripción adicional de la línea. */
+    detalle?: string | null;
+    /** Solo si pide grúa: si ya se contrató. */
+    gruaContratada?: boolean | null;
+  })[];
 }
 
 /** Lo requerido de un material en una base frente a su stock (REQ-067). Decimales como texto. */
@@ -459,6 +467,68 @@ export function useReportesCampo(servicioId: number) {
     queryKey: ['servicio', servicioId, 'reportes-campo'],
     queryFn: () => api.get<ReportesCampo>(`/servicios/${servicioId}/reportes-campo`),
   });
+}
+
+// ───────────── Informe de campo y OK del analista (REQ-151) ─────────────
+
+interface Persona {
+  id: number;
+  nombre: string;
+}
+
+export interface EnvioInforme {
+  id: number;
+  estado: 'ENVIADO' | 'APROBADO' | 'DEVUELTO';
+  enviadoPor: Persona;
+  enviadoEn: string;
+  /** Sin señal: quién dio el OK por teléfono, cuándo y qué técnico lo registró. */
+  okInternoDe: string | null;
+  okInternoEn: string | null;
+  okInternoPor: Persona | null;
+  resueltoPor: Persona | null;
+  resueltoEn: string | null;
+  nota: string | null;
+}
+
+export interface FotoInforme {
+  adjuntoId: number;
+  momento: 'ANTES' | 'DESPUES' | null;
+  descripcion: string | null;
+  tomadaEn: string | null;
+  por: string | null;
+}
+
+export interface PuntoInforme {
+  clave: string;
+  descripcion: string;
+  /** Lo agregó la cuadrilla: no está en la plantilla. */
+  agregado: boolean;
+  /** Solo en los puntos de video. */
+  verificado: boolean | null;
+  falta: string | null;
+  fotos: FotoInforme[];
+}
+
+export interface InformeCampo {
+  /** El vigente primero. */
+  envios: EnvioInforme[];
+  puedeResolver: boolean;
+  puntos: PuntoInforme[];
+}
+
+export function useInformeCampo(servicioId: number) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'informe-campo'],
+    queryFn: () => api.get<InformeCampo>(`/servicios/${servicioId}/informe-campo`),
+  });
+}
+
+export function aprobarInformeCampo(id: number) {
+  return api.post<EnvioInforme>(`/informes-campo/${id}/aprobar`);
+}
+
+export function devolverInformeCampo(id: number, motivo: string) {
+  return api.post<EnvioInforme>(`/informes-campo/${id}/devolver`, { motivo });
 }
 
 /** Reporte por atender, con el servicio al que pertenece. */

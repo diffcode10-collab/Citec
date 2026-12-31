@@ -143,7 +143,7 @@ export function PlazoValorizacion({ servicio }: { servicio: CamposEjecucion }) {
       icono: CircleAlertIcon,
       clases: 'bg-error-fondo text-error',
       titulo: 'Valorizado fuera de plazo',
-      detalle: `Valorizado el ${formatearFechaHora(servicio.valorizadoEn)}; el plazo venció el ${formatearFechaHora(estado.vence)}.`,
+      detalle: `Valorizado el ${formatearFechaHora(servicio.valorizadoEn)}; el plazo venció el ${formatearFechaHora(estado.vence)}`,
     },
   }[estado.tipo];
   const Icono = presentacion.icono;
@@ -499,7 +499,7 @@ export function DialogoRegistro({
                         />
                       </FormControl>
                       <FormDescription>
-                        Queda en el historial. El líder todavía puede enviarlas desde la app.
+                        Queda en el historial. La cuadrilla todavía puede enviarlas desde la app.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>

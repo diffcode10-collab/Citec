@@ -6,176 +6,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../estado.dart';
 import '../logica/proyeccion.dart';
 import '../logica/sello.dart';
 import '../modelos.dart';
 import '../tema.dart';
+import '../servicios/archivos.dart';
+import '../ui/campo_texto.dart';
 import '../ui/comunes.dart';
-
-/// Lista de fotos del servicio: lo que el formato de CITEC pide para la actividad, en su orden.
-/// Las fotos solo se toman aquí, con la cámara de la app, para que lleven fecha, hora y GPS.
-class PantallaFotos extends StatelessWidget {
-  const PantallaFotos({super.key, required this.diaId});
-
-  final int diaId;
-
-  @override
-  Widget build(BuildContext context) {
-    final estado = Alcance.de(context);
-    final dia = estado.dia(diaId);
-    if (dia == null) {
-      return const Scaffold(body: Column(children: [Cabecera(titulo: 'Fotos del servicio')]));
-    }
-    final casilleros = dia.casilleros;
-    final locales = estado.fotosDe(dia.servicioId);
-    final siguiente = siguienteFoto(dia);
-
-    void abrirCamara(Casillero casillero) => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => PantallaCamara(diaId: dia.id, clave: casillero.clave),
-          ),
-        );
-
-    return Scaffold(
-      body: Column(children: [
-        Cabecera(titulo: 'Fotos del servicio', apoyo: resumenFotos(dia)),
-        const FranjaSync(),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              for (final (i, casillero) in casilleros.indexed)
-                _FilaCasillero(
-                  numero: i + 1,
-                  casillero: casillero,
-                  locales: locales.where((f) => f.esDe(casillero)).toList(),
-                  alTocar: casillero.esVideo
-                      ? () => estado.marcarVideo(dia, casillero, grabado: !casillero.verificado)
-                      : () => abrirCamara(casillero),
-                ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: Aviso.info(
-                  texto: 'Cada foto queda con fecha, hora y ubicación. Se guardan en el teléfono '
-                      'y se envían solas cuando hay señal.',
-                ),
-              ),
-            ],
-          ),
-        ),
-        PieFijo(hijos: [
-          FilledButton.icon(
-            onPressed: siguiente == null ? null : () => abrirCamara(siguiente),
-            icon: Icon(siguiente == null ? Icons.check_rounded : Icons.photo_camera_outlined),
-            label: Text(siguiente == null ? 'Fotos completas' : 'Tomar la siguiente foto'),
-          ),
-        ]),
-      ]),
-    );
-  }
-}
-
-class _FilaCasillero extends StatelessWidget {
-  const _FilaCasillero({
-    required this.numero,
-    required this.casillero,
-    required this.locales,
-    required this.alTocar,
-  });
-
-  final int numero;
-  final Casillero casillero;
-
-  /// Fotos de este casillero que siguen en el teléfono.
-  final List<FotoLocal> locales;
-  final VoidCallback alTocar;
-
-  String get _detalle {
-    final c = casillero;
-    if (c.esVideo) return 'Se graba aparte; aquí solo se marca';
-    final porEnviar = locales.where((f) => f.pendiente).length;
-    final cola = porEnviar == 0 ? '' : ' · ${porEnviar == 1 ? '1 por enviar' : '$porEnviar por enviar'}';
-    if (c.esAntesDespues) {
-      return 'Antes: ${c.tieneAntes ? 'lista' : 'falta'} · '
-          'Después: ${c.tieneDespues ? 'lista' : 'falta'}$cola';
-    }
-    if (c.fotos == 0) return c.obligatorio ? 'Falta la foto' : 'Opcional';
-    final minimo = c.fotosMinimas > 1 ? ' de ${c.fotosMinimas}' : '';
-    return '${c.fotos}$minimo ${c.fotos == 1 && minimo.isEmpty ? 'foto' : 'fotos'}$cola';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = casillero;
-    final ultima = locales.where((f) => f.pendiente).lastOrNull;
-    final Widget fin = c.esVideo
-        ? Checkbox(value: c.verificado, onChanged: (_) => alTocar())
-        : ultima != null
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.file(
-                  File(ultima.ruta),
-                  width: 44,
-                  height: 44,
-                  fit: BoxFit.cover,
-                  cacheWidth: 132,
-                  errorBuilder: (_, _, _) =>
-                      Icon(Icons.photo_camera_outlined, color: Marca.azul),
-                ),
-              )
-            : Icon(
-                c.completo ? Icons.add_a_photo_outlined : Icons.photo_camera_outlined,
-                color: c.completo ? Marca.bordeCampo : Marca.azul,
-              );
-
-    return Semantics(
-      button: true,
-      label: '$numero. ${c.descripcion}. $_detalle',
-      excludeSemantics: true,
-      child: Linea(
-        inicio: _Numero(numero: numero, listo: c.completo, opcional: !c.obligatorio),
-        titulo: c.descripcion,
-        detalle: !c.obligatorio && !c.esVideo && c.fotos > 0 ? '$_detalle · opcional' : _detalle,
-        fin: fin,
-        alTocar: alTocar,
-      ),
-    );
-  }
-}
-
-/// Número del casillero; en verde con check cuando ya está completo.
-class _Numero extends StatelessWidget {
-  const _Numero({required this.numero, required this.listo, required this.opcional});
-
-  final int numero;
-  final bool listo;
-  final bool opcional;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: listo ? Marca.exitoSuave : (opcional ? Marca.gris : Marca.azulSuave),
-        ),
-        child: listo
-            ? Icon(Icons.check_rounded, size: 20, color: Marca.exito)
-            : Text(
-                '$numero',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: opcional ? Marca.textoSuave : Marca.azul,
-                  fontFeatures: cifras,
-                ),
-              ),
-      );
-}
 
 /// Para los formularios que llevan una foto propia (comprobante, sustento): la toma con la cámara de
 /// la app y borra el archivo si al final no se usa.
@@ -259,21 +98,40 @@ class CampoFoto extends StatelessWidget {
       );
 }
 
-/// Cámara de la app para un casillero. Muestra el sello que se grabará en la foto (fecha, hora,
-/// GPS) y la distancia a la instalación. Después de cada foto pasa al siguiente casillero.
+/// Cámara de la app para un punto del informe. Muestra el sello que se grabará en la foto (fecha,
+/// hora, GPS e instalación) y la distancia al lugar. Cada foto se revisa antes de guardarla: ahí se
+/// describe o se vuelve a tomar.
 ///
-/// Con [PantallaCamara.suelta] toma una sola foto que no es de la lista (el comprobante de un
+/// Con [PantallaCamara.suelta] toma una sola foto que no es del informe (el comprobante de un
 /// gasto o el sustento de un adicional) y la devuelve al cerrar, sin registrarla.
 class PantallaCamara extends StatefulWidget {
-  const PantallaCamara({super.key, required this.diaId, required String this.clave})
-      : titulo = null;
+  const PantallaCamara({
+    super.key,
+    required this.diaId,
+    required String this.clave,
+    this.seguir = false,
+    this.momento,
+    this.reemplaza,
+  }) : titulo = null;
 
   const PantallaCamara.suelta({super.key, required this.diaId, required String this.titulo})
-      : clave = null;
+      : clave = null,
+        seguir = false,
+        momento = null,
+        reemplaza = null;
 
   final int diaId;
   final String? clave;
   final String? titulo;
+
+  /// Después de cada foto pasa a la siguiente que falta, en vez de volver.
+  final bool seguir;
+
+  /// Si la foto es de antes o de después, cuando ya se sabe al abrir la cámara.
+  final String? momento;
+
+  /// Foto que se vuelve a tomar: la nueva ocupa su lugar y hereda su texto.
+  final Toma? reemplaza;
 
   @override
   State<PantallaCamara> createState() => _PantallaCamaraState();
@@ -286,7 +144,14 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
   bool _guardada = false;
 
   late String? _clave = widget.clave;
-  String? _momento;
+  late String? _momento = widget.momento ?? widget.reemplaza?.momento;
+
+  /// Foto recién tomada, a la espera de que se acepte o se repita.
+  FotoTomada? _porRevisar;
+
+  /// Se ve movida o desenfocada: se avisa, pero la persona decide.
+  bool _borrosa = false;
+  late final _descripcion = TextEditingController(text: widget.reemplaza?.descripcion);
 
   Posicion? _posicion;
   DateTime _ahora = DateTime.now();
@@ -302,7 +167,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
     _reloj = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _ahora = DateTime.now());
-      // El líder se mueve por la instalación: la posición se refresca sola.
+      // La persona se mueve por la instalación: la posición se refresca sola.
       if (++_segundos % 20 == 0) _ubicar();
     });
   }
@@ -312,7 +177,21 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
     WidgetsBinding.instance.removeObserver(this);
     _reloj?.cancel();
     _camara?.dispose();
+    _descripcion.dispose();
+    unawaited(_soltarFoto());
     super.dispose();
+  }
+
+  /// Borra la foto que se está revisando y no se aceptó.
+  Future<void> _soltarFoto() async {
+    final foto = _porRevisar;
+    _porRevisar = null;
+    if (foto == null) return;
+    try {
+      await File(foto.ruta).delete();
+    } on FileSystemException {
+      // Ya no estaba.
+    }
   }
 
   @override
@@ -361,24 +240,23 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
     if (mounted && posicion != null) setState(() => _posicion = posicion);
   }
 
-  Future<void> _tomar(DiaServicio dia, Casillero? casillero, String? momento) async {
+  Future<void> _tomar(DiaServicio dia) async {
     final camara = _camara;
     if (camara == null || _guardando) return;
-    final estado = Alcance.leer(context);
-    final navegador = Navigator.of(context);
     setState(() => _guardando = true);
     try {
       final toma = await camara.takePicture();
       final cuando = DateTime.now();
       final posicion = _posicion;
       final cruda = await toma.readAsBytes();
-      Uint8List sellada;
+      FotoSellada sellada;
       try {
         sellada = await compute(sellarFoto, (
           bytes: cruda,
           lineas: lineasDeSello(
             momento: cuando,
-            acta: dia.codigoActa,
+            instalacion: dia.cliente,
+            numero: dia.numeroInstalacion,
             latitud: posicion?.latitud,
             longitud: posicion?.longitud,
             precision: posicion?.precision,
@@ -386,52 +264,26 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
         ));
       } on Object {
         // Sin sello antes que sin foto: los datos viajan igual junto a la imagen.
-        sellada = cruda;
+        sellada = (bytes: cruda, borrosa: false);
       }
-      final carpeta = Directory(p.join((await getApplicationDocumentsDirectory()).path, 'fotos'));
-      await carpeta.create(recursive: true);
+      final carpeta = await Directory(await carpetaDeFotos()).create(recursive: true);
       final ruta = p.join(carpeta.path, '${cuando.microsecondsSinceEpoch}.jpg');
-      await File(ruta).writeAsBytes(sellada, flush: true);
+      await File(ruta).writeAsBytes(sellada.bytes, flush: true);
       try {
         await File(toma.path).delete();
       } on FileSystemException {
         // El temporal de la cámara lo limpia Android.
       }
-      if (casillero == null) {
-        navegador.pop<FotoTomada>((
-          ruta: ruta,
-          bytes: sellada.length,
-          tomadaEn: cuando,
-          latitud: posicion?.latitud,
-          longitud: posicion?.longitud,
-        ));
-        return;
-      }
-      await estado.registrarFoto(
-        dia,
-        casillero,
-        ruta: ruta,
-        bytes: sellada.length,
-        tomadaEn: cuando,
-        momento: momento,
-        posicion: posicion,
-      );
       unawaited(HapticFeedback.mediumImpact());
-      if (!mounted) return;
-      final actual = estado.dia(dia.id);
-      final siguiente = actual == null ? null : siguienteFoto(actual, desde: casillero.clave);
-      if (siguiente == null) {
-        Navigator.of(context).pop();
-        return;
-      }
-      setState(() {
-        _clave = siguiente.clave;
-        _momento = null;
-        _guardada = true;
-      });
-      Timer(const Duration(milliseconds: 1400), () {
-        if (mounted) setState(() => _guardada = false);
-      });
+      _borrosa = sellada.borrosa;
+      _porRevisar = (
+        ruta: ruta,
+        bytes: sellada.bytes.length,
+        tomadaEn: cuando,
+        latitud: posicion?.latitud,
+        longitud: posicion?.longitud,
+      );
+      if (!mounted) await _soltarFoto();
     } on Object {
       if (mounted) avisar(context, 'No se pudo guardar la foto. Inténtalo otra vez.');
     } finally {
@@ -439,19 +291,86 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
     }
   }
 
+  /// La foto revisada se queda: en el informe o, si es suelta, en manos del formulario.
+  Future<void> _aceptar(DiaServicio dia, Casillero? punto, String? momento) async {
+    final foto = _porRevisar;
+    if (foto == null || _guardando) return;
+    if (punto == null) {
+      _porRevisar = null;
+      Navigator.of(context).pop<FotoTomada>(foto);
+      return;
+    }
+    final estado = Alcance.leer(context);
+    setState(() => _guardando = true);
+    try {
+      await estado.registrarFoto(
+        dia,
+        punto,
+        foto,
+        momento: momento,
+        descripcion: _descripcion.text,
+        reemplazaA: widget.reemplaza?.id,
+      );
+    } on Object {
+      if (!mounted) return;
+      setState(() => _guardando = false);
+      avisar(context, 'No se pudo guardar la foto. Inténtalo otra vez.');
+      return;
+    }
+    _porRevisar = null;
+    if (!mounted) return;
+    final actual = estado.dia(dia.id);
+    final siguiente =
+        !widget.seguir || actual == null ? null : siguienteFoto(actual, desde: punto.clave);
+    if (siguiente == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    _descripcion.clear();
+    setState(() {
+      _guardando = false;
+      _clave = siguiente.clave;
+      _momento = null;
+      _guardada = true;
+    });
+    Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _guardada = false);
+    });
+  }
+
+  void _repetir() => setState(() => unawaited(_soltarFoto()));
+
   @override
   Widget build(BuildContext context) {
     final estado = Alcance.de(context);
     final dia = estado.dia(widget.diaId);
-    final casilleros = dia?.casilleros ?? const <Casillero>[];
+    final casilleros = dia?.informe ?? const <Casillero>[];
     final suelta = widget.titulo != null;
     final indice = casilleros.indexWhere((c) => c.clave == _clave);
     if (dia == null || (!suelta && indice < 0)) {
-      return const Scaffold(body: Column(children: [Cabecera(titulo: 'Fotos del servicio')]));
+      return const Scaffold(body: Column(children: [Cabecera(titulo: 'Trabajos realizados')]));
     }
     final casillero = suelta ? null : casilleros[indice];
-    final momento =
-        casillero != null && casillero.esAntesDespues ? (_momento ?? casillero.momentoQueFalta) : null;
+    final momento = casillero != null && casillero.llevaMomento
+        ? (_momento ?? casillero.momentoQueFalta)
+        : null;
+    final porRevisar = _porRevisar;
+    if (porRevisar != null) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (salio, _) => salio ? null : _repetir(),
+        child: RevisionDeFoto(
+          foto: porRevisar,
+          titulo: casillero?.descripcion ?? widget.titulo!,
+          momento: momento,
+          descripcion: suelta ? null : _descripcion,
+          borrosa: _borrosa,
+          ocupada: _guardando,
+          alRepetir: _repetir,
+          alAceptar: () => unawaited(_aceptar(dia, casillero, momento)),
+        ),
+      );
+    }
     final camara = _camara;
 
     final String apoyo = switch (momento) {
@@ -459,24 +378,26 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
       Momento.despues => 'Foto de después',
       _ => casillero == null
           ? dia.cliente
-          : casillero.obligatorio
-              ? 'Foto obligatoria'
-              : 'Foto opcional',
+          : casillero.esAgregado
+              ? 'Trabajo agregado'
+              : casillero.obligatorio
+                  ? 'Foto obligatoria'
+                  : 'Foto opcional',
     };
 
     final posicion = _posicion;
     final distancia = posicion != null && dia.latitud != null && dia.longitud != null
         ? distanciaMetros(posicion.latitud, posicion.longitud, dia.latitud!, dia.longitud!)
         : null;
-    String dos(int n) => n.toString().padLeft(2, '0');
-    final sello = [
-      '${dos(_ahora.day)}/${dos(_ahora.month)}/${_ahora.year}  '
-          '${dos(_ahora.hour)}:${dos(_ahora.minute)}:${dos(_ahora.second)}',
-      posicion == null
-          ? 'Buscando ubicación…'
-          : '${posicion.latitud.toStringAsFixed(4)}, ${posicion.longitud.toStringAsFixed(4)}'
-              '${posicion.precision == null ? '' : ' · ±${posicion.precision!.round()} m'}',
-    ];
+    final [fecha, lugar, instalacion] = lineasDeSello(
+      momento: _ahora,
+      instalacion: dia.cliente,
+      numero: dia.numeroInstalacion,
+      latitud: posicion?.latitud,
+      longitud: posicion?.longitud,
+      precision: posicion?.precision,
+    );
+    final sello = [fecha, posicion == null ? 'Buscando ubicación…' : lugar, instalacion];
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -550,7 +471,9 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                           Text(
                             casillero == null
                                 ? widget.titulo!
-                                : '${indice + 1}. ${casillero.descripcion}',
+                                : casillero.esAgregado
+                                    ? casillero.descripcion
+                                    : '${indice + 1}. ${casillero.descripcion}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -563,9 +486,9 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            casillero == null
+                            casillero == null || casillero.esAgregado
                                 ? apoyo
-                                : '$apoyo · ${indice + 1} de ${casilleros.length}',
+                                : '$apoyo · ${indice + 1} de ${dia.casilleros.length}',
                             style: const TextStyle(
                               fontSize: 14,
                               color: Colors.white,
@@ -621,7 +544,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                         ),
                     ]),
                     const SizedBox(height: 16),
-                    if (casillero != null && casillero.esAntesDespues) ...[
+                    if (casillero != null && casillero.llevaMomento) ...[
                       SegmentedButton<String>(
                         showSelectedIcon: false,
                         style: SegmentedButton.styleFrom(
@@ -635,8 +558,10 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                           ButtonSegment(value: Momento.antes, label: Text('Antes')),
                           ButtonSegment(value: Momento.despues, label: Text('Después')),
                         ],
-                        selected: {momento!},
-                        onSelectionChanged: (s) => setState(() => _momento = s.first),
+                        // En un trabajo agregado se puede dejar sin marcar.
+                        emptySelectionAllowed: casillero.esAgregado,
+                        selected: {?momento},
+                        onSelectionChanged: (s) => setState(() => _momento = s.firstOrNull),
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -659,7 +584,7 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
                           child: GestureDetector(
                             onTap: camara == null || _guardando
                                 ? null
-                                : () => _tomar(dia, casillero, momento),
+                                : () => _tomar(dia),
                             child: Container(
                               width: 78,
                               height: 78,
@@ -697,4 +622,94 @@ class _PantallaCamaraState extends State<PantallaCamara> with WidgetsBindingObse
       ),
     );
   }
+}
+
+/// La foto recién tomada, antes de guardarla: se describe lo que muestra o se vuelve a tomar.
+class RevisionDeFoto extends StatelessWidget {
+  const RevisionDeFoto({
+    super.key,
+    required this.foto,
+    required this.titulo,
+    required this.momento,
+    required this.descripcion,
+    required this.borrosa,
+    required this.ocupada,
+    required this.alRepetir,
+    required this.alAceptar,
+  });
+
+  final FotoTomada foto;
+  final String titulo;
+  final String? momento;
+
+  /// Vacío si la foto no se describe (comprobantes y sustentos).
+  final TextEditingController? descripcion;
+  final bool borrosa;
+  final bool ocupada;
+  final VoidCallback alRepetir;
+  final VoidCallback alAceptar;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Column(children: [
+          Cabecera(titulo: titulo, apoyo: nombreDeMomento(momento) ?? 'Revisa la foto'),
+          Expanded(
+            child: ColoredBox(
+              color: Colors.black,
+              child: SizedBox.expand(
+                child: InteractiveViewer(
+                  maxScale: 5,
+                  child: Image.file(
+                    File(foto.ruta),
+                    fit: BoxFit.contain,
+                    semanticLabel: 'Foto recién tomada',
+                    errorBuilder: (_, _, _) =>
+                        const Icon(Icons.photo_outlined, size: 48, color: Colors.white54),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (borrosa)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 0),
+              child: Aviso(
+                titulo: 'La foto se ve borrosa.',
+                texto: 'Repítela con el teléfono quieto. Si se entiende, guárdala igual.',
+              ),
+            ),
+          if (descripcion != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              child: Campo(
+                etiqueta: 'Descripción',
+                hijo: CampoTexto(
+                  controlador: descripcion!,
+                  pista: 'Qué se ve o qué se hizo',
+                  maximo: maximoDescripcionFoto,
+                  lineas: 1,
+                  lineasMaximas: 3,
+                ),
+              ),
+            ),
+          PieFijo(hijos: [
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: ocupada ? null : alRepetir,
+                  icon: const Icon(Icons.replay_rounded, size: 20),
+                  label: const Text('Repetir'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  onPressed: ocupada ? null : alAceptar,
+                  child: Text(descripcion == null ? 'Usar foto' : 'Guardar'),
+                ),
+              ),
+            ]),
+          ]),
+        ]),
+      );
 }

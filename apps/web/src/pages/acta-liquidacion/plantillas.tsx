@@ -415,7 +415,8 @@ function EditorPlantilla({
         />
         <p id={`${id}-conclusiones-ayuda`} className="text-xs text-muted-foreground">
           Son las que trae «Proponer conclusiones» en el acta. Si la dejas vacía, el acta junta la
-          frase de cada actividad valorizada.
+          frase de cada actividad valorizada. En Rotación, {'{retirado}'} y {'{nuevo}'} se cambian
+          por la serie de cada tanque.
         </p>
       </div>
 

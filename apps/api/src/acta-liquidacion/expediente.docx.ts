@@ -2,6 +2,8 @@ import {
   ACCESORIOS_TANQUE,
   DATOS_ACCESORIO,
   hojasDeFotos,
+  MARCA_NOTA_COTIZACION,
+  NOMBRE_ROL_TANQUE,
   TIPOS_INSTALACION_ACTA,
   type ClaveCampoExpediente,
 } from '@citec/shared';
@@ -369,7 +371,9 @@ export async function wordExpediente(
           [{ valor: g.titulo, etiqueta: true, columnas: 6 }],
           ...g.lineas.map((l) => [
             { valor: l.codigo, centro: true },
-            l.descripcion.toUpperCase(),
+            l.conNota
+              ? `${l.descripcion.toUpperCase()} ${MARCA_NOTA_COTIZACION}`
+              : l.descripcion.toUpperCase(),
             { valor: l.unidad, centro: true },
             { valor: l.cantidad, derecha: true },
             { valor: l.precioUnitario, derecha: true },
@@ -382,6 +386,10 @@ export async function wordExpediente(
         ],
       ],
     ),
+    ...e.cotizacion.nota
+      .split('\n')
+      .filter(Boolean)
+      .map((linea) => parrafo(linea, { negrita: true, tamano: 16, antes: 80 })),
     parrafo('LOS PRECIOS NO INCLUYEN IGV', { negrita: true, antes: 160 }),
     tabla(
       [3, 7],
@@ -395,8 +403,13 @@ export async function wordExpediente(
     ),
   ];
 
+  // En una rotación solo se detallan los accesorios del tanque nuevo (REQ-149).
+  const conAccesorios = e.tanques.filter((t) => t.rol !== 'RETIRADO');
   const hojas = hojasDeFotos(
-    e.grupos.map((g) => ({ descripcion: g.descripcion, fotos: g.fotos.map((f) => f.archivo.id) })),
+    e.grupos.map((g) => ({
+      descripcion: g.descripcion,
+      fotos: g.fotos.map((f) => ({ id: f.archivo.id, texto: f.descripcion })),
+    })),
   );
   const informe = [
     salto(),
@@ -436,12 +449,14 @@ export async function wordExpediente(
           centro: true,
         })),
         ...e.tanques.map((t, i) => [
-          { valor: String(i + 1), centro: true },
+          { valor: t.rol ? NOMBRE_ROL_TANQUE[t.rol] : String(i + 1), centro: true },
           ...DATOS_TANQUE.map((d) => ({ valor: t.valores[d.clave], centro: true })),
         ]),
       ],
     ),
-    titulo('4. ACCESORIOS DE LOS TANQUES'),
+    titulo(
+      e.rotacion ? '4. VÁLVULAS Y ACCESORIOS DEL TANQUE NUEVO' : '4. ACCESORIOS DE LOS TANQUES',
+    ),
     tabla(
       [1, 3, ...ACCESORIOS_TANQUE.map(() => 2)],
       [
@@ -450,7 +465,7 @@ export async function wordExpediente(
           etiqueta: true,
           centro: true,
         })),
-        ...e.tanques.flatMap((t, i) =>
+        ...conAccesorios.flatMap((t, i) =>
           DATOS_ACCESORIO.map((dato) => [
             { valor: String(i + 1), centro: true },
             dato.nombre,
@@ -466,11 +481,12 @@ export async function wordExpediente(
       salto(),
       ...(i === 0 ? [titulo('5. TRABAJOS REALIZADOS EN EL TANQUE')] : []),
       ...(hoja.descripcion ? [parrafo(`(${hoja.descripcion})`, { centro: true })] : []),
-      ...hoja.fotos.map((id) =>
+      ...hoja.fotos.flatMap(({ id, texto }) => [
         imagenes.has(id)
-          ? imagen(imagenes.get(id), 520, 400)
+          ? imagen(imagenes.get(id), 520, texto ? 340 : 400)
           : parrafo('[Foto en un formato que Word no abre: ver el PDF]', { centro: true }),
-      ),
+        ...(texto ? [parrafo(texto)] : []),
+      ]),
     ]),
     salto(),
     titulo('6. CONCLUSIONES'),

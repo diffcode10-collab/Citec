@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import 'datos/almacen.dart';
 import 'datos/api.dart';
+import 'datos/copias_fotos.dart';
 import 'logica/avisos.dart';
 import 'logica/proyeccion.dart';
 import 'logica/sincronizador.dart';
@@ -17,20 +18,23 @@ enum Fase { cargando, sinSesion, cambiarClave, lista }
 /// Posición del teléfono al registrar una acción (si se pudo obtener).
 typedef Posicion = ({double latitud, double longitud, double? precision});
 
-/// Estado de la app: la sesión, los días del líder (con lo pendiente ya aplicado encima) y la
+/// Estado de la app: la sesión, los días del técnico (con lo pendiente ya aplicado encima) y la
 /// sincronización. Las pantallas solo leen de aquí y llaman a sus acciones.
 class EstadoApp extends ChangeNotifier {
   EstadoApp({
     required this.almacen,
     required this.api,
+    this.copias,
     Future<Posicion?> Function()? ubicar,
     DateTime Function()? ahora,
   })  : _ubicar = ubicar ?? (() async => null),
         _ahora = ahora ?? DateTime.now,
-        _sincronizador = Sincronizador(almacen: almacen, api: api, ahora: ahora);
+        _sincronizador =
+            Sincronizador(almacen: almacen, api: api, copias: copias, ahora: ahora);
 
   final Almacen almacen;
   final ApiCampo api;
+  final CopiasDeFotos? copias;
   final Future<Posicion?> Function() _ubicar;
   final DateTime Function() _ahora;
   final Sincronizador _sincronizador;
@@ -72,11 +76,15 @@ class EstadoApp extends ChangeNotifier {
       operaciones.where((o) => o.pendiente).length + fotos.where((f) => f.pendiente).length;
   List<Operacion> get rechazadas => operaciones.where((o) => o.rechazada).toList();
 
-  /// Registros y fotos que el servidor rechazó y el líder aún no revisa.
+  /// Registros y fotos que el servidor rechazó y la persona aún no revisa.
   int get sinAceptar => rechazadas.length + fotos.where((f) => f.rechazada).length;
 
   /// Hay algo guardado en el teléfono (por enviar o rechazado sin revisar).
   int get avisosSinLeer => avisos.where((a) => !a.leido).length;
+
+  /// Hay un informe enviado y la cuadrilla espera el OK para cerrar.
+  bool get esperandoOk =>
+      dias.any((d) => d.estado == EstadoDia.enCurso && (d.envio?.esperaOk ?? false));
 
   bool get hayPendientes => operaciones.isNotEmpty || fotos.isNotEmpty;
 
@@ -155,6 +163,7 @@ class EstadoApp extends ChangeNotifier {
     for (final foto in fotos) {
       await _borrarArchivo(foto.ruta);
     }
+    await copias?.limpiar(const {});
     dias = const [];
     operaciones = const [];
     fotos = const [];
@@ -248,7 +257,7 @@ class EstadoApp extends ChangeNotifier {
     await almacen.ponerDato(Dato.apariencia, valor);
   }
 
-  // ───────────── Acciones del líder ─────────────
+  // ───────────── Acciones del técnico ─────────────
 
   Future<void> iniciarDia(DiaServicio dia) => _registrar(dia, TipoOperacion.iniciar);
 
@@ -284,15 +293,83 @@ class EstadoApp extends ChangeNotifier {
         destino: FotoLocal.gasto,
       );
 
-  /// Marca (o desmarca) una partida cotizada como hecha.
-  Future<void> marcarTrabajo(DiaServicio dia, TrabajoCotizado trabajo, {required bool realizado}) =>
-      _registrar(
+  /// Agrega al informe un trabajo que la plantilla no pide y devuelve su clave, para tomarle las
+  /// fotos.
+  Future<String> agregarTrabajo(DiaServicio dia, String descripcion) async {
+    final id = _uuid.v4();
+    await _registrar(
+      dia,
+      TipoOperacion.punto,
+      id: id,
+      datos: {'descripcion': descripcion.trim()},
+      // La cámara se abre enseguida: no espera al GPS, que va en cada foto.
+      conPosicion: false,
+    );
+    return Casillero.claveDe(id);
+  }
+
+  /// Corrige lo escrito en una foto: en la cola si aún no se envía, o con un registro nuevo.
+  Future<void> describirFoto(DiaServicio dia, Toma toma, String? descripcion) async {
+    final id = toma.id;
+    if (id == null) return;
+    final texto = _limpio(descripcion);
+    if (texto == toma.descripcion) return;
+    if (fotos.any((f) => f.pendiente && f.id == id)) {
+      await almacen.describirFoto(id, texto);
+      await _leer();
+      notifyListeners();
+      return;
+    }
+    await _registrar(
+      dia,
+      TipoOperacion.describir,
+      datos: {'foto': id, 'descripcion': texto},
+      conPosicion: false,
+    );
+  }
+
+  /// Corrige la descripción de un trabajo agregado.
+  Future<void> describirTrabajo(DiaServicio dia, Casillero punto, String descripcion) async {
+    final texto = descripcion.trim();
+    if (!punto.esAgregado || texto == punto.descripcion) return;
+    await _registrar(
+      dia,
+      TipoOperacion.describir,
+      datos: {'trabajo': punto.puntoId, 'descripcion': texto},
+      conPosicion: false,
+    );
+  }
+
+  /// Envía el informe para el OK del analista: sale después de sus fotos.
+  /// No espera al GPS, que va en cada foto: la respuesta se ve al instante.
+  Future<void> enviarInforme(DiaServicio dia) =>
+      _registrar(dia, TipoOperacion.enviarInforme, conPosicion: false);
+
+  /// Sin señal: [analista] dio el OK por teléfono. Permite cerrar; en el sistema lo confirma después.
+  Future<void> validarInternamente(DiaServicio dia, String analista) => _registrar(
         dia,
-        TipoOperacion.trabajo,
-        datos: {'lineaId': trabajo.lineaId, 'realizado': realizado},
-        // La casilla responde al instante: no espera al GPS.
+        TipoOperacion.okInterno,
+        datos: {'analista': analista.trim()},
         conPosicion: false,
       );
+
+  /// El archivo de una foto del informe si está en el teléfono: por enviar o ya enviada.
+  File? archivoDe(Toma toma) {
+    final id = toma.id;
+    if (id == null) return null;
+    final local = fotos.where((f) => f.id == id).firstOrNull;
+    if (local != null) return File(local.ruta);
+    final copia = copias?.archivo(id);
+    return copia != null && copia.existsSync() ? copia : null;
+  }
+
+  /// Pide al servidor una foto que no está en el teléfono y la deja guardada. Lanza [ErrorApi],
+  /// [SinConexion] o [SesionVencida].
+  Future<Uint8List> traerFoto(Toma toma) async {
+    final bytes = await api.traerFoto(toma.adjuntoId!);
+    if (toma.id != null) await copias?.guardar(toma.id!, bytes);
+    return bytes;
+  }
 
   /// Informa un trabajo fuera de lo cotizado, con su foto de sustento. [cantidad] ya validada con
   /// `normalizarCantidad`. La oficina lo autoriza o lo rechaza.
@@ -373,35 +450,39 @@ class EstadoApp extends ChangeNotifier {
     }
   }
 
-  /// Guarda en la cola una foto ya escrita en [ruta] y trata de subirla.
+  /// Guarda en la cola una foto de un punto del informe y trata de subirla. Con [reemplazaA] ocupa
+  /// el lugar de la anterior.
   Future<void> registrarFoto(
     DiaServicio dia,
-    Casillero casillero, {
-    required String ruta,
-    required int bytes,
-    required DateTime tomadaEn,
+    Casillero punto,
+    FotoTomada foto, {
     String? momento,
-    Posicion? posicion,
+    String? descripcion,
+    String? reemplazaA,
   }) async {
     await almacen.agregarFoto(FotoLocal(
       id: _uuid.v4(),
       servicioId: dia.servicioId,
       diaId: dia.id,
-      plantillaItemId: casillero.plantillaItemId,
-      tanqueId: casillero.tanqueId,
-      momento: casillero.esAntesDespues ? momento : null,
-      ruta: ruta,
-      tomadaEn: tomadaEn,
-      bytes: bytes,
-      latitud: posicion?.latitud,
-      longitud: posicion?.longitud,
+      plantillaItemId: punto.plantillaItemId ?? 0,
+      tanqueId: punto.tanqueId,
+      momento: punto.llevaMomento ? momento : null,
+      ruta: foto.ruta,
+      tomadaEn: foto.tomadaEn,
+      bytes: foto.bytes,
+      latitud: foto.latitud,
+      longitud: foto.longitud,
+      destino: punto.esAgregado ? FotoLocal.punto : FotoLocal.casillero,
+      referencia: punto.puntoId,
+      descripcion: _limpio(descripcion),
+      reemplazaA: reemplazaA,
     ));
     await _leer();
     notifyListeners();
     unawaited(sincronizar());
   }
 
-  /// El video no se sube: el líder marca que lo grabó.
+  /// El video no se sube: se marca que se grabó.
   Future<void> marcarVideo(DiaServicio dia, Casillero casillero, {required bool grabado}) =>
       _registrar(dia, TipoOperacion.video, datos: {
         'plantillaItemId': casillero.plantillaItemId,
@@ -409,7 +490,7 @@ class EstadoApp extends ChangeNotifier {
         'verificado': grabado,
       });
 
-  /// Quita una foto que el servidor rechazó (el líder ya leyó el motivo).
+  /// Quita una foto que el servidor rechazó (la persona ya leyó el motivo).
   Future<void> descartarFoto(FotoLocal foto) async {
     await almacen.quitarFoto(foto.id);
     await _borrarArchivo(foto.ruta);
@@ -425,7 +506,7 @@ class EstadoApp extends ChangeNotifier {
     }
   }
 
-  /// Quita de la cola una operación que el servidor rechazó (el líder ya la leyó).
+  /// Quita de la cola una operación que el servidor rechazó (la persona ya la leyó).
   Future<void> descartar(Operacion operacion) async {
     await almacen.quitarOperacion(operacion.id);
     await _leer();

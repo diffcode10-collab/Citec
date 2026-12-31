@@ -83,7 +83,7 @@ List<Widget> _fotos(BuildContext context, List<FotoLocal> fotos, DiaServicio? di
   String nombre(FotoLocal foto) => switch (foto.destino) {
         FotoLocal.gasto => 'Comprobante de gasto',
         FotoLocal.reporte => 'Sustento',
-        _ => dia?.casilleros.where(foto.esDe).firstOrNull?.descripcion ?? 'Foto del servicio',
+        _ => dia?.informe.where(foto.esDe).firstOrNull?.descripcion ?? 'Foto del servicio',
       };
   return [
     if (porEnviar.isNotEmpty)
@@ -106,7 +106,7 @@ List<Widget> _fotos(BuildContext context, List<FotoLocal> fotos, DiaServicio? di
   ];
 }
 
-/// Qué registró el líder, con el detalle que le permite reconocerlo.
+/// Qué se registró, con el detalle que le permite reconocerlo.
 String nombreDeRegistro(Operacion op, DiaServicio? dia) {
   final datos = op.datos;
   switch (op.tipo) {
@@ -119,10 +119,10 @@ String nombreDeRegistro(Operacion op, DiaServicio? dia) {
               c.plantillaItemId == datos['plantillaItemId'] && c.tanqueId == datos['tanqueId'])
           .firstOrNull;
       return 'Video · ${casillero?.descripcion ?? 'marcado'}';
-    case TipoOperacion.trabajo:
-      final trabajo = dia?.trabajos.where((t) => t.lineaId == datos['lineaId']).firstOrNull;
-      return '${datos['realizado'] == false ? 'Desmarcado' : 'Hecho'} · '
-          '${trabajo?.descripcion ?? 'partida'}';
+    case TipoOperacion.punto:
+      return 'Trabajo · ${datos['descripcion']}';
+    case TipoOperacion.describir:
+      return 'Texto corregido · ${datos['descripcion'] ?? 'sin descripción'}';
     case TipoOperacion.adicional:
       return 'Adicional · ${datos['descripcion']}';
     case TipoOperacion.incidente:
@@ -144,7 +144,8 @@ class _FilaOperacion extends StatelessWidget {
     final icono = switch (op.tipo) {
       TipoOperacion.gasto => Icons.receipt_long_outlined,
       TipoOperacion.video => Icons.videocam_outlined,
-      TipoOperacion.trabajo => Icons.build_outlined,
+      TipoOperacion.punto => Icons.build_outlined,
+      TipoOperacion.describir => Icons.edit_outlined,
       TipoOperacion.adicional => Icons.playlist_add_rounded,
       TipoOperacion.incidente => Icons.warning_amber_rounded,
       TipoOperacion.noEjecutado || TipoOperacion.reprogramar => Icons.event_repeat_outlined,

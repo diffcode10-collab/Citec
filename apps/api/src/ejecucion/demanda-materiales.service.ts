@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { bloqueDeSeccion, kitPorSumar, type MaterialDePlan, repartirStock } from '@citec/shared';
+import {
+  bloqueDeSeccion,
+  kitPorSumar,
+  lineaPideGrua,
+  type MaterialDePlan,
+  repartirStock,
+} from '@citec/shared';
 import { KitMaterialesService } from '../actividades/kit-materiales.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -69,8 +75,15 @@ export interface ActividadRequerida {
   unidad: string | null;
   /** Bloque de la ficha: «Actividades» o «Facilidades y otras actividades». */
   bloque: string;
+  /** REQ-147: qué se contrata a un tercero (CUARTA, EMPRESA o GRUA), si es el caso. */
+  tipoContratacion: string | null;
   cantidadTotal: Prisma.Decimal;
-  servicios: Omit<ServicioRequerimiento, 'origen' | 'entregado'>[];
+  servicios: (Omit<ServicioRequerimiento, 'origen' | 'entregado'> & {
+    /** Descripción adicional de la línea. */
+    detalle: string | null;
+    /** Solo si pide grúa: si ya se contrató. */
+    gruaContratada: boolean | null;
+  })[];
 }
 
 /** Lo requerido de un material en una base frente a su stock (REQ-067). */
@@ -207,6 +220,7 @@ export class DemandaMaterialesService {
         actividadId: true,
         instalacionId: true,
         tanqueId: true,
+        grua: { select: { contratadaEn: true } },
         dias: {
           where: { ...enRango, estado: { in: DIAS_VIGENTES } },
           orderBy: { fecha: 'asc' },
@@ -233,6 +247,8 @@ export class DemandaMaterialesService {
               orderBy: [{ orden: 'asc' }, { id: 'asc' }],
               select: {
                 seccion: true,
+                tipoContratacion: true,
+                detalle: true,
                 materialId: true,
                 descripcion: true,
                 unidad: true,
@@ -343,13 +359,17 @@ export class DemandaMaterialesService {
       linea: (typeof servicios)[number]['versiones'][number]['lineas'][number],
     ) => {
       const bloque = bloqueDeSeccion(linea.seccion).nombre;
-      const clave = [bloque, linea.descripcion, linea.unidad ?? ''].map(normalizar).join('|');
+      const { tipoContratacion } = linea;
+      const clave = [bloque, linea.descripcion, linea.unidad ?? '', tipoContratacion ?? '']
+        .map(normalizar)
+        .join('|');
       let actividad = actividades.get(clave);
       if (!actividad) {
         actividad = {
           descripcion: linea.descripcion,
           unidad: linea.unidad,
           bloque,
+          tipoContratacion,
           cantidadTotal: new Prisma.Decimal(0),
           servicios: [],
         };
@@ -357,8 +377,16 @@ export class DemandaMaterialesService {
       }
       actividad.cantidadTotal = actividad.cantidadTotal.add(linea.cantidad);
       const previo = actividad.servicios.find((s) => s.servicioId === servicio.id);
-      if (previo) previo.cantidad = previo.cantidad.add(linea.cantidad);
-      else actividad.servicios.push(aporteDe(servicio, linea.cantidad));
+      if (previo) {
+        previo.cantidad = previo.cantidad.add(linea.cantidad);
+        previo.detalle = [previo.detalle, linea.detalle].filter(Boolean).join(' · ') || null;
+        return;
+      }
+      actividad.servicios.push({
+        ...aporteDe(servicio, linea.cantidad),
+        detalle: linea.detalle,
+        gruaContratada: lineaPideGrua(linea) ? servicio.grua?.contratadaEn != null : null,
+      });
     };
 
     let sinValorizacion = 0;

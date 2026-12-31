@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { bloqueDeSeccion, calcularDiferencias } from '@citec/shared';
+import { bloqueDeSeccion, calcularDiferencias, type TipoContratacion } from '@citec/shared';
 import { api } from './api';
 import { descargarArchivo } from './archivos';
 import { formatearMonto, redondearDecimal } from './formato';
@@ -44,8 +44,14 @@ export interface LineaValorizacion {
   cantidad: string;
   moneda: Moneda;
   costoUnitario: string;
+  /** Moneda del costo, si no es la del precio (REQ-147). */
+  monedaCosto?: Moneda | null;
   precioUnitario: string;
   montoPropuesto: string | null;
+  /** Qué se contrata a un tercero en B.3. El proveedor y el detalle son internos. */
+  tipoContratacion?: TipoContratacion | null;
+  proveedor?: string | null;
+  detalle?: string | null;
   cobrable: boolean;
   aplicaRecargo: boolean;
   /** `false`: la partida no se realizó; conserva la cantidad pero no suma. */
@@ -138,6 +144,7 @@ export interface LineaComparada {
   cantidad: string;
   moneda: Moneda;
   costoUnitario: string;
+  monedaCosto?: Moneda | null;
   precioUnitario: string;
   cobrable: boolean;
   realizada: boolean | null;

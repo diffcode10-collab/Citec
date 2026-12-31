@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../logica/proyeccion.dart';
 import '../modelos.dart';
 import '../tema.dart';
+import '../ui/campo_texto.dart';
 import '../ui/comunes.dart';
 import 'fotos.dart';
 
@@ -40,11 +42,12 @@ class PantallaIncidentes extends StatelessWidget {
                 detalle: [
                   'A las ${horaDe(incidente.ocurridoEn)}',
                   estado.incidentePorEnviar(incidente) ? 'por enviar' : 'enviado a la oficina',
+                  ?incidente.por,
                 ].join(' · '),
               ),
           ]),
         ),
-        if (dia != null)
+        if (dia != null && sePuedeInformar(dia, estado.hoy))
           PieFijo(hijos: [
             FilledButton.icon(
               onPressed: () => Navigator.of(context).push(
@@ -122,17 +125,13 @@ class _PantallaIncidenteState extends State<PantallaIncidente> with FotoDeFormul
               ),
               Campo(
                 etiqueta: '¿Qué pasó?',
-                hijo: TextField(
-                  controller: _descripcion,
-                  minLines: 3,
-                  maxLines: 6,
-                  maxLength: 1000,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    hintText: 'Qué ocurrió, dónde y si hay alguien afectado',
-                    counterText: '',
-                  ),
-                  onChanged: (_) => _error == null ? null : setState(() => _error = null),
+                hijo: CampoTexto(
+                  controlador: _descripcion,
+                  pista: 'Qué ocurrió, dónde y si hay alguien afectado',
+                  maximo: 1000,
+                  lineas: 3,
+                  lineasMaximas: 6,
+                  alCambiar: (_) => _error == null ? null : setState(() => _error = null),
                 ),
               ),
               CampoFoto(

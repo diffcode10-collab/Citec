@@ -71,6 +71,8 @@ export interface LineaEntrada {
   /** Precio unitario al cliente, en `moneda`. */
   precioUnitario: Numero;
   moneda?: MonedaCalculo;
+  /** Moneda del costo si no es la del precio: el proveedor cobra en soles y Solgas paga en dólares. */
+  monedaCosto?: MonedaCalculo | null;
   /** Si no es cobrable, suma al costo pero no al ingreso. */
   cobrable?: boolean;
   /** Si le aplica el recargo horario. Por defecto, solo a la mano de obra. */
@@ -172,7 +174,10 @@ export function calcularValorizacion(
     exigirNoNegativo(precioUnitario, `El precio de la línea ${indice + 1}`);
 
     const cobrable = linea.cobrable ?? true;
-    const costoUsd = redondear(aUsd(cantidad.times(costoUnitario), linea.moneda), DECIMALES_LINEA);
+    const costoUsd = redondear(
+      aUsd(cantidad.times(costoUnitario), linea.monedaCosto ?? linea.moneda),
+      DECIMALES_LINEA,
+    );
     const ingresoUsd = cobrable
       ? redondear(aUsd(cantidad.times(precioUnitario), linea.moneda), DECIMALES_LINEA)
       : CERO;

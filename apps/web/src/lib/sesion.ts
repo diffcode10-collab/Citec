@@ -1,33 +1,9 @@
-import { BASES, type CodigoBase } from '@citec/shared';
+import { BASES, type CodigoBase, NOMBRE_ROL, ROLES, type Rol } from '@citec/shared';
 
-export const ROLES = [
-  'GERENCIA',
-  'COORDINACION',
-  'SUPERVISOR',
-  'ANALISTA',
-  'PRACTICANTE',
-  'ALMACEN',
-  'ADMINISTRACION',
-  'SOMA',
-  'CAMPO',
-] as const;
-
-export type Rol = (typeof ROLES)[number];
-
-export const NOMBRE_ROL: Record<Rol, string> = {
-  GERENCIA: 'Gerencia',
-  COORDINACION: 'Coordinación',
-  SUPERVISOR: 'Supervisor',
-  ANALISTA: 'Analista',
-  PRACTICANTE: 'Practicante',
-  ALMACEN: 'Almacén',
-  ADMINISTRACION: 'Administración',
-  SOMA: 'SOMA',
-  CAMPO: 'Campo (app)',
-};
+export { NOMBRE_ROL, ROLES, type Rol };
 
 /**
- * Roles que usan el sistema web. El rol CAMPO es del líder de cuadrilla: solo entra por la app de
+ * Roles que usan el sistema web. El rol CAMPO es de los técnicos de cuadrilla: solo entra por la app de
  * campo (REQ-101), así que no lleva permisos de módulos.
  */
 export const ROLES_OFICINA: readonly Rol[] = ROLES.filter((rol) => rol !== 'CAMPO');

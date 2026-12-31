@@ -200,7 +200,7 @@ function Plazo({ montos }: { montos: ValorizacionActual['servicio'] }) {
     >
       <ClockIcon aria-hidden="true" className="size-4" />
       {montos.fueraDePlazo ? 'Fuera de plazo: ' : 'Pendiente de valorizar: '}
-      culminado el {formatearFechaHora(montos.culminadoEn)}. Se cuenta al enviar a validación.
+      culminado el {formatearFechaHora(montos.culminadoEn)} Se cuenta al enviar a validación.
     </p>
   );
 }

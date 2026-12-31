@@ -1,7 +1,7 @@
 name: citec_campo
-description: "App de campo de CITEC para el líder de cuadrilla."
+description: "App de campo de CITEC para los técnicos de cuadrilla."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.14.4
@@ -24,6 +24,7 @@ dependencies:
   http_parser: ^4.1.3
   workmanager: ^0.10.11
   flutter_local_notifications: ^23.2.0
+  speech_to_text: ^7.5.0
 
 dev_dependencies:
   flutter_test:

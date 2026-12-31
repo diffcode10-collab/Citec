@@ -7,13 +7,17 @@ import 'package:url_launcher/url_launcher.dart';
 import '../logica/proyeccion.dart';
 import '../modelos.dart';
 import '../tema.dart';
+import '../ui/campo_texto.dart';
 import '../ui/comunes.dart';
+import 'adicionales.dart';
+import 'envio_informe.dart';
 import 'fotos.dart';
 import 'incidentes.dart';
-import 'trabajos.dart';
+import 'informe.dart';
 
 /// Un día de servicio. Cambia con su estado: programado (cómo llegar y entrar), en curso
-/// (reloj y tareas) o culminado (resumen).
+/// (reloj y tareas) o culminado (resumen). El líder inicia, cierra y registra gastos; el informe,
+/// los adicionales y los incidentes son de toda la cuadrilla.
 class PantallaDetalle extends StatelessWidget {
   const PantallaDetalle({super.key, required this.diaId});
 
@@ -84,25 +88,36 @@ class PantallaDetalle extends StatelessWidget {
 
     final faltanFotos = fotosObligatoriasPendientes(dia);
     final noCulminar = motivoNoCulminar(dia);
-    final lineaFotos = dia.casilleros.isEmpty
-        ? null
-        : Linea(
-            inicio: faltanFotos > 0
-                ? const Redondo.aviso(Icons.photo_camera_outlined)
-                : const Redondo.ok(Icons.photo_camera_outlined),
-            titulo: 'Fotos del servicio',
-            detalle: resumenFotos(dia),
-            alTocar: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => PantallaFotos(diaId: dia.id)),
-            ),
-          );
+    final puedeInformar = sePuedeInformar(dia, estado.hoy);
+    final porEnviar = sePuedeEnviarInforme(dia, estado.hoy);
 
-    final lineaTrabajos = Linea(
-      inicio: const Redondo(Icons.build_outlined),
+    void irAlInforme() => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => PantallaInforme(diaId: dia.id)),
+        );
+
+    void irAlCierre() => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => PantallaCierre(diaId: dia.id)),
+        );
+
+    final lineaInforme = Linea(
+      inicio: faltanFotos > 0
+          ? const Redondo.aviso(Icons.build_outlined)
+          : dia.informe.isEmpty
+              ? const Redondo(Icons.build_outlined)
+              : const Redondo.ok(Icons.build_outlined),
       titulo: 'Trabajos realizados',
-      detalle: resumenTrabajos(dia),
+      detalle: resumenInforme(dia),
+      alTocar: irAlInforme,
+    );
+
+    final lineaAdicionales = Linea(
+      inicio: dia.adicionales.isEmpty
+          ? const Redondo.gris(Icons.playlist_add_rounded)
+          : const Redondo(Icons.playlist_add_rounded),
+      titulo: 'Adicionales',
+      detalle: resumenAdicionales(dia),
       alTocar: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => PantallaTrabajos(diaId: dia.id)),
+        MaterialPageRoute<void>(builder: (_) => PantallaAdicionales(diaId: dia.id)),
       ),
     );
 
@@ -116,6 +131,14 @@ class PantallaDetalle extends StatelessWidget {
         MaterialPageRoute<void>(builder: (_) => PantallaIncidentes(diaId: dia.id)),
       ),
     );
+
+    final tareas = [
+      EstadoDelEnvio(dia: dia),
+      lineaInforme,
+      lineaAdicionales,
+      if (dia.soyLider) lineaGastos,
+      lineaIncidentes,
+    ];
 
     return Scaffold(
       body: Column(children: [
@@ -132,26 +155,29 @@ class PantallaDetalle extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                       child: Aviso(
                         icono: Icons.event_repeat_outlined,
-                        titulo: informe.porReprogramar
-                            ? 'Pediste que se reprograme.'
-                            : 'Informaste que no se ejecutó.',
-                        texto: '${informe.motivo}\nLa oficina decidirá la nueva fecha. '
-                            'Si al final se puede trabajar, vuelve a iniciarlo.',
+                        titulo: switch ((informe.porReprogramar, dia.soyLider)) {
+                          (true, true) => 'Pediste que se reprograme.',
+                          (true, false) => 'El líder pidió que se reprograme.',
+                          (false, true) => 'Informaste que no se ejecutó.',
+                          (false, false) => 'El líder informó que no se ejecutó.',
+                        },
+                        texto: [
+                          '${informe.motivo}\nLa oficina decidirá la nueva fecha.',
+                          if (dia.soyLider) 'Si al final se puede trabajar, vuelve a iniciarlo.',
+                        ].join(' '),
                       ),
                     ),
-                  if (motivo != null)
+                  if (motivo != null && dia.soyLider)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                       child: Aviso(titulo: 'Todavía no se puede iniciar.', texto: motivo),
                     ),
+                  if (puedeInformar) ...tareas,
                   ..._datosInstalacion(context, dia),
                 ],
               EstadoDia.enCurso => [
                   ...rechazos,
-                  ?lineaFotos,
-                  lineaTrabajos,
-                  lineaGastos,
-                  lineaIncidentes,
+                  ...tareas,
                   Linea(
                     inicio: const Redondo.gris(Icons.propane_tank_outlined),
                     titulo: 'Datos de la instalación',
@@ -175,49 +201,63 @@ class PantallaDetalle extends StatelessWidget {
                       child: Dato('Lo realizado', dia.realizado!),
                     ),
                   const Divider(),
-                  ?lineaFotos,
-                  lineaTrabajos,
-                  lineaGastos,
-                  lineaIncidentes,
+                  ...tareas,
                   ..._datosInstalacion(context, dia),
                 ],
             },
           ),
         ),
-        PieFijo(
-          hijos: switch (dia.estado) {
-            EstadoDia.programado => [
-                FilledButton(
-                  onPressed: motivo == null ? () => _iniciar(context, dia) : null,
-                  child: Text(accionDia('Iniciar', dia)),
-                ),
-              ],
-            EstadoDia.enCurso => [
-                if (noCulminar != null)
-                  Text(
-                    noCulminar,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13.5, color: Marca.textoSuave),
+        if (dia.soyLider)
+          PieFijo(
+            hijos: switch (dia.estado) {
+              EstadoDia.programado => [
+                  FilledButton(
+                    onPressed: motivo == null ? () => _iniciar(context, dia) : null,
+                    child: Text(accionDia('Iniciar', dia)),
                   ),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: Marca.exito),
-                  // Se puede entrar aunque falten fotos: el día también se cierra sin ejecutar.
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => PantallaCierre(diaId: dia.id)),
+                ],
+              EstadoDia.enCurso => [
+                  if (noCulminar != null)
+                    Text(
+                      noCulminar,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13.5, color: Marca.textoSuave),
+                    ),
+                  if (porEnviar) BotonEnviarInforme(dia: dia),
+                  // Se puede entrar aunque falte algo: el día también se cierra sin ejecutar.
+                  if (noCulminar != null)
+                    OutlinedButton(
+                      onPressed: irAlCierre,
+                      child: Text(accionDia('Cerrar', dia)),
+                    )
+                  else
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: Marca.exito),
+                      onPressed: irAlCierre,
+                      icon: const Icon(Icons.check_rounded),
+                      label: Text(accionDia('Cerrar', dia)),
+                    ),
+                ],
+              _ => [
+                  OutlinedButton.icon(
+                    onPressed: irAGastos,
+                    icon: const Icon(Icons.receipt_long_outlined, size: 20),
+                    label: const Text('Ver o registrar gastos'),
                   ),
-                  icon: const Icon(Icons.check_rounded),
-                  label: Text(accionDia('Cerrar', dia)),
-                ),
-              ],
-            _ => [
-                OutlinedButton.icon(
-                  onPressed: irAGastos,
-                  icon: const Icon(Icons.receipt_long_outlined, size: 20),
-                  label: const Text('Ver o registrar gastos'),
-                ),
-              ],
-          },
-        ),
+                ],
+            },
+          ),
+        // A un compañero lo que le toca es el informe.
+        if (!dia.soyLider && puedeInformar)
+          PieFijo(hijos: [
+            FilledButton.icon(
+              onPressed: irAlInforme,
+              icon: const Icon(Icons.build_outlined, size: 20),
+              label: Text(
+                dia.estado == EstadoDia.ejecutado ? 'Ver el informe' : 'Llenar el informe',
+              ),
+            ),
+          ]),
       ]),
     );
   }
@@ -817,18 +857,12 @@ class _PantallaCierreState extends State<PantallaCierre> {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Campo(
                   etiqueta: 'Motivo',
-                  hijo: TextField(
-                    controller: _motivo,
-                    minLines: 2,
-                    maxLines: 5,
-                    maxLength: 1000,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      hintText: 'Por ejemplo: el cliente no dio acceso',
-                      counterText: '',
-                      errorText: _error,
-                    ),
-                    onChanged: (_) => _error == null ? null : setState(() => _error = null),
+                  hijo: CampoTexto(
+                    controlador: _motivo,
+                    pista: 'Por ejemplo: el cliente no dio acceso',
+                    maximo: 1000,
+                    error: _error,
+                    alCambiar: (_) => _error == null ? null : setState(() => _error = null),
                   ),
                 ),
               ),
@@ -841,20 +875,20 @@ class _PantallaCierreState extends State<PantallaCierre> {
               Dato('Gastos', totalGastos(dia.gastos) ?? 'Ninguno'),
               Dato('Día', '${dia.numero} de ${dia.total}'),
             ),
-            if (dia.casilleros.isNotEmpty)
+            if (dia.informe.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                child: Dato('Fotos', resumenFotos(dia)!),
+                child: Dato('Trabajos realizados', resumenInforme(dia)),
               ),
             if (dia.incidentes.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                 child: Dato('Incidentes', resumenIncidentes(dia)),
               ),
-            if (dia.trabajos.isNotEmpty || dia.adicionales.isNotEmpty)
+            if (dia.adicionales.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                child: Dato('Trabajos', resumenTrabajos(dia)),
+                child: Dato('Adicionales', resumenAdicionales(dia)),
               ),
             if (seEjecuto)
               Padding(
@@ -862,16 +896,12 @@ class _PantallaCierreState extends State<PantallaCierre> {
                 child: Campo(
                   etiqueta: '¿Qué se hizo? (opcional)',
                   ayuda: 'Le sirve a tu analista para el informe.',
-                  hijo: TextField(
-                    controller: _realizado,
-                    minLines: 3,
-                    maxLines: 6,
-                    maxLength: 2000,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      hintText: 'Algo que el analista deba saber',
-                      counterText: '',
-                    ),
+                  hijo: CampoTexto(
+                    controlador: _realizado,
+                    pista: 'Algo que el analista deba saber',
+                    maximo: 2000,
+                    lineas: 3,
+                    lineasMaximas: 6,
                   ),
                 ),
               ),

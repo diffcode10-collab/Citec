@@ -17,14 +17,18 @@ export interface ParteDelExpediente {
 export const MIMES_UNIBLES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 /**
- * Une las partes del expediente en un solo PDF, en el orden dado. Un PDF protegido con clave o
+ * Une las partes del expediente en un solo PDF, en el orden dado. Las partes se piden de una en una:
+ * un expediente grande (REQ-149) no tiene todas en memoria a la vez. Un PDF protegido con clave o
  * dañado no se puede copiar: se avisa cuál es para que lo reemplacen.
  */
 export async function unirPdf(
-  partes: ParteDelExpediente[],
-): Promise<{ archivo: Buffer; paginas: number }> {
+  partes: Iterable<ParteDelExpediente> | AsyncIterable<ParteDelExpediente>,
+): Promise<{ archivo: Buffer; paginas: number; inicios: number[] }> {
   const salida = await PDFDocument.create();
-  for (const parte of partes) {
+  /** Página (desde 1) en la que empieza cada parte. */
+  const inicios: number[] = [];
+  for await (const parte of partes) {
+    inicios.push(salida.getPageCount() + 1);
     try {
       if (parte.mime === 'application/pdf') {
         const origen = await PDFDocument.load(parte.contenido);
@@ -58,5 +62,7 @@ export async function unirPdf(
     }
   }
   const bytes = await salida.save();
-  return { archivo: Buffer.from(bytes), paginas: salida.getPageCount() };
+  // Mismo bloque de memoria, sin copiarlo: el archivo puede pesar más de 100 MB.
+  const archivo = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return { archivo, paginas: salida.getPageCount(), inicios };
 }

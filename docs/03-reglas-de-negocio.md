@@ -51,7 +51,7 @@ Cambio de alcance acordado con CITEC (reunión del 28/11/2026). **Un servicio qu
 
 ## 3. Asignación (servicio)
 
-- Unidad de control: **el servicio lo identifica el código de acta de Solgas**, que es único (un código repetido se rechaza, aunque el servicio anterior esté anulado: ese se **reactiva** con motivo desde Servicios → «Anulados», REQ-137). La OT no se usa en el sistema (REQ-051, reunión del 28/11/2026).
+- Unidad de control: **el servicio lo identifica el código de acta de Solgas**, que es único (un código repetido se rechaza, aunque el servicio anterior esté anulado: ese se **reactiva** con motivo desde Servicios → «Anulados», REQ-137). La OT no identifica al servicio ni se registra (REQ-051, reunión del 28/11/2026); solo se imprime en el expediente del acta, donde son los 8 dígitos finales del código (REQ-149).
 - La fecha límite es **opcional** (REQ-054, reunión del 28/11/2026): Solgas asigna muchos servicios sin ella y el analista la completa cuando Solgas la confirma. Mientras falte, el servicio queda marcado «Sin fecha límite» (se puede filtrar en la bolsa) y **no cuenta** para vencidos, «vence hoy», «por vencer», semáforo, avisos por correo ni reportes de vencimiento; el tablero informa cuántos abiertos están sin ella. Completarla no pide motivo; el cambio queda en el historial. Una fecha límite registrada se puede cambiar, pero no dejar vacía.
 - Selección en cascada: actividad → solo sus escenarios → solo las partidas del escenario (con las obligatorias marcadas). No se agregan partidas de otro escenario salvo como **adicional**.
 - La reprogramación, la cancelación y la reasignación siempre llevan un motivo e historial. La fecha anterior nunca se borra.
@@ -180,18 +180,21 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
 - **Acceso:** módulo de acceso restringido (REQ-096). Por defecto entran Gerencia, Coordinación y Administración; Gerencia lo cambia por rol en Usuarios.
 - **Partes del expediente, en este orden:**
   1. Carátula «Acta de liquidación de trabajo» (generada).
-  2. Cotización (generada), con el modelo de Solgas: materiales, mano de obra, facilidades y actividades recurrentes.
+  2. Cotización (generada), con el modelo de Solgas: materiales, mano de obra, facilidades y actividades recurrentes. Si se subió el **sustento económico**, va enseguida (REQ-149).
   3. Informe técnico (generado): información del cliente, tipo de instalación, tanques, accesorios, fotos de los trabajos y conclusiones. La plantilla es una sola; cambian el título y la actividad.
-  4. Anexos escaneados (acta de entrega operativa, PSSR u otros), tal cual se suben.
+  4. Los demás anexos escaneados, tal cual se suben: acta de entrega operativa, PSSR, informe de inspección, consideraciones normativas, hermeticidad, documentos de seguridad u otros.
   5. Legajo del ingeniero que firma (opcional por acta).
+- **OT (REQ-149):** son los **8 dígitos finales del código de acta** y se puede corregir. Si el código no tiene la forma de Solgas, queda como dato que falta.
 - **Datos:** lo que el sistema sabe se llena solo y **todo es editable**; la corrección vale solo para esa acta y no cambia los maestros. Lo que falta se **sombrea** en la pantalla y en la vista previa, nunca en el PDF definitivo. Dos excepciones que sí actualizan el maestro: el RUC escrito en un acta se guarda en la instalación si no tenía uno, y el botón «Actualizar en el tanque» guarda el fabricante y los accesorios en el tanque.
 - **Cotización:** las líneas, cantidades y montos salen de la **última versión FINAL** y no se editan aquí (la valorización no cambia). Solo se reagrupan: suministros → materiales; mano de obra → mano de obra; facilidades y otros → facilidades; lo demás → actividades recurrentes. El analista puede mover una línea de grupo en esa acta.
+- **Nota al pie de la cotización (REQ-149):** es opcional. Las líneas que explica se marcan con «( * )» y la nota sale debajo del total. Si hay líneas marcadas y no hay nota, el acta lo señala como dato que falta.
 - **Accesorios del tanque:** ocho accesorios (válvula de llenado, medidor, seguridad, drenaje, multiválvula, exceso de flujo de retorno y de bypass, y «Val 3») con marca, código, serie y mes/año de fabricación. Se registran una vez en el tanque y se actualizan cuando se cambia una válvula.
-- **Fotos:** por grupos, cada uno con su descripción editable. El informe pone **dos fotos por hoja** (antes y después). Máximo 60 fotos por expediente; JPG, PNG o WebP de hasta 8 MB (la web las reduce antes de subirlas).
-- **Conclusiones (sin IA):** «Proponer conclusiones» arma el texto con una frase fija de apertura, la **frase para la conclusión** de cada partida valorizada (campo del maestro de partidas) y una frase fija de cierre. La actividad sin frase entra como «Se realizó: …» y queda señalada para que el analista la redacte. El analista edita el resultado.
-- **Documentos de sustento:** la lista fija de 16 del formato. El sistema marca los que encuentra (cotización, informe, memoria fotográfica, acta de entrega operativa…) y el analista corrige las marcas.
+- **Rotación (REQ-149):** el acta lleva dos tanques. El **retirado** es el tanque del servicio (el código de acta lleva su serie). El **nuevo** se elige entre los otros tanques activos de la instalación o, si todavía no está en el maestro, se escriben sus datos en el acta (no crea el tanque). La tabla de tanques muestra los dos; los accesorios y los datos que faltan son solo los del nuevo.
+- **Fotos:** por grupos, cada uno con su descripción editable. El informe pone **dos fotos por hoja** (antes y después). Máximo **400 fotos** por expediente (REQ-149); JPG, PNG o WebP de hasta 8 MB (la web las reduce antes de subirlas).
+- **Conclusiones (sin IA):** «Proponer conclusiones» arma el texto con una frase fija de apertura, la **frase para la conclusión** de cada partida valorizada (campo del maestro de partidas) y una frase fija de cierre. La actividad sin frase entra como «Se realizó: …» y queda señalada para que el analista la redacte. El analista edita el resultado. Si la plantilla de la actividad tiene conclusiones, se proponen esas; en una rotación, `{retirado}` y `{nuevo}` se cambian por la serie de cada tanque.
+- **Documentos de sustento:** la lista fija de 16 del formato. El sistema marca la cotización (2) siempre, la memoria fotográfica (5) si hay fotos y la casilla de cada anexo: informe de inspección (3), consideraciones normativas (4), entrega operativa (9), hermeticidad (11) y «Otros» (16) para PSSR, seguridad y lo demás. El analista corrige las marcas.
 - **Firmantes:** biblioteca con datos, **firma escaneada** y legajo (currículum, habilidad, certificados, con fecha de vencimiento opcional). En cada acta se elige al responsable de la EECC, al responsable de la cotización y al ingeniero del informe. **Excepción a «no imprimir datos personales»:** por pedido del cliente (23/12/2026) el expediente imprime nombre, DNI, cargo, colegiatura y firma escaneada de los firmantes elegidos.
-- **Versiones:** cada «Generar PDF» guarda una versión nueva (número, páginas, fecha y usuario); las anteriores se conservan y se pueden descargar. Si el expediente cambia después, vuelve a «En armado» hasta generar de nuevo.
+- **Versiones:** cada «Generar PDF» guarda una versión nueva (número, páginas, fecha y usuario); las anteriores se conservan y se pueden descargar. Si el expediente cambia después, vuelve a «En armado» hasta generar de nuevo. El PDF puede pesar hasta **200 MB** (REQ-149); los archivos que se suben siguen con su límite de 20 MB.
 - **Estado del expediente:** sin empezar → en armado → generado → enviado (cuando el servicio tiene fecha de envío a Solgas, sección 4.2).
 - **Word:** se descarga un Word editable con las partes generadas (carátula, cotización e informe). No se guarda ni reemplaza al PDF, y no incluye los anexos ni el legajo.
 - **Nada se borra:** fotos, grupos, anexos y documentos del legajo se **retiran** (quedan guardados y en la bitácora). Un PDF protegido o dañado entre los anexos detiene la generación con un mensaje que nombra el archivo.
@@ -203,6 +206,31 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
 - Si no es cobrable, solo suma al costo, pero queda mapeado.
 - La grúa requiere plan de izaje, operador y rigger certificados, certificado de operatividad, SOAT y póliza vigentes.
 - Mínimo dos cotizaciones por «otro».
+- **Servicios contratados a terceros (REQ-147, fuera del contrato):** en B.3 hay tres tipos: **servicio por cuarta categoría**, **contratación a otra empresa** y **alquiler de grúa**. Cada línea guarda el costo del proveedor (en su propia moneda), el precio a Solgas, el proveedor y una **descripción adicional**; la pantalla muestra el **margen**.
+  - El costo, el proveedor, la descripción adicional y el margen son **internos**: no salen en la prevalorización (PDF o Excel) que recibe Solgas.
+  - La grúa puede elegirse como partida del tarifario: el precio a Solgas toma la **tarifa vigente** y se puede corregir. Sin partida ni precio, el precio es costo × factor.
+  - Excepción a «ningún otro se registra sin costo»: el **costo de la grúa puede quedar por negociar** al pedirla. Se exige antes de enviar la valorización a validación.
+- **Grúa pedida y contratada (REQ-147):** un servicio **pide grúa** si la última versión de su ficha tiene una línea de grúa (alquiler de grúa, o una partida o facilidad cuyo nombre la menciona). Mientras nadie la contrate y el servicio no se haya ejecutado, **Gerencia** la ve en la campana del sistema y recibe un correo por servicio (configurable). **Gerencia, Coordinación o el analista** la marcan como contratada, con proveedor y nota; quitar la marca pide motivo. Todo queda en la bitácora.
+- El **requerimiento de materiales** lista lo contratado con su tipo, su descripción adicional y si la grúa está contratada o por contratar.
+
+### Informe de campo y OK del analista (REQ-148, REQ-151, fuera del contrato)
+
+- El informe lo llena y lo envía **cualquier técnico** de la cuadrilla. El líder inicia y cierra el día y registra los gastos.
+- Al terminar el servicio, en su **último día**, la cuadrilla envía el informe con las fotos obligatorias y al menos una foto.
+- **Sin el OK del analista, la app no cierra el servicio.** El OK es uno por servicio. Lo dan los analistas de la base y Coordinación, que también lo pueden **devolver** diciendo qué falta. Devuelto, se corrige y se envía otro; todos los envíos se conservan.
+- **Sin señal:** el técnico llama al analista y registra en la app quién le dio el OK. Con eso puede cerrar. Queda en la bitácora que fue por falta de señal, con ambos nombres y la hora, y el analista lo **confirma** en el sistema cuando le llega.
+- Cerrar un día sin ejecutarlo, o cerrar desde la oficina, no pide el OK. Desde la oficina siguen mandando las fotos obligatorias o un motivo (REQ-125).
+
+### Reporte de personal (REQ-152, fuera del contrato)
+
+Solo para **Gerencia y Coordinación** (`/reportes/personal`), por día, semana (lunes a domingo) o mes. Es de lectura.
+
+- **Qué cuenta:** los días en que la persona está asignada. No cuentan los días anulados o reprogramados ni los servicios anulados o cancelados.
+- **Horas ejecutadas de una persona en un día:** las horas-hombre que se registraron a su nombre; si no hay, las horas ejecutadas del día. Un día sin ejecutar suma 0.
+- **Ocupación:** (horas ejecutadas + horas programadas que faltan) ÷ (días laborables × jornada). Un período que sigue más allá de esta semana se mide hasta el domingo: lo que aún no se programa no es falta de trabajo.
+- **Señales:** sin horas es «Sin asignación»; por debajo del mínimo, «Poca asignación»; sobre 100 %, «Más de su jornada».
+- **Parámetros:** jornada normal (8 h), días laborables por semana (6) y mínimo de ocupación (50 %).
+- **Usuarios del sistema:** cuenta lo que cada usuario registró según la bitácora y en cuántos días. No mide horas de trabajo.
 
 ## 6. Programación (prioridad nueva; ver [05-cronograma-repriorizado.md](05-cronograma-repriorizado.md))
 

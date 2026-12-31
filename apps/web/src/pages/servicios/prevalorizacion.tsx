@@ -4,11 +4,14 @@ import {
   bloqueDeSeccion,
   TEXTO_SIN_FECHA_LIMITE,
   type BloqueFicha,
+  margenLinea,
+  NOMBRE_TIPO_CONTRATACION,
 } from '@citec/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
   EyeIcon,
+  HandshakeIcon,
   InfoIcon,
   LoaderCircleIcon,
   PlusIcon,
@@ -95,6 +98,7 @@ import {
   type VersionValorizacion,
 } from '@/lib/valorizacion';
 import { SelectorMultiple, type OpcionSelector } from '@/components/selector-multiple';
+import { DialogoContratacion } from './detalle/valorizacion/contratacion';
 import { BotonEliminarVersion, DialogoEnviarValidacion } from './detalle/valorizacion/dialogos';
 import {
   DialogoNuevoItem,
@@ -193,7 +197,8 @@ const DESCRIPCION_BLOQUE: Record<BloqueFicha['codigo'], string> = {
   A: 'Materiales y repuestos que CITEC compra para el servicio.',
   'B.1': 'Personal propio. El recargo horario se aplica según la condición del servicio.',
   'B.2': 'Partidas del contrato. El precio toma la tarifa vigente del tarifario.',
-  'B.3': 'Transporte, grúa, andamios, obra civil u otros. Siempre con su costo.',
+  'B.3':
+    'Transporte, andamios, obra civil u otros. Lo que hace un tercero (cuarta, otra empresa o grúa) va en «Contratar servicio».',
 };
 
 /** «A. Suministros», «B.2 Actividades». */
@@ -293,6 +298,7 @@ function DialogoLinea({
   perfiles,
   recomendaciones,
   puedeCrear = false,
+  onContratar,
   onCerrar,
 }: {
   versionId: number;
@@ -307,6 +313,8 @@ function DialogoLinea({
   recomendaciones?: RecomendacionesTanque;
   /** REQ-075: quien administra maestros puede crear un material o un perfil desde la lista. */
   puedeCrear?: boolean;
+  /** REQ-147: pasa la línea de B.3 al formulario de servicio contratado. */
+  onContratar?: () => void;
   onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -913,6 +921,21 @@ function DialogoLinea({
                 />
               ) : null}
             </div>
+
+            {onContratar ? (
+              <p className="text-sm text-muted-foreground">
+                ¿Lo hace un tercero?{' '}
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto p-0"
+                  disabled={enviando}
+                  onClick={onContratar}
+                >
+                  Registrarlo como servicio contratado
+                </Button>
+              </p>
+            ) : null}
 
             <DialogFooter className="mt-1">
               <Button type="button" variant="outline" disabled={enviando} onClick={onCerrar}>
@@ -1534,6 +1557,7 @@ function SeccionPanel({
   marcando,
   onMarcar,
   onAgregar,
+  onContratar,
   onEditar,
   onQuitar,
   children,
@@ -1548,12 +1572,16 @@ function SeccionPanel({
   marcando: number | null;
   onMarcar: (linea: Linea, realizada: boolean) => void;
   onAgregar: () => void;
+  /** Solo en B.3: contratar a un tercero (REQ-147). */
+  onContratar?: () => void;
   onEditar: (linea: Linea) => void;
   onQuitar: (linea: Linea) => void;
   children?: ReactNode;
 }) {
   const titulo = tituloBloque(bloque);
   const descripcion = DESCRIPCION_BLOQUE[bloque.codigo];
+  // REQ-147: en B.3 interesa cuánto queda de lo que se contrata.
+  const conMargen = bloque.codigo === 'B.3';
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1562,10 +1590,18 @@ function SeccionPanel({
           <p className="text-xs text-muted-foreground">{descripcion}</p>
         </div>
         {editable ? (
-          <Button variant="outline" size="sm" onClick={onAgregar}>
-            <PlusIcon aria-hidden="true" />
-            Agregar línea
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {onContratar ? (
+              <Button variant="outline" size="sm" onClick={onContratar}>
+                <HandshakeIcon aria-hidden="true" />
+                Contratar servicio
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm" onClick={onAgregar}>
+              <PlusIcon aria-hidden="true" />
+              Agregar línea
+            </Button>
+          </div>
         ) : null}
       </div>
 
@@ -1607,6 +1643,11 @@ function SeccionPanel({
                 <TableHead className="h-9 px-3 text-right text-xs font-semibold">
                   Ingreso USD
                 </TableHead>
+                {conMargen ? (
+                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
+                    Margen USD
+                  </TableHead>
+                ) : null}
                 {editable ? <TableHead className="h-9 px-3 text-xs font-semibold" /> : null}
               </TableRow>
             </TableHeader>
@@ -1614,6 +1655,8 @@ function SeccionPanel({
               {lineas.map((linea) => {
                 const noRealizada = linea.realizada === false;
                 const tachado = noRealizada ? 'text-muted-foreground line-through' : '';
+                const porNegociar = linea.seccion === 'GRUA' && Number(linea.costoUnitario) === 0;
+                const margen = margenLinea(linea.ingresoUsd, linea.costoUsd);
                 return (
                   <TableRow
                     key={linea.id}
@@ -1642,6 +1685,18 @@ function SeccionPanel({
                       <span className={tachado}>{linea.descripcion}</span>
                       {noRealizada ? <span className="sr-only"> (no realizada)</span> : null}
                       <OrigenBadge origen={linea.origen} dia={linea.gastoDia?.dia.numero} />
+                      {linea.tipoContratacion || linea.proveedor || linea.detalle ? (
+                        <span className="mt-0.5 block max-w-[60ch] text-xs whitespace-normal text-muted-foreground">
+                          {[
+                            linea.tipoContratacion &&
+                              NOMBRE_TIPO_CONTRATACION[linea.tipoContratacion],
+                            linea.proveedor,
+                            linea.detalle,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell className={cn('px-3 text-muted-foreground', tachado)}>
                       {linea.unidad || '—'}
@@ -1650,7 +1705,11 @@ function SeccionPanel({
                       {formatearCantidad(linea.cantidad)}
                     </TableCell>
                     <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
-                      {formatearDinero(linea.costoUnitario, linea.moneda)}
+                      {porNegociar ? (
+                        <span className="text-advertencia">Por negociar</span>
+                      ) : (
+                        formatearDinero(linea.costoUnitario, linea.monedaCosto ?? linea.moneda)
+                      )}
                     </TableCell>
                     <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
                       {formatearDinero(linea.precioUnitario, linea.moneda)}
@@ -1668,6 +1727,28 @@ function SeccionPanel({
                     <TableCell className={cn('cifras px-3 text-right whitespace-nowrap', tachado)}>
                       {formatearMonto(linea.ingresoUsd)}
                     </TableCell>
+                    {conMargen ? (
+                      <TableCell
+                        className={cn(
+                          'cifras px-3 text-right whitespace-nowrap',
+                          !porNegociar && margen.usd.isNegative() && 'text-error',
+                          tachado,
+                        )}
+                      >
+                        {porNegociar || noRealizada ? (
+                          '—'
+                        ) : (
+                          <>
+                            {formatearMonto(margen.usd.toString())}
+                            {margen.porcentaje ? (
+                              <span className="block text-xs text-muted-foreground">
+                                {margen.porcentaje.toString()} %
+                              </span>
+                            ) : null}
+                          </>
+                        )}
+                      </TableCell>
+                    ) : null}
                     {editable ? (
                       <TableCell className="px-3 text-right whitespace-nowrap">
                         <Button variant="ghost" size="sm" onClick={() => onEditar(linea)}>
@@ -1772,6 +1853,8 @@ function EditorVersion({
   const [edicion, setEdicion] = useState<Linea | null>(null);
   const [quitar, setQuitar] = useState<Linea | null>(null);
   const [quitando, setQuitando] = useState(false);
+  /** Servicio contratado que se agrega (`linea: null`) o se edita (REQ-147). */
+  const [contratacion, setContratacion] = useState<{ linea: Linea | null } | null>(null);
   const [cerrar, setCerrar] = useState(false);
   const [vistaPrevia, setVistaPrevia] = useState(false);
   const [enviar, setEnviar] = useState(false);
@@ -1866,7 +1949,12 @@ function EditorVersion({
             marcando={marcando}
             onMarcar={(linea, realizada) => void marcar(linea, realizada)}
             onAgregar={() => setAlta(bloque.principal)}
-            onEditar={(linea) => setEdicion(linea)}
+            onContratar={
+              bloque.codigo === 'B.3' ? () => setContratacion({ linea: null }) : undefined
+            }
+            onEditar={(linea) =>
+              linea.tipoContratacion ? setContratacion({ linea }) : setEdicion(linea)
+            }
             onQuitar={(linea) => setQuitar(linea)}
           >
             {editable && bloque.principal === 'ACTIVIDAD_SECUNDARIA' ? (
@@ -1935,7 +2023,24 @@ function EditorVersion({
           partidas={partidas.data ?? []}
           materiales={materiales.data ?? []}
           perfiles={perfiles.data ?? []}
+          onContratar={
+            bloqueDeSeccion(edicion.seccion).codigo === 'B.3' && !edicion.gastoDiaId
+              ? () => {
+                  setContratacion({ linea: edicion });
+                  setEdicion(null);
+                }
+              : undefined
+          }
           onCerrar={() => setEdicion(null)}
+        />
+      ) : null}
+
+      {contratacion ? (
+        <DialogoContratacion
+          version={version}
+          linea={contratacion.linea}
+          partidas={partidas.data ?? []}
+          onCerrar={() => setContratacion(null)}
         />
       ) : null}
 
@@ -2228,7 +2333,7 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
                 <div className="rounded-md border bg-muted px-4 py-3 text-sm">
                   Versión {v.numero} en «{ETIQUETA_ESTADO_VERSION[v.estado]}»
                   {v.numeroCotizacion ? ` · cotización ${v.numeroCotizacion}` : ''}
-                  {v.cerradoEn ? ` · cerrada el ${formatearFechaHora(v.cerradoEn)}` : ''}. Es de
+                  {v.cerradoEn ? ` · cerrada el ${formatearFechaHora(v.cerradoEn)}` : '.'} Es de
                   solo lectura.
                   {v.estado === 'PRELIMINAR' || v.estado === 'FINAL'
                     ? ' Para cambiarla, abre una versión nueva desde la pestaña Valorización.'

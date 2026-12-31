@@ -6,6 +6,7 @@ import type {
   ModoItemInforme,
   ParteExpediente,
   PlazoCierre,
+  RolTanque,
   TipoAnexo,
   UbicacionDeFoto,
 } from '@citec/shared';
@@ -53,8 +54,13 @@ export const DATOS_TANQUE = [
 ] as const;
 export type DatoTanque = (typeof DATOS_TANQUE)[number]['clave'];
 
+/** Id del tanque nuevo de una rotación mientras no esté en el maestro (REQ-149). */
+export const TANQUE_POR_ESCRIBIR = 0;
+
 export interface TanqueExpediente {
   id: number;
+  /** En una rotación, si es el que se retira o el que se instala; `null` en lo demás. */
+  rol: RolTanque | null;
   automatico: Record<DatoTanque, string>;
   valores: Record<DatoTanque, string>;
   faltan: DatoTanque[];
@@ -73,6 +79,8 @@ export interface LineaCotizacion {
   total: string;
   grupo: GrupoCotizacion;
   grupoAutomatico: GrupoCotizacion;
+  /** Lleva la marca «( * )» de la nota al pie (REQ-149). */
+  conNota: boolean;
 }
 
 export interface FirmanteElegido {
@@ -99,11 +107,17 @@ export interface GrupoDeFotosApi {
   completo: boolean;
   /** Lo que falta si es obligatorio («faltan 2 fotos»); `null` si nada. */
   falta: string | null;
+  /** Lo agregó un técnico desde la app de campo, aparte de la plantilla (REQ-148). */
+  deCampo?: boolean;
   fotos: {
     id: number;
     archivo: ArchivoExpediente;
-    /** Cuándo y a qué distancia se tomó con la app de campo; `null` si se subió desde la web. */
-    campo?: ({ tomadaEn: string | null } & UbicacionDeFoto) | null;
+    /** «Antes» o «Después»; `null` si no aplica. */
+    momento?: string | null;
+    /** Sale al pie de la foto; la escribe el técnico en la app o el analista aquí. */
+    descripcion?: string | null;
+    /** Quién, cuándo y a qué distancia la tomó en la app; `null` si se subió desde la web. */
+    campo?: ({ tomadaEn: string | null; por?: string | null } & UbicacionDeFoto) | null;
   }[];
 }
 
@@ -123,6 +137,8 @@ export interface Expediente {
     total: string;
   };
   tanques: TanqueExpediente[];
+  /** Solo en una rotación: el tanque nuevo elegido y los que se pueden elegir (REQ-149). */
+  rotacion: { tanqueNuevoId: number | null; candidatos: TanqueExpediente[] } | null;
   documentos: { numero: number; nombre: string; automatico: boolean; marcado: boolean }[];
   conclusiones: string[] | null;
   grupos: GrupoDeFotosApi[];
@@ -185,6 +201,8 @@ export interface GuardarExpediente {
       Partial<Record<DatoTanque, string>> & { accesorios?: AccesoriosTanque }
     >;
     gruposLinea: Record<string, GrupoCotizacion>;
+    lineasConNota: string[];
+    tanqueNuevoId: number | null;
   };
   responsableId: number | null;
   cotizadorId: number | null;

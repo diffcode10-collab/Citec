@@ -39,6 +39,8 @@ export interface PartesCodigoActa {
   activo: string;
   /** Base de CITEC que indica el acta. */
   base: CodigoBase;
+  /** Orden de trabajo de Solgas: los 8 dígitos finales (REQ-149). */
+  ot: string;
 }
 
 const CODIGOS_BASE: readonly string[] = BASES.map((base) => base.codigo);
@@ -49,20 +51,20 @@ const CODIGOS_BASE: readonly string[] = BASES.map((base) => base.codigo);
  * 8 dígitos; lo anterior es el identificador. Se toleran guiones entre las partes (códigos
  * antiguos).
  */
-const FORMA_ACTA = /^(.+?)-?([A-Z]{3})-?([A-Z]{3})-?([A-Z]{3})-?\d{8}$/;
+const FORMA_ACTA = /^(.+?)-?([A-Z]{3})-?([A-Z]{3})-?([A-Z]{3})-?(\d{8})$/;
 
 /**
  * Lee el código de acta para sugerir la base, el tanque (por la serie) y el código de servicio.
  * Devuelve `null` si el código no tiene la forma conocida o la base no es de CITEC: en ese
  * caso los datos se eligen a mano. Nunca sirve para rechazar un código.
- * Los 8 dígitos finales no se devuelven: no se usan en el sistema.
  */
 export function leerCodigoActa(texto: string): PartesCodigoActa | null {
   const codigo = normalizarCodigoActa(texto);
   if (/\s/.test(codigo)) return null;
   const partes = FORMA_ACTA.exec(codigo);
   if (!partes) return null;
-  const [, identificador, codigoServicio, activo, base] = partes as unknown as [
+  const [, identificador, codigoServicio, activo, base, ot] = partes as unknown as [
+    string,
     string,
     string,
     string,
@@ -70,7 +72,7 @@ export function leerCodigoActa(texto: string): PartesCodigoActa | null {
     string,
   ];
   if (!CODIGOS_BASE.includes(base)) return null;
-  return { identificador, codigoServicio, activo, base: base as CodigoBase };
+  return { identificador, codigoServicio, activo, base: base as CodigoBase, ot };
 }
 
 /** Solo letras y dígitos, en mayúsculas: para comparar series escritas de formas distintas. */

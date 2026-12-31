@@ -10,12 +10,14 @@ import {
   Post,
   Put,
   Query,
+  Res,
   StreamableFile,
   UploadedFile,
   UseFilters,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { z } from 'zod';
 import {
   ArchivoRecibido,
@@ -32,6 +34,8 @@ import {
   ActualizarTanque,
   consultaLista,
   ConsultaLista,
+  describirFoto,
+  DescribirFoto,
   grupoFoto,
   GrupoFoto,
   guardarExpediente,
@@ -60,7 +64,7 @@ interface Abierto {
 }
 
 /** Devuelve un archivo guardado. `enLinea` lo muestra en la página (miniaturas, vista previa). */
-function entregar(abierto: Abierto, enLinea = false) {
+export function entregar(abierto: Abierto, enLinea = false) {
   return new StreamableFile(abierto.flujo as never, {
     type: abierto.mime,
     length: abierto.tamano,
@@ -121,6 +125,15 @@ export class ExpedienteController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.expedientes.subirFoto(grupoId, archivo, autor);
+  }
+
+  @Put('adjuntos/:adjuntoId')
+  describirFoto(
+    @Param('adjuntoId', ParseIntPipe) adjuntoId: number,
+    @Body(new ZodPipe(describirFoto)) datos: DescribirFoto,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.expedientes.describirFoto(adjuntoId, datos.descripcion, autor);
   }
 
   @Post('adjuntos/:adjuntoId/retirar')
@@ -228,12 +241,19 @@ export class ExpedienteController {
     @Param('servicioId', ParseIntPipe) servicioId: number,
     @Query(new ZodPipe(consultaVistaPrevia)) consulta: z.infer<typeof consultaVistaPrevia>,
     @UsuarioActual() usuario: UsuarioSesion,
+    @Res({ passthrough: true }) respuesta: Response,
   ) {
-    const { archivo, nombre } = await this.expedientes.vistaPrevia(
+    // Si la pantalla pide otra vista previa, cierra esta conexión: no se sigue imprimiendo.
+    const abandono = new AbortController();
+    respuesta.once('close', () => abandono.abort());
+    const { archivo, nombre, paginaSustento, paginaAdjuntos } = await this.expedientes.vistaPrevia(
       servicioId,
       consulta.legajo === 'true',
       usuario,
+      abandono.signal,
     );
+    if (paginaSustento) respuesta.setHeader('X-Pagina-Sustento', String(paginaSustento));
+    if (paginaAdjuntos) respuesta.setHeader('X-Pagina-Adjuntos', String(paginaAdjuntos));
     return pdf(archivo, nombre, true);
   }
 

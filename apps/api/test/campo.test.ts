@@ -10,6 +10,14 @@ import { asegurarBases, CLAVE_PRUEBA, crearApp, crearUsuarioConToken, unico } fr
 
 type Usuario = Awaited<ReturnType<typeof crearUsuarioConToken>>;
 
+interface Toma {
+  adjuntoId: number;
+  operacionId: string | null;
+  momento: string | null;
+  descripcion: string | null;
+  por: string | null;
+}
+
 interface DiaCampo {
   id: number;
   numero: number;
@@ -25,6 +33,7 @@ interface DiaCampo {
     latitud: number | null;
     longitud: number | null;
   };
+  soyLider: boolean;
   personal: { nombre: string; esLider: boolean }[];
   gastos: { operacionId: string; descripcion: string; monto: string; moneda: string }[];
   fotos: {
@@ -39,10 +48,12 @@ interface DiaCampo {
     antes: number;
     despues: number;
     verificado: boolean;
+    tomas: Toma[];
   }[];
-  trabajos: { lineaId: number; descripcion: string; cantidad: string; realizado: boolean }[];
+  puntos: { operacionId: string; descripcion: string; tomas: Toma[] }[];
   adicionales: {
     operacionId: string;
+    por: string;
     descripcion: string;
     cantidad: string;
     conFoto: boolean;
@@ -51,6 +62,14 @@ interface DiaCampo {
   }[];
   incidentes: { descripcion: string }[];
   sinEjecutar: { resultado: string; motivo: string } | null;
+  informe: {
+    estado: string;
+    enviadoPor: string;
+    okInternoDe: string | null;
+    resueltoPor: string | null;
+    nota: string | null;
+  } | null;
+  analistas: string[];
 }
 
 /** JPG mínimo: basta la firma para que el servidor lo acepte como foto. */
@@ -311,7 +330,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     expect(await ubicacion()).toMatchObject({ latitud: -12, longitud: -77 });
   });
 
-  it('descarga solo los días donde la persona es líder, con lo necesario para trabajar', async () => {
+  it('descarga solo los días donde la persona está asignada, con lo necesario para trabajar', async () => {
     const lider = await crearLider();
     const otro = await crearLider();
     const propio = await servicioDe(lider);
@@ -439,14 +458,14 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       operacion('INICIAR', servicioId, dia1, haceMinutos(240)),
       operacion('CERRAR_DIA', servicioId, dia1, haceMinutos(180)),
       operacion('INICIAR', servicioId, dia2, haceMinutos(120)),
+    ]).expect(200);
+    await conOk(lider, servicioId, dia2);
+    const cierre = await enviar(lider, [
       operacion('CERRAR_DIA', servicioId, dia2, haceMinutos(5), { horasEjecutadas: '1.5' }),
     ]).expect(200);
-    expect(envio.body.resultados.map((r: { estado: string }) => r.estado)).toEqual([
-      'APLICADA',
-      'APLICADA',
-      'APLICADA',
-      'APLICADA',
-    ]);
+    expect([...envio.body.resultados, ...cierre.body.resultados]).toMatchObject(
+      Array(4).fill({ estado: 'APLICADA' }),
+    );
     const servicio = await prisma.servicio.findUniqueOrThrow({ where: { id: servicioId } });
     expect(servicio).toMatchObject({ estado: 'EJECUTADO', culminadoPorId: lider.id });
   });
@@ -487,7 +506,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     const envio = await enviar(lider, [op]).expect(200);
     expect(envio.body.resultados[0]).toMatchObject({
       estado: 'RECHAZADA',
-      error: expect.stringContaining('líder'),
+      error: 'Ya no figuras en la cuadrilla de este día de servicio',
     });
     const dia = await prisma.servicioDia.findUniqueOrThrow({ where: { id: ajeno.dia1 } });
     expect(dia.estado).toBe('PROGRAMADO');
@@ -578,9 +597,31 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     return envio.attach('archivo', archivo, nombre);
   }
 
+  /** Agrega un trabajo con su foto, envía el informe y el analista le da el OK. */
+  async function conOk(lider: Lider, servicioId: number, diaId: number) {
+    const trabajo = operacion('PUNTO', servicioId, diaId, haceMinutos(9), {
+      descripcion: 'Trabajo ficticio',
+    });
+    await enviar(lider, [trabajo]).expect(200);
+    const foto = await subirFoto(lider, {
+      id: randomUUID(),
+      servicioId,
+      diaId,
+      destino: 'PUNTO',
+      referencia: trabajo.id,
+      ocurridoEn: haceMinutos(8),
+    }).expect(200);
+    expect(foto.body.estado).toBe('APLICADA');
+    await enviar(lider, [operacion('ENVIAR_INFORME', servicioId, diaId, haceMinutos(7))]).expect(
+      200,
+    );
+    const informe = await prisma.informeCampo.findFirstOrThrow({ where: { servicioId } });
+    await post(`/informes-campo/${informe.id}/aprobar`, analista).expect(201);
+  }
+
   it('descarga la lista de fotos de la plantilla y recibe las fotos sin duplicarlas', async () => {
     const lider = await crearLider();
-    const { servicioId, dia1 } = await servicioDe(lider);
+    const { servicioId, dia1, dia2 } = await servicioDe(lider);
     const items = await conPlantilla(servicioId);
 
     const antes = (await diasDe(lider)).find((d) => d.id === dia1)!;
@@ -599,9 +640,16 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       latitud: -12.05,
       longitud: -77.04,
     };
-    // Sin iniciar el día todavía no se aceptan fotos.
-    const temprana = await subirFoto(lider, { ...foto, id: randomUUID() }).expect(200);
-    expect(temprana.body).toMatchObject({ estado: 'RECHAZADA' });
+    // En un día que todavía no llega no se aceptan fotos.
+    const temprana = await subirFoto(lider, {
+      ...foto,
+      id: randomUUID(),
+      diaId: dia2,
+    }).expect(200);
+    expect(temprana.body).toMatchObject({
+      estado: 'RECHAZADA',
+      error: 'El día 2 todavía no llega: no se puede informar',
+    });
 
     await enviar(lider, [operacion('INICIAR', servicioId, dia1, haceMinutos(60))]).expect(200);
     const subida = await subirFoto(lider, foto).expect(200);
@@ -705,18 +753,22 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       { texto: 'Sin ubicación', revisar: true },
     ]);
 
-    // Desde la app el cierre entra antes que las fotos: no se rechaza.
+    // Desde la app, el informe no se envía sin las obligatorias; los días intermedios sí se cierran.
     const otro = await servicioDe(lider);
     await conPlantilla(otro.servicioId);
     const { body } = await enviar(lider, [
       operacion('INICIAR', otro.servicioId, otro.dia1, haceMinutos(50)),
       operacion('CERRAR_DIA', otro.servicioId, otro.dia1, haceMinutos(40)),
       operacion('INICIAR', otro.servicioId, otro.dia2, haceMinutos(30)),
-      operacion('CERRAR_DIA', otro.servicioId, otro.dia2, haceMinutos(10)),
+      operacion('ENVIAR_INFORME', otro.servicioId, otro.dia2, haceMinutos(20)),
     ]).expect(200);
-    expect(body.resultados.map((r: { estado: string }) => r.estado)).toEqual(
-      Array(4).fill('APLICADA'),
-    );
+    expect(body.resultados.map((r: { estado: string }) => r.estado)).toEqual([
+      'APLICADA',
+      'APLICADA',
+      'APLICADA',
+      'RECHAZADA',
+    ]);
+    expect(body.resultados[3].error).toContain('evidencias obligatorias');
   });
 
   it('rechaza lo que no es una foto JPG o no está en la lista, y marca el video', async () => {
@@ -764,6 +816,227 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       plantillaItemId: items.fachada,
     }).expect(200);
     expect(intrusa.body).toMatchObject({ estado: 'RECHAZADA' });
+  });
+
+  // ───────────── REQ-148: informe de toda la cuadrilla ─────────────
+
+  /** Suma a otro técnico, que no es líder, a los días del servicio. */
+  async function conCompanero(dias: number[], nombre = 'Técnico de prueba') {
+    const companero = await crearLider();
+    await prisma.usuario.update({ where: { id: companero.id }, data: { nombre } });
+    for (const diaId of dias) {
+      const dia = await prisma.servicioDia.findUniqueOrThrow({ where: { id: diaId } });
+      await prisma.asignacionPersonal.create({
+        data: {
+          servicioDiaId: diaId,
+          personaId: companero.personaId,
+          fecha: dia.fecha,
+          esLider: false,
+          baseOrigenId: bases.CTL,
+        },
+      });
+    }
+    return companero;
+  }
+
+  it('REQ-148: cualquier técnico llena el informe, pero solo el líder mueve el día y los gastos', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1, dia2 } = await servicioDe(lider);
+    const items = await conPlantilla(servicioId);
+    const tecnico = await conCompanero([dia1, dia2]);
+
+    const [suyo] = await diasDe(tecnico);
+    expect(suyo).toMatchObject({ id: dia1, soyLider: false, gastos: [] });
+    expect((await diasDe(lider))[0]).toMatchObject({ id: dia1, soyLider: true });
+
+    // Lo que solo hace el líder se rechaza con su motivo.
+    const gasto = operacion('GASTO', servicioId, dia1, haceMinutos(20), {
+      concepto: 'Peaje',
+      monto: '10',
+    });
+    const vetado = await enviar(tecnico, [
+      operacion('INICIAR', servicioId, dia1, haceMinutos(60)),
+      gasto,
+      operacion('REPROGRAMAR', servicioId, dia1, haceMinutos(10), { motivo: 'Lluvia ficticia' }),
+      operacion('CERRAR_DIA', servicioId, dia1, haceMinutos(5)),
+    ]).expect(200);
+    for (const r of vetado.body.resultados) {
+      expect(r).toMatchObject({
+        estado: 'RECHAZADA',
+        error: 'Solo el líder de la cuadrilla puede hacer este registro',
+      });
+    }
+
+    // Sus fotos llegan antes que el inicio del líder, que sigue sin señal: se aceptan.
+    const foto = {
+      id: randomUUID(),
+      servicioId,
+      diaId: dia1,
+      plantillaItemId: items.fachada,
+      ocurridoEn: haceMinutos(20),
+      descripcion: '  Fachada ficticia con el ingreso despejado  ',
+    };
+    expect((await subirFoto(tecnico, foto).expect(200)).body.estado).toBe('APLICADA');
+    await enviar(tecnico, [
+      operacion('INCIDENTE', servicioId, dia1, haceMinutos(18), { descripcion: 'Golpe ficticio' }),
+    ]).expect(200);
+
+    // El líder ve lo que ya hizo su compañero, y quién fue; y lo registrado del gasto, solo él.
+    await enviar(lider, [
+      operacion('INICIAR', servicioId, dia1, haceMinutos(60)),
+      { ...gasto, id: randomUUID() },
+    ]).expect(200);
+    const delLider = (await diasDe(lider)).find((d) => d.id === dia1)!;
+    expect(delLider.fotos[0]).toMatchObject({
+      fotos: 1,
+      tomas: [
+        {
+          operacionId: foto.id,
+          momento: null,
+          descripcion: 'Fachada ficticia con el ingreso despejado',
+          por: 'Técnico de prueba',
+        },
+      ],
+    });
+    expect(delLider.incidentes).toMatchObject([{ por: 'Técnico de prueba' }]);
+    expect(delLider.gastos).toHaveLength(1);
+    expect((await diasDe(tecnico)).find((d) => d.id === dia1)!.gastos).toEqual([]);
+
+    // Fuera de la cuadrilla no se ve nada.
+    const ajeno = await crearLider();
+    const { adjuntoId } = delLider.fotos[0]!.tomas[0]!;
+    await http().get(`/api/campo/fotos/${adjuntoId}`).set(ajeno.auth).expect(404);
+    const vista = await http().get(`/api/campo/fotos/${adjuntoId}`).set(lider.auth).expect(200);
+    expect(vista.headers['content-type']).toContain('image/jpeg');
+  });
+
+  it('REQ-148: trabajos agregados, foto reemplazada y descripciones llegan al acta', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1 } = await servicioDe(lider);
+    const items = await conPlantilla(servicioId);
+    const base = { servicioId, diaId: dia1 };
+    const trabajo = operacion('PUNTO', servicioId, dia1, haceMinutos(40), {
+      descripcion: 'Cambio de manguera ficticia',
+    });
+    const envio = await enviar(lider, [
+      operacion('INICIAR', servicioId, dia1, haceMinutos(60)),
+      trabajo,
+      operacion('PUNTO', servicioId, dia1, haceMinutos(39), { descripcion: 'x' }),
+    ]).expect(200);
+    expect(envio.body.resultados.map((r: { error: string | null }) => r.error)).toEqual([
+      null,
+      null,
+      'Describe el trabajo',
+    ]);
+
+    const delTrabajo = {
+      ...base,
+      id: randomUUID(),
+      destino: 'PUNTO',
+      referencia: trabajo.id,
+      momento: 'ANTES',
+      ocurridoEn: haceMinutos(35),
+      descripcion: 'Manguera anterior',
+    };
+    expect((await subirFoto(lider, delTrabajo).expect(200)).body.estado).toBe('APLICADA');
+    const huerfana = { ...delTrabajo, id: randomUUID(), referencia: randomUUID() };
+    expect((await subirFoto(lider, huerfana).expect(200)).body).toMatchObject({
+      estado: 'RECHAZADA',
+      error: 'El trabajo de esta foto no llegó al sistema',
+    });
+
+    // La foto de «antes» salió mal: la nueva ocupa su lugar y la anterior se conserva.
+    const antes = {
+      ...base,
+      id: randomUUID(),
+      plantillaItemId: items.valvula,
+      momento: 'ANTES',
+      ocurridoEn: haceMinutos(30),
+      descripcion: 'Movida',
+    };
+    const despues = {
+      ...antes,
+      id: randomUUID(),
+      momento: 'DESPUES',
+      descripcion: 'Válvula nueva',
+    };
+    const otraToma = {
+      ...antes,
+      id: randomUUID(),
+      reemplazaA: antes.id,
+      descripcion: 'Válvula con óxido',
+    };
+    for (const foto of [antes, despues, otraToma, otraToma]) {
+      expect((await subirFoto(lider, foto).expect(200)).body.estado).toBe('APLICADA');
+    }
+
+    // Se corrige lo escrito, en la foto y en el trabajo.
+    const correccion = await enviar(lider, [
+      operacion('DESCRIBIR', servicioId, dia1, haceMinutos(9), {
+        foto: delTrabajo.id,
+        descripcion: 'Manguera anterior, agrietada',
+      }),
+      operacion('DESCRIBIR', servicioId, dia1, haceMinutos(8), {
+        trabajo: trabajo.id,
+        descripcion: 'Cambio de manguera ficticia de 1"',
+      }),
+      operacion('DESCRIBIR', servicioId, dia1, haceMinutos(7), {
+        foto: antes.id,
+        descripcion: 'La que ya no está',
+      }),
+    ]).expect(200);
+    expect(correccion.body.resultados.map((r: { error: string | null }) => r.error)).toEqual([
+      null,
+      null,
+      'Esa foto ya no está en el informe',
+    ]);
+
+    const dia = (await diasDe(lider)).find((d) => d.id === dia1)!;
+    expect(dia.fotos.find((f) => f.modo === 'ANTES_DESPUES')).toMatchObject({
+      fotos: 2,
+      antes: 1,
+      despues: 1,
+      tomas: [
+        { operacionId: otraToma.id, momento: 'ANTES', descripcion: 'Válvula con óxido' },
+        { operacionId: despues.id, momento: 'DESPUES', descripcion: 'Válvula nueva' },
+      ],
+    });
+    expect(dia.puntos).toMatchObject([
+      {
+        operacionId: trabajo.id,
+        descripcion: 'Cambio de manguera ficticia de 1"',
+        tomas: [{ operacionId: delTrabajo.id, descripcion: 'Manguera anterior, agrietada' }],
+      },
+    ]);
+    expect(await prisma.expedienteAdjunto.count({ where: { expediente: { servicioId } } })).toBe(4);
+    expect(
+      await prisma.expedienteAdjunto.findUniqueOrThrow({ where: { operacionCampoId: antes.id } }),
+    ).toMatchObject({ retiradoEn: expect.any(Date) });
+
+    // El analista lo encuentra en el acta, con autor, y puede corregir el pie de la foto.
+    const ver = () =>
+      http().get(`/api/expedientes-acta/${servicioId}`).set(coordinacion.auth).expect(200);
+    const grupos = (await ver()).body.grupos;
+    expect(grupos.map((g: { descripcion: string }) => g.descripcion)).toEqual([
+      'Fachada de la instalación',
+      'Válvula de llenado',
+      'Video de pruebas',
+      'Cambio de manguera ficticia de 1"',
+    ]);
+    expect(grupos[3]).toMatchObject({ deCampo: true, modo: 'LIBRE' });
+    const [foto] = grupos[3].fotos;
+    expect(foto).toMatchObject({
+      momento: 'Antes',
+      descripcion: 'Manguera anterior, agrietada',
+      campo: { por: 'Líder de prueba' },
+    });
+    const describir = (cuerpo: object, usuario = coordinacion) =>
+      http().put(`/api/expedientes-acta/adjuntos/${foto.id}`).set(usuario.auth).send(cuerpo);
+    await describir({ descripcion: 'x'.repeat(501) }).expect(400);
+    await describir({ descripcion: 'Manguera anterior (agrietada)' }).expect(200);
+    expect((await ver()).body.grupos[3].fotos[0].descripcion).toBe('Manguera anterior (agrietada)');
+    await describir({ descripcion: '' }).expect(200);
+    expect((await ver()).body.grupos[3].fotos[0].descripcion).toBeNull();
   });
 
   // ───────────── REQ-105: gasto con pagador y comprobante ─────────────
@@ -851,28 +1124,21 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
   const reportesDe = (servicioId: number, usuario: Usuario = analista) =>
     http().get(`/api/servicios/${servicioId}/reportes-campo`).set(usuario.auth);
 
-  it('el líder marca las partidas cotizadas sin ver montos, y la web lo muestra', async () => {
+  it('REQ-148: las partidas ya no bajan a la app; la marca de una versión anterior se acepta', async () => {
     const lider = await crearLider();
-    const { servicioId, dia1 } = await servicioDe(lider);
+    const { servicioId, dia1, dia2 } = await servicioDe(lider);
     const lineaId = await conPartida(servicioId);
 
     const bajada = (await diasDe(lider)).find((d) => d.id === dia1)!;
-    expect(bajada.trabajos).toEqual([
-      {
-        lineaId,
-        descripcion: 'Cambio de válvula demo',
-        cantidad: '2',
-        unidad: 'UND',
-        realizado: false,
-      },
-    ]);
+    expect(bajada).not.toHaveProperty('trabajos');
+    expect(JSON.stringify(bajada)).not.toContain('Cambio de válvula demo');
     expect(JSON.stringify(bajada)).not.toContain('77.77');
 
     const marca = (realizado: boolean, minutos: number) =>
       operacion('TRABAJO', servicioId, dia1, haceMinutos(minutos), { lineaId, realizado });
-    // Antes de iniciar el día no se marca nada; una partida ajena tampoco.
+    // Un día que todavía no llega no se informa; una partida ajena tampoco.
     const envio = await enviar(lider, [
-      marca(true, 90),
+      { ...marca(true, 90), diaId: dia2 },
       operacion('INICIAR', servicioId, dia1, haceMinutos(60)),
       marca(true, 50),
       operacion('TRABAJO', servicioId, dia1, haceMinutos(49), { lineaId: lineaId + 100_000 }),
@@ -894,7 +1160,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
 
     // Se puede desmarcar.
     await enviar(lider, [marca(false, 40)]).expect(200);
-    expect((await diasDe(lider)).find((d) => d.id === dia1)!.trabajos[0]!.realizado).toBe(false);
+    expect((await reportesDe(servicioId).expect(200)).body.trabajos[0].realizado).toBe(false);
   });
 
   it('el adicional llega con su foto, la oficina lo registra y el líder ve la respuesta', async () => {
@@ -1066,7 +1332,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       where: { servicioId, tipo: 'CAMPO' },
     });
     expect(historial.map((h) => h.comentario)).toEqual([
-      'App de campo: el líder reportó un incidente. Fuga ficticia controlada',
+      'App de campo: se reportó un incidente. Fuga ficticia controlada',
     ]);
     const [reporte] = (await reportesDe(servicioId).expect(200)).body.reportes;
     expect(reporte).toMatchObject({ tipo: 'INCIDENTE', archivo: { mime: 'image/jpeg' } });
@@ -1163,5 +1429,195 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     ]);
     const dia = await prisma.servicioDia.findUniqueOrThrow({ where: { id: dia1 } });
     expect(dia.estado).toBe('EJECUTADO');
+  });
+
+  // ───────────── REQ-151: envío del informe y OK del analista ─────────────
+
+  /** Servicio en su último día (el 2), iniciado y con un trabajo fotografiado. */
+  async function enUltimoDia(lider: Lider) {
+    const servicio = await servicioDe(lider);
+    const { servicioId, dia1, dia2 } = servicio;
+    const trabajo = operacion('PUNTO', servicioId, dia2, haceMinutos(100), {
+      descripcion: 'Cambio de manguera ficticia',
+    });
+    await enviar(lider, [
+      operacion('INICIAR', servicioId, dia1, haceMinutos(240)),
+      operacion('CERRAR_DIA', servicioId, dia1, haceMinutos(180)),
+      operacion('INICIAR', servicioId, dia2, haceMinutos(120)),
+      trabajo,
+    ]).expect(200);
+    const fotografiar = () =>
+      subirFoto(lider, {
+        id: randomUUID(),
+        servicioId,
+        diaId: dia2,
+        destino: 'PUNTO',
+        referencia: trabajo.id,
+        descripcion: 'Manguera nueva',
+        ocurridoEn: haceMinutos(90),
+      }).expect(200);
+    return { ...servicio, fotografiar };
+  }
+  const errores = (r: { body: { resultados: { error: string | null }[] } }) =>
+    r.body.resultados.map((x) => x.error);
+  const avisosDe = async (usuario: Usuario, servicioId: number) =>
+    ((await http().get('/api/avisos').set(usuario.auth).expect(200)).body as object[]).filter(
+      (a) => (a as { servicioId: number }).servicioId === servicioId,
+    );
+
+  it('REQ-151: sin el OK del analista no se cierra; devuelto, se corrige y se envía otra vez', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia1, dia2, fotografiar } = await enUltimoDia(lider);
+    const tecnico = await conCompanero([dia2]);
+    const cerrar = () =>
+      enviar(lider, [operacion('CERRAR_DIA', servicioId, dia2, haceMinutos(5))]).expect(200);
+
+    // Ni sin informe, ni con un informe vacío, ni desde un día que no es el último.
+    expect(errores(await cerrar())).toEqual([
+      'Primero envía el informe y espera el OK del analista',
+    ]);
+    const envio = operacion('ENVIAR_INFORME', servicioId, dia2, haceMinutos(60));
+    expect(errores(await enviar(tecnico, [envio]).expect(200))).toEqual([
+      'Agrega al menos una foto antes de enviarlo',
+    ]);
+    expect(
+      errores(
+        await enviar(lider, [
+          operacion('ENVIAR_INFORME', servicioId, dia1, haceMinutos(60)),
+        ]).expect(200),
+      ),
+    ).toEqual(['El informe se envía el último día del servicio']);
+
+    // Lo envía cualquiera de la cuadrilla. Si el líder también lo envía, es el mismo informe.
+    await fotografiar();
+    const bueno = { ...envio, id: randomUUID() };
+    await enviar(tecnico, [bueno]).expect(200);
+    await enviar(tecnico, [bueno]).expect(200);
+    await enviar(lider, [{ ...envio, id: randomUUID() }]).expect(200);
+    const [informe, ...otros] = await prisma.informeCampo.findMany({ where: { servicioId } });
+    expect(otros).toEqual([]);
+    expect((await diasDe(lider)).find((d) => d.id === dia2)!.informe).toMatchObject({
+      estado: 'ENVIADO',
+      enviadoPor: 'Técnico de prueba',
+    });
+    expect(errores(await cerrar())).toEqual(['El informe todavía no tiene el OK del analista']);
+
+    // Le avisa al analista de la base y a Coordinación, por la campana y por correo (una vez).
+    const gerencia = await crearUsuarioConToken(app, prisma, 'GERENCIA');
+    const deOtraBase = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTN]);
+    for (const quien of [analista, coordinacion]) {
+      expect(await avisosDe(quien, servicioId)).toMatchObject([
+        { tipo: 'INFORME_CAMPO', titulo: 'Informe de campo por aprobar' },
+      ]);
+    }
+    for (const quien of [gerencia, deOtraBase]) {
+      expect(await avisosDe(quien, servicioId)).toEqual([]);
+    }
+    const clave = `INFORME_CAMPO:${informe!.id}`;
+    expect(await prisma.notificacion.count({ where: { clave } })).toBe(1);
+
+    // El analista lo revisa con sus fotos sin entrar al Acta de liquidación, y lo devuelve.
+    const vista = await http()
+      .get(`/api/servicios/${servicioId}/informe-campo`)
+      .set(analista.auth)
+      .expect(200);
+    expect(vista.body).toMatchObject({
+      puedeResolver: true,
+      envios: [{ id: informe!.id, estado: 'ENVIADO' }],
+      puntos: [
+        { descripcion: 'Cambio de manguera ficticia', fotos: [{ descripcion: 'Manguera nueva' }] },
+      ],
+    });
+    const { adjuntoId } = vista.body.puntos[0].fotos[0];
+    const ruta = `/api/servicios/${servicioId}/informe-campo/fotos/${adjuntoId}`;
+    await http().get(ruta).set(analista.auth).expect(200);
+    await http().get(ruta).set(deOtraBase.auth).expect(403);
+    await post(`/informes-campo/${informe!.id}/aprobar`, gerencia).expect(403);
+    await post(`/informes-campo/${informe!.id}/aprobar`, deOtraBase).expect(403);
+    await post(`/informes-campo/${informe!.id}/devolver`, analista, {}).expect(400);
+    await post(`/informes-campo/${informe!.id}/devolver`, analista, {
+      motivo: 'Falta la placa ficticia',
+    }).expect(201);
+    expect((await diasDe(tecnico)).find((d) => d.id === dia2)!.informe).toMatchObject({
+      estado: 'DEVUELTO',
+      nota: 'Falta la placa ficticia',
+    });
+    expect(errores(await cerrar())[0]).toContain('Falta la placa ficticia');
+
+    // Corregido, es otro envío; con el OK se cierra. El segundo clic dice quién se adelantó.
+    await enviar(lider, [{ ...envio, id: randomUUID() }]).expect(200);
+    const nuevo = await prisma.informeCampo.findFirstOrThrow({
+      where: { servicioId, estado: 'ENVIADO' },
+    });
+    expect(nuevo.id).not.toBe(informe!.id);
+    await post(`/informes-campo/${nuevo.id}/aprobar`, coordinacion).expect(201);
+    const tarde = await post(`/informes-campo/${nuevo.id}/devolver`, analista, { motivo: 'Tarde' });
+    expect(tarde.status).toBe(409);
+    expect(tarde.body.message).toContain('ya aprobó este informe');
+    expect(await avisosDe(analista, servicioId)).toEqual([]);
+    expect(errores(await cerrar())).toEqual([null]);
+
+    // Queda en la bitácora quién dio el OK.
+    const bitacora = await prisma.bitacora.findMany({
+      where: {
+        entidad: 'Servicio',
+        entidadId: String(servicioId),
+        accion: { contains: 'INFORME' },
+      },
+      orderBy: { id: 'asc' },
+    });
+    expect(bitacora.map((b) => [b.accion, b.usuarioId])).toEqual([
+      ['ENVIAR_INFORME', tecnico.id],
+      ['DEVOLVER_INFORME', analista.id],
+      ['ENVIAR_INFORME', lider.id],
+      ['APROBAR_INFORME', coordinacion.id],
+    ]);
+  });
+
+  it('REQ-151: sin señal se cierra con el OK dado por teléfono y el analista lo confirma', async () => {
+    const lider = await crearLider();
+    const { servicioId, dia2, fotografiar } = await enUltimoDia(lider);
+    const nombre = (await prisma.usuario.findUniqueOrThrow({ where: { id: analista.id } })).nombre;
+    expect((await diasDe(lider)).find((d) => d.id === dia2)!.analistas).toContain(nombre);
+
+    // Todo se hizo sin señal y llega junto, en orden.
+    await fotografiar();
+    const envio = await enviar(lider, [
+      operacion('OK_INTERNO', servicioId, dia2, haceMinutos(70), { analista: nombre }),
+      operacion('ENVIAR_INFORME', servicioId, dia2, haceMinutos(60)),
+      operacion('OK_INTERNO', servicioId, dia2, haceMinutos(50), { analista: ' ' }),
+      operacion('OK_INTERNO', servicioId, dia2, haceMinutos(50), { analista: nombre }),
+      operacion('CERRAR_DIA', servicioId, dia2, haceMinutos(40)),
+    ]).expect(200);
+    expect(errores(envio)).toEqual([
+      'Primero envía el informe',
+      null,
+      'Indica qué analista dio el OK',
+      null,
+      null,
+    ]);
+    const informe = await prisma.informeCampo.findFirstOrThrow({ where: { servicioId } });
+    expect(informe).toMatchObject({
+      estado: 'ENVIADO',
+      okInternoDe: nombre,
+      okInternoPorId: lider.id,
+    });
+    expect(await avisosDe(analista, servicioId)).toMatchObject([
+      { titulo: 'Informe validado sin señal: confírmalo' },
+    ]);
+
+    // Cancelado el servicio, ya no hay nada que aprobar.
+    await prisma.servicio.update({ where: { id: servicioId }, data: { estado: 'CANCELADO' } });
+    expect(await avisosDe(analista, servicioId)).toEqual([]);
+    await prisma.servicio.update({ where: { id: servicioId }, data: { estado: 'EJECUTADO' } });
+
+    await post(`/informes-campo/${informe.id}/aprobar`, analista).expect(201);
+    const historial = await prisma.historialServicio.findMany({
+      where: { servicioId, tipo: 'CAMPO', comentario: { contains: nombre } },
+      orderBy: { id: 'asc' },
+    });
+    const textos = historial.map((h) => h.comentario);
+    expect(textos[0]).toContain('Por falta de señal');
+    expect(textos[1]).toContain('confirma el OK dado sin señal');
   });
 });

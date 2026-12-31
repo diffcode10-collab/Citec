@@ -5,7 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { horasEntreInstantes } from '@citec/shared';
-import { EvidenciaPendiente, evidenciasPendientes } from '../acta-liquidacion/evidencias.js';
+import {
+  EvidenciaPendiente,
+  evidenciasPendientes,
+  textoSinFotos,
+} from '../acta-liquidacion/evidencias.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -29,17 +33,6 @@ const ESTADOS_EJECUTABLES: EstadoServicio[] = [
 export const MENSAJE_R1 =
   'Regla R1: el servicio no tiene la prevalorización cerrada (versión PRELIMINAR). ' +
   'Ciérrala antes de programar, iniciar o culminar el servicio';
-
-/** «Faltan 5 evidencias obligatorias: Fachada, Placa y 3 más.» */
-function textoSinFotos(pendientes: EvidenciaPendiente[]): string {
-  const nombres = pendientes.slice(0, 2).map((p) => p.descripcion);
-  const mas = pendientes.length - nombres.length;
-  return `${
-    pendientes.length === 1
-      ? 'Falta 1 evidencia obligatoria'
-      : `Faltan ${pendientes.length} evidencias obligatorias`
-  }: ${nombres.join(', ')}${mas > 0 ? ` y ${mas} más` : ''}`;
-}
 
 const seleccionEjecucion = {
   id: true,
@@ -232,7 +225,7 @@ export class EjecucionService {
         if (faltan.length > 0) {
           if (!datos.motivoSinFotos) {
             throw new BadRequestException({
-              message: `${textoSinFotos(faltan)}. Espera a que el líder las envíe o indica por qué se culmina sin ellas`,
+              message: `${textoSinFotos(faltan)}. Espera a que la cuadrilla las envíe o indica por qué se culmina sin ellas`,
               errores: { motivoSinFotos: ['Indica por qué se culmina sin las fotos'] },
             });
           }

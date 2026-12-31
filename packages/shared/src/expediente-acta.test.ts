@@ -4,6 +4,7 @@ import {
   CAMPOS_EXPEDIENTE,
   CONCLUSION_APERTURA,
   CONCLUSION_CIERRE,
+  conSeriesDeRotacion,
   estadoExpediente,
   grupoCotizacion,
   hojasDeFotos,
@@ -12,6 +13,7 @@ import {
   opcionTipoInstalacion,
   partesDeFecha,
   proponerConclusiones,
+  TIPOS_ANEXO,
   valorDelCampo,
 } from './expediente-acta';
 
@@ -51,6 +53,20 @@ describe('documentos de sustento', () => {
   it('marca la memoria fotográfica, el acta de entrega y «Otros» según lo adjunto', () => {
     const marcados = marcasDeSustento({ fotos: 3, anexos: ['ENTREGA_OPERATIVA', 'PSSR'] });
     expect(marcados.filter((d) => d.marcado).map((d) => d.numero)).toEqual([2, 5, 9, 16]);
+  });
+
+  it('REQ-149: cada tipo de anexo marca su casilla de la carátula', () => {
+    const marcadas = (anexos: (typeof TIPOS_ANEXO)[number][]) =>
+      marcasDeSustento({ fotos: 0, anexos })
+        .filter((d) => d.marcado)
+        .map((d) => d.numero);
+    expect(marcadas(['INFORME_INSPECCION'])).toEqual([2, 3]);
+    expect(marcadas(['CONSIDERACIONES_NORMATIVAS'])).toEqual([2, 4]);
+    expect(marcadas(['HERMETICIDAD'])).toEqual([2, 11]);
+    expect(marcadas(['SEGURIDAD'])).toEqual([2, 16]);
+    // El sustento económico es parte de la cotización: no suma otra casilla.
+    expect(marcadas(['SUSTENTO_ECONOMICO'])).toEqual([2]);
+    expect(marcadas([...TIPOS_ANEXO])).toEqual([2, 3, 4, 9, 11, 16]);
   });
 
   it('respeta lo que el usuario marca o desmarca', () => {
@@ -127,6 +143,23 @@ describe('conclusiones', () => {
       { descripcion: 'PARTIDA B', frase: 'Se cambió la válvula.' },
     ]);
     expect(propuesta).toHaveLength(3);
+  });
+});
+
+describe('rotación (REQ-149)', () => {
+  const frase = 'Se efectuó el trasiego del tanque {retirado} al tanque {nuevo}.';
+
+  it('pone la serie de cada tanque en la conclusión', () => {
+    expect(conSeriesDeRotacion(frase, { RETIRADO: 'T-001', NUEVO: ' T-002 ' })).toBe(
+      'Se efectuó el trasiego del tanque de serie T-001 al tanque de serie T-002.',
+    );
+  });
+
+  it('sin la serie deja la frase legible', () => {
+    expect(conSeriesDeRotacion(frase, { RETIRADO: 'T-001', NUEVO: '' })).toBe(
+      'Se efectuó el trasiego del tanque de serie T-001 al tanque nuevo.',
+    );
+    expect(conSeriesDeRotacion('Sin comodines.', {})).toBe('Sin comodines.');
   });
 });
 

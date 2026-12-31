@@ -2,9 +2,18 @@ import { INestApplication } from '@nestjs/common';
 import { PDFDocument } from 'pdf-lib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { armarExpediente, seleccionExpediente } from '../src/acta-liquidacion/expediente.js';
+import {
+  armarExpediente,
+  seleccionExpediente,
+  type ExpedienteArmado,
+} from '../src/acta-liquidacion/expediente.js';
 import { leerImagen } from '../src/acta-liquidacion/expediente.docx.js';
-import { htmlExpediente } from '../src/acta-liquidacion/expediente.html.js';
+import {
+  FOTOS_POR_TANDA,
+  htmlDeTanda,
+  tandasDelExpediente,
+} from '../src/acta-liquidacion/expediente.html.js';
+import { MAX_BYTES_ARCHIVO, validarArchivo } from '../src/archivos/almacenamiento.js';
 import { unirPdf } from '../src/acta-liquidacion/unir-pdf.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { asegurarBases, crearApp, crearUsuarioConToken, unico } from './util.js';
@@ -23,6 +32,12 @@ async function pdfDe(paginas: number): Promise<Buffer> {
   for (let i = 0; i < paginas; i++) documento.addPage([300, 300]);
   return Buffer.from(await documento.save());
 }
+
+/** Todo el expediente en un solo HTML, como si se imprimiera de una vez. */
+const htmlCompleto = (expediente: ExpedienteArmado, borrador: boolean) =>
+  tandasDelExpediente(expediente, false)
+    .informe.map((tanda) => htmlDeTanda(expediente, tanda, { imagenes: new Map(), borrador }))
+    .join('');
 
 const paginasDe = async (archivo: Buffer) => (await PDFDocument.load(archivo)).getPageCount();
 
@@ -70,7 +85,11 @@ describe('Acta de liquidación: expediente para Solgas (REQ-099)', { timeout: 12
       .attach('archivo', archivo, { filename: nombre, contentType: tipo });
 
   /** Servicio ejecutado ficticio; con `final`, una valorización FINAL de 2 líneas (US$ 150). */
-  async function crearServicio({ final = true, ejecutado = true } = {}) {
+  async function crearServicio({
+    final = true,
+    ejecutado = true,
+    codigoActa = unico('ACTA').toUpperCase(),
+  } = {}) {
     const instalacion = await prisma.instalacion.create({
       data: {
         numero: unico('INS'),
@@ -99,7 +118,7 @@ describe('Acta de liquidación: expediente para Solgas (REQ-099)', { timeout: 12
         baseId: bases.CTL,
         actividadId: actividad.id,
         tanqueId: tanque.id,
-        codigoActa: unico('ACTA').toUpperCase(),
+        codigoActa,
         fechaAsignacion: new Date('2026-10-15T00:00:00.000Z'),
         ingenieroSolgas: 'Ingeniero Demo',
         ...(ejecutado && {
@@ -184,13 +203,29 @@ describe('Acta de liquidación: expediente para Solgas (REQ-099)', { timeout: 12
     return {
       servicioId: servicio.id,
       codigoActa: servicio.codigoActa,
+      instalacionId: instalacion.id,
+      serie: tanque.serie,
       tanqueId: tanque.id,
       lineaMaterial,
     };
   }
 
+  /** Código de acta con la forma de Solgas (ficticio) y su OT, los 8 dígitos finales. */
+  function codigoSolgas(servicio: string) {
+    const ot = String(Math.floor(10_000_000 + Math.random() * 89_999_999));
+    return { codigoActa: `${unico('T').replace(/[^A-Za-z0-9]/g, '')}${servicio}TNQCTL${ot}`, ot };
+  }
+
   const cuerpoVacio = {
-    datos: { campos: {}, documentos: {}, conclusiones: null, tanques: {}, gruposLinea: {} },
+    datos: {
+      campos: {},
+      documentos: {},
+      conclusiones: null,
+      tanques: {},
+      gruposLinea: {},
+      lineasConNota: [] as string[],
+      tanqueNuevoId: null as number | null,
+    },
     responsableId: null,
     cotizadorId: null,
     ingenieroId: null,
@@ -499,14 +534,267 @@ describe('Acta de liquidación: expediente para Solgas (REQ-099)', { timeout: 12
       select: seleccionExpediente,
     });
     const expediente = armarExpediente(registro, new Date('2026-12-10T00:00:00.000Z'));
-    const borrador = htmlExpediente(expediente, { imagenes: new Map(), borrador: true });
+    const borrador = htmlCompleto(expediente, true);
     expect(borrador).not.toContain(XSS);
     expect(borrador).toContain('&lt;script&gt;');
     expect(borrador).toContain('ACTA DE LIQUIDACIÓN DE TRABAJO');
     expect(borrador).toContain('ACTIVIDADES RECURRENTES');
     expect(borrador).toContain('class="centro falta"');
-    const definitivo = htmlExpediente(expediente, { imagenes: new Map(), borrador: false });
+    const definitivo = htmlCompleto(expediente, false);
     expect(definitivo).not.toContain(' falta"');
+
+    // REQ-148: lo que se escribió en la foto sale a su pie; sin texto, la foto queda como antes.
+    const foto = (id: number, descripcion: string | null) => ({
+      id,
+      archivo: { id, nombre: `${id}.jpg`, mime: 'image/jpeg' },
+      momento: null,
+      descripcion,
+      campo: null,
+    });
+    const conTexto = htmlCompleto(
+      {
+        ...expediente,
+        grupos: [
+          {
+            id: 1,
+            descripcion: 'Válvula demo',
+            modo: 'LIBRE',
+            fotosMinimas: 0,
+            obligatorio: false,
+            verificado: false,
+            completo: true,
+            falta: null,
+            deCampo: true,
+            fotos: [foto(1, `Con óxido ${XSS}`), foto(2, null)],
+          },
+        ],
+      },
+      false,
+    );
+    expect(conTexto).toContain('<p class="texto-foto">Con óxido &lt;script&gt;');
+    expect(conTexto).not.toContain(XSS);
+    expect(conTexto.match(/class="foto con-texto"/g)).toHaveLength(1);
+    expect(conTexto.match(/class="foto"/g)).toHaveLength(1);
+  });
+
+  it('REQ-149: llena la OT con los 8 dígitos finales del código de acta y deja corregirla', async () => {
+    const { codigoActa, ot } = codigoSolgas('CVL');
+    const { servicioId } = await crearServicio({ codigoActa });
+    const { body } = await get(`/expedientes-acta/${servicioId}`, coordinacion).expect(200);
+    expect(campoDe(body, 'ot')).toMatchObject({ automatico: ot, valor: ot, falta: false });
+    expect(body.rotacion).toBeNull();
+    const corregido = await put(`/expedientes-acta/${servicioId}`, coordinacion, {
+      ...cuerpoVacio,
+      datos: { ...cuerpoVacio.datos, campos: { ot: 'OT-OTRA' } },
+    }).expect(200);
+    expect(campoDe(corregido.body, 'ot').valor).toBe('OT-OTRA');
+  });
+
+  it('REQ-149: marca líneas de la cotización y pone la nota al pie', async () => {
+    const { servicioId, lineaMaterial } = await crearServicio();
+    const guardar = (campos: Record<string, string>) =>
+      put(`/expedientes-acta/${servicioId}`, coordinacion, {
+        ...cuerpoVacio,
+        datos: {
+          ...cuerpoVacio.datos,
+          campos,
+          // La segunda línea no existe: se descarta sin rechazar el guardado.
+          lineasConNota: [String(lineaMaterial), '999999999'],
+        },
+      }).expect(200);
+
+    const sinNota = await guardar({});
+    expect(sinNota.body.cotizacion.nota).toBe('');
+    expect(sinNota.body.faltantes).toEqual(
+      expect.arrayContaining([expect.stringContaining('Nota al pie de la cotización')]),
+    );
+
+    // Si el usuario escribe la marca, no se repite.
+    const { body } = await guardar({ notaCotizacion: `( * ) Incluye traslado ${XSS}` });
+    expect(body.cotizacion.nota).toBe(`NOTA: ( * ) Incluye traslado ${XSS}`);
+    expect(body.faltantes.join()).not.toContain('Nota al pie');
+    const lineas = body.cotizacion.grupos.flatMap(
+      (g: { lineas: { id: number; conNota: boolean }[] }) => g.lineas,
+    );
+    expect(lineas.filter((l: { conNota: boolean }) => l.conNota)).toEqual([
+      expect.objectContaining({ id: lineaMaterial }),
+    ]);
+
+    const registro = await prisma.servicio.findUniqueOrThrow({
+      where: { id: servicioId },
+      select: seleccionExpediente,
+    });
+    const html = htmlCompleto(armarExpediente(registro, new Date()), false);
+    expect(html).toContain('VÁLVULA DEMO ( * )');
+    expect(html).toContain('NOTA: ( * ) Incluye traslado &lt;script&gt;');
+    expect(html).not.toContain(XSS);
+  });
+
+  it('REQ-149: en una rotación lleva el tanque retirado y el nuevo', async () => {
+    const { servicioId, tanqueId, serie, instalacionId } = await crearServicio({
+      codigoActa: codigoSolgas('ROT').codigoActa,
+    });
+    const ruta = `/expedientes-acta/${servicioId}`;
+    const datosNuevo = {
+      capacidad: '1000',
+      serie: 'NUEVO-01',
+      anio: '2024',
+      tipo: 'AÉREO',
+      fabricante: 'Fabricante Demo',
+      porcentaje: '40',
+      accesorios: { LLENADO: { marca: 'Marca Demo' } },
+    };
+
+    const inicial = await get(ruta, coordinacion).expect(200);
+    expect(inicial.body.tanques.map((t: { rol: string }) => t.rol)).toEqual(['RETIRADO', 'NUEVO']);
+    expect(inicial.body.rotacion).toMatchObject({ tanqueNuevoId: null });
+    // Del retirado no se pide nada más; del nuevo falta todo.
+    expect(inicial.body.tanques[0]).toMatchObject({ id: tanqueId, faltan: [] });
+    expect(inicial.body.faltantes.join()).toContain('Tanque nuevo: ');
+    expect(inicial.body.faltantes.join()).not.toContain(`Tanque ${serie}`);
+
+    // El tanque nuevo todavía no está en el maestro: sus datos se escriben en el acta.
+    const escrito = await put(ruta, coordinacion, {
+      ...cuerpoVacio,
+      datos: { ...cuerpoVacio.datos, tanques: { '0': datosNuevo } },
+    }).expect(200);
+    expect(escrito.body.tanques[1].valores.serie).toBe('NUEVO-01');
+    expect(escrito.body.faltantes.join()).not.toContain('Tanque nuevo');
+
+    const registro = await prisma.servicio.findUniqueOrThrow({
+      where: { id: servicioId },
+      select: seleccionExpediente,
+    });
+    const html = htmlCompleto(armarExpediente(registro, new Date()), false);
+    expect(html).toContain('<td class="centro">Retirado</td>');
+    expect(html).toContain('<td class="centro">Nuevo</td>');
+    expect(html).toContain('VÁLVULAS Y ACCESORIOS DEL TANQUE NUEVO');
+
+    // Ya registrado en la instalación, se elige y trae sus datos.
+    const nuevo = await prisma.tanque.create({
+      data: { instalacionId, serie: unico('TQN'), capacidadGal: 1000, anioFabricacion: 2025 },
+    });
+    const elegir = (id: number) =>
+      put(ruta, coordinacion, {
+        ...cuerpoVacio,
+        datos: { ...cuerpoVacio.datos, tanqueNuevoId: id },
+      });
+    const elegido = await elegir(nuevo.id).expect(200);
+    expect(elegido.body.tanques[1]).toMatchObject({ id: nuevo.id, rol: 'NUEVO' });
+    expect(elegido.body.tanques[1].valores).toMatchObject({ serie: nuevo.serie, anio: '2025' });
+    // El retirado no puede ser también el nuevo, ni uno de otra instalación.
+    await elegir(tanqueId).expect(400);
+    await elegir(999999999).expect(400);
+    // Fuera de una rotación no hay tanque nuevo.
+    const otro = await crearServicio();
+    await put(`/expedientes-acta/${otro.servicioId}`, coordinacion, {
+      ...cuerpoVacio,
+      datos: { ...cuerpoVacio.datos, tanques: { '0': datosNuevo } },
+    }).expect(400);
+  });
+
+  it('REQ-149: imprime las fotos por tandas, sin perder ni repetir ninguna', async () => {
+    const { servicioId } = await crearServicio();
+    const registro = await prisma.servicio.findUniqueOrThrow({
+      where: { id: servicioId },
+      select: seleccionExpediente,
+    });
+    const base = armarExpediente(registro, new Date());
+    const conFotos = (cantidad: number): ExpedienteArmado => ({
+      ...base,
+      grupos: [
+        {
+          ...({} as ExpedienteArmado['grupos'][number]),
+          descripcion: 'Grupo demo',
+          fotos: Array.from({ length: cantidad }, (_, i) => ({
+            id: i + 1,
+            archivo: { id: i + 1, nombre: 'foto.jpg', mime: 'image/jpeg' },
+          })) as unknown as ExpedienteArmado['grupos'][number]['fotos'],
+        },
+      ],
+    });
+    const total = FOTOS_POR_TANDA * 2 + 3;
+    const { acta, informe } = tandasDelExpediente(conFotos(total), false);
+    expect(acta).toBeNull();
+    expect(informe).toHaveLength(3);
+    expect(informe.flatMap((t) => t.imagenes)).toEqual(
+      Array.from({ length: total }, (_, i) => i + 1),
+    );
+    const veces = (texto: string, buscado: string) => texto.split(buscado).length - 1;
+    for (const cantidad of [0, 1, FOTOS_POR_TANDA, total]) {
+      const html = htmlCompleto(conFotos(cantidad), false);
+      expect(veces(html, 'ACTA DE LIQUIDACIÓN DE TRABAJO')).toBe(1);
+      expect(veces(html, '5. TRABAJOS REALIZADOS EN EL TANQUE')).toBe(1);
+      expect(veces(html, 'class="conclusiones"') + veces(html, 'Todavía no se escribieron')).toBe(
+        1,
+      );
+      expect(veces(html, 'class="foto"')).toBe(cantidad);
+    }
+    // El pie de cada foto (REQ-148) sale una vez, en la tanda que le toca.
+    const conPies = conFotos(total);
+    conPies.grupos[0]!.fotos = conPies.grupos[0]!.fotos.map((foto) => ({
+      ...foto,
+      descripcion: `Pie demo ${foto.id}.`,
+    }));
+    const pies = htmlCompleto(conPies, false).match(/(?<=<p class="texto-foto">)[^<]+/g);
+    expect(pies).toEqual(Array.from({ length: total }, (_, i) => `Pie demo ${i + 1}.`));
+    // Con sustento económico, la carátula y la cotización se imprimen aparte.
+    const separada = tandasDelExpediente(conFotos(1), true);
+    expect(separada.acta).not.toBeNull();
+    const o = { imagenes: new Map(), borrador: false };
+    expect(htmlDeTanda(base, separada.informe[0]!, o)).not.toContain('ACTA DE LIQUIDACIÓN DE');
+  });
+
+  it('REQ-149: el sustento económico va entre la cotización y el informe', async () => {
+    const { servicioId } = await crearServicio();
+    const ruta = `/expedientes-acta/${servicioId}`;
+    // Primero el que va al final: manda el tipo, no el orden en que se subieron.
+    for (const [tipo, paginas] of [
+      ['HERMETICIDAD', 1],
+      ['SUSTENTO_ECONOMICO', 2],
+    ] as const) {
+      await http()
+        .post(`/api${ruta}/anexos`)
+        .set(coordinacion.auth)
+        .field('tipo', tipo)
+        .attach('archivo', await pdfDe(paginas), {
+          filename: `${tipo}.pdf`,
+          contentType: 'application/pdf',
+        })
+        .expect(201);
+    }
+    const { body } = await get(ruta, coordinacion).expect(200);
+    const marcados = body.documentos.filter((d: { marcado: boolean }) => d.marcado);
+    expect(marcados.map((d: { numero: number }) => d.numero)).toEqual([2, 11]);
+
+    const previa = await get(`${ruta}/vista-previa.pdf?legajo=true`, coordinacion)
+      .buffer(true)
+      .parse((entrada, listo) => {
+        const partes: Buffer[] = [];
+        entrada.on('data', (parte: Buffer) => partes.push(parte));
+        entrada.on('end', () => listo(null, Buffer.concat(partes)));
+      })
+      .expect(200);
+    const hojas = (await PDFDocument.load(previa.body as Buffer)).getPages();
+    // Los anexos de prueba miden 300 × 300; lo que genera el sistema es A4.
+    const anexas = hojas.flatMap((hoja, i) => (hoja.getWidth() === 300 ? [i + 1] : []));
+    const sustento = Number(previa.headers['x-pagina-sustento']);
+    expect(sustento).toBeGreaterThanOrEqual(3);
+    expect(Number(previa.headers['x-pagina-adjuntos'])).toBe(hojas.length);
+    expect(anexas).toEqual([sustento, sustento + 1, hojas.length]);
+    expect(hojas.length).toBeGreaterThan(sustento + 2);
+  });
+
+  it('REQ-149: solo el PDF que arma el sistema puede pasar de 20 MB', async () => {
+    const grande = Buffer.concat([await pdfDe(1), Buffer.alloc(MAX_BYTES_ARCHIVO)]);
+    const archivo = {
+      originalname: 'grande.pdf',
+      mimetype: 'application/pdf',
+      size: grande.length,
+      buffer: grande,
+    };
+    expect(() => validarArchivo(archivo as never)).toThrow('supera el máximo de 20 MB');
+    expect(validarArchivo(archivo as never, 200 * 1024 * 1024).mime).toBe('application/pdf');
   });
 
   it('une el acta con los anexos y avisa si un PDF no se puede incluir', async () => {
@@ -576,6 +864,30 @@ describe('Acta de liquidación: expediente para Solgas (REQ-099)', { timeout: 12
       .field('tipo', 'PSSR')
       .attach('archivo', PNG, { filename: 'pssr.png', contentType: 'image/png' })
       .expect(201);
+
+    // REQ-146: la vista previa suma anexos y legajo solo si se piden, y dice dónde empiezan.
+    const verPrevia = async (legajo: boolean) => {
+      const respuesta = await get(
+        `/expedientes-acta/${servicioId}/vista-previa.pdf?legajo=${legajo}`,
+        coordinacion,
+      )
+        .buffer(true)
+        .parse((entrada, listo) => {
+          const partes: Buffer[] = [];
+          entrada.on('data', (parte: Buffer) => partes.push(parte));
+          entrada.on('end', () => listo(null, Buffer.concat(partes)));
+        })
+        .expect(200);
+      return {
+        paginas: await paginasDe(respuesta.body as Buffer),
+        inicio: respuesta.headers['x-pagina-adjuntos'] as string | undefined,
+      };
+    };
+    const soloActa = await verPrevia(false);
+    const conTodo = await verPrevia(true);
+    expect(soloActa.inicio).toBeUndefined();
+    expect(conTodo.paginas).toBe(soloActa.paginas + 3);
+    expect(conTodo.inicio).toBe(String(soloActa.paginas + 1));
 
     const generado = await post(`/expedientes-acta/${servicioId}/generar`, coordinacion).expect(
       201,

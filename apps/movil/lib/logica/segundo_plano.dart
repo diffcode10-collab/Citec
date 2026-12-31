@@ -1,5 +1,6 @@
 import '../datos/almacen.dart';
 import '../datos/api.dart';
+import '../datos/copias_fotos.dart';
 import '../modelos.dart';
 import 'avisos.dart';
 import 'proyeccion.dart';
@@ -24,6 +25,7 @@ Future<bool> tareaDeFondo({
   required Almacen almacen,
   required ApiCampo api,
   required Future<void> Function(Notificacion) notificar,
+  CopiasDeFotos? copias,
   DateTime Function()? ahora,
 }) async {
   if (!await api.haySesion()) return true;
@@ -35,7 +37,12 @@ Future<bool> tareaDeFondo({
       {for (final a in avisosDeTexto(await almacen.dato(Dato.avisos))) a.id};
 
   final antes = await ids();
-  final resultado = await Sincronizador(almacen: almacen, api: api, ahora: ahora).sincronizar();
+  final resultado = await Sincronizador(
+    almacen: almacen,
+    api: api,
+    copias: copias,
+    ahora: ahora,
+  ).sincronizar();
 
   if (await almacen.dato(Dato.notificarCambios) != 'NO') {
     final nuevos = avisosDeTexto(await almacen.dato(Dato.avisos))

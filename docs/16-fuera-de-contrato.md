@@ -56,6 +56,12 @@ Del mismo pedido quedan por clasificar (sección 3): REQ-077 (historial de otros
 
 El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando se desarrolle.
 
+### Acta de liquidación según los expedientes reales (pedido del 31/12/2026)
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-149 Rotación con dos tanques, sustento económico, nota al pie, más tipos de anexo, OT automática y expedientes grandes | Amplía el módulo Acta de liquidación (REQ-099), que ya va a la adenda. Implementado en `dev` el 31/12/2026 |
+
 ### Gráficos del panel (pedido del 24/12/2026)
 
 | Requerimiento | Por qué está fuera del contrato |
@@ -67,6 +73,16 @@ El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando 
 | Requerimiento | Por qué está fuera del contrato |
 |---|---|
 | REQ-128 Contraseña temporal por correo, historial de ingresos y sesiones abiertas | Amplía el inicio de sesión (REQ-004) ya entregado. Los límites y controles del servidor son mejoras de seguridad |
+
+### Observaciones de CITEC (pedido del 31/12/2026)
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-147 Servicios contratados y grúa por contratar | Amplía la ficha de prevalorización (REQ-009 y siguientes) y el requerimiento de materiales con los tipos de contratación, el margen por línea, la marca de grúa contratada y la campana de avisos |
+| REQ-148 Informe de campo | La app de la Fase 3 era solo para el líder y marcaba partidas; ahora toda la cuadrilla llena el informe con fotos descritas, trabajos agregados y reemplazos, y llega al acta |
+| REQ-150 Dictado y aviso de foto borrosa | No estaban en la propuesta de la app. El dictado usa el reconocimiento de voz del teléfono, sin costo por uso |
+| REQ-151 OK del analista para cerrar | En la propuesta el líder cerraba el servicio por su cuenta. Agrega el envío del informe, la respuesta del analista, el OK dado sin señal y sus avisos |
+| REQ-152 Reporte de personal | M7 contempla reportes en Excel de los servicios, no el seguimiento de las horas y la ocupación de cada persona ni de lo que registra cada usuario |
 
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 

@@ -1,3 +1,4 @@
+import { vaTrasLaCotizacion, type TipoAnexo } from '@citec/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -16,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, mensajeDeError } from '@/lib/api';
-import { descargarArchivo, obtenerArchivo } from '@/lib/archivos';
+import { descargarArchivo, obtenerDocumento } from '@/lib/archivos';
 import {
   CLAVE_EXPEDIENTES,
   claveExpediente,
@@ -26,6 +27,7 @@ import {
 } from '@/lib/expediente-acta';
 import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
+import { RespuestaDelInforme } from '../servicios/detalle/ejecucion/informe-campo';
 import { aBorrador, aCuerpo, hayCambios, type Borrador } from './borrador';
 import { EstadoExpedienteBadge } from './comun';
 import {
@@ -50,44 +52,115 @@ const CAMPOS_INFORME_CLIENTE = [
   'tipoInstalacionInforme',
 ] as const;
 
+/** Qué se suma al final del expediente y, si no hay nada, qué falta para que aparezca (REQ-146). */
+export function resumenAdjuntos(
+  expediente: Pick<Expediente, 'anexos' | 'legajo' | 'ingeniero' | 'incluirLegajo'>,
+): string[] {
+  const { anexos, legajo, ingeniero, incluirLegajo } = expediente;
+  const sustentos = anexos.filter((a) => vaTrasLaCotizacion(a.tipo));
+  const otros = anexos.filter((a) => !vaTrasLaCotizacion(a.tipo));
+  const deAnexos = [
+    ...(sustentos.length ? ['Sustento económico: va después de la cotización.'] : []),
+    otros.length === 0
+      ? sustentos.length
+        ? 'Anexos: no hay otros.'
+        : 'Anexos: todavía no se subió ninguno.'
+      : `Anexos (${otros.length}): ${otros.map((a) => a.titulo).join(', ')}.`,
+  ];
+  let deLegajo: string;
+  if (!incluirLegajo) {
+    deLegajo = 'Legajo: no se adjunta, está desmarcado en «Anexos y firmas».';
+  } else if (!ingeniero) {
+    deLegajo =
+      'Legajo: elige al ingeniero que firma el informe en «Anexos y firmas» y guarda para verlo.';
+  } else if (legajo.length === 0) {
+    deLegajo = `Legajo: ${ingeniero.nombre} no tiene documentos; súbelos en Firmantes.`;
+  } else {
+    deLegajo = `Legajo de ${ingeniero.nombre} (${legajo.length}): ${legajo.map((d) => d.titulo).join(', ')}.`;
+  }
+  return [...deAnexos, deLegajo];
+}
+
+/** Parte del documento que se abre al ver los adjuntos. */
+type Destino = 'SUSTENTO' | 'ADJUNTOS';
+
 /** Vista previa del PDF: siempre de lo guardado, con marca de borrador y faltantes sombreados. */
 function VistaPrevia({
-  servicioId,
+  expediente,
   version,
   pendiente,
+  conAdjuntos,
+  onConAdjuntos,
+  destino,
+  onDestino,
   className,
 }: {
-  servicioId: number;
+  expediente: Expediente;
   /** Cambia cada vez que se guarda algo: vuelve a generar el documento. */
   version: number;
   /** Hay cambios en pantalla que todavía no están en el documento. */
   pendiente: boolean;
+  /** Suma los anexos y el legajo, y abre el documento donde empiezan. */
+  conAdjuntos: boolean;
+  onConAdjuntos: (valor: boolean) => void;
+  destino: Destino;
+  onDestino: (destino: Destino) => void;
   className?: string;
 }) {
-  const [documento, setDocumento] = useState<string | null>(null);
+  const { servicioId } = expediente;
+  const [documento, setDocumento] = useState<{
+    url: string;
+    paginas: Record<Destino, number | null>;
+  } | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [conLegajo, setConLegajo] = useState(false);
   const [vuelta, setVuelta] = useState(0);
 
   useEffect(() => {
     let vigente = true;
     let creada: string | null = null;
+    // Con muchas fotos tarda: si se pide otra versión, el servidor deja de armar esta.
+    const cancelar = new AbortController();
     setCargando(true);
     setError(null);
-    obtenerArchivo(`/expedientes-acta/${servicioId}/vista-previa.pdf?legajo=${conLegajo}`)
-      .then((blob) => {
+    obtenerDocumento(
+      `/expedientes-acta/${servicioId}/vista-previa.pdf?legajo=${conAdjuntos}`,
+      cancelar.signal,
+    )
+      .then(({ blob, cabeceras }) => {
         if (!vigente) return;
         creada = URL.createObjectURL(blob);
-        setDocumento(creada);
+        const pagina = (cabecera: string) => Number(cabeceras.get(cabecera)) || null;
+        setDocumento({
+          url: creada,
+          paginas: {
+            SUSTENTO: pagina('X-Pagina-Sustento'),
+            ADJUNTOS: pagina('X-Pagina-Adjuntos'),
+          },
+        });
       })
       .catch((fallo: unknown) => (vigente ? setError(mensajeDeError(fallo)) : undefined))
       .finally(() => (vigente ? setCargando(false) : undefined));
     return () => {
       vigente = false;
+      cancelar.abort();
       if (creada) URL.revokeObjectURL(creada);
     };
-  }, [servicioId, version, conLegajo, vuelta]);
+  }, [servicioId, version, conAdjuntos, vuelta]);
+
+  const paginas = documento?.paginas;
+  const pagina = conAdjuntos
+    ? (paginas?.[destino] ?? paginas?.ADJUNTOS ?? paginas?.SUSTENTO ?? null)
+    : null;
+  const inicios = (
+    [
+      ['SUSTENTO', 'El sustento económico empieza en la página'],
+      ['ADJUNTOS', 'Los anexos y el legajo empiezan en la página'],
+    ] as const
+  ).flatMap(([clave, texto]) => {
+    const numero = paginas?.[clave];
+    return numero ? [{ clave, texto, numero }] : [];
+  });
 
   return (
     <div className={cn('flex min-h-0 flex-col gap-2', className)}>
@@ -96,8 +169,8 @@ function VistaPrevia({
           <input
             type="checkbox"
             className="size-4 accent-primary"
-            checked={conLegajo}
-            onChange={(e) => setConLegajo(e.target.checked)}
+            checked={conAdjuntos}
+            onChange={(e) => onConAdjuntos(e.target.checked)}
           />
           Ver también anexos y legajo
         </label>
@@ -112,6 +185,34 @@ function VistaPrevia({
           Actualizar
         </Button>
       </div>
+      {conAdjuntos ? (
+        <div
+          role="status"
+          className="rounded-md bg-info-fondo px-3 py-1.5 text-xs text-info"
+          data-testid="resumen-adjuntos"
+        >
+          {cargando
+            ? null
+            : inicios.map(({ clave, texto, numero }) => (
+                <p key={clave} className="font-medium">
+                  {texto} {numero}.{' '}
+                  {inicios.length > 1 && numero !== pagina ? (
+                    <button
+                      type="button"
+                      className="font-medium underline underline-offset-2"
+                      aria-label={`Ir a la página ${numero}`}
+                      onClick={() => onDestino(clave)}
+                    >
+                      Ir
+                    </button>
+                  ) : null}
+                </p>
+              ))}
+          {resumenAdjuntos(expediente).map((linea) => (
+            <p key={linea}>{linea}</p>
+          ))}
+        </div>
+      ) : null}
       {pendiente ? (
         <p
           role="status"
@@ -123,7 +224,9 @@ function VistaPrevia({
       <div className="relative min-h-[24rem] flex-1 overflow-hidden rounded-md border bg-muted/40">
         {documento ? (
           <iframe
-            src={`${documento}#navpanes=0&view=FitH`}
+            // El visor solo respeta la página al abrirse: al saltar a otra se vuelve a abrir.
+            key={`${documento.url}#${pagina ?? ''}`}
+            src={`${documento.url}#${pagina ? `page=${pagina}&` : ''}navpanes=0&view=FitH`}
             title="Vista previa del expediente"
             className="size-full"
           />
@@ -194,11 +297,15 @@ function Formulario({
   borrador,
   cambiar,
   alCambiar,
+  alTerminarLote,
+  onAnexoSubido,
 }: {
   expediente: Expediente;
   borrador: Borrador;
   cambiar: (cambio: (anterior: Borrador) => Borrador) => void;
-  alCambiar: (expediente: Expediente) => void;
+  alCambiar: (expediente: Expediente, opciones?: { enLote?: boolean }) => void;
+  alTerminarLote: () => void;
+  onAnexoSubido: (tipo: TipoAnexo) => void;
 }) {
   const firmantes = useFirmantes();
   const comunes = { expediente, borrador, cambiar };
@@ -226,10 +333,17 @@ function Formulario({
       </TabsContent>
       <TabsContent value="cotizacion" className="grid gap-6">
         <Seccion titulo="Datos de la cotización">
-          <CamposDeParte {...comunes} parte="COTIZACION" />
+          <CamposDeParte
+            {...comunes}
+            parte="COTIZACION"
+            claves={expediente.campos
+              .filter((c) => c.parte === 'COTIZACION' && c.clave !== 'notaCotizacion')
+              .map((c) => c.clave)}
+          />
         </Seccion>
         <Seccion titulo="Líneas">
           <Cotizacion {...comunes} />
+          <CamposDeParte {...comunes} parte="COTIZACION" claves={['notaCotizacion']} />
         </Seccion>
       </TabsContent>
       <TabsContent value="informe" className="grid gap-6">
@@ -239,7 +353,13 @@ function Formulario({
         <Seccion titulo="1. Información del cliente y 2. Tipo de instalación">
           <CamposDeParte {...comunes} parte="INFORME" claves={CAMPOS_INFORME_CLIENTE} />
         </Seccion>
-        <Seccion titulo="3. Tanques y 4. Accesorios">
+        <Seccion
+          titulo={
+            expediente.rotacion
+              ? '3. Tanque retirado y nuevo, y 4. Accesorios'
+              : '3. Tanques y 4. Accesorios'
+          }
+        >
           <Tanques {...comunes} />
         </Seccion>
         <Seccion titulo="6. Conclusiones">
@@ -248,7 +368,7 @@ function Formulario({
       </TabsContent>
       <TabsContent value="fotos" className="grid gap-6">
         <Seccion titulo="5. Trabajos realizados (fotos)">
-          <Fotos expediente={expediente} alCambiar={alCambiar} />
+          <Fotos expediente={expediente} alCambiar={alCambiar} alTerminarLote={alTerminarLote} />
         </Seccion>
       </TabsContent>
       <TabsContent value="anexos" className="grid gap-6">
@@ -256,7 +376,7 @@ function Formulario({
           <Firmas firmantes={firmantes.data ?? []} borrador={borrador} cambiar={cambiar} />
         </Seccion>
         <Seccion titulo="Anexos escaneados">
-          <Anexos expediente={expediente} alCambiar={alCambiar} />
+          <Anexos expediente={expediente} alCambiar={alCambiar} onSubido={onAnexoSubido} />
         </Seccion>
         <Seccion titulo="PDF generados">
           <Versiones expediente={expediente} />
@@ -280,6 +400,8 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
   const [generando, setGenerando] = useState(false);
   const [confirmarGenerar, setConfirmarGenerar] = useState(false);
   const [vista, setVista] = useState<'formulario' | 'documento'>('formulario');
+  const [conAdjuntos, setConAdjuntos] = useState(false);
+  const [destino, setDestino] = useState<Destino>('ADJUNTOS');
   const cargado = useRef<number | null>(null);
 
   // El borrador nace del expediente una sola vez; después manda lo que hay en pantalla.
@@ -301,10 +423,10 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
 
   /** Fotos, grupos y anexos se guardan al instante: no pisan lo que se está escribiendo. */
   const alCambiar = useCallback(
-    (nuevo: Expediente) => {
+    (nuevo: Expediente, { enLote = false }: { enLote?: boolean } = {}) => {
       cliente.setQueryData(claveExpediente(servicioId), nuevo);
       void cliente.invalidateQueries({ queryKey: [...CLAVE_EXPEDIENTES, 'lista'] });
-      setVersionVista((v) => v + 1);
+      if (!enLote) setVersionVista((v) => v + 1);
     },
     [cliente, servicioId],
   );
@@ -449,6 +571,8 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
         </div>
       </header>
 
+      <RespuestaDelInforme servicioId={servicioId} className="mb-4" />
+
       {expediente.anulado ? (
         <p role="alert" className="mb-4 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
           El servicio está anulado: no se puede generar su expediente.
@@ -510,10 +634,19 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
             borrador={borrador}
             cambiar={cambiar}
             alCambiar={alCambiar}
+            alTerminarLote={() => setVersionVista((v) => v + 1)}
+            onAnexoSubido={(tipo) => {
+              setDestino(vaTrasLaCotizacion(tipo) ? 'SUSTENTO' : 'ADJUNTOS');
+              setConAdjuntos(true);
+            }}
           />
         </div>
         <VistaPrevia
-          servicioId={servicioId}
+          expediente={expediente}
+          conAdjuntos={conAdjuntos}
+          onConAdjuntos={setConAdjuntos}
+          destino={destino}
+          onDestino={setDestino}
           version={versionVista}
           pendiente={pendiente}
           className={cn(

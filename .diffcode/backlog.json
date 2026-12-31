@@ -2180,6 +2180,121 @@
         "Un día sin servicios lo dice y no ofrece nada para copiar"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-146",
+      "nombre": "Acta de liquidación: ver anexos y legajo y confirmar la subida",
+      "descripcion": "Observación de CITEC (31/12/2026). En la vista previa del acta, «Ver también anexos y legajo» no mostraba nada y al subir un archivo no quedaba claro si se había guardado. Los anexos iban al final y la vista se quedaba en la página 1, el archivo elegido no se subía hasta pulsar otro botón y nadie avisaba que faltaba el ingeniero.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Al elegir el anexo se sube y se confirma con el nombre del archivo",
+        "Con «Ver también anexos y legajo» la vista previa se abre en la primera página de esos documentos",
+        "Si no hay anexos ni legajo, la pantalla dice qué falta",
+        "Si un archivo no se puede incluir, se muestra el motivo"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-147",
+      "nombre": "Servicios contratados y grúa por contratar en B.3",
+      "descripcion": "En B.3 se registra lo que CITEC contrata a un tercero: servicio por cuarta categoría, contratación a otra empresa o alquiler de grúa, con el costo del proveedor, lo que se cobra a Solgas, el margen y una descripción adicional. La grúa pedida avisa a Gerencia y pasa al requerimiento de materiales.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "B.3 permite elegir servicio por cuarta, otra empresa o alquiler de grúa",
+        "La pantalla muestra el costo del proveedor, el precio a Solgas y el margen; el PDF que recibe Solgas no muestra el costo ni el proveedor",
+        "El costo puede ir en soles y el precio en dólares",
+        "La grúa toma la tarifa del tarifario y su costo puede quedar por negociar",
+        "Al pedir una grúa, Gerencia la ve en la campana del sistema y recibe un correo, una vez por servicio",
+        "Gerencia, Coordinación o el analista marcan la grúa como contratada; quitar la marca pide motivo",
+        "El requerimiento de materiales muestra el tipo de contratación, la descripción adicional y si la grúa está contratada"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-148",
+      "nombre": "Informe de campo que llena toda la cuadrilla",
+      "descripcion": "Pedido de CITEC del 31/12/2026. «Trabajos realizados» de la app deja de marcar partidas y pasa a ser el informe del servicio: cada punto de la plantilla y los trabajos agregados llevan fotos con descripción, y el analista lo recibe en su Acta de liquidación.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Cualquier técnico de la cuadrilla llena el informe; solo el líder inicia, cierra y registra gastos",
+        "Cada foto lleva una descripción que el analista puede corregir y que se imprime en el acta",
+        "El técnico agrega trabajos que la plantilla no pide, con fotos de antes y después",
+        "Una foto se puede volver a tomar: la nueva ocupa su lugar y la anterior se conserva",
+        "El sello de la foto lleva fecha y hora, coordenadas, y nombre de la instalación con su número",
+        "Todo funciona sin señal y se envía al recuperarla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-149",
+      "nombre": "Acta de liquidación: ajustes según los expedientes reales",
+      "descripcion": "Al comparar el módulo con seis expedientes enviados a Solgas (31/12/2026) faltaban ajustes: el PDF definitivo no admitía expedientes grandes, la OT se escribía a mano, la carátula no marcaba sola todos los sustentos, la cotización no tenía nota al pie ni lugar para el sustento económico y la Rotación no tenía plantilla ni tanque nuevo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "La OT se llena sola con los 8 dígitos finales del código de acta y se puede corregir",
+        "Se generan expedientes de hasta 400 fotos sin el límite de 20 MB de los demás archivos",
+        "Si el expediente pasa el peso máximo, el mensaje dice cuánto pesa y qué hacer",
+        "Hay tipos de anexo para informe de inspección, consideraciones normativas, hermeticidad, documentos de seguridad y sustento económico, y cada uno marca su casilla",
+        "El sustento económico va entre la cotización y el informe",
+        "Una línea de la cotización se marca con ( * ) y la nota sale al pie",
+        "Rotación tiene plantilla de informe con las fotos del tanque retirado y del nuevo",
+        "En una rotación el acta muestra el tanque retirado y el nuevo, y los accesorios del nuevo"
+      ],
+      "modulo": "Acta de liquidación"
+    },
+    {
+      "codigo": "REQ-150",
+      "nombre": "Dictado de descripciones y aviso de foto borrosa",
+      "descripcion": "Pedido de CITEC del 31/12/2026 para la app de campo: el técnico habla y la app escribe la descripción, y si una foto sale borrosa se le avisa para que la repita.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Los cuadros de descripción tienen un micrófono que transcribe lo que se habla; el audio no se guarda",
+        "El dictado sigue tras una pausa corta y termina con el silencio o con el mismo botón",
+        "Lo dictado se puede corregir antes de guardar",
+        "Sin permiso de micrófono o sin servicio de voz, la app lo dice y se puede escribir",
+        "Al tomar una foto movida o desenfocada, la app avisa y ofrece repetirla, sin impedir guardarla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-151",
+      "nombre": "Envío del informe y OK del analista para cerrar",
+      "descripcion": "Pedido de CITEC del 31/12/2026 para la app de campo: al terminar, la cuadrilla envía el informe y el analista da el OK. Sin ese OK no se cierra el servicio en la app. Si no hay señal, se registra el OK que el analista dio por teléfono.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Cualquier técnico de la cuadrilla envía el informe el último día, con las fotos obligatorias",
+        "Los analistas de la base y Coordinación reciben el aviso en la campana y por correo si está configurado",
+        "Dan el OK o devuelven el informe con lo que falta, viendo sus fotos",
+        "La app no cierra el servicio sin el OK; los días intermedios y los cierres sin ejecutar no lo piden",
+        "Sin señal, el técnico registra el nombre del analista que dio el OK por teléfono y puede cerrar",
+        "El analista confirma después el OK dado sin señal",
+        "La bitácora guarda quién envió, quién dio el OK y cuándo, y si fue sin señal"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-152",
+      "nombre": "Reporte semanal de personal",
+      "descripcion": "Pedido de CITEC del 31/12/2026: Gerencia y Coordinación ven qué hizo cada persona de las cuadrillas y cada usuario del sistema por día, semana o mes, dónde estuvo, sus horas-hombre por actividad y a quién le falta trabajo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Solo lo ven Gerencia y Coordinación",
+        "Se consulta por día, semana o mes y por base",
+        "Cada persona muestra sus servicios, instalaciones, días y horas programadas y ejecutadas",
+        "Señala a quien no tiene asignación o tiene poca, y lo pone primero",
+        "Suma las horas-hombre por actividad",
+        "Muestra lo que registró cada usuario del sistema según la bitácora",
+        "Se descarga en Excel",
+        "La jornada y el mínimo de ocupación se cambian en Parámetros"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

@@ -3,6 +3,8 @@ import {
   DATOS_ACCESORIO,
   DISTANCIA_MAXIMA_FOTO_M,
   GRUPOS_COTIZACION,
+  MARCA_NOTA_COTIZACION,
+  MAXIMO_DESCRIPCION_FOTO,
   NOMBRE_MODO_ITEM,
   NOMBRE_TIPO_ANEXO,
   TIPOS_ANEXO,
@@ -12,6 +14,7 @@ import {
   type GrupoCotizacion,
   type ParteExpediente,
   type TipoAnexo,
+  vaTrasLaCotizacion,
 } from '@citec/shared';
 import { Link } from '@tanstack/react-router';
 import {
@@ -47,6 +50,7 @@ import {
   DATOS_TANQUE,
   reducirFoto,
   subirConCampos,
+  TANQUE_POR_ESCRIBIR,
   type CampoExpedienteApi,
   type ConclusionPropuesta,
   type Expediente,
@@ -54,11 +58,12 @@ import {
 } from '@/lib/expediente-acta';
 import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
-import { conAccesorio, lineasDeConclusiones, type Borrador } from './borrador';
+import { conAccesorio, lineasDeConclusiones, tanquesEnPantalla, type Borrador } from './borrador';
 import { CLASE_FALTA } from './comun';
 
 type Cambiar = (cambio: (anterior: Borrador) => Borrador) => void;
-type AlCambiarExpediente = (expediente: Expediente) => void;
+/** `enLote`: viene otro cambio enseguida, todavía no se regenera la vista previa (REQ-149). */
+type AlCambiarExpediente = (expediente: Expediente, opciones?: { enLote?: boolean }) => void;
 
 const NINGUNO = '__ninguno__';
 
@@ -67,9 +72,12 @@ const OPCIONES_CAMPO: Record<string, readonly string[]> = {
   tipoInstalacionInforme: TIPOS_INSTALACION_INFORME.flatMap((g) => g.opciones),
 };
 
+/** Campos que se escriben en varias líneas. */
+const CAMPOS_LARGOS: readonly string[] = ['notaCotizacion'];
+
 export function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <section className="grid gap-3">
+    <section className="grid min-w-0 gap-3 *:min-w-0">
       <h2 className="text-sm font-semibold text-foreground">{titulo}</h2>
       {children}
     </section>
@@ -114,6 +122,15 @@ function CampoTexto({
             ))}
           </SelectContent>
         </Select>
+      ) : CAMPOS_LARGOS.includes(campo.clave) ? (
+        <Textarea
+          id={id}
+          value={valor}
+          rows={2}
+          maxLength={campo.maximo}
+          className={cn('text-sm', falta && CLASE_FALTA)}
+          onChange={(e) => onCambio(e.target.value)}
+        />
       ) : (
         <Input
           id={id}
@@ -231,6 +248,8 @@ export function Cotizacion({
   cambiar: Cambiar;
 }) {
   const lineas = expediente.cotizacion.grupos.flatMap((g) => g.lineas);
+  const marcadas = borrador.lineasConNota.length;
+  const faltaNota = marcadas > 0 && !(borrador.campos.notaCotizacion ?? '').trim();
   if (!expediente.tieneFinal) {
     return (
       <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
@@ -243,7 +262,8 @@ export function Cotizacion({
     <div className="grid gap-2">
       <p className="text-sm text-muted-foreground">
         Líneas de la valorización FINAL v{expediente.cotizacion.numeroVersion}. Los montos no se
-        cambian aquí; sí puedes mover una línea a otro grupo.
+        cambian aquí; sí puedes mover una línea a otro grupo o marcarla con {MARCA_NOTA_COTIZACION}{' '}
+        para explicarla en la nota al pie.
       </p>
       <div
         role="region"
@@ -265,6 +285,9 @@ export function Cotizacion({
               </th>
               <th scope="col" className="px-3 py-2 text-left font-semibold">
                 Grupo
+              </th>
+              <th scope="col" className="px-3 py-2 text-center font-semibold whitespace-nowrap">
+                Nota {MARCA_NOTA_COTIZACION}
               </th>
             </tr>
           </thead>
@@ -314,6 +337,26 @@ export function Cotizacion({
                       </Select>
                     )}
                   </td>
+                  <td className="p-0 text-center">
+                    {linea.id === null ? null : (
+                      <label className="inline-flex cursor-pointer items-center justify-center p-3">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary"
+                          aria-label={`Marcar con nota: ${linea.descripcion}`}
+                          checked={borrador.lineasConNota.includes(clave)}
+                          onChange={(e) =>
+                            cambiar((b) => ({
+                              ...b,
+                              lineasConNota: e.target.checked
+                                ? [...b.lineasConNota, clave]
+                                : b.lineasConNota.filter((id) => id !== clave),
+                            }))
+                          }
+                        />
+                      </label>
+                    )}
+                  </td>
                 </tr>
               );
             })}
@@ -324,11 +367,61 @@ export function Cotizacion({
                 Total final en dólares (sin IGV)
               </td>
               <td className="cifras px-3 py-2 text-right">{expediente.cotizacion.total}</td>
-              <td />
+              <td colSpan={2} />
             </tr>
           </tfoot>
         </table>
       </div>
+      {faltaNota ? (
+        <p role="status" className="text-sm text-advertencia">
+          {marcadas === 1
+            ? `Marcaste 1 línea con ${MARCA_NOTA_COTIZACION}: escribe la nota al pie.`
+            : `Marcaste ${marcadas} líneas con ${MARCA_NOTA_COTIZACION}: escribe la nota al pie.`}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Rotación (REQ-149): de dónde salen los datos del tanque que se instala. */
+function ElegirTanqueNuevo({
+  candidatos,
+  elegido,
+  onElegir,
+}: {
+  candidatos: Expediente['tanques'];
+  elegido: number | null;
+  onElegir: (tanqueId: number | null) => void;
+}) {
+  const id = useId();
+  const delMaestro = candidatos.filter((t) => t.id !== TANQUE_POR_ESCRIBIR);
+  if (delMaestro.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        El tanque nuevo todavía no está en la instalación. Escribe aquí sus datos, o regístralo en
+        Maestros → Instalaciones para elegirlo y que las próximas actas lo traigan.
+      </p>
+    );
+  }
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>Tanque que se instaló</Label>
+      <Select
+        value={elegido === null ? NINGUNO : String(elegido)}
+        onValueChange={(valor) => onElegir(valor === NINGUNO ? null : Number(valor))}
+      >
+        <SelectTrigger id={id} className="w-full sm:w-80">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NINGUNO}>No está en la lista: escribir sus datos</SelectItem>
+          {delMaestro.map((t) => (
+            <SelectItem key={t.id} value={String(t.id)}>
+              {t.automatico.serie} · {t.automatico.capacidad} gal
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }
@@ -345,7 +438,10 @@ export function Tanques({
   const [guardando, setGuardando] = useState<number | null>(null);
   const [guardados, setGuardados] = useState<Record<number, string>>({});
 
-  if (expediente.tanques.length === 0) {
+  const { rotacion } = expediente;
+  const tanques = tanquesEnPantalla(expediente, borrador.tanqueNuevoId);
+
+  if (tanques.length === 0) {
     return (
       <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
         La instalación no tiene tanques registrados. Regístralos en Maestros → Instalaciones.
@@ -355,10 +451,21 @@ export function Tanques({
 
   return (
     <div className="grid gap-5">
-      {expediente.tanques.map((tanque, indice) => {
+      {rotacion && !tanques.some((t) => t.rol === 'RETIRADO') ? (
+        <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+          Falta el tanque retirado: elígelo en la ficha del servicio, en el campo «Tanque».
+        </p>
+      ) : null}
+      {tanques.map((tanque, indice) => {
         const clave = String(tanque.id);
         const enPantalla = borrador.tanques[clave];
         if (!enPantalla) return null;
+        const nombre =
+          tanque.rol === null
+            ? `Tanque ${indice + 1}`
+            : tanque.rol === 'RETIRADO'
+              ? 'Tanque retirado'
+              : 'Tanque nuevo';
         const firma = JSON.stringify([enPantalla.valores.fabricante, enPantalla.accesorios]);
         const cambiarTanque = (parte: Partial<typeof enPantalla>) =>
           cambiar((b) => ({
@@ -392,12 +499,21 @@ export function Tanques({
         return (
           <div key={tanque.id} className="grid gap-3 rounded-md border p-3">
             <h3 className="text-sm font-semibold">
-              Tanque {indice + 1}
-              <span className="cifras font-normal text-muted-foreground">
-                {' · '}
-                {tanque.automatico.serie}
-              </span>
+              {nombre}
+              {tanque.automatico.serie ? (
+                <span className="cifras font-normal text-muted-foreground">
+                  {' · '}
+                  {tanque.automatico.serie}
+                </span>
+              ) : null}
             </h3>
+            {rotacion && tanque.rol === 'NUEVO' ? (
+              <ElegirTanqueNuevo
+                candidatos={rotacion.candidatos}
+                elegido={borrador.tanqueNuevoId}
+                onElegir={(tanqueNuevoId) => cambiar((b) => ({ ...b, tanqueNuevoId }))}
+              />
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-3">
               {DATOS_TANQUE.map((dato) => {
                 const valor = enPantalla.valores[dato.clave];
@@ -410,7 +526,8 @@ export function Tanques({
                       maxLength={dato.clave === 'fabricante' ? 80 : 40}
                       autoComplete="off"
                       inputMode={dato.clave === 'porcentaje' ? 'decimal' : undefined}
-                      className={cn(!valor.trim() && CLASE_FALTA)}
+                      // Del retirado basta lo que ya se sabe: no se marca lo vacío.
+                      className={cn(!valor.trim() && tanque.rol !== 'RETIRADO' && CLASE_FALTA)}
                       onChange={(e) =>
                         cambiarTanque({
                           valores: { ...enPantalla.valores, [dato.clave]: e.target.value },
@@ -422,77 +539,85 @@ export function Tanques({
               })}
             </div>
 
-            <div
-              role="region"
-              aria-label={`Accesorios del tanque ${indice + 1}`}
-              tabIndex={0}
-              className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              <table className="w-full min-w-[56rem] text-xs">
-                <thead className="bg-primary-50">
-                  <tr>
-                    <th scope="col" className="w-24 px-2 py-1.5 text-left font-semibold">
-                      Accesorio
-                    </th>
-                    {ACCESORIOS_TANQUE.map((accesorio) => (
-                      <th key={accesorio.clave} scope="col" className="px-1 py-1.5 font-semibold">
-                        {accesorio.nombre}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {DATOS_ACCESORIO.map((dato) => (
-                    <tr key={dato.clave} className="border-t">
-                      <th scope="row" className="px-2 py-1 text-left font-medium">
-                        {dato.nombre}
+            {tanque.rol === 'RETIRADO' ? (
+              <p className="text-xs text-muted-foreground">
+                Sus accesorios no van en el informe: solo los del tanque nuevo.
+              </p>
+            ) : (
+              <div
+                role="region"
+                aria-label={`Accesorios del ${nombre.toLowerCase()}`}
+                tabIndex={0}
+                className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <table className="w-full min-w-[56rem] text-xs">
+                  <thead className="bg-primary-50">
+                    <tr>
+                      <th scope="col" className="w-24 px-2 py-1.5 text-left font-semibold">
+                        Accesorio
                       </th>
                       {ACCESORIOS_TANQUE.map((accesorio) => (
-                        <td key={accesorio.clave} className="p-1">
-                          <Input
-                            value={enPantalla.accesorios[accesorio.clave]?.[dato.clave] ?? ''}
-                            maxLength={dato.maximo}
-                            autoComplete="off"
-                            placeholder={dato.clave === 'fabricacion' ? 'MM/AAAA' : undefined}
-                            aria-label={`${dato.nombre} de ${accesorio.nombre}`}
-                            className="h-8 px-2 text-xs"
-                            onChange={(e) =>
-                              cambiarTanque({
-                                accesorios: conAccesorio(
-                                  enPantalla.accesorios,
-                                  accesorio.clave,
-                                  dato.clave,
-                                  e.target.value,
-                                ),
-                              })
-                            }
-                          />
-                        </td>
+                        <th key={accesorio.clave} scope="col" className="px-1 py-1.5 font-semibold">
+                          {accesorio.nombre}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={guardando !== null || guardados[tanque.id] === firma}
-                onClick={() => void actualizarMaestro()}
-              >
-                {guardando === tanque.id ? (
-                  <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-                ) : null}
-                Actualizar en el tanque
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                {guardados[tanque.id] === firma
-                  ? 'El tanque ya tiene estos accesorios.'
-                  : 'Guarda el fabricante y los accesorios en el maestro: las próximas actas de este tanque los traerán.'}
-              </p>
-            </div>
+                  </thead>
+                  <tbody>
+                    {DATOS_ACCESORIO.map((dato) => (
+                      <tr key={dato.clave} className="border-t">
+                        <th scope="row" className="px-2 py-1 text-left font-medium">
+                          {dato.nombre}
+                        </th>
+                        {ACCESORIOS_TANQUE.map((accesorio) => (
+                          <td key={accesorio.clave} className="p-1">
+                            <Input
+                              value={enPantalla.accesorios[accesorio.clave]?.[dato.clave] ?? ''}
+                              maxLength={dato.maximo}
+                              autoComplete="off"
+                              placeholder={dato.clave === 'fabricacion' ? 'MM/AAAA' : undefined}
+                              aria-label={`${dato.nombre} de ${accesorio.nombre}`}
+                              className="h-8 px-2 text-xs"
+                              onChange={(e) =>
+                                cambiarTanque({
+                                  accesorios: conAccesorio(
+                                    enPantalla.accesorios,
+                                    accesorio.clave,
+                                    dato.clave,
+                                    e.target.value,
+                                  ),
+                                })
+                              }
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {tanque.rol === 'RETIRADO' || tanque.id === TANQUE_POR_ESCRIBIR ? null : (
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={guardando !== null || guardados[tanque.id] === firma}
+                  onClick={() => void actualizarMaestro()}
+                >
+                  {guardando === tanque.id ? (
+                    <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                  ) : null}
+                  Actualizar en el tanque
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  {guardados[tanque.id] === firma
+                    ? 'El tanque ya tiene estos accesorios.'
+                    : 'Guarda el fabricante y los accesorios en el maestro: las próximas actas de este tanque los traerán.'}
+                </p>
+              </div>
+            )}
           </div>
         );
       })}
@@ -576,6 +701,9 @@ export function Conclusiones({
           {expediente.plantilla
             ? `«Proponer conclusiones» trae las de la plantilla «${expediente.plantilla.nombre}»; si la plantilla no tiene, junta la frase de cada actividad valorizada.`
             : '«Proponer conclusiones» junta la frase de cada actividad valorizada. Las frases se escriben una vez en Maestros → Actividades y partidas.'}
+          {expediente.rotacion
+            ? ' Lleva las series guardadas: si acabas de escribir la del tanque nuevo, guarda antes de proponer.'
+            : null}
         </p>
       )}
       <ConfirmDialog
@@ -615,14 +743,58 @@ function Miniatura({ adjuntoId, nombre }: { adjuntoId: number; nombre: string })
   );
 }
 
+/** Pie de una foto: lo que el técnico escribió o dictó, que el analista corrige (REQ-148). */
+function PieDeFoto({
+  foto,
+  etiqueta,
+  alCambiar,
+}: {
+  foto: Expediente['grupos'][number]['fotos'][number];
+  etiqueta: string;
+  alCambiar: AlCambiarExpediente;
+}) {
+  const guardado = foto.descripcion ?? '';
+  const [texto, setTexto] = useState(guardado);
+  useEffect(() => setTexto(guardado), [guardado]);
+
+  async function guardar() {
+    const limpio = texto.trim();
+    if (limpio === guardado) return;
+    try {
+      alCambiar(
+        await api.put<Expediente>(`/expedientes-acta/adjuntos/${foto.id}`, {
+          descripcion: limpio || null,
+        }),
+      );
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    }
+  }
+
+  return (
+    <Textarea
+      value={texto}
+      rows={2}
+      maxLength={MAXIMO_DESCRIPCION_FOTO}
+      aria-label={etiqueta}
+      placeholder="Texto al pie de la foto (opcional)"
+      className="mt-1.5 min-h-14 resize-none px-2 py-1.5 text-sm"
+      onChange={(e) => setTexto(e.target.value)}
+      onBlur={() => void guardar()}
+    />
+  );
+}
+
 function GrupoDeFotos({
   grupo,
   numero,
   alCambiar,
+  alTerminarLote,
 }: {
   grupo: Expediente['grupos'][number];
   numero: number;
   alCambiar: AlCambiarExpediente;
+  alTerminarLote: () => void;
 }) {
   const id = useId();
   const entrada = useRef<HTMLInputElement>(null);
@@ -650,6 +822,7 @@ function GrupoDeFotos({
   async function subir(archivos: FileList | null) {
     if (!archivos?.length) return;
     const lista = Array.from(archivos);
+    let subidas = 0;
     try {
       for (const [i, archivo] of lista.entries()) {
         setOcupado(`Subiendo ${i + 1} de ${lista.length}…`);
@@ -660,11 +833,18 @@ function GrupoDeFotos({
             blob,
             nombre,
           ),
+          { enLote: true },
         );
+        subidas++;
       }
     } catch (e) {
-      toast.error(mensajeDeError(e));
+      toast.error(
+        lista.length > 1
+          ? `Se subieron ${subidas} de ${lista.length} fotos. ${mensajeDeError(e)}`
+          : mensajeDeError(e),
+      );
     } finally {
+      if (subidas > 0) alTerminarLote();
       setOcupado(null);
       if (entrada.current) entrada.current.value = '';
     }
@@ -715,6 +895,12 @@ function GrupoDeFotos({
             <span className="text-muted-foreground">Si aplica</span>
           )}
         </p>
+      ) : grupo.deCampo ? (
+        <p className="text-xs">
+          <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-muted-foreground">
+            Agregado desde campo
+          </span>
+        </p>
       ) : null}
       <div className="flex items-end gap-2">
         <div className="grid min-w-0 flex-1 gap-1.5">
@@ -739,11 +925,19 @@ function GrupoDeFotos({
         </Button>
       </div>
       {grupo.fotos.length > 0 ? (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-3">
           {grupo.fotos.map((foto, i) => (
             <li key={foto.id}>
               <div className="relative aspect-[4/3] overflow-hidden rounded-md border bg-muted">
-                <Miniatura adjuntoId={foto.id} nombre={`Foto ${i + 1} del grupo ${numero}`} />
+                <Miniatura
+                  adjuntoId={foto.id}
+                  nombre={foto.descripcion || `Foto ${i + 1} del grupo ${numero}`}
+                />
+                {foto.momento ? (
+                  <span className="absolute bottom-1 left-1 rounded-sm bg-background/90 px-1.5 py-0.5 text-xs font-medium">
+                    {foto.momento}
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
@@ -753,8 +947,14 @@ function GrupoDeFotos({
                   <XIcon className="size-3.5" aria-hidden="true" />
                 </button>
               </div>
+              <PieDeFoto
+                foto={foto}
+                etiqueta={`Texto de la foto ${i + 1} del grupo ${numero}`}
+                alCambiar={alCambiar}
+              />
               {foto.campo ? (
                 <p className="mt-1 text-xs text-muted-foreground">
+                  {foto.campo.por ? <span className="block">{foto.campo.por}</span> : null}
                   {/* Solo se parte entre la fecha y la hora: «a. m.» no queda suelto. */}
                   <span className="cifras block">
                     {formatearFechaHora(foto.campo.tomadaEn).replace(/(?<!,)\s/g, '\u00a0')}
@@ -848,9 +1048,12 @@ function GrupoDeFotos({
 export function Fotos({
   expediente,
   alCambiar,
+  alTerminarLote,
 }: {
   expediente: Expediente;
   alCambiar: AlCambiarExpediente;
+  /** Ya se subieron todas las fotos elegidas: toca regenerar la vista previa. */
+  alTerminarLote: () => void;
 }) {
   const id = useId();
   const [descripcion, setDescripcion] = useState('');
@@ -905,7 +1108,7 @@ export function Fotos({
     <div className="grid gap-3">
       <p className="text-sm text-muted-foreground">
         Cada grupo lleva su descripción y sus fotos; el informe pone dos por hoja, normalmente el
-        antes y el después.
+        antes y el después. Lo que los técnicos fotografían y describen en la app llega aquí solo.
       </p>
       {plantilla && plantilla.porAplicar > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2.5">
@@ -977,7 +1180,13 @@ export function Fotos({
         </p>
       ) : (
         visibles.map(({ grupo, numero }) => (
-          <GrupoDeFotos key={grupo.id} grupo={grupo} numero={numero} alCambiar={alCambiar} />
+          <GrupoDeFotos
+            key={grupo.id}
+            grupo={grupo}
+            numero={numero}
+            alCambiar={alCambiar}
+            alTerminarLote={alTerminarLote}
+          />
         ))
       )}
       <form onSubmit={crear} className="flex flex-wrap items-end gap-2">
@@ -1010,57 +1219,66 @@ export function Fotos({
 export function Anexos({
   expediente,
   alCambiar,
+  onSubido,
 }: {
   expediente: Expediente;
   alCambiar: AlCambiarExpediente;
+  /** El anexo ya se guardó: la vista previa pasa a mostrarlo. */
+  onSubido?: (tipo: TipoAnexo) => void;
 }) {
   const id = useId();
   const entrada = useRef<HTMLInputElement>(null);
   const [tipo, setTipo] = useState<TipoAnexo>('ENTREGA_OPERATIVA');
   const [titulo, setTitulo] = useState('');
-  const [archivo, setArchivo] = useState<File | null>(null);
-  const [subiendo, setSubiendo] = useState(false);
+  const [aviso, setAviso] = useState<{ tipo: 'subiendo' | 'listo' | 'error'; texto: string }>();
+  const subiendo = aviso?.tipo === 'subiendo';
 
-  async function subir(evento: FormEvent) {
-    evento.preventDefault();
+  /** REQ-146: el archivo se sube apenas se elige; antes quedaba elegido y parecía subido. */
+  async function subir(archivo: File | undefined) {
     if (!archivo) return;
-    setSubiendo(true);
+    // Sin nombre escrito, un documento «Otro» se llama como su archivo.
+    const nombre = titulo.trim() || archivo.name.replace(/\.[^.]+$/, '').slice(0, 160);
+    setAviso({ tipo: 'subiendo', texto: `Subiendo ${archivo.name}…` });
     try {
       alCambiar(
         await subirConCampos<Expediente>(
           `/expedientes-acta/${expediente.servicioId}/anexos`,
           archivo,
           archivo.name,
-          { tipo, ...(tipo === 'OTRO' && titulo.trim() ? { titulo: titulo.trim() } : {}) },
+          { tipo, ...(tipo === 'OTRO' ? { titulo: nombre } : {}) },
         ),
       );
-      setArchivo(null);
       setTitulo('');
-      if (entrada.current) entrada.current.value = '';
-      toast.success('Anexo agregado');
+      setAviso({ tipo: 'listo', texto: `Anexo subido: ${archivo.name}` });
+      toast.success(`Anexo subido: ${archivo.name}`);
+      onSubido?.(tipo);
     } catch (e) {
-      toast.error(mensajeDeError(e));
+      const motivo = mensajeDeError(e);
+      setAviso({ tipo: 'error', texto: `No se subió ${archivo.name}. ${motivo}` });
+      toast.error(motivo);
     } finally {
-      setSubiendo(false);
+      if (entrada.current) entrada.current.value = '';
     }
   }
 
   async function retirar(anexoId: number) {
     try {
       alCambiar(await api.post<Expediente>(`/expedientes-acta/adjuntos/${anexoId}/retirar`));
+      setAviso(undefined);
     } catch (e) {
       toast.error(mensajeDeError(e));
     }
   }
 
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-3 *:min-w-0">
       <p className="text-sm text-muted-foreground">
-        Documentos llenados a mano y firmados (acta de entrega operativa, PSSR). Se suben escaneados
-        y van tal cual después del informe, en este orden.
+        Documentos llenados a mano y firmados (acta de entrega operativa, PSSR, hermeticidad…). Se
+        suben escaneados y van tal cual después del informe, en este orden; el sustento económico va
+        después de la cotización. Cada uno marca su casilla en la carátula.
       </p>
       {expediente.anexos.length > 0 ? (
-        <ol className="divide-y rounded-md border">
+        <ol className="divide-y rounded-md border" aria-label="Anexos subidos">
           {expediente.anexos.map((anexo, i) => (
             <li key={anexo.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="cifras text-muted-foreground">{i + 1}.</span>
@@ -1069,6 +1287,11 @@ export function Anexos({
                 <span className="block truncate text-xs text-muted-foreground">
                   {anexo.archivo.nombre}
                 </span>
+                {vaTrasLaCotizacion(anexo.tipo) ? (
+                  <span className="block text-xs text-muted-foreground">
+                    Va después de la cotización
+                  </span>
+                ) : null}
               </span>
               <Button
                 type="button"
@@ -1083,11 +1306,11 @@ export function Anexos({
           ))}
         </ol>
       ) : null}
-      <form onSubmit={subir} className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-end gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-tipo`}>Documento</Label>
           <Select value={tipo} onValueChange={(valor) => setTipo(valor as TipoAnexo)}>
-            <SelectTrigger id={`${id}-tipo`} className="w-72">
+            <SelectTrigger id={`${id}-tipo`} className="w-full max-w-96 sm:w-96">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -1101,39 +1324,53 @@ export function Anexos({
         </div>
         {tipo === 'OTRO' ? (
           <div className="grid gap-1.5">
-            <Label htmlFor={`${id}-titulo`}>Nombre del documento</Label>
+            <Label htmlFor={`${id}-titulo`}>Nombre del documento (opcional)</Label>
             <Input
               id={`${id}-titulo`}
               value={titulo}
               maxLength={160}
-              required
               autoComplete="off"
               className="w-56"
               onChange={(e) => setTitulo(e.target.value)}
             />
           </div>
         ) : null}
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-archivo`}>Archivo (PDF, JPG o PNG)</Label>
-          <Input
-            id={`${id}-archivo`}
-            ref={entrada}
-            type="file"
-            required
-            accept="application/pdf,image/jpeg,image/png"
-            className="w-64"
-            onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
-          />
-        </div>
-        <Button type="submit" variant="outline" disabled={subiendo || !archivo}>
+        <input
+          ref={entrada}
+          type="file"
+          accept="application/pdf,image/jpeg,image/png"
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="Archivo del anexo"
+          onChange={(e) => void subir(e.target.files?.[0])}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={subiendo}
+          onClick={() => entrada.current?.click()}
+        >
           {subiendo ? (
             <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
           ) : (
             <UploadIcon aria-hidden="true" />
           )}
-          Subir anexo
+          Elegir y subir anexo
         </Button>
-      </form>
+      </div>
+      <p
+        role={aviso?.tipo === 'error' ? 'alert' : 'status'}
+        className={cn(
+          'text-xs break-words',
+          aviso?.tipo === 'error'
+            ? 'text-error'
+            : aviso?.tipo === 'listo'
+              ? 'font-medium text-exito'
+              : 'text-muted-foreground',
+        )}
+      >
+        {aviso?.texto ?? 'PDF, JPG o PNG de hasta 20 MB. Se sube apenas lo eliges.'}
+      </p>
     </div>
   );
 }
