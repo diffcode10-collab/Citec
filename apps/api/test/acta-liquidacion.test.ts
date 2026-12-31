@@ -577,6 +577,30 @@ describe('Acta de liquidación: expediente para Solgas (REQ-099)', { timeout: 12
       .attach('archivo', PNG, { filename: 'pssr.png', contentType: 'image/png' })
       .expect(201);
 
+    // REQ-146: la vista previa suma anexos y legajo solo si se piden, y dice dónde empiezan.
+    const verPrevia = async (legajo: boolean) => {
+      const respuesta = await get(
+        `/expedientes-acta/${servicioId}/vista-previa.pdf?legajo=${legajo}`,
+        coordinacion,
+      )
+        .buffer(true)
+        .parse((entrada, listo) => {
+          const partes: Buffer[] = [];
+          entrada.on('data', (parte: Buffer) => partes.push(parte));
+          entrada.on('end', () => listo(null, Buffer.concat(partes)));
+        })
+        .expect(200);
+      return {
+        paginas: await paginasDe(respuesta.body as Buffer),
+        inicio: respuesta.headers['x-pagina-adjuntos'] as string | undefined,
+      };
+    };
+    const soloActa = await verPrevia(false);
+    const conTodo = await verPrevia(true);
+    expect(soloActa.inicio).toBeUndefined();
+    expect(conTodo.paginas).toBe(soloActa.paginas + 3);
+    expect(conTodo.inicio).toBe(String(soloActa.paginas + 1));
+
     const generado = await post(`/expedientes-acta/${servicioId}/generar`, coordinacion).expect(
       201,
     );

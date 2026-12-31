@@ -199,6 +199,53 @@ describe('Módulo Acta de liquidación (REQ-099)', () => {
     });
   });
 
+  it('REQ-146: sube el anexo al elegirlo, lo confirma y la vista previa muestra dónde empieza', async () => {
+    const consultas: (string | null)[] = [];
+    const anexo = { id: 8, titulo: 'PSSR', archivo: { id: 80, nombre: 'pssr-demo.pdf' } };
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'POST /expedientes-acta/5/anexos': {
+        status: 201,
+        cuerpo: { ...EXPEDIENTE, anexos: [anexo] },
+      },
+      'GET /expedientes-acta/5/vista-previa.pdf': ({ consulta }) => {
+        consultas.push(consulta.get('legajo'));
+        return { status: 200, cuerpo: {} };
+      },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('tab', { name: 'Anexos y firmas' }));
+    await usuario.upload(
+      screen.getByLabelText('Archivo del anexo'),
+      new File(['%PDF-'], 'pssr-demo.pdf', { type: 'application/pdf' }),
+    );
+
+    expect((await screen.findAllByText('Anexo subido: pssr-demo.pdf')).length).toBeGreaterThan(0);
+    expect(within(screen.getByRole('list', { name: 'Anexos subidos' })).getByText('PSSR'));
+    expect(screen.getByRole('checkbox', { name: 'Ver también anexos y legajo' })).toBeChecked();
+    await expect.poll(() => consultas.at(-1)).toBe('true');
+    const resumen = screen.getByTestId('resumen-adjuntos');
+    expect(resumen).toHaveTextContent('Anexos (1): PSSR.');
+    expect(resumen).toHaveTextContent('elige al ingeniero que firma el informe');
+  });
+
+  it('REQ-146: si el anexo no sube, dice cuál y por qué', async () => {
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'POST /expedientes-acta/5/anexos': {
+        status: 400,
+        cuerpo: { statusCode: 400, message: 'El archivo no es un PDF válido' },
+      },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('tab', { name: 'Anexos y firmas' }));
+    await usuario.upload(
+      screen.getByLabelText('Archivo del anexo'),
+      new File(['x'], 'roto.pdf', { type: 'application/pdf' }),
+    );
+    expect(
+      await screen.findByText('No se subió roto.pdf. El archivo no es un PDF válido'),
+    ).toBeInTheDocument();
+  });
+
   it('sin valorización FINAL deja armar pero no generar el PDF', async () => {
     abrir(COORDINACION, '/acta-liquidacion/5', {
       'GET /expedientes-acta/5': { status: 200, cuerpo: { ...EXPEDIENTE, tieneFinal: false } },
