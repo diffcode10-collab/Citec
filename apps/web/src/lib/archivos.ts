@@ -39,8 +39,11 @@ export async function obtenerArchivo(ruta: string): Promise<Blob> {
 }
 
 /** Igual que `obtenerArchivo`, con las cabeceras de la respuesta y el motivo exacto si falla. */
-export async function obtenerDocumento(ruta: string): Promise<{ blob: Blob; cabeceras: Headers }> {
-  const respuesta = await enviarArchivo(ruta, { method: 'GET' });
+export async function obtenerDocumento(
+  ruta: string,
+  senal?: AbortSignal,
+): Promise<{ blob: Blob; cabeceras: Headers }> {
+  const respuesta = await enviarArchivo(ruta, { method: 'GET', signal: senal });
   if (!respuesta.ok) {
     const cuerpo: unknown = await respuesta.json().catch(() => null);
     const motivo =

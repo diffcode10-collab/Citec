@@ -56,6 +56,12 @@ Del mismo pedido quedan por clasificar (sección 3): REQ-077 (historial de otros
 
 El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando se desarrolle.
 
+### Acta de liquidación según los expedientes reales (pedido del 31/12/2026)
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-149 Rotación con dos tanques, sustento económico, nota al pie, más tipos de anexo, OT automática y expedientes grandes | Amplía el módulo Acta de liquidación (REQ-099), que ya va a la adenda. Implementado en `dev` el 31/12/2026 |
+
 ### Gráficos del panel (pedido del 24/12/2026)
 
 | Requerimiento | Por qué está fuera del contrato |

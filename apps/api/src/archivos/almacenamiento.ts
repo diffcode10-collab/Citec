@@ -92,17 +92,23 @@ export function sanearNombre(original: string, extension: string): string {
 
 /**
  * Valida extensión, tipo MIME y firma del archivo. Devuelve la extensión (en minúsculas)
- * y el MIME canónico con que se guardará.
+ * y el MIME canónico con que se guardará. `maximo` solo lo cambia quien guarda un archivo que
+ * generó el propio sistema (el expediente del acta, REQ-149).
  */
-export function validarArchivo(archivo: ArchivoRecibido | undefined): {
+export function validarArchivo(
+  archivo: ArchivoRecibido | undefined,
+  maximo = MAX_BYTES_ARCHIVO,
+): {
   extension: string;
   mime: string;
 } {
   if (!archivo?.buffer?.length) {
     throw new BadRequestException('Adjunta el archivo en el campo «archivo»');
   }
-  if (archivo.size > MAX_BYTES_ARCHIVO || archivo.buffer.length > MAX_BYTES_ARCHIVO) {
-    throw new BadRequestException('El archivo supera el máximo de 20 MB');
+  if (archivo.size > maximo || archivo.buffer.length > maximo) {
+    throw new BadRequestException(
+      `El archivo supera el máximo de ${Math.round(maximo / 1024 / 1024)} MB`,
+    );
   }
   const extension = extname(decodificarNombre(archivo.originalname)).toLowerCase();
   const tipo = PERMITIDOS[extension];

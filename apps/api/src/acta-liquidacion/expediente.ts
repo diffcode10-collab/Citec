@@ -5,10 +5,14 @@ import {
   casilleroCompleto,
   casillerosDePlantilla,
   claveCasillero,
+  CODIGO_SERVICIO_ROTACION,
+  conSeriesDeRotacion,
   estadoExpediente,
   faltaEnCasillero,
   grupoCotizacion,
   GRUPOS_COTIZACION,
+  leerCodigoActa,
+  MARCA_NOTA_COTIZACION,
   marcasDeSustento,
   normalizarAccesorios,
   opcionTipoInstalacion,
@@ -25,13 +29,14 @@ import {
   type EstadoExpediente,
   type GrupoCotizacion,
   type ParteExpediente,
+  type RolTanque,
   type TipoAnexo,
   ubicacionDeFoto,
   type UbicacionDeFoto,
 } from '@citec/shared';
 import { cantidad, D, dia, diaLima, numero, redondear, sumar } from '../documentos/formato.js';
 import { Prisma } from '../generated/prisma/client.js';
-import { leerDatos, type DatosExpediente } from './esquemas.js';
+import { leerDatos, TANQUE_POR_ESCRIBIR, type DatosExpediente } from './esquemas.js';
 
 /**
  * Modelo del expediente del acta de liquidación (REQ-099).
@@ -79,6 +84,7 @@ export const seleccionExpediente = {
   actividad: {
     select: {
       nombre: true,
+      codigoServicio: { select: { codigo: true } },
       plantillaInforme: {
         select: {
           id: true,
@@ -267,7 +273,10 @@ export const DATOS_TANQUE = [
 export type DatoTanque = (typeof DATOS_TANQUE)[number]['clave'];
 
 export interface TanqueArmado {
+  /** Id en el maestro; `TANQUE_POR_ESCRIBIR` si sus datos se escriben en el acta (REQ-149). */
   id: number;
+  /** En una rotación, si es el que se retira o el que se instala; `null` en lo demás. */
+  rol: RolTanque | null;
   automatico: Record<DatoTanque, string>;
   valores: Record<DatoTanque, string>;
   faltan: DatoTanque[];
@@ -290,6 +299,8 @@ export interface LineaCotizacion {
   total: string;
   grupo: GrupoCotizacion;
   grupoAutomatico: GrupoCotizacion;
+  /** Lleva la marca «( * )» de la nota al pie (REQ-149). */
+  conNota: boolean;
 }
 
 export interface FirmanteArmado {
@@ -390,8 +401,17 @@ export interface ExpedienteArmado {
     numeroVersion: number | null;
     grupos: { grupo: GrupoCotizacion; titulo: string; lineas: LineaCotizacion[] }[];
     total: string;
+    /** Nota al pie como se imprime; vacía si no hay (REQ-149). */
+    nota: string;
   };
   tanques: TanqueArmado[];
+  /** Solo en una rotación (REQ-149): el tanque nuevo elegido y los que se pueden elegir. */
+  rotacion: {
+    /** `null`: los datos del tanque nuevo se escriben en el acta. */
+    tanqueNuevoId: number | null;
+    /** El que se escribe a mano (primero) y los demás tanques activos de la instalación. */
+    candidatos: TanqueArmado[];
+  } | null;
   documentos: ReturnType<typeof marcasDeSustento>;
   /** `null` si todavía no se escribieron. */
   conclusiones: string[] | null;
@@ -472,7 +492,7 @@ function valoresAutomaticos(
     ingSolicitante: aTexto(servicio.ingenieroSolgas).toUpperCase(),
     tipoInstalacion: aTexto(inst.tipo?.codigo).toUpperCase(),
     numeroInstalacion: inst.numero,
-    ot: '',
+    ot: leerCodigoActa(servicio.codigoActa)?.ot ?? '',
     centroCosto: '',
     clienteFacturar: CLIENTE_A_FACTURAR,
     clienteAtendido: inst.razonSocial,
@@ -492,6 +512,7 @@ function valoresAutomaticos(
     cotContacto: aTexto(servicio.ingenieroSolgas).toUpperCase(),
     cotTelefono: '',
     cotCorreo: '',
+    notaCotizacion: '',
     numeroCotizacion: aTexto(version?.numeroCotizacion),
     fechaCotizacion: version?.validadoEn ? diaLima(version.validadoEn) : dia(hoy),
     tituloInforme:
@@ -507,32 +528,37 @@ function valoresAutomaticos(
   };
 }
 
+/** `tanque` es `null` si todavía no está en el maestro: todos sus datos se escriben en el acta. */
 function armarTanque(
-  tanque: RegistroTanque,
+  tanque: RegistroTanque | null,
   delActa: DatosExpediente['tanques'][string] | undefined,
+  rol: RolTanque | null = null,
 ): TanqueArmado {
   const automatico: Record<DatoTanque, string> = {
-    capacidad: cantidad(D(tanque.capacidadGal)),
-    serie: tanque.serie,
-    anio: tanque.anioFabricacion ? String(tanque.anioFabricacion) : '',
-    tipo: aTexto(tanque.tipo?.nombre).toUpperCase(),
-    fabricante: aTexto(tanque.fabricante),
+    capacidad: tanque ? cantidad(D(tanque.capacidadGal)) : '',
+    serie: tanque?.serie ?? '',
+    anio: tanque?.anioFabricacion ? String(tanque.anioFabricacion) : '',
+    tipo: aTexto(tanque?.tipo?.nombre).toUpperCase(),
+    fabricante: aTexto(tanque?.fabricante),
     porcentaje: '',
   };
   const valores = { ...automatico };
   for (const { clave } of DATOS_TANQUE) {
     valores[clave] = valorDelCampo(automatico[clave], delActa?.[clave]);
   }
-  const accesoriosTanque = normalizarAccesorios(tanque.accesorios);
+  const accesoriosTanque = normalizarAccesorios(tanque?.accesorios);
   const accesorios = accesoriosDelActa(
     accesoriosTanque,
     delActa?.accesorios ? normalizarAccesorios(delActa.accesorios) : undefined,
   );
   return {
-    id: tanque.id,
+    id: tanque?.id ?? TANQUE_POR_ESCRIBIR,
+    rol,
     automatico,
     valores,
-    faltan: DATOS_TANQUE.map((d) => d.clave).filter((clave) => !valores[clave]),
+    // Del tanque retirado basta lo que ya se sabe: el informe describe el que queda instalado.
+    faltan:
+      rol === 'RETIRADO' ? [] : DATOS_TANQUE.map((d) => d.clave).filter((clave) => !valores[clave]),
     accesoriosTanque,
     accesorios,
     difiereDelTanque:
@@ -541,9 +567,55 @@ function armarTanque(
   };
 }
 
+/** `true` si el servicio es una rotación: por su actividad o por su código de acta. */
+export function esRotacion(servicio: RegistroExpediente): boolean {
+  return (
+    servicio.actividad.codigoServicio?.codigo === CODIGO_SERVICIO_ROTACION ||
+    leerCodigoActa(servicio.codigoActa)?.codigoServicio === CODIGO_SERVICIO_ROTACION
+  );
+}
+
+/** Tanques de la instalación que pueden ser el nuevo de una rotación. */
+export function candidatosATanqueNuevo(servicio: RegistroExpediente): RegistroTanque[] {
+  return servicio.instalacion.tanques.filter((t) => t.id !== servicio.tanque?.id);
+}
+
+/**
+ * Tanques del acta. En una rotación son dos (REQ-149): el retirado, que es el del servicio (el
+ * código de acta lleva su serie), y el nuevo, elegido del maestro o escrito a mano.
+ */
+function armarTanques(
+  servicio: RegistroExpediente,
+  datos: DatosExpediente,
+): Pick<ExpedienteArmado, 'tanques' | 'rotacion'> {
+  const armar = (tanque: RegistroTanque | null, rol: RolTanque | null) =>
+    armarTanque(tanque, datos.tanques[String(tanque?.id ?? TANQUE_POR_ESCRIBIR)], rol);
+  if (!esRotacion(servicio)) {
+    return { tanques: tanquesDelServicio(servicio).map((t) => armar(t, null)), rotacion: null };
+  }
+  const candidatos = [null, ...candidatosATanqueNuevo(servicio)].map((t) => armar(t, 'NUEVO'));
+  // Si el elegido salió del maestro (o se anuló), vuelve a escribirse a mano.
+  const nuevo = candidatos.find((t) => t.id === datos.tanqueNuevoId) ?? candidatos[0]!;
+  return {
+    tanques: [...(servicio.tanque ? [armar(servicio.tanque, 'RETIRADO')] : []), nuevo],
+    rotacion: {
+      tanqueNuevoId: nuevo.id === TANQUE_POR_ESCRIBIR ? null : nuevo.id,
+      candidatos,
+    },
+  };
+}
+
+/** Nota al pie como se imprime: con la marca «( * )» si alguna línea la lleva. */
+function notaAlPie(nota: string, hayMarcas: boolean): string {
+  const texto = nota.replace(/^\(\s*\*\s*\)\s*/, '').trim();
+  if (!texto) return '';
+  return hayMarcas ? `NOTA: ${MARCA_NOTA_COTIZACION} ${texto}` : `NOTA: ${texto}`;
+}
+
 function armarCotizacion(
   servicio: RegistroExpediente,
-  gruposLinea: DatosExpediente['gruposLinea'],
+  { gruposLinea, lineasConNota }: Pick<DatosExpediente, 'gruposLinea' | 'lineasConNota'>,
+  nota: string,
 ): ExpedienteArmado['cotizacion'] {
   const version = servicio.versiones[0];
   const vacia = GRUPOS_COTIZACION.map((grupo) => ({
@@ -551,7 +623,15 @@ function armarCotizacion(
     titulo: TITULO_GRUPO_COTIZACION[grupo],
     lineas: [] as LineaCotizacion[],
   }));
-  if (!version) return { versionId: null, numeroVersion: null, grupos: vacia, total: '' };
+  if (!version) {
+    return {
+      versionId: null,
+      numeroVersion: null,
+      grupos: vacia,
+      total: '',
+      nota: notaAlPie(nota, false),
+    };
+  }
 
   const tc = D(version.tipoCambio);
   const aUsd = (monto: Prisma.Decimal, moneda: string) =>
@@ -568,6 +648,7 @@ function armarCotizacion(
       total: numero(D(l.ingresoUsd)),
       grupo: gruposLinea[String(l.id)] ?? grupoAutomatico,
       grupoAutomatico,
+      conNota: lineasConNota.includes(String(l.id)),
     };
   });
 
@@ -588,6 +669,7 @@ function armarCotizacion(
       total: numero(recargo),
       grupo: 'ACTIVIDADES',
       grupoAutomatico: 'ACTIVIDADES',
+      conNota: false,
     });
   }
   return {
@@ -595,6 +677,10 @@ function armarCotizacion(
     numeroVersion: version.numero,
     grupos: vacia.map((g) => ({ ...g, lineas: lineas.filter((l) => l.grupo === g.grupo) })),
     total: numero(D(version.ingresoUsd)),
+    nota: notaAlPie(
+      nota,
+      lineas.some((l) => l.conNota),
+    ),
   };
 }
 
@@ -604,7 +690,19 @@ export function conclusionesPropuestas(servicio: RegistroExpediente): Conclusion
   const dePlantilla = plantillaDelServicio(servicio)?.conclusiones;
   if (Array.isArray(dePlantilla)) {
     const frases = dePlantilla.filter((f): f is string => typeof f === 'string' && f.trim() !== '');
-    if (frases.length > 0) return frases.map((texto) => ({ texto, pendiente: false }));
+    if (frases.length > 0) {
+      const { tanques, rotacion } = armarTanques(
+        servicio,
+        leerDatos(servicio.expedienteActa?.datos),
+      );
+      if (!rotacion) return frases.map((texto) => ({ texto, pendiente: false }));
+      const serie = (rol: RolTanque) => tanques.find((t) => t.rol === rol)?.valores.serie;
+      const series = { RETIRADO: serie('RETIRADO'), NUEVO: serie('NUEVO') };
+      return frases.map((texto) => ({
+        texto: conSeriesDeRotacion(texto, series),
+        pendiente: false,
+      }));
+    }
   }
   const lineas = servicio.versiones[0]?.lineas ?? [];
   return proponerConclusiones(
@@ -642,9 +740,12 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
     };
   });
 
-  const registrosTanque = tanquesDelServicio(servicio);
-  const tanques = registrosTanque.map((t) => armarTanque(t, datos.tanques[String(t.id)]));
-  const cotizacion = armarCotizacion(servicio, datos.gruposLinea);
+  const { tanques, rotacion } = armarTanques(servicio, datos);
+  const cotizacion = armarCotizacion(
+    servicio,
+    datos,
+    campos.find((c) => c.clave === 'notaCotizacion')?.valor ?? '',
+  );
 
   const todosLosGrupos = expediente?.grupos ?? [];
   const grupos: GrupoArmado[] = todosLosGrupos
@@ -724,14 +825,21 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
   const faltantes: string[] = [];
   if (!tieneFinal) faltantes.push('La valorización FINAL (sin ella no hay cotización ni montos)');
   for (const campo of campos) if (campo.falta) faltantes.push(campo.etiqueta);
+  if (!cotizacion.nota && cotizacion.grupos.some((g) => g.lineas.some((l) => l.conNota))) {
+    faltantes.push(`Nota al pie de la cotización: hay líneas con ${MARCA_NOTA_COTIZACION}`);
+  }
+  if (rotacion && !servicio.tanque) {
+    faltantes.push('Tanque retirado: elígelo en la ficha del servicio');
+  }
   for (const tanque of tanques) {
+    const nombre =
+      tanque.rol === 'NUEVO' ? 'Tanque nuevo' : `Tanque ${tanque.valores.serie || tanque.id}`;
     const nombres = DATOS_TANQUE.filter((d) => tanque.faltan.includes(d.clave)).map(
       (d) => d.nombre,
     );
-    if (nombres.length)
-      faltantes.push(`Tanque ${tanque.valores.serie || tanque.id}: ${nombres.join(', ')}`);
-    if (Object.keys(tanque.accesorios).length === 0) {
-      faltantes.push(`Tanque ${tanque.valores.serie || tanque.id}: accesorios`);
+    if (nombres.length) faltantes.push(`${nombre}: ${nombres.join(', ')}`);
+    if (tanque.rol !== 'RETIRADO' && Object.keys(tanque.accesorios).length === 0) {
+      faltantes.push(`${nombre}: accesorios`);
     }
   }
   if (plantilla && plantilla.porAplicar > 0 && !grupos.some((g) => g.modo !== 'LIBRE')) {
@@ -779,6 +887,7 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
     campos,
     cotizacion,
     tanques,
+    rotacion,
     documentos,
     conclusiones: datos.conclusiones,
     grupos,

@@ -117,7 +117,7 @@ describe('Plantillas de informe por actividad (REQ-100)', { timeout: 120_000 }, 
     expect((await get('/plantillas-informe', gerencia)).status).toBe(200);
   });
 
-  it('trae cargadas las tres plantillas de los formatos de CITEC', async () => {
+  it('trae cargadas las plantillas de los formatos de CITEC', async () => {
     const { body } = await get('/plantillas-informe', gerencia);
     const nombres = body.plantillas.map((p: { nombre: string }) => p.nombre);
     expect(nombres).toEqual(
@@ -125,12 +125,48 @@ describe('Plantillas de informe por actividad (REQ-100)', { timeout: 120_000 }, 
         'Mantenimiento y visita técnica',
         'Cambio de válvulas',
         'Presurización de nitrógeno',
+        'Rotación de tanque',
       ]),
     );
     const mantenimiento = body.plantillas.find(
       (p: { nombre: string }) => p.nombre === 'Mantenimiento y visita técnica',
     );
     expect(mantenimiento.items).toHaveLength(50);
+  });
+
+  it('REQ-149: la plantilla de Rotación separa el tanque retirado del nuevo', async () => {
+    const { body } = await get('/plantillas-informe', gerencia);
+    const rotacion = body.plantillas.find(
+      (p: { nombre: string }) => p.nombre === 'Rotación de tanque',
+    );
+    const items = rotacion.items as { descripcion: string; porTanque: boolean }[];
+    expect(items.filter((i) => i.descripcion.startsWith('Tanque retirado:'))).toHaveLength(3);
+    expect(items.filter((i) => i.descripcion.startsWith('Tanque nuevo:'))).toHaveLength(3);
+    // Son dos tanques distintos: ningún ítem se repite «por tanque».
+    expect(items.some((i) => i.porTanque)).toBe(false);
+    expect(rotacion.conclusiones.join()).toContain('{retirado}');
+    expect(rotacion.conclusiones.join()).toContain('{nuevo}');
+  });
+
+  it('REQ-149: en una rotación las conclusiones llevan la serie de cada tanque', async () => {
+    const actividad = await crearActividad();
+    await crearPlantilla([actividad.id], {
+      conclusiones: ['Se retiró el tanque {retirado}.', 'Se instaló el tanque {nuevo}.'],
+    });
+    const { id } = await crearServicio(actividad.id, 1);
+    const tanque = await prisma.tanque.findFirstOrThrow({
+      where: { instalacion: { servicios: { some: { id } } } },
+    });
+    const ot = String(Math.floor(10_000_000 + Math.random() * 89_999_999));
+    await prisma.servicio.update({
+      where: { id },
+      data: { codigoActa: `${ot}ROTTNQCTL${ot}`, tanqueId: tanque.id },
+    });
+    const { body } = await get(`/expedientes-acta/${id}/conclusiones-propuestas`, gerencia);
+    expect(body.map((c: { texto: string }) => c.texto)).toEqual([
+      `Se retiró el tanque de serie ${tanque.serie}.`,
+      'Se instaló el tanque nuevo.',
+    ]);
   });
 
   it('crea la plantilla, ajusta las fotos al modo y la asigna a la actividad', async () => {

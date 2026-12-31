@@ -129,14 +129,15 @@ export class ArchivosService {
   /**
    * Guarda un archivo que no pertenece a un servicio (por ejemplo, un documento de un vehículo,
    * REQ-092) y, en la misma transacción, lo enlaza con `enlazar`. Los permisos los revisa quien
-   * llama.
+   * llama. `maximo` (bytes) solo se cambia para lo que genera el propio sistema.
    */
   async subirSuelto<T>(
     archivo: ArchivoRecibido | undefined,
     autor: UsuarioSesion,
     enlazar: (tx: Tx, archivoId: number) => Promise<T>,
+    maximo?: number,
   ): Promise<T> {
-    const { extension, mime } = validarArchivo(archivo);
+    const { extension, mime } = validarArchivo(archivo, maximo);
     const ahora = new Date();
     const anio = String(ahora.getUTCFullYear());
     const mes = String(ahora.getUTCMonth() + 1).padStart(2, '0');

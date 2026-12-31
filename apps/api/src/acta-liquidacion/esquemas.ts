@@ -8,6 +8,7 @@ import {
   MAXIMO_CONCLUSIONES_PLANTILLA,
   MAXIMO_DESCRIPCION_FOTO,
   MAXIMO_FOTOS_MINIMAS,
+  MAXIMO_GRUPOS_EXPEDIENTE,
   MAXIMO_ITEMS_PLANTILLA,
   MODOS_ITEM_INFORME,
   TIPOS_ANEXO,
@@ -80,6 +81,13 @@ export const datosExpediente = z
       .default(null),
     tanques: z.record(claveNumerica, tanqueActa).default({}),
     gruposLinea: z.record(claveNumerica, z.enum(GRUPOS_COTIZACION)).default({}),
+    /** Líneas de la cotización que llevan la marca «( * )» de la nota al pie (REQ-149). */
+    lineasConNota: z.array(claveNumerica).max(300).default([]),
+    /**
+     * Rotación (REQ-149): tanque instalado, si ya está en el maestro. Con `null` sus datos se
+     * escriben en el acta, en `tanques[TANQUE_POR_ESCRIBIR]`.
+     */
+    tanqueNuevoId: z.number().int().positive().nullable().default(null),
   })
   .strict();
 export type DatosExpediente = z.infer<typeof datosExpediente>;
@@ -90,7 +98,12 @@ export const DATOS_VACIOS: DatosExpediente = {
   conclusiones: null,
   tanques: {},
   gruposLinea: {},
+  lineasConNota: [],
+  tanqueNuevoId: null,
 };
+
+/** Clave de `tanques` para el tanque nuevo de una rotación que no está en el maestro. */
+export const TANQUE_POR_ESCRIBIR = 0;
 
 /** Lee `datos` de la base sin fallar: si algo quedó con un formato viejo, se ignora. */
 export function leerDatos(valor: unknown): DatosExpediente {
@@ -127,7 +140,7 @@ export const describirFoto = z
 export type DescribirFoto = z.infer<typeof describirFoto>;
 
 export const ordenar = z
-  .object({ ids: z.array(z.number().int().positive()).min(1).max(200) })
+  .object({ ids: z.array(z.number().int().positive()).min(1).max(MAXIMO_GRUPOS_EXPEDIENTE) })
   .strict();
 export type Ordenar = z.infer<typeof ordenar>;
 
