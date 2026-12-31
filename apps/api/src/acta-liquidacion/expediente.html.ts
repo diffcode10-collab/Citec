@@ -1,19 +1,25 @@
 import {
   ACCESORIOS_TANQUE,
   DATOS_ACCESORIO,
+  elementosDeParte,
   FOTOS_POR_HOJA,
-  hojasDeFotos,
   MARCA_NOTA_COTIZACION,
   NOMBRE_ROL_TANQUE,
+  observacionDeEquipo,
   partesDeFecha,
+  SIN_OBSERVACIONES,
   TIPOS_INSTALACION_ACTA,
   TIPOS_INSTALACION_INFORME,
+  ZONAS_OBSERVACION,
   type ClaveCampoExpediente,
-  type HojaDeFotos,
+  type ClaveElemento,
+  type Elemento,
+  type ParteElemento,
 } from '@citec/shared';
 import { esc } from '../documentos/formato.js';
 import { LOGO_CITEC } from '../documentos/plantillas/logo.js';
 import { campo, DATOS_TANQUE, type ExpedienteArmado, type FirmanteArmado } from './expediente.js';
+import { hojasDelInforme, type HojaDelInforme } from './hojas-de-fotos.js';
 
 /**
  * HTML de las tres partes que arma el sistema: carátula del acta, cotización e informe técnico.
@@ -100,15 +106,19 @@ const ESTILOS = `
   .informe { font-size: 9.5px; }
   .informe h1 { text-align: center; font-size: 11px; text-decoration: underline; margin: 14px 0 12px; }
   .informe h2 { font-size: 10px; margin: 16px 0 8px; }
+  .informe h3 { font-size: 9.5px; margin: 10px 0 5px; }
   .informe td, .informe th { padding: 2.5px 5px; }
   .informe th { font-weight: bold; text-align: center; }
   .informe .info td.etq { width: 50%; }
   .pie-foto { margin: 0 0 6px; font-size: 9.5px; }
+  .nota-foto { margin: 0 0 6px; padding-left: 16px; font-size: 9.5px; font-weight: bold; }
   .foto { border: 1px solid #111; height: 104mm; display: flex; align-items: center; justify-content: center; overflow: hidden; margin-bottom: 4mm; }
   .foto img { max-width: 100%; max-height: 100%; object-fit: contain; }
   /* Con texto al pie la foto cede alto: dos fotos y sus textos siguen entrando en la hoja. */
   .foto.con-texto { height: 88mm; margin-bottom: 1mm; }
   .texto-foto { margin: 0 0 3mm; font-size: 9.5px; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
+  .sin-observaciones { margin: 0; padding-left: 16px; }
+  .informe .equipos td.etq { width: 30%; }
   .conclusiones { margin: 0; padding-left: 34px; line-height: 1.5; }
   .firma-informe { margin-top: 40px; text-align: center; }
   .firma-informe img { max-height: 80px; max-width: 240px; }
@@ -362,10 +372,38 @@ function htmlInicioInforme(e: ExpedienteArmado, o: OpcionesHtml): string {
 </section>`;
 }
 
-/** Cada foto con el texto de su pie (REQ-148). */
-type HojaDelInforme = HojaDeFotos<{ id: number; texto: string | null }>;
+/** Secciones 5 y 6 del informe largo (REQ-153): una tabla por tipo de accesorio o equipo. */
+function htmlElementos(e: ExpedienteArmado, o: OpcionesHtml): string {
+  const { sombra, logo } = plantilla(e, o);
+  const seccion = (parte: ParteElemento, numero: number, titulo: string) => {
+    const tipos = elementosDeParte(parte);
+    const filasDe = (clave: string) => e.elementos[clave as ClaveElemento];
+    // Que falten equipos es normal; sin ningún accesorio en redes, el informe está incompleto.
+    const falta = parte === 'RED' && tipos.every((tipo) => filasDe(tipo.clave).length === 0);
+    const tablas = tipos.map((tipo, i) => {
+      const filas = filasDe(tipo.clave);
+      const celdas = (filas.length > 0 ? filas : [{} as Elemento])
+        .map(
+          (fila, n) =>
+            `<tr><td class="centro">${filas.length > 0 ? n + 1 : '-'}</td>${tipo.datos
+              .map((d) => `<td class="centro${sombra(falta)}">${esc(fila[d.clave] ?? '-')}</td>`)
+              .join('')}</tr>`,
+        )
+        .join('');
+      return `<div class="evitar-corte"><h3>${numero}.${i + 1}. ${esc(tipo.nombre)}</h3>
+  <table><tr><th style="width:7%">N.°</th>${tipo.datos.map((d) => `<th>${esc(d.nombre)}</th>`).join('')}</tr>${celdas}</table></div>`;
+    });
+    // El título no se queda solo al pie de una hoja.
+    return `<div class="evitar-corte"><h2>${numero}. ${titulo}</h2>${tablas[0]}</div>${tablas.slice(1).join('')}`;
+  };
+  return `<section class="hoja informe">
+  ${logo}
+  ${seccion('RED', 5, 'ACCESORIOS EN REDES')}
+  ${seccion('EQUIPO', 6, 'EQUIPOS DE LA INSTALACIÓN')}
+</section>`;
+}
 
-/** Hojas de fotos del informe; `primera` lleva el título de la sección. */
+/** Hojas de fotos del informe; si no hay ninguna, `primera` deja dicho que faltan. */
 function htmlFotos(
   e: ExpedienteArmado,
   hojas: readonly HojaDelInforme[],
@@ -373,40 +411,78 @@ function htmlFotos(
   o: OpcionesHtml,
 ): string {
   const { sombra, logo, imagen } = plantilla(e, o);
-  const titulo = '<h2>5. TRABAJOS REALIZADOS EN EL TANQUE</h2>';
   if (primera && hojas.length === 0) {
-    return `<section class="hoja informe">${logo}${titulo}<p class="pie-foto${sombra(true)}">Todavía no se agregaron fotos.</p></section>`;
+    const titulo =
+      e.formato === 'LARGO' ? '7. EVIDENCIA FOTOGRÁFICA' : '5. TRABAJOS REALIZADOS EN EL TANQUE';
+    return `<section class="hoja informe">${logo}<h2>${titulo}</h2><p class="pie-foto${sombra(true)}">Todavía no se agregaron fotos.</p></section>`;
   }
+  const bloque = (b: HojaDelInforme[number]): string => {
+    switch (b.tipo) {
+      case 'SECCION':
+        return `<h2>${esc(b.texto)}</h2>`;
+      case 'SUBSECCION':
+        return `<h3>${esc(b.texto)}</h3>`;
+      case 'TITULO':
+        return `<p class="pie-foto">${esc(b.texto)}</p>`;
+      case 'NOTA':
+        return `<p class="nota-foto">${esc(b.texto)}</p>`;
+      case 'FOTO': {
+        const { id, texto } = b.foto;
+        const origen = imagen(id);
+        return `<div class="foto${texto ? ' con-texto' : ''}">${origen ? `<img src="${origen}" alt="">` : ''}</div>${
+          texto ? `<p class="texto-foto">${esc(texto)}</p>` : ''
+        }`;
+      }
+    }
+  };
   return hojas
     .map(
-      (hoja, i) => `<section class="hoja informe">
+      (hoja) => `<section class="hoja informe">
   ${logo}
-  ${primera && i === 0 ? titulo : ''}
-  ${hoja.descripcion ? `<p class="pie-foto">(${esc(hoja.descripcion)})</p>` : ''}
-  ${hoja.fotos
-    .map(
-      ({ id, texto }) =>
-        `<div class="foto${texto ? ' con-texto' : ''}">${imagen(id) ? `<img src="${imagen(id)}" alt="">` : ''}</div>${
-          texto ? `<p class="texto-foto">${esc(texto)}</p>` : ''
-        }`,
-    )
-    .join('')}
+  ${hoja.map(bloque).join('')}
 </section>`,
     )
     .join('');
 }
 
-/** Última hoja del informe: conclusiones y firma del ingeniero. */
+/** Recomendaciones y observaciones generales del informe largo (secciones 12 y 13, REQ-153). */
+function htmlObservaciones(e: ExpedienteArmado): string {
+  const lista = (lineas: readonly string[] | undefined) =>
+    lineas?.length
+      ? `<ul class="conclusiones">${lineas.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
+      : `<p class="sin-observaciones">${SIN_OBSERVACIONES}</p>`;
+  const zonas = ZONAS_OBSERVACION.map(
+    ({ clave, nombre }, i) => `<h3>13.${i + 1}. ${nombre}</h3>${lista(e.observaciones[clave])}`,
+  ).join('');
+  const equipos = elementosDeParte('EQUIPO')
+    .map((tipo) => {
+      const clave = tipo.clave as ClaveElemento;
+      const observacion = observacionDeEquipo(
+        e.observacionesEquipos[clave],
+        e.elementos[clave].length > 0,
+      );
+      return `<tr><td class="etq">${esc(tipo.nombre)}</td><td>${esc(observacion)}</td></tr>`;
+    })
+    .join('');
+  return `<h2>12. RECOMENDACIONES</h2>${lista(e.recomendaciones)}
+  <h2>13. OBSERVACIONES GENERALES</h2>${zonas}
+  <div class="evitar-corte"><h3>13.${ZONAS_OBSERVACION.length + 1}. Observaciones en equipos varios</h3>
+  <table class="equipos"><tr><th>Equipo</th><th>Observación</th></tr>${equipos}</table></div>`;
+}
+
+/** Cierre del informe: conclusiones, observaciones (en el largo) y firma del ingeniero. */
 function htmlCierreInforme(e: ExpedienteArmado, o: OpcionesHtml): string {
   const { sombra, firma, logo } = plantilla(e, o);
   const conclusiones = e.conclusiones?.length
     ? `<ul class="conclusiones">${e.conclusiones.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
     : `<p class="${sombra(true).trim()}">Todavía no se escribieron las conclusiones.</p>`;
   const ing = e.ingeniero;
+  const largo = e.formato === 'LARGO';
   return `<section class="hoja informe">
   ${logo}
-  <h2>6. CONCLUSIONES</h2>
+  <h2>${largo ? 11 : 6}. CONCLUSIONES</h2>
   ${conclusiones}
+  ${largo ? htmlObservaciones(e) : ''}
   <div class="firma-informe evitar-corte${sombra(!ing?.tieneFirma)}">
     ${firma(ing)}
     <div class="nombre">${esc(ing?.nombre?.toUpperCase())}</div>
@@ -443,12 +519,7 @@ export function tandasDelExpediente(
     html: (o) => htmlCaratula(e, o) + htmlCotizacion(e, o),
   };
 
-  const hojas = hojasDeFotos(
-    e.grupos.map((g) => ({
-      descripcion: g.descripcion,
-      fotos: g.fotos.map((foto) => ({ id: foto.archivo.id, texto: foto.descripcion })),
-    })),
-  );
+  const hojas = hojasDelInforme(e);
   const hojasPorTanda = FOTOS_POR_TANDA / FOTOS_POR_HOJA;
   const informe: Tanda[] = [];
   for (let desde = 0; desde === 0 || desde < hojas.length; desde += hojasPorTanda) {
@@ -458,12 +529,13 @@ export function tandasDelExpediente(
     informe.push({
       imagenes: [
         ...(primera && !separarActa ? acta.imagenes : []),
-        ...deLaTanda.flatMap((hoja) => hoja.fotos.map((foto) => foto.id)),
+        ...deLaTanda.flatMap((hoja) => hoja.flatMap((b) => (b.tipo === 'FOTO' ? [b.foto.id] : []))),
         ...(ultima ? firmaDe(e.ingeniero) : []),
       ],
       html: (o) =>
         (primera && !separarActa ? acta.html(o) : '') +
         (primera ? htmlInicioInforme(e, o) : '') +
+        (primera && e.formato === 'LARGO' ? htmlElementos(e, o) : '') +
         htmlFotos(e, deLaTanda, primera, o) +
         (ultima ? htmlCierreInforme(e, o) : ''),
     });

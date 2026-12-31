@@ -100,6 +100,7 @@ const NOMBRE_ACCION_BITACORA: Record<string, string> = {
   CLAVE_TEMPORAL: 'Ingreso con contraseña temporal',
   CERRAR_SESIONES: 'Cierre de sesiones',
   APLICAR_PLANTILLA: 'Plantilla aplicada',
+  MARCAR_SIN_ELEMENTO: 'Elementos marcados como ausentes',
   REEMPLAZAR_FOTO: 'Foto reemplazada',
   GENERAR: 'Documento generado',
   FIRMA: 'Firma actualizada',

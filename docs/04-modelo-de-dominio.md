@@ -8,7 +8,7 @@ Es el modelo conceptual que se usará como base de la arquitectura. La propuesta
 Base (Norte CTN · Lima CTL · Sur CTS)
  ├─ Cuadrilla (C1, C2, C3, C-2B, C-L…) ── Líder + Técnicos/Ayudantes · capacidad en servicios por día (REQ-065; sin ella, la del parámetro)
  │     └─ Unidad / Vehículo (placa)
- └─ Instalación (N° instalación Solgas, razón social, tipo DC/SI/CA, ubigeo, GPS, zona de movilización, contactos)
+ └─ Instalación (N° instalación Solgas, razón social, tipo DC/SI/CA, ubigeo, GPS, zona de movilización, contactos; accesorios en redes y equipos, REQ-153)
        └─ Tanque (serie, capacidad gal, tipo: a nivel / elevado / soterrado, año)
 
 ActividadPrincipal (Cambio de válvulas, Inspección, Inyecto asistido, Mantenimiento correctivo, Mantenimiento preventivo, Recertificación / Emisiones acústicas, Rotación, Otros)

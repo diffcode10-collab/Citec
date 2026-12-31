@@ -28,6 +28,7 @@ feat/REQ-xxx ──PR──► dev ──(entrega R1/R2/R3 o ajuste)──► te
 - Migraciones de base de datos (Prisma): se aplican en el orden dev → test → main, nunca a mano en producción.
 - Datos: `citec_test` puede llevar datos de prueba. `citec_prod` solo datos reales; nunca se copian datos de producción a dev.
 - Secretos (`.env`) por ambiente, nunca en el repositorio. Se guardan en GitHub Actions (environments `test` y `produccion`). Despliegue y respaldos: [14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md).
+- **Limpieza de ramas:** una rama de trabajo vive mientras se usa. Cuando su contenido ya está en `test`, se borra en GitHub y en local; solo quedan `dev`, `test` y `main`. Antes de borrarla se comprueba que esté incluida en `test` (`git branch -r --no-merged origin/test`) y que nadie la tenga en uso.
 - Versionado: `vMAJOR.MINOR.PATCH`. R1 = `v0.1.0`, R2 = `v0.2.0`, R3 = `v0.3.0`, puesta en producción de la Fase 1 = `v1.0.0`.
 
 ## Hook que bloquea el push directo a `main` y `test`

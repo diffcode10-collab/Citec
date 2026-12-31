@@ -2295,6 +2295,40 @@
         "La jornada y el mínimo de ocupación se cambian en Parámetros"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-153",
+      "nombre": "Informe largo de 13 secciones",
+      "descripcion": "El informe de inspección y mantenimiento que CITEC envía a Solgas tiene 13 secciones y el sistema arma el corto de 6. Faltan los accesorios en redes, los equipos de la instalación, las fotos por sección, las recomendaciones y las observaciones por zona y por equipo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "La plantilla de cada actividad dice si su informe es corto o largo, y se puede cambiar en un acta",
+        "Preventivo, correctivo e inspección usan el informe largo; las demás actividades no cambian",
+        "Los accesorios en redes y los equipos se guardan en la instalación y las siguientes actas los traen",
+        "Las fotos salen en su sección, con los elementos numerados y los trabajos agrupados por tanque",
+        "Un elemento que no existe o es inaccesible se marca, el informe lo dice y deja de contar como foto pendiente",
+        "Los elementos opcionales sin foto se marcan de una sola vez",
+        "Recomendaciones y observaciones vacías salen como NINGUNA, y un equipo que no existe como NO APLICA",
+        "El Word lleva las mismas secciones que el PDF"
+      ],
+      "modulo": "Acta de liquidación"
+    },
+    {
+      "codigo": "REQ-154",
+      "nombre": "Avisos antes de generar el acta de liquidación",
+      "descripcion": "Solgas observó expedientes ya enviados por números de cotización repetidos, precios mayores que los del contrato y cobros de hospedaje o alimentación. El acta debe señalarlo antes de enviarla.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Avisa si el número de cotización ya está en otra acta y dice en cuál",
+        "Dos versiones del mismo servicio y los servicios anulados no cuentan como repetidos",
+        "Avisa qué precios superan la tarifa del contrato vigente en la fecha con que se valorizó",
+        "Avisa si se cobra hospedaje o alimentación y si falta el sustento económico",
+        "Los avisos se ven en el acta y al generar el PDF, y no impiden generarlo",
+        "La bitácora guarda con qué avisos se generó cada versión"
+      ],
+      "modulo": "Acta de liquidación"
     }
   ]
 }

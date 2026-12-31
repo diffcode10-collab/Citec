@@ -10,6 +10,7 @@ const seleccion = {
   id: true,
   nombre: true,
   titulo: true,
+  formato: true,
   conclusiones: true,
   activo: true,
   actividades: { orderBy: { orden: 'asc' }, select: { id: true, nombre: true } },
@@ -23,6 +24,7 @@ const seleccion = {
       fotosMinimas: true,
       porTanque: true,
       obligatorio: true,
+      seccion: true,
     },
   },
 } as const satisfies Prisma.PlantillaInformeSelect;
@@ -63,6 +65,7 @@ export class PlantillasInformeService {
         data: {
           nombre: datos.nombre,
           titulo: datos.titulo,
+          formato: datos.formato,
           conclusiones: datos.conclusiones,
           activo: datos.activo,
         },
@@ -94,6 +97,7 @@ export class PlantillasInformeService {
         data: {
           nombre: datos.nombre,
           titulo: datos.titulo,
+          formato: datos.formato,
           conclusiones: datos.conclusiones,
           activo: datos.activo,
         },
@@ -149,6 +153,7 @@ export class PlantillasInformeService {
         fotosMinimas: fotosMinimasDelModo(item.modo as ModoItemInforme, item.fotosMinimas),
         porTanque: item.porTanque,
         obligatorio: item.obligatorio,
+        seccion: item.seccion,
       };
       if (item.id !== undefined) {
         if (!propios.has(item.id) || conservados.has(item.id)) {
@@ -200,6 +205,7 @@ function resumen(plantilla: Registro) {
   return {
     nombre: plantilla.nombre,
     titulo: plantilla.titulo,
+    formato: plantilla.formato,
     activo: plantilla.activo,
     items: plantilla.items.length,
     conclusiones: conclusionesDe(plantilla.conclusiones).length,

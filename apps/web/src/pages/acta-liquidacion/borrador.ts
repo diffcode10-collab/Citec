@@ -1,9 +1,19 @@
 import {
   ACCESORIOS_TANQUE,
   DATOS_ACCESORIO,
+  ELEMENTOS_INSTALACION,
   normalizarAccesorios,
+  normalizarElementos,
+  ZONAS_OBSERVACION,
   type AccesoriosTanque,
+  type ClaveElemento,
+  type Elemento,
+  type ElementosInstalacion,
+  type FormatoInforme,
   type GrupoCotizacion,
+  type Observaciones,
+  type ObservacionesEquipos,
+  type ZonaObservacion,
 } from '@citec/shared';
 import {
   DATOS_TANQUE,
@@ -30,6 +40,14 @@ export interface Borrador {
   lineasConNota: string[];
   /** Rotación: tanque nuevo elegido del maestro; `null` si se escribe en el acta. */
   tanqueNuevoId: number | null;
+  /** Informe corto o largo; `null` si es el de la plantilla (REQ-153). */
+  formatoInforme: FormatoInforme | null;
+  /** Accesorios en redes y equipos, tal como se ven. */
+  elementos: Record<ClaveElemento, Elemento[]>;
+  /** Una por línea, como las conclusiones. */
+  recomendaciones: string;
+  observaciones: Record<ZonaObservacion, string>;
+  observacionesEquipos: ObservacionesEquipos;
   responsableId: number | null;
   cotizadorId: number | null;
   ingenieroId: number | null;
@@ -85,6 +103,16 @@ export function aBorrador(expediente: Expediente): Borrador {
       g.lineas.filter((l) => l.id !== null && l.conNota).map((l) => String(l.id)),
     ),
     tanqueNuevoId: expediente.rotacion?.tanqueNuevoId ?? null,
+    formatoInforme: expediente.formato === expediente.formatoAutomatico ? null : expediente.formato,
+    elementos: structuredClone(expediente.elementos),
+    recomendaciones: expediente.recomendaciones.join('\n'),
+    observaciones: Object.fromEntries(
+      ZONAS_OBSERVACION.map(({ clave }) => [
+        clave,
+        (expediente.observaciones[clave] ?? []).join('\n'),
+      ]),
+    ) as Record<ZonaObservacion, string>,
+    observacionesEquipos: { ...expediente.observacionesEquipos },
     responsableId: expediente.responsable?.id ?? null,
     cotizadorId: expediente.cotizador?.id ?? null,
     ingenieroId: expediente.ingeniero?.id ?? null,
@@ -98,6 +126,23 @@ export function lineasDeConclusiones(texto: string): string[] {
     .split('\n')
     .map((linea) => linea.replace(/^\s*[•\-*·]\s*/, '').trim())
     .filter(Boolean);
+}
+
+/** Tipos de accesorios y equipos cuyos datos en pantalla difieren de los de la instalación. */
+export function elementosCambiados(
+  expediente: Expediente,
+  borrador: Borrador,
+): ElementosInstalacion {
+  const enPantalla = normalizarElementos(borrador.elementos);
+  const guardados = normalizarElementos(expediente.elementosInstalacion);
+  return Object.fromEntries(
+    ELEMENTOS_INSTALACION.flatMap(({ clave }) => {
+      const filas = enPantalla[clave] ?? [];
+      return JSON.stringify(filas) === JSON.stringify(guardados[clave] ?? [])
+        ? []
+        : [[clave, filas]];
+    }),
+  );
 }
 
 /** Cuerpo de `PUT /expedientes-acta/:id`: solo lo que difiere de lo automático. */
@@ -127,6 +172,16 @@ export function aCuerpo(expediente: Expediente, borrador: Borrador): GuardarExpe
   }
 
   const conclusiones = lineasDeConclusiones(borrador.conclusiones);
+  const observaciones: Observaciones = {};
+  for (const { clave } of ZONAS_OBSERVACION) {
+    const lineas = lineasDeConclusiones(borrador.observaciones[clave]);
+    if (lineas.length) observaciones[clave] = lineas;
+  }
+  const observacionesEquipos: ObservacionesEquipos = {};
+  for (const { clave } of ELEMENTOS_INSTALACION) {
+    const observacion = borrador.observacionesEquipos[clave]?.trim();
+    if (observacion) observacionesEquipos[clave] = observacion;
+  }
   return {
     datos: {
       campos,
@@ -137,6 +192,12 @@ export function aCuerpo(expediente: Expediente, borrador: Borrador): GuardarExpe
       // En orden, para que marcar y desmarcar no cuente como un cambio.
       lineasConNota: [...borrador.lineasConNota].sort((a, b) => Number(a) - Number(b)),
       tanqueNuevoId: borrador.tanqueNuevoId,
+      formatoInforme:
+        borrador.formatoInforme === expediente.formatoAutomatico ? null : borrador.formatoInforme,
+      elementos: elementosCambiados(expediente, borrador),
+      recomendaciones: lineasDeConclusiones(borrador.recomendaciones),
+      observaciones,
+      observacionesEquipos,
     },
     responsableId: borrador.responsableId,
     cotizadorId: borrador.cotizadorId,

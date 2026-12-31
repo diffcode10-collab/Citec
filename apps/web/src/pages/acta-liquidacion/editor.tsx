@@ -29,7 +29,14 @@ import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import { RespuestaDelInforme } from '../servicios/detalle/ejecucion/informe-campo';
 import { aBorrador, aCuerpo, hayCambios, type Borrador } from './borrador';
+import { AvisosDelActa } from './avisos-acta';
 import { EstadoExpedienteBadge } from './comun';
+import {
+  ElementosDeLaInstalacion,
+  FormatoDelInforme,
+  ObservacionesGenerales,
+  Recomendaciones,
+} from './informe-largo';
 import {
   Anexos,
   CamposDeParte,
@@ -309,6 +316,8 @@ function Formulario({
 }) {
   const firmantes = useFirmantes();
   const comunes = { expediente, borrador, cambiar };
+  const formato = borrador.formatoInforme ?? expediente.formatoAutomatico;
+  const largo = formato === 'LARGO';
   return (
     <Tabs defaultValue="caratula" className="min-w-0 gap-4">
       <div className="overflow-x-auto overflow-y-hidden">
@@ -348,6 +357,7 @@ function Formulario({
       </TabsContent>
       <TabsContent value="informe" className="grid gap-6">
         <Seccion titulo="Informe técnico">
+          <FormatoDelInforme {...comunes} />
           <CamposDeParte {...comunes} parte="INFORME" claves={CAMPOS_INFORME_GENERAL} />
         </Seccion>
         <Seccion titulo="1. Información del cliente y 2. Tipo de instalación">
@@ -362,13 +372,35 @@ function Formulario({
         >
           <Tanques {...comunes} />
         </Seccion>
-        <Seccion titulo="6. Conclusiones">
+        {largo ? (
+          <Seccion titulo="5. Accesorios en redes y 6. Equipos de la instalación">
+            <ElementosDeLaInstalacion {...comunes} alCambiar={alCambiar} />
+          </Seccion>
+        ) : null}
+        <Seccion titulo={largo ? '11. Conclusiones' : '6. Conclusiones'}>
           <Conclusiones {...comunes} />
         </Seccion>
+        {largo ? (
+          <>
+            <Seccion titulo="12. Recomendaciones">
+              <Recomendaciones {...comunes} />
+            </Seccion>
+            <Seccion titulo="13. Observaciones generales">
+              <ObservacionesGenerales {...comunes} />
+            </Seccion>
+          </>
+        ) : null}
       </TabsContent>
       <TabsContent value="fotos" className="grid gap-6">
-        <Seccion titulo="5. Trabajos realizados (fotos)">
-          <Fotos expediente={expediente} alCambiar={alCambiar} alTerminarLote={alTerminarLote} />
+        <Seccion
+          titulo={largo ? '7 a 10. Evidencia fotográfica' : '5. Trabajos realizados (fotos)'}
+        >
+          <Fotos
+            expediente={expediente}
+            formato={formato}
+            alCambiar={alCambiar}
+            alTerminarLote={alTerminarLote}
+          />
         </Seccion>
       </TabsContent>
       <TabsContent value="anexos" className="grid gap-6">
@@ -600,6 +632,8 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
         </details>
       ) : null}
 
+      <AvisosDelActa avisos={expediente.avisos} />
+
       {/* Pantalla angosta: el formulario y el documento se alternan. */}
       <div
         role="group"
@@ -661,9 +695,21 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
         onAbiertoChange={setConfirmarGenerar}
         titulo="¿Generar el PDF del expediente?"
         descripcion={
-          expediente.faltantes.length > 0
-            ? `Todavía faltan ${expediente.faltantes.length} dato(s): saldrán en blanco. Se guarda como una versión nueva; las anteriores se conservan.`
-            : 'Se guardan los cambios y se genera una versión nueva con todo el expediente. Las anteriores se conservan.'
+          <>
+            {expediente.faltantes.length > 0
+              ? `Todavía faltan ${expediente.faltantes.length} dato(s): saldrán en blanco. Se guarda como una versión nueva; las anteriores se conservan.`
+              : 'Se guardan los cambios y se genera una versión nueva con todo el expediente. Las anteriores se conservan.'}
+            {expediente.avisos.length > 0 ? (
+              <span className="mt-3 block text-foreground">
+                <span className="font-medium">Revisa antes de enviarla a Solgas:</span>
+                {expediente.avisos.map((aviso) => (
+                  <span key={aviso.tipo} className="mt-1 block">
+                    • {aviso.texto}.
+                  </span>
+                ))}
+              </span>
+            ) : null}
+          </>
         }
         textoConfirmar="Generar PDF"
         onConfirmar={generar}

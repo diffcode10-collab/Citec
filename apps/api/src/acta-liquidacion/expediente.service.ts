@@ -11,10 +11,12 @@ import {
   MAXIMO_GRUPOS_EXPEDIENTE,
   NOMBRE_TIPO_ANEXO,
   normalizarAccesorios,
+  normalizarElementos,
   estadoExpediente,
   plazoCierre,
   type TipoAnexo,
   vaTrasLaCotizacion,
+  type AvisoActa,
 } from '@citec/shared';
 import { extname } from 'node:path';
 import { ArchivoRecibido } from '../archivos/almacenamiento.js';
@@ -31,6 +33,7 @@ import { hoy } from '../tarifario/utiles.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import { leerImagen, wordExpediente, type ImagenWord } from './expediente.docx.js';
 import {
+  ActualizarElementos,
   ActualizarTanque,
   ConsultaLista,
   GrupoFoto,
@@ -39,6 +42,7 @@ import {
   Ordenar,
   TANQUE_POR_ESCRIBIR,
 } from './esquemas.js';
+import { avisosDelActa } from './avisos.js';
 import {
   armarExpediente,
   candidatosATanqueNuevo,
@@ -87,6 +91,9 @@ export function exigirExtension(
     throw new BadRequestException(mensaje);
   }
 }
+
+/** El expediente con lo que conviene revisar antes de enviarlo (REQ-154). */
+export type ExpedienteConAvisos = ExpedienteArmado & { avisos: AvisoActa[] };
 
 @Injectable()
 export class ExpedienteService {
@@ -177,8 +184,13 @@ export class ExpedienteService {
     }));
   }
 
-  async obtener(servicioId: number, usuario: UsuarioSesion): Promise<ExpedienteArmado> {
-    return armarExpediente(await this.leer(this.prisma, servicioId, usuario), hoy());
+  async obtener(servicioId: number, usuario: UsuarioSesion): Promise<ExpedienteConAvisos> {
+    const servicio = await this.leer(this.prisma, servicioId, usuario);
+    const expediente = armarExpediente(servicio, hoy());
+    return {
+      ...expediente,
+      avisos: await avisosDelActa(this.prisma, servicio, expediente, usuario),
+    };
   }
 
   /** Propuesta de conclusiones; no guarda nada. */
@@ -227,7 +239,8 @@ export class ExpedienteService {
         Object.entries(cambio.datos.gruposLinea).filter(([id]) => lineas.has(id)),
       );
       const lineasConNota = cambio.datos.lineasConNota.filter((id) => lineas.has(id));
-      const datos = { ...cambio.datos, gruposLinea, lineasConNota };
+      const elementos = normalizarElementos(cambio.datos.elementos);
+      const datos = { ...cambio.datos, gruposLinea, lineasConNota, elementos };
       const antes = leerDatos(servicio.expedienteActa?.datos);
       const valores = {
         datos,
@@ -254,10 +267,13 @@ export class ExpedienteService {
           entidad: 'ExpedienteActa',
           entidadId: guardado.id,
           accion: servicio.expedienteActa ? 'EDITAR' : 'CREAR',
-          antes: servicio.expedienteActa ? { campos: antes.campos } : undefined,
+          antes: servicio.expedienteActa
+            ? { campos: antes.campos, formatoInforme: antes.formatoInforme }
+            : undefined,
           despues: {
             servicioId,
             campos: datos.campos,
+            formatoInforme: datos.formatoInforme,
             responsableId: cambio.responsableId,
             cotizadorId: cambio.cotizadorId,
             ingenieroId: cambio.ingenieroId,
@@ -275,7 +291,8 @@ export class ExpedienteService {
 
   async crearGrupo(servicioId: number, datos: GrupoFoto, autor: UsuarioSesion) {
     await this.prisma.$transaction(async (tx) => {
-      await this.leerEditable(tx, servicioId, autor);
+      const servicio = await this.leerEditable(tx, servicioId, autor);
+      this.exigirTanqueDelActa(servicio, datos.tanqueId);
       const expedienteId = await this.asegurar(tx, servicioId, autor);
       const cuenta = await tx.expedienteGrupoFoto.aggregate({
         where: { expedienteId, retiradoEn: null },
@@ -288,7 +305,13 @@ export class ExpedienteService {
         );
       }
       await tx.expedienteGrupoFoto.create({
-        data: { expedienteId, descripcion: datos.descripcion, orden: (cuenta._max.orden ?? 0) + 1 },
+        data: {
+          expedienteId,
+          descripcion: datos.descripcion,
+          seccion: datos.seccion,
+          tanqueId: datos.tanqueId,
+          orden: (cuenta._max.orden ?? 0) + 1,
+        },
       });
     });
     return this.obtener(servicioId, autor);
@@ -332,16 +355,71 @@ export class ExpedienteService {
   async editarGrupo(grupoId: number, datos: GrupoFoto, autor: UsuarioSesion) {
     const servicioId = await this.prisma.$transaction(async (tx) => {
       const grupo = await this.leerGrupo(tx, grupoId, autor);
+      const { servicioId } = grupo.expediente;
+      if (datos.tanqueId !== undefined && grupo.modo !== 'LIBRE') {
+        throw new ConflictException('El tanque de un casillero lo pone la plantilla');
+      }
+      if (datos.tanqueId) {
+        this.exigirTanqueDelActa(await this.leer(tx, servicioId, autor), datos.tanqueId);
+      }
+      if (datos.sinFoto && (grupo.modo === 'VIDEO' || grupo._count.fotos > 0)) {
+        throw new ConflictException(
+          grupo.modo === 'VIDEO'
+            ? 'Un video no se marca así: verifícalo o quítalo del informe'
+            : 'Ese elemento ya tiene fotos: quítalas antes de marcar que no las lleva',
+        );
+      }
       await tx.expedienteGrupoFoto.update({
         where: { id: grupoId },
         data: {
           descripcion: datos.descripcion,
           // Solo el casillero de video se verifica: su archivo no se sube.
           verificado: grupo.modo === 'VIDEO' ? (datos.verificado ?? undefined) : undefined,
+          seccion: datos.seccion,
+          tanqueId: datos.tanqueId,
+          sinFoto: datos.sinFoto,
         },
       });
       await this.tocar(tx, grupo.expedienteId, autor);
-      return grupo.expediente.servicioId;
+      return servicioId;
+    });
+    return this.obtener(servicioId, autor);
+  }
+
+  /**
+   * Marca «no cuenta con dicho elemento» en los elementos opcionales que siguen sin foto
+   * (REQ-153): los equipos que la instalación no tiene, que de otro modo se marcan uno por uno.
+   */
+  async marcarQueNoCuenta(servicioId: number, autor: UsuarioSesion) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.leerEditable(tx, servicioId, autor);
+      const expedienteId = await this.asegurar(tx, servicioId, autor);
+      const { count } = await tx.expedienteGrupoFoto.updateMany({
+        where: {
+          expedienteId,
+          retiradoEn: null,
+          seccion: 'ELEMENTOS',
+          modo: { in: ['FOTO', 'ANTES_DESPUES'] },
+          obligatorio: false,
+          sinFoto: null,
+          fotos: { none: { retiradoEn: null } },
+        },
+        data: { sinFoto: 'NO_CUENTA' },
+      });
+      if (count === 0) {
+        throw new ConflictException('No hay elementos opcionales sin foto por marcar');
+      }
+      await this.tocar(tx, expedienteId, autor);
+      await this.bitacora.registrar(
+        {
+          entidad: 'ExpedienteActa',
+          entidadId: expedienteId,
+          accion: 'MARCAR_SIN_ELEMENTO',
+          despues: { servicioId, elementos: count },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
     });
     return this.obtener(servicioId, autor);
   }
@@ -421,6 +499,7 @@ export class ExpedienteService {
           orden: (ultimo._max.orden ?? 0) + 1,
         },
       });
+      await this.llevaFoto(tx, grupoId);
       await this.tocar(tx, grupo.expedienteId, autor);
     });
     return this.obtener(servicioId, autor);
@@ -581,6 +660,7 @@ export class ExpedienteService {
         },
         select: { id: true },
       });
+      await this.llevaFoto(tx, grupo.id);
       await this.tocar(tx, expedienteId, autor);
       return { adjuntoId: adjunto.id };
     });
@@ -871,6 +951,31 @@ export class ExpedienteService {
     });
   }
 
+  /**
+   * Lleva al maestro de la instalación los accesorios en redes y los equipos (REQ-153). Solo
+   * cambian los tipos que llegan; devuelve el expediente, que ya los lee de ahí.
+   */
+  async actualizarElementos(servicioId: number, datos: ActualizarElementos, autor: UsuarioSesion) {
+    await this.prisma.$transaction(async (tx) => {
+      const { instalacion } = await this.leerEditable(tx, servicioId, autor);
+      const antes = normalizarElementos(instalacion.elementos);
+      const elementos = { ...antes, ...normalizarElementos(datos.elementos) };
+      await tx.instalacion.update({ where: { id: instalacion.id }, data: { elementos } });
+      await this.bitacora.registrar(
+        {
+          entidad: 'Instalacion',
+          entidadId: instalacion.id,
+          accion: 'EDITAR',
+          antes: { elementos: antes },
+          despues: { elementos },
+          usuarioId: autor.id,
+        },
+        tx,
+      );
+    });
+    return this.obtener(servicioId, autor);
+  }
+
   // ───────────── PDF ─────────────
 
   /**
@@ -957,7 +1062,15 @@ export class ExpedienteService {
             entidad: 'ExpedienteActa',
             entidadId: expedienteId,
             accion: 'GENERAR',
-            despues: { servicioId, version: numero, paginas },
+            despues: {
+              servicioId,
+              version: numero,
+              paginas,
+              // Se generó a pesar de estos avisos (REQ-154).
+              ...(expediente.avisos.length > 0 && {
+                avisos: expediente.avisos.map((a) => a.texto),
+              }),
+            },
             usuarioId: autor.id,
           },
           tx,
@@ -1102,6 +1215,29 @@ export class ExpedienteService {
     return servicio;
   }
 
+  /** El tanque de un trabajo debe ser uno de los del acta. */
+  private exigirTanqueDelActa(
+    servicio: Prisma.ServicioGetPayload<{ select: typeof seleccionExpediente }>,
+    tanqueId: number | null | undefined,
+  ): void {
+    if (!tanqueId) return;
+    const delActa = [
+      ...tanquesDelServicio(servicio),
+      ...(esRotacion(servicio) ? candidatosATanqueNuevo(servicio) : []),
+    ];
+    if (!delActa.some((t) => t.id === tanqueId)) {
+      throw new BadRequestException('El tanque no pertenece a este servicio');
+    }
+  }
+
+  /** Llegó una foto: el elemento ya no se declara «no cuenta con él» o «inaccesible» (REQ-153). */
+  private async llevaFoto(tx: Tx, grupoId: number): Promise<void> {
+    await tx.expedienteGrupoFoto.updateMany({
+      where: { id: grupoId, sinFoto: { not: null } },
+      data: { sinFoto: null },
+    });
+  }
+
   /** Crea el expediente si aún no existe y devuelve su id. */
   private async asegurar(tx: Tx, servicioId: number, autor: UsuarioSesion): Promise<number> {
     const expediente = await tx.expedienteActa.upsert({
@@ -1130,6 +1266,7 @@ export class ExpedienteService {
         modo: true,
         expedienteId: true,
         retiradoEn: true,
+        _count: { select: { fotos: { where: { retiradoEn: null } } } },
         expediente: {
           select: { servicioId: true, servicio: { select: { baseId: true, anuladoEn: true } } },
         },
