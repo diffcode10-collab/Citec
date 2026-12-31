@@ -2,12 +2,14 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
   calcularDiferencias,
   calcularValorizacion,
   descripcionLineaGasto,
+  lineaPideGrua,
   motivoNoEliminarVersion,
   planificarIncorporacion,
   planVacio,
@@ -29,6 +31,7 @@ import {
   TipoDiferencia,
 } from '../generated/prisma/enums.js';
 import { MaterialesService } from '../materiales/materiales.service.js';
+import { NotificacionesService } from '../notificaciones/notificaciones.service.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { TarifarioService } from '../tarifario/tarifario.service.js';
@@ -92,8 +95,12 @@ const seleccionLinea = {
   cantidad: true,
   moneda: true,
   costoUnitario: true,
+  monedaCosto: true,
   precioUnitario: true,
   montoPropuesto: true,
+  tipoContratacion: true,
+  proveedor: true,
+  detalle: true,
   cobrable: true,
   aplicaRecargo: true,
   realizada: true,
@@ -199,6 +206,8 @@ export interface PropuestaPartidas {
 
 @Injectable()
 export class ValorizacionService {
+  private readonly logger = new Logger(ValorizacionService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly bitacora: BitacoraService,
@@ -208,6 +217,7 @@ export class ValorizacionService {
     private readonly tipoCambio: TipoCambioService,
     private readonly actividades: ActividadesService,
     private readonly kit: KitMaterialesService,
+    private readonly notificaciones: NotificacionesService,
   ) {}
 
   // ───────────── Consulta ─────────────
@@ -331,14 +341,16 @@ export class ValorizacionService {
     return this.leerVersion(tx, version.id);
   }
 
-  async agregarLinea(versionId: number, datos: AgregarLinea, autor: UsuarioSesion) {
-    return this.prisma.$transaction(async (tx) => {
+  async agregarLinea(versionId: number, entrada: AgregarLinea, autor: UsuarioSesion) {
+    // El alquiler de grúa siempre va en su sección: así se compara con el monto propuesto.
+    const datos: AgregarLinea = {
+      ...entrada,
+      seccion: entrada.tipoContratacion === 'GRUA' ? SeccionLinea.GRUA : entrada.seccion,
+    };
+    const guardada = await this.prisma.$transaction(async (tx) => {
       const version = await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
-      const { moneda, costoUnitario, precioUnitario, unidad } = await this.resolverPrecio(
-        tx,
-        version,
-        datos,
-      );
+      const { moneda, costoUnitario, monedaCosto, precioUnitario, unidad } =
+        await this.resolverPrecio(tx, version, datos);
       const orden = await this.siguienteOrden(tx, versionId);
       // En la prevalorización la línea es PREVALORIZADA; en una actualización, un AJUSTE.
       const origen: OrigenLinea =
@@ -358,8 +370,12 @@ export class ValorizacionService {
           cantidad: datos.cantidad,
           moneda,
           costoUnitario,
+          monedaCosto,
           precioUnitario,
           montoPropuesto: datos.montoPropuesto ?? null,
+          tipoContratacion: datos.tipoContratacion ?? null,
+          proveedor: datos.proveedor ?? null,
+          detalle: datos.detalle ?? null,
           cobrable: datos.cobrable ?? true,
           aplicaRecargo: datos.aplicaRecargo ?? datos.seccion === SeccionLinea.MANO_OBRA,
         },
@@ -378,10 +394,23 @@ export class ValorizacionService {
       );
       return this.leerVersion(tx, versionId);
     });
+    await this.avisarGrua(guardada);
+    return guardada;
+  }
+
+  /** REQ-147: si la ficha pide una grúa, Gerencia se entera (una vez por servicio). */
+  private async avisarGrua(version: { servicioId: number; lineas: LineaLeida[] }) {
+    if (!version.lineas.some(lineaPideGrua)) return;
+    try {
+      await this.notificaciones.avisarGruasSolicitadas(version.servicioId);
+    } catch (error) {
+      // La línea ya se guardó: la revisión periódica vuelve a intentar el aviso.
+      this.logger.warn(`No se pudo avisar la grúa del servicio ${version.servicioId}: ${error}`);
+    }
   }
 
   async editarLinea(versionId: number, lineaId: number, datos: EditarLinea, autor: UsuarioSesion) {
-    return this.prisma.$transaction(async (tx) => {
+    const guardada = await this.prisma.$transaction(async (tx) => {
       await this.versionEnEstado(tx, versionId, autor, ESTADOS_EDITABLES);
       const antes = await this.lineaDeVersion(tx, versionId, lineaId);
       if (antes.origen === OrigenLinea.ADICIONAL && datos.descripcion !== undefined) {
@@ -392,9 +421,15 @@ export class ValorizacionService {
           );
         }
       }
+      const seccion = this.seccionContratada(antes, datos.tipoContratacion);
       await tx.lineaValorizacion.update({
         where: { id: lineaId },
         data: {
+          seccion,
+          tipoContratacion: datos.tipoContratacion,
+          proveedor: datos.proveedor,
+          detalle: datos.detalle,
+          monedaCosto: datos.monedaCosto,
           descripcion: datos.descripcion,
           unidad: datos.unidad,
           cantidad: datos.cantidad,
@@ -421,6 +456,27 @@ export class ValorizacionService {
       );
       return this.leerVersion(tx, versionId);
     });
+    await this.avisarGrua(guardada);
+    return guardada;
+  }
+
+  /**
+   * Sección de una línea de B.3 al cambiar qué se contrata: la grúa tiene la suya y lo demás va en
+   * «otros». `undefined` si no cambia.
+   */
+  private seccionContratada(
+    antes: LineaLeida,
+    tipo: EditarLinea['tipoContratacion'],
+  ): SeccionLinea | undefined {
+    if (tipo === undefined || tipo === antes.tipoContratacion) return undefined;
+    const deB3: SeccionLinea[] = [SeccionLinea.OTRO, SeccionLinea.GRUA, SeccionLinea.FACILIDAD];
+    if (!deB3.includes(antes.seccion)) {
+      throw new BadRequestException(
+        'Lo que se contrata a un tercero va en B.3 Facilidades y otras actividades',
+      );
+    }
+    if (tipo === 'GRUA') return SeccionLinea.GRUA;
+    return tipo || antes.seccion === SeccionLinea.GRUA ? SeccionLinea.OTRO : undefined;
   }
 
   /**
@@ -734,8 +790,12 @@ export class ValorizacionService {
           cantidad: l.cantidad,
           moneda: l.moneda,
           costoUnitario: l.costoUnitario,
+          monedaCosto: l.monedaCosto,
           precioUnitario: l.precioUnitario,
           montoPropuesto: l.montoPropuesto,
+          tipoContratacion: l.tipoContratacion,
+          proveedor: l.proveedor,
+          detalle: l.detalle,
           cobrable: l.cobrable,
           aplicaRecargo: l.aplicaRecargo,
           realizada: l.realizada,
@@ -1213,6 +1273,7 @@ export class ValorizacionService {
       cantidad: l.cantidad,
       moneda: l.moneda,
       costoUnitario: l.costoUnitario,
+      monedaCosto: l.monedaCosto,
       precioUnitario: l.precioUnitario,
       cobrable: l.cobrable,
       realizada: l.realizada,
@@ -1470,6 +1531,7 @@ export class ValorizacionService {
         unidad: true,
         moneda: true,
         costoUnitario: true,
+        monedaCosto: true,
         version: { select: { servicioId: true, numero: true, creadoEn: true } },
       },
       orderBy: [{ version: { creadoEn: 'desc' } }, { id: 'asc' }],
@@ -1512,7 +1574,7 @@ export class ValorizacionService {
           unidad: l.unidad,
           servicios: new Set([l.version.servicioId]),
           ultimoCosto: D(l.costoUnitario).toString(),
-          moneda: l.moneda,
+          moneda: l.monedaCosto ?? l.moneda,
         });
       }
     }
@@ -1857,6 +1919,7 @@ export class ValorizacionService {
         seccion: true,
         cantidad: true,
         costoUnitario: true,
+        monedaCosto: true,
         precioUnitario: true,
         moneda: true,
         cobrable: true,
@@ -1869,6 +1932,7 @@ export class ValorizacionService {
       seccion: l.seccion,
       cantidad: l.realizada === false ? '0' : l.cantidad.toString(),
       costoUnitario: l.costoUnitario.toString(),
+      monedaCosto: l.monedaCosto,
       precioUnitario: l.precioUnitario.toString(),
       moneda: l.moneda,
       cobrable: l.cobrable,
@@ -1906,6 +1970,8 @@ export class ValorizacionService {
   /**
    * Precio y costo unitarios de una línea nueva:
    * - Actividad secundaria con partida: precio = tarifa del contrato (no se recalcula con factor).
+   * - Alquiler de grúa (REQ-147): con partida, precio = tarifa del contrato; el costo del proveedor
+   *   puede quedar por negociar, y lleva su propia moneda.
    * - Lo demás: costo (de material/perfil o indicado) y precio = costo × factor si no se indica.
    */
   private async resolverPrecio(
@@ -1915,9 +1981,12 @@ export class ValorizacionService {
   ): Promise<{
     moneda: Moneda;
     costoUnitario: Prisma.Decimal;
+    /** Solo si no es la del precio. */
+    monedaCosto: Moneda | null;
     precioUnitario: Prisma.Decimal;
     unidad: string | null;
   }> {
+    if (datos.tipoContratacion) return this.precioContratado(tx, version, datos);
     let moneda = datos.moneda;
     let costo = datos.costoUnitario;
     let precio = datos.precioUnitario;
@@ -1976,7 +2045,61 @@ export class ValorizacionService {
     ) {
       throw new BadRequestException('La grúa y los otros adicionales deben registrar su costo');
     }
-    return { moneda, costoUnitario: D(costo), precioUnitario: D(precio), unidad };
+    return {
+      moneda,
+      costoUnitario: D(costo),
+      monedaCosto: null,
+      precioUnitario: D(precio),
+      unidad,
+    };
+  }
+
+  /** Costo del proveedor y precio a Solgas de lo que se contrata a un tercero (REQ-147). */
+  private async precioContratado(
+    tx: Tx,
+    version: { factorRentabilidad: Prisma.Decimal; fechaTipoCambio: Date },
+    datos: AgregarLinea,
+  ) {
+    const costo = D(datos.costoUnitario ?? 0);
+    const monedaDelCosto = datos.monedaCosto ?? datos.moneda ?? Moneda.USD;
+    let precio = datos.precioUnitario ?? null;
+    let moneda = datos.moneda ?? monedaDelCosto;
+    if (precio === null && datos.partidaId) {
+      const tarifa = await this.tarifario.tarifaVigente(
+        datos.partidaId,
+        version.fechaTipoCambio,
+        tx,
+      );
+      if (!tarifa) {
+        throw new BadRequestException(
+          'La partida no tiene una tarifa vigente en la fecha de cálculo',
+        );
+      }
+      precio = tarifa.monto;
+      moneda = tarifa.moneda;
+    }
+    if (costo.lte(0)) {
+      // Al pedir la grúa, Gerencia todavía negocia con el proveedor: su costo puede venir después.
+      if (datos.tipoContratacion !== 'GRUA') {
+        throw new BadRequestException('Indica cuánto le cuesta a CITEC este servicio');
+      }
+      if (precio === null) {
+        throw new BadRequestException(
+          'Indica el costo del proveedor, el precio a Solgas o la partida del contrato',
+        );
+      }
+    }
+    if (precio === null) {
+      precio = D(precioDesdeCosto(costo.toString(), version.factorRentabilidad.toString()));
+      moneda = monedaDelCosto;
+    }
+    return {
+      moneda,
+      costoUnitario: costo,
+      monedaCosto: monedaDelCosto === moneda ? null : monedaDelCosto,
+      precioUnitario: D(precio),
+      unidad: datos.unidad || null,
+    };
   }
 
   // ───────────── Apoyo ─────────────

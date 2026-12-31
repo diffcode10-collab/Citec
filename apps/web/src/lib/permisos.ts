@@ -24,6 +24,11 @@ export function puedeOperar(rol: Rol | undefined): boolean {
   return rol !== undefined && ROLES_OPERACION.includes(rol);
 }
 
+/** `true` si el rol marca la grúa de un servicio como contratada (REQ-147). */
+export function puedeContratarGrua(rol: Rol | undefined): boolean {
+  return rol === 'GERENCIA' || rol === 'COORDINACION' || rol === 'ANALISTA';
+}
+
 /** Roles que ven y operan las tres bases (coincide con ROLES_GLOBALES de la API). */
 const ROLES_GLOBALES: readonly Rol[] = ['GERENCIA', 'COORDINACION', 'ADMINISTRACION'];
 

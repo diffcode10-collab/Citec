@@ -1,3 +1,4 @@
+import { TIPOS_CONTRATACION } from '@citec/shared';
 import { z } from 'zod';
 import { SeccionLinea } from '../generated/prisma/enums.js';
 import { cantidad, dinero, moneda } from '../tarifario/utiles.js';
@@ -16,34 +17,59 @@ const fechaDia = z
 
 const seccion = z.enum(SeccionLinea, 'Sección de la línea no válida');
 
+const textoOpcional = (maximo: number) =>
+  z
+    .string()
+    .trim()
+    .max(maximo, `Máximo ${maximo} caracteres`)
+    .transform((v) => v || null)
+    .nullish();
+
+/** Lo que se contrata a un tercero en B.3 (REQ-147). Nada de esto lo ve Solgas. */
+const contratacion = {
+  tipoContratacion: z.enum(TIPOS_CONTRATACION, 'Tipo de contratación no válido').nullish(),
+  proveedor: textoOpcional(160),
+  /** Descripción adicional. */
+  detalle: textoOpcional(600),
+  /** Moneda del costo, si no es la del precio. */
+  monedaCosto: moneda.nullish(),
+};
+
 /** Al crear una versión se puede fijar la fecha de cálculo (tipo de cambio y tarifas de ese día). */
 export const crearVersion = z.object({
   fechaCalculo: fechaDia.optional(),
 });
 export type CrearVersion = z.infer<typeof crearVersion>;
 
-export const agregarLinea = z.object({
-  seccion,
-  descripcion: z.string().trim().min(1, 'Indica la descripción').max(400),
-  unidad: z.string().trim().max(20).nullish(),
-  cantidad: cantidad(),
-  /** Costo unitario para CITEC (en `moneda`). Se puede derivar de material/perfil/tarifa. */
-  costoUnitario: dinero().optional(),
-  /** Precio al cliente (en `moneda`). Si no se indica: tarifa (contractual) o costo × factor. */
-  precioUnitario: dinero().optional(),
-  moneda: moneda.optional(),
-  cobrable: z.boolean().optional(),
-  aplicaRecargo: z.boolean().optional(),
-  /** Grúa: monto propuesto por el supervisor del cliente (en `moneda`). */
-  montoPropuesto: dinero().nullish(),
-  partidaId: id.nullish(),
-  materialId: id.nullish(),
-  perfilId: id.nullish(),
-  tipoOtroId: id.nullish(),
-});
+export const agregarLinea = z
+  .object({
+    ...contratacion,
+    seccion,
+    descripcion: z.string().trim().min(1, 'Indica la descripción').max(400),
+    unidad: z.string().trim().max(20).nullish(),
+    cantidad: cantidad(),
+    /** Costo unitario para CITEC (en `moneda`). Se puede derivar de material/perfil/tarifa. */
+    costoUnitario: dinero().optional(),
+    /** Precio al cliente (en `moneda`). Si no se indica: tarifa (contractual) o costo × factor. */
+    precioUnitario: dinero().optional(),
+    moneda: moneda.optional(),
+    cobrable: z.boolean().optional(),
+    aplicaRecargo: z.boolean().optional(),
+    /** Grúa: monto propuesto por el supervisor del cliente (en `moneda`). */
+    montoPropuesto: dinero().nullish(),
+    partidaId: id.nullish(),
+    materialId: id.nullish(),
+    perfilId: id.nullish(),
+    tipoOtroId: id.nullish(),
+  })
+  .refine((l) => !l.tipoContratacion || l.seccion === 'OTRO' || l.seccion === 'GRUA', {
+    path: ['tipoContratacion'],
+    message: 'Lo que se contrata a un tercero va en B.3 Facilidades y otras actividades',
+  });
 export type AgregarLinea = z.infer<typeof agregarLinea>;
 
 export const editarLinea = z.object({
+  ...contratacion,
   descripcion: z.string().trim().min(1).max(400).optional(),
   unidad: z.string().trim().max(20).nullish(),
   cantidad: cantidad().optional(),

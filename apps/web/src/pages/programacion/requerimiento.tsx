@@ -1,3 +1,4 @@
+import { NOMBRE_TIPO_CONTRATACION } from '@citec/shared';
 import { Link } from '@tanstack/react-router';
 import {
   ChevronRightIcon,
@@ -314,12 +315,22 @@ function TablaActividades({ actividades }: { actividades: ActividadRequerida[] }
           <TableBody>
             {actividades.map((actividad) => (
               <TableRow
-                key={`${actividad.bloque}|${actividad.descripcion}|${actividad.unidad ?? ''}`}
+                key={[
+                  actividad.bloque,
+                  actividad.descripcion,
+                  actividad.unidad,
+                  actividad.tipoContratacion,
+                ].join('|')}
                 className="align-top"
               >
                 <TableCell className="min-w-64 whitespace-normal">
                   {actividad.descripcion}
-                  <span className="block text-xs text-muted-foreground">{actividad.bloque}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {actividad.bloque}
+                    {actividad.tipoContratacion
+                      ? ` · ${NOMBRE_TIPO_CONTRATACION[actividad.tipoContratacion]}`
+                      : ''}
+                  </span>
                 </TableCell>
                 <TableCell>{actividad.unidad ?? '—'}</TableCell>
                 <TableCell className="cifras text-right font-medium">
@@ -336,6 +347,17 @@ function TablaActividades({ actividades }: { actividades: ActividadRequerida[] }
                         >
                           {servicio.codigoActa}
                         </Link>
+                        {servicio.gruaContratada == null ? null : (
+                          <Badge
+                            variant={servicio.gruaContratada ? 'secondary' : 'destructive'}
+                            className="ml-1.5"
+                          >
+                            {servicio.gruaContratada ? 'Grúa contratada' : 'Grúa por contratar'}
+                          </Badge>
+                        )}
+                        {servicio.detalle ? (
+                          <span className="block text-sm">{servicio.detalle}</span>
+                        ) : null}
                         <span className="block text-xs text-muted-foreground">
                           {servicio.razonSocial} · {servicio.base} · {textoDias(servicio)} ·{' '}
                           {textoFicha(servicio)}

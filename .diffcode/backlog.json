@@ -2194,6 +2194,23 @@
         "Si un archivo no se puede incluir, se muestra el motivo"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-147",
+      "nombre": "Servicios contratados y grúa por contratar en B.3",
+      "descripcion": "En B.3 se registra lo que CITEC contrata a un tercero: servicio por cuarta categoría, contratación a otra empresa o alquiler de grúa, con el costo del proveedor, lo que se cobra a Solgas, el margen y una descripción adicional. La grúa pedida avisa a Gerencia y pasa al requerimiento de materiales.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "B.3 permite elegir servicio por cuarta, otra empresa o alquiler de grúa",
+        "La pantalla muestra el costo del proveedor, el precio a Solgas y el margen; el PDF que recibe Solgas no muestra el costo ni el proveedor",
+        "El costo puede ir en soles y el precio en dólares",
+        "La grúa toma la tarifa del tarifario y su costo puede quedar por negociar",
+        "Al pedir una grúa, Gerencia la ve en la campana del sistema y recibe un correo, una vez por servicio",
+        "Gerencia, Coordinación o el analista marcan la grúa como contratada; quitar la marca pide motivo",
+        "El requerimiento de materiales muestra el tipo de contratación, la descripción adicional y si la grúa está contratada"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

@@ -1,3 +1,4 @@
+import type { TipoContratacion } from '@citec/shared';
 import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, ApiError, refrescarSesion } from './api';
 import type { RefCatalogo } from './datos';
@@ -167,8 +168,15 @@ export interface ActividadRequerida {
   unidad: string | null;
   /** «Actividades» o «Facilidades y otras actividades». */
   bloque: string;
+  /** REQ-147: qué se contrata a un tercero, si es el caso. */
+  tipoContratacion?: TipoContratacion | null;
   cantidadTotal: string;
-  servicios: Omit<ServicioRequerimiento, 'origen'>[];
+  servicios: (Omit<ServicioRequerimiento, 'origen'> & {
+    /** Descripción adicional de la línea. */
+    detalle?: string | null;
+    /** Solo si pide grúa: si ya se contrató. */
+    gruaContratada?: boolean | null;
+  })[];
 }
 
 /** Lo requerido de un material en una base frente a su stock (REQ-067). Decimales como texto. */

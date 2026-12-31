@@ -70,6 +70,16 @@ export class NotificacionesCron {
     return this.ejecutar('sin inicio', () => this.notificaciones.avisarSinInicio());
   }
 
+  /** REQ-147: cada 15 minutos, por si la grúa no entró desde la ficha. */
+  @Cron('0 8,23,38,53 * * * *', {
+    name: 'notificaciones-grua-solicitada',
+    timeZone: ZONA,
+    disabled: EN_PRUEBAS,
+  })
+  gruaSolicitada() {
+    return this.ejecutar('grúa solicitada', () => this.notificaciones.avisarGruasSolicitadas());
+  }
+
   /** REQ-120: todos los días a las 07:50. */
   @Cron('0 50 7 * * *', {
     name: 'notificaciones-sin-evidencias',

@@ -10,6 +10,7 @@ import {
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { Rol } from '../generated/prisma/enums.js';
 import { MaterialesModule } from '../materiales/materiales.module.js';
+import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { ParametrosModule } from '../parametros/parametros.module.js';
 import { TarifarioModule } from '../tarifario/tarifario.module.js';
 import { TipoCambioModule } from '../tipo-cambio/tipo-cambio.module.js';
@@ -318,6 +319,7 @@ export class ValorizacionController {
     ParametrosModule,
     TipoCambioModule,
     ActividadesModule,
+    NotificacionesModule,
   ],
   controllers: [ValorizacionController, PerfilesManoObraController],
   providers: [ValorizacionService, PerfilesManoObraService],

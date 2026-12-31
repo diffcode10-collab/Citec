@@ -44,9 +44,8 @@ function valorCampo(linea: LineaComparada, campo: CampoComparado): string {
   const valor = linea[campo];
   if (typeof valor === 'boolean') return valor ? 'Sí' : 'No';
   if (valor === null) return campo === 'realizada' ? 'Sí' : '—';
-  if (campo === 'costoUnitario' || campo === 'precioUnitario') {
-    return formatearDinero(valor, linea.moneda);
-  }
+  if (campo === 'costoUnitario') return formatearDinero(valor, linea.monedaCosto ?? linea.moneda);
+  if (campo === 'precioUnitario') return formatearDinero(valor, linea.moneda);
   if (campo === 'cantidad') return formatearCantidad(valor);
   return String(valor);
 }
