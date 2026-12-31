@@ -3,15 +3,18 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  RequestTimeoutException,
 } from '@nestjs/common';
 import {
   claveCasillero,
   MAXIMO_FOTOS_EXPEDIENTE,
+  MAXIMO_GRUPOS_EXPEDIENTE,
   NOMBRE_TIPO_ANEXO,
   normalizarAccesorios,
   estadoExpediente,
   plazoCierre,
   type TipoAnexo,
+  vaTrasLaCotizacion,
 } from '@citec/shared';
 import { extname } from 'node:path';
 import { ArchivoRecibido } from '../archivos/almacenamiento.js';
@@ -34,18 +37,22 @@ import {
   GuardarExpediente,
   leerDatos,
   Ordenar,
+  TANQUE_POR_ESCRIBIR,
 } from './esquemas.js';
 import {
   armarExpediente,
+  candidatosATanqueNuevo,
   casillerosDelServicio,
   clavesDeCasilleros,
   conclusionesPropuestas,
+  esRotacion,
   plantillaDelServicio,
   seleccionExpediente,
+  tanquesDelServicio,
   type ExpedienteArmado,
 } from './expediente.js';
 import { ajustesCierre, EJECUTADOS } from './cierre.js';
-import { htmlExpediente } from './expediente.html.js';
+import { htmlDeTanda, tandasDelExpediente, type Tanda } from './expediente.html.js';
 import { MIMES_UNIBLES, unirPdf, type ParteDelExpediente } from './unir-pdf.js';
 
 const MENSAJE_SIN_FINAL =
@@ -54,7 +61,11 @@ const MENSAJE_SIN_FINAL =
 /** Peso máximo de una foto del informe (la web la reduce antes de subirla). */
 export const MAX_BYTES_FOTO = 8 * 1024 * 1024;
 const MAXIMO_ANEXOS = 20;
-const MAXIMO_GRUPOS = 150;
+/**
+ * Peso máximo del PDF definitivo (REQ-149). No pasa por el tope de los archivos que sube el
+ * usuario: un preventivo de 8 tanques, con sus 230 fotos y el legajo, ronda los 100 MB.
+ */
+export const MAX_BYTES_EXPEDIENTE = 200 * 1024 * 1024;
 
 /** Punto del informe al que va una foto de campo: un casillero de la plantilla o un trabajo. */
 export type PuntoDelInforme =
@@ -191,20 +202,32 @@ export class ExpedienteService {
           throw new BadRequestException('Uno de los firmantes elegidos ya no existe');
         }
       }
+      const candidatos = esRotacion(servicio) ? candidatosATanqueNuevo(servicio) : [];
+      if (
+        cambio.datos.tanqueNuevoId !== null &&
+        !candidatos.some((t) => t.id === cambio.datos.tanqueNuevoId)
+      ) {
+        throw new BadRequestException(
+          'El tanque nuevo debe ser otro tanque activo de la misma instalación, en una rotación',
+        );
+      }
       const tanques = new Set(
-        (servicio.tanque ? [servicio.tanque] : servicio.instalacion.tanques).map((t) =>
-          String(t.id),
-        ),
+        [
+          ...tanquesDelServicio(servicio),
+          ...candidatos,
+          ...(esRotacion(servicio) ? [{ id: TANQUE_POR_ESCRIBIR }] : []),
+        ].map((t) => String(t.id)),
       );
       if (Object.keys(cambio.datos.tanques).some((id) => !tanques.has(id))) {
         throw new BadRequestException('Uno de los tanques no pertenece a este servicio');
       }
       const lineas = new Set((servicio.versiones[0]?.lineas ?? []).map((l) => String(l.id)));
-      // Un grupo cambiado para una línea que ya no está en la valorización se descarta en silencio.
+      // Lo marcado en una línea que ya no está en la valorización se descarta en silencio.
       const gruposLinea = Object.fromEntries(
         Object.entries(cambio.datos.gruposLinea).filter(([id]) => lineas.has(id)),
       );
-      const datos = { ...cambio.datos, gruposLinea };
+      const lineasConNota = cambio.datos.lineasConNota.filter((id) => lineas.has(id));
+      const datos = { ...cambio.datos, gruposLinea, lineasConNota };
       const antes = leerDatos(servicio.expedienteActa?.datos);
       const valores = {
         datos,
@@ -259,8 +282,10 @@ export class ExpedienteService {
         _count: true,
         _max: { orden: true },
       });
-      if (cuenta._count >= MAXIMO_GRUPOS) {
-        throw new ConflictException(`Máximo ${MAXIMO_GRUPOS} grupos de fotos por expediente`);
+      if (cuenta._count >= MAXIMO_GRUPOS_EXPEDIENTE) {
+        throw new ConflictException(
+          `Máximo ${MAXIMO_GRUPOS_EXPEDIENTE} grupos de fotos por expediente`,
+        );
       }
       await tx.expedienteGrupoFoto.create({
         data: { expedienteId, descripcion: datos.descripcion, orden: (cuenta._max.orden ?? 0) + 1 },
@@ -437,8 +462,10 @@ export class ExpedienteService {
     );
     if (nuevos.length === 0) return 0;
     const vigentes = existentes.filter((g) => g.retiradoEn === null);
-    if (vigentes.length + nuevos.length > MAXIMO_GRUPOS) {
-      throw new ConflictException(`Máximo ${MAXIMO_GRUPOS} grupos de fotos por expediente`);
+    if (vigentes.length + nuevos.length > MAXIMO_GRUPOS_EXPEDIENTE) {
+      throw new ConflictException(
+        `Máximo ${MAXIMO_GRUPOS_EXPEDIENTE} grupos de fotos por expediente`,
+      );
     }
     // Orden final: los casilleros de la plantilla en su orden; después, los grupos a mano.
     const porClave = new Map(
@@ -583,8 +610,10 @@ export class ExpedienteService {
         _count: true,
         _max: { orden: true },
       });
-      if (cuenta._count >= MAXIMO_GRUPOS) {
-        throw new ConflictException(`Máximo ${MAXIMO_GRUPOS} grupos de fotos por expediente`);
+      if (cuenta._count >= MAXIMO_GRUPOS_EXPEDIENTE) {
+        throw new ConflictException(
+          `Máximo ${MAXIMO_GRUPOS_EXPEDIENTE} grupos de fotos por expediente`,
+        );
       }
       const grupo = await tx.expedienteGrupoFoto.create({
         data: {
@@ -846,17 +875,25 @@ export class ExpedienteService {
 
   /**
    * Vista previa: sombrea lo que falta y no guarda nada. Con `conAdjuntos` suma los anexos y, si el
-   * expediente lo lleva, el legajo; `paginaAdjuntos` dice en qué página empiezan (REQ-146).
+   * expediente lo lleva, el legajo; `paginaSustento` y `paginaAdjuntos` dicen en qué página
+   * empiezan (REQ-146).
    */
-  async vistaPrevia(servicioId: number, conAdjuntos: boolean, usuario: UsuarioSesion) {
+  async vistaPrevia(
+    servicioId: number,
+    conAdjuntos: boolean,
+    usuario: UsuarioSesion,
+    abandono?: AbortSignal,
+  ) {
     const expediente = await this.obtener(servicioId, usuario);
-    const { archivo, paginaAdjuntos } = await this.armarPdf(expediente, {
+    const { archivo, paginaSustento, paginaAdjuntos } = await this.armarPdf(expediente, {
       borrador: true,
       conAnexos: conAdjuntos,
       conLegajo: conAdjuntos && expediente.incluirLegajo,
+      abandono,
     });
     return {
       archivo,
+      paginaSustento,
       paginaAdjuntos,
       nombre: nombreArchivo(`vista-previa-${expediente.codigoActa}`, 'pdf'),
     };
@@ -895,6 +932,12 @@ export class ExpedienteService {
       conAnexos: true,
       conLegajo: expediente.incluirLegajo,
     });
+    if (archivo.length > MAX_BYTES_EXPEDIENTE) {
+      const enMb = (bytes: number) => Math.ceil(bytes / 1024 / 1024);
+      throw new ConflictException(
+        `El expediente pesa ${enMb(archivo.length)} MB y el máximo es ${enMb(MAX_BYTES_EXPEDIENTE)} MB. Quita fotos que no hagan falta o sube los anexos escaneados con menos resolución`,
+      );
+    }
     const nombre = `${nombreArchivo(expediente.codigoActa, 'pdf')}`;
     await this.archivos.subirSuelto(
       { originalname: nombre, mimetype: 'application/pdf', size: archivo.length, buffer: archivo },
@@ -920,6 +963,7 @@ export class ExpedienteService {
           tx,
         );
       },
+      MAX_BYTES_EXPEDIENTE,
     );
     return this.obtener(servicioId, autor);
   }
@@ -940,49 +984,100 @@ export class ExpedienteService {
     return { ...abierto, nombre: nombreArchivo(base, 'pdf') };
   }
 
+  /**
+   * Arma el PDF por partes, en el orden en que se entrega: carátula y cotización, sustento
+   * económico, informe, demás anexos y legajo. Cada tanda del informe se imprime por separado y
+   * solo carga sus imágenes (REQ-149).
+   */
   private async armarPdf(
     expediente: ExpedienteArmado,
-    opciones: { borrador: boolean; conAnexos: boolean; conLegajo: boolean },
-  ): Promise<{ archivo: Buffer; paginas: number; paginaAdjuntos: number | null }> {
-    // Imágenes que van dentro del HTML: fotos del informe y firmas escaneadas.
-    const ids = [
-      ...expediente.grupos.flatMap((g) => g.fotos.map((f) => f.archivo.id)),
-      expediente.responsable?.firmaArchivoId,
-      expediente.ingeniero?.firmaArchivoId,
-    ].filter((id): id is number => typeof id === 'number');
-    const imagenes = new Map<number, string>();
-    for (const id of new Set(ids)) {
-      const leido = await this.archivos.leerSuelto(id);
-      if (leido) {
-        imagenes.set(id, `data:${leido.mime};base64,${leido.contenido.toString('base64')}`);
-      }
-    }
-    const generado = await this.pdf.generar(
-      htmlExpediente(expediente, { imagenes, borrador: opciones.borrador }),
-      { sinPie: true },
-    );
-
-    const partes: ParteDelExpediente[] = [
-      { nombre: 'acta', mime: 'application/pdf', contenido: generado },
+    opciones: {
+      borrador: boolean;
+      conAnexos: boolean;
+      conLegajo: boolean;
+      /** Quien lo pidió ya no lo espera: no se imprimen las tandas que faltan. */
+      abandono?: AbortSignal;
+    },
+  ): Promise<{
+    archivo: Buffer;
+    paginas: number;
+    /** Página donde empieza el sustento económico, y donde empiezan los demás anexos y el legajo. */
+    paginaSustento: number | null;
+    paginaAdjuntos: number | null;
+  }> {
+    const anexos = opciones.conAnexos ? expediente.anexos : [];
+    const sustento = anexos.filter((a) => vaTrasLaCotizacion(a.tipo));
+    const adjuntos = [
+      ...anexos.filter((a) => !vaTrasLaCotizacion(a.tipo)),
+      ...(opciones.conLegajo ? expediente.legajo : []),
     ];
-    const anexar = async (archivo: { id: number; nombre: string }, titulo: string) => {
-      const leido = await this.archivos.leerSuelto(archivo.id);
+    const tandas = tandasDelExpediente(expediente, sustento.length > 0);
+
+    const imprimir = async (tanda: Tanda): Promise<ParteDelExpediente> => {
+      const imagenes = new Map<number, string>();
+      for (const id of new Set(tanda.imagenes)) {
+        const leido = await this.archivos.leerSuelto(id);
+        if (leido) {
+          imagenes.set(id, `data:${leido.mime};base64,${leido.contenido.toString('base64')}`);
+        }
+      }
+      const html = htmlDeTanda(expediente, tanda, { imagenes, borrador: opciones.borrador });
+      return {
+        nombre: 'acta',
+        mime: 'application/pdf',
+        contenido: await this.pdf.generar(html, { sinPie: true }),
+      };
+    };
+    /** `null` si es de un tipo que no se puede unir. */
+    const leer = async (documento: {
+      titulo: string;
+      archivo: { id: number };
+    }): Promise<ParteDelExpediente | null> => {
+      const leido = await this.archivos.leerSuelto(documento.archivo.id);
       if (!leido) {
         throw new ConflictException(
-          `No se encontró el archivo de «${titulo}» en el almacenamiento; súbelo de nuevo`,
+          `No se encontró el archivo de «${documento.titulo}» en el almacenamiento; súbelo de nuevo`,
         );
       }
-      if (!MIMES_UNIBLES.includes(leido.mime)) return;
-      partes.push({ nombre: titulo, mime: leido.mime, contenido: leido.contenido });
+      if (!MIMES_UNIBLES.includes(leido.mime)) return null;
+      return { nombre: documento.titulo, mime: leido.mime, contenido: leido.contenido };
     };
-    if (opciones.conAnexos) {
-      for (const anexo of expediente.anexos) await anexar(anexo.archivo, anexo.titulo);
+
+    type Clase = 'GENERADO' | 'SUSTENTO' | 'ADJUNTO';
+    interface Paso {
+      clase: Clase;
+      obtener: () => Promise<ParteDelExpediente | null>;
     }
-    if (opciones.conLegajo) {
-      for (const documento of expediente.legajo) await anexar(documento.archivo, documento.titulo);
+    const generadas = (lista: Tanda[]): Paso[] =>
+      lista.map((tanda) => ({ clase: 'GENERADO', obtener: () => imprimir(tanda) }));
+    const subidos = (clase: Clase, lista: typeof adjuntos): Paso[] =>
+      lista.map((documento) => ({ clase, obtener: () => leer(documento) }));
+    const pasos = [
+      ...generadas(tandas.acta ? [tandas.acta] : []),
+      ...subidos('SUSTENTO', sustento),
+      ...generadas(tandas.informe),
+      ...subidos('ADJUNTO', adjuntos),
+    ];
+    /** Qué es cada parte entregada, en el mismo orden que `inicios`. */
+    const clases: Clase[] = [];
+    async function* partes(): AsyncGenerator<ParteDelExpediente> {
+      for (const { clase, obtener } of pasos) {
+        if (opciones.abandono?.aborted)
+          throw new RequestTimeoutException('Se canceló el documento');
+        const parte = await obtener();
+        if (!parte) continue;
+        clases.push(clase);
+        yield parte;
+      }
     }
-    const { archivo, paginas, inicios } = await unirPdf(partes);
-    return { archivo, paginas, paginaAdjuntos: inicios[1] ?? null };
+    const { archivo, paginas, inicios } = await unirPdf(partes());
+    const inicio = (clase: Clase) => inicios[clases.indexOf(clase)] ?? null;
+    return {
+      archivo,
+      paginas,
+      paginaSustento: inicio('SUSTENTO'),
+      paginaAdjuntos: inicio('ADJUNTO'),
+    };
   }
 
   // ───────────── Lecturas y permisos ─────────────

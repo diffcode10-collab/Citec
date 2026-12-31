@@ -6,6 +6,7 @@ import type {
   ModoItemInforme,
   ParteExpediente,
   PlazoCierre,
+  RolTanque,
   TipoAnexo,
   UbicacionDeFoto,
 } from '@citec/shared';
@@ -53,8 +54,13 @@ export const DATOS_TANQUE = [
 ] as const;
 export type DatoTanque = (typeof DATOS_TANQUE)[number]['clave'];
 
+/** Id del tanque nuevo de una rotación mientras no esté en el maestro (REQ-149). */
+export const TANQUE_POR_ESCRIBIR = 0;
+
 export interface TanqueExpediente {
   id: number;
+  /** En una rotación, si es el que se retira o el que se instala; `null` en lo demás. */
+  rol: RolTanque | null;
   automatico: Record<DatoTanque, string>;
   valores: Record<DatoTanque, string>;
   faltan: DatoTanque[];
@@ -73,6 +79,8 @@ export interface LineaCotizacion {
   total: string;
   grupo: GrupoCotizacion;
   grupoAutomatico: GrupoCotizacion;
+  /** Lleva la marca «( * )» de la nota al pie (REQ-149). */
+  conNota: boolean;
 }
 
 export interface FirmanteElegido {
@@ -129,6 +137,8 @@ export interface Expediente {
     total: string;
   };
   tanques: TanqueExpediente[];
+  /** Solo en una rotación: el tanque nuevo elegido y los que se pueden elegir (REQ-149). */
+  rotacion: { tanqueNuevoId: number | null; candidatos: TanqueExpediente[] } | null;
   documentos: { numero: number; nombre: string; automatico: boolean; marcado: boolean }[];
   conclusiones: string[] | null;
   grupos: GrupoDeFotosApi[];
@@ -191,6 +201,8 @@ export interface GuardarExpediente {
       Partial<Record<DatoTanque, string>> & { accesorios?: AccesoriosTanque }
     >;
     gruposLinea: Record<string, GrupoCotizacion>;
+    lineasConNota: string[];
+    tanqueNuevoId: number | null;
   };
   responsableId: number | null;
   cotizadorId: number | null;

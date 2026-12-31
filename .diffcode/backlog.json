@@ -2229,6 +2229,24 @@
       "modulo": "Observaciones de CITEC (diciembre)"
     },
     {
+      "codigo": "REQ-149",
+      "nombre": "Acta de liquidación: ajustes según los expedientes reales",
+      "descripcion": "Al comparar el módulo con seis expedientes enviados a Solgas (31/12/2026) faltaban ajustes: el PDF definitivo no admitía expedientes grandes, la OT se escribía a mano, la carátula no marcaba sola todos los sustentos, la cotización no tenía nota al pie ni lugar para el sustento económico y la Rotación no tenía plantilla ni tanque nuevo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "La OT se llena sola con los 8 dígitos finales del código de acta y se puede corregir",
+        "Se generan expedientes de hasta 400 fotos sin el límite de 20 MB de los demás archivos",
+        "Si el expediente pasa el peso máximo, el mensaje dice cuánto pesa y qué hacer",
+        "Hay tipos de anexo para informe de inspección, consideraciones normativas, hermeticidad, documentos de seguridad y sustento económico, y cada uno marca su casilla",
+        "El sustento económico va entre la cotización y el informe",
+        "Una línea de la cotización se marca con ( * ) y la nota sale al pie",
+        "Rotación tiene plantilla de informe con las fotos del tanque retirado y del nuevo",
+        "En una rotación el acta muestra el tanque retirado y el nuevo, y los accesorios del nuevo"
+      ],
+      "modulo": "Acta de liquidación"
+    },
+    {
       "codigo": "REQ-150",
       "nombre": "Dictado de descripciones y aviso de foto borrosa",
       "descripcion": "Pedido de CITEC del 31/12/2026 para la app de campo: el técnico habla y la app escribe la descripción, y si una foto sale borrosa se le avisa para que la repita.",

@@ -31,12 +31,14 @@ describe('código de acta', () => {
       codigoServicio: 'MPV',
       activo: 'INT',
       base: 'CTL',
+      ot: '50001234',
     });
     expect(leerCodigoActa('60009999mcpintcts50000001')).toEqual({
       identificador: '60009999',
       codigoServicio: 'MCP',
       activo: 'INT',
       base: 'CTS',
+      ot: '50000001',
     });
   });
 
@@ -46,6 +48,7 @@ describe('código de acta', () => {
       codigoServicio: 'CVL',
       activo: 'TNQ',
       base: 'CTN',
+      ot: '20260001',
     });
     expect(leerCodigoActa('T1234567A_ROTTNQCTL50001234')?.identificador).toBe('T1234567A_');
   });
@@ -56,6 +59,7 @@ describe('código de acta', () => {
       codigoServicio: 'MCP',
       activo: 'INT',
       base: 'CTS',
+      ot: '50000001',
     });
   });
 
