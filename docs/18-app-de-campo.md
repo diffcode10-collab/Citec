@@ -1,19 +1,19 @@
 # App de campo (Fase 3)
 
-Aplicación Android para el **líder de cuadrilla**. Muestra lo que la oficina programó en la web y registra lo que pasa en el servicio, también sin señal. Se entrega como APK; no se publica en Play Store.
+Aplicación Android para los **técnicos de cuadrilla**. Muestra lo que la oficina programó en la web y registra lo que pasa en el servicio, también sin señal. Se entrega como APK; no se publica en Play Store.
 
 ## Decisiones (23/12/2026)
 
 - **Tecnología:** Flutter, solo Android. El código vive en `apps/movil`, en este mismo repositorio.
-- **Quién la usa:** por ahora solo el líder de cuadrilla. Un usuario con rol `CAMPO`, enlazado a su ficha del maestro de personal. Ese usuario no entra al sistema web.
+- **Quién la usa:** los técnicos de la cuadrilla, con un usuario de rol `CAMPO` enlazado a su ficha del maestro de personal. Ese usuario no entra al sistema web. El **líder** inicia y cierra el día y registra los gastos; **cualquiera de la cuadrilla** llena el informe y reporta adicionales e incidentes (REQ-148, 31/12/2026; antes solo entraba el líder).
 - **Gastos:** el líder los registra desde la app y entran al registro diario del servicio, igual que los que carga el analista. Quedan marcados «Registrado desde campo». Están dentro del alcance (no van a la adenda).
 - **Videos:** el checklist solo marca que se hicieron. Los archivos los guarda CITEC.
 - **Mapa:** la app abre la aplicación de mapas del teléfono; no lleva mapa propio.
 
 ## Cómo trabaja sin señal
 
-1. El teléfono guarda una **copia local** de los días de servicio del líder (base SQLite). La pantalla siempre lee de ahí.
-2. Cada acción del líder se guarda como una **operación pendiente** con un identificador único (UUID) generado en el teléfono.
+1. El teléfono guarda una **copia local** de los días de servicio de la persona (base SQLite). La pantalla siempre lee de ahí.
+2. Cada acción se guarda como una **operación pendiente** con un identificador único (UUID) generado en el teléfono.
 3. Cuando hay señal, la app envía las operaciones **en orden**. El servidor aplica cada una con las mismas reglas de la web y responde su resultado.
 4. Si la respuesta se pierde, la app reenvía: el servidor reconoce el identificador y **no aplica dos veces**.
 5. Después de enviar, la app vuelve a descargar lo programado.
@@ -21,7 +21,7 @@ Aplicación Android para el **líder de cuadrilla**. Muestra lo que la oficina p
 Reglas para los conflictos:
 
 - La programación la manda la web. En la app es de solo lectura.
-- Lo que la regla de negocio no permite queda **rechazado con su motivo**: la app lo muestra al líder y la web lo anota en el historial del servicio («App de campo») para que el analista lo revise.
+- Lo que la regla de negocio no permite queda **rechazado con su motivo**: la app lo muestra a quien lo registró y la web lo anota en el historial del servicio («App de campo») para que el analista lo revise.
 - Si el reloj del teléfono va adelantado, el servidor registra su propia hora.
 
 ## API (`/api/campo`, REQ-101)
@@ -34,10 +34,10 @@ Solo el rol `CAMPO` usa estas rutas, y es lo único que ese rol puede usar.
 | `POST /campo/renovar` | Con el `refreshToken` devuelve otro `accessToken` y corre el vencimiento 30 días. El token de refresco **no rota**, para no perder la sesión si se corta la señal a mitad. |
 | `POST /campo/salir` | Cierra la sesión. |
 | `POST /campo/cambiar-clave` | Cambia la contraseña (obligatorio en el primer ingreso). |
-| `GET /campo/servicios` | Días donde la persona es líder: desde 3 días atrás hasta 14 adelante, más cualquiera en curso. Trae servicio, instalación, tanques, contacto, personal, los gastos que el líder registró, la lista de fotos del servicio (`fotos`) y, si aplica, por qué no puede iniciar (`bloqueo` y `bloqueoCodigo`). No trae montos del servicio. |
+| `GET /campo/servicios` | Días donde la persona está asignada: desde 3 días atrás hasta 14 adelante, más cualquiera en curso. Trae servicio, instalación, tanques, contacto, personal, si es el líder de ese día (`soyLider`), los gastos (solo al líder), el informe (`fotos`, lo que pide la plantilla, y `puntos`, los trabajos agregados) y, si aplica, por qué no puede iniciar (`bloqueo` y `bloqueoCodigo`). No trae montos del servicio. |
 | `POST /campo/operaciones` | Recibe hasta 50 operaciones. Responde el resultado de cada una: `APLICADA`, `RECHAZADA` (con `error`) o `PENDIENTE` (fallo temporal: se reenvía). |
-
-| `POST /campo/fotos` | Una foto de la lista del servicio, en `multipart/form-data` (REQ-103). Responde igual que una operación. |
+| `POST /campo/fotos` | Una foto del informe, un comprobante o un sustento, en `multipart/form-data` (REQ-103). Responde igual que una operación. |
+| `GET /campo/fotos/:adjuntoId` | Una foto del informe que ya está en el servidor, para verla en otro teléfono de la cuadrilla (REQ-148). |
 
 Operaciones:
 
@@ -46,33 +46,46 @@ Operaciones:
 | `INICIAR` | — | Inicio del día (`EjecucionService.iniciar`). Exige prevalorización cerrada (R1) y que sea el siguiente día por trabajar. |
 | `CERRAR_DIA` | `realizado`, `horasEjecutadas`, `odometroKm`, `comentario` (opcionales) | Cierre del día (`EjecucionService.culminar`). Al cerrar el último día el servicio queda ejecutado. |
 | `GASTO` | `concepto`, `detalle`, `monto`, `moneda`, `pagador` (`LIDER` o `DEPOSITO`) | Gasto «otro» del registro diario (`RegistroDiarioService.registrarGasto`). En el módulo Gastos queda con el líder como responsable y la modalidad según quién pagó: reembolso si lo pagó él, adelanto si CITEC le depositó (REQ-105). |
-
 | `VIDEO` | `plantillaItemId`, `tanqueId`, `verificado` | Marca que el video del casillero se grabó (REQ-103). El video no se sube. |
-| `TRABAJO` | `lineaId`, `realizado` | Marca (o desmarca) una partida cotizada como hecha (REQ-104). Solo informa. |
+| `PUNTO` | `descripcion` | Agrega al informe un trabajo que la plantilla no pide (REQ-148). Sus fotos llegan después, con `destino=PUNTO`. |
+| `DESCRIBIR` | `foto` o `trabajo` (id de su operación) y `descripcion` | Corrige lo escrito en una foto ya enviada o en un trabajo agregado (REQ-148). |
+| `TRABAJO` | `lineaId`, `realizado` | Solo lo envían las versiones anteriores de la app: marcaba una partida cotizada como hecha (REQ-104). |
 | `ADICIONAL` | `descripcion`, `cantidad` | Propone un adicional para que la oficina lo registre o lo descarte (REQ-104). |
 | `INCIDENTE` | `descripcion` | Reporta un incidente (REQ-105). |
 | `NO_EJECUTADO`, `REPROGRAMAR` | `motivo` | Cierra el día sin ejecutarlo y lo devuelve a la oficina (REQ-105). |
 
+`INICIAR`, `CERRAR_DIA`, `GASTO`, `NO_EJECUTADO` y `REPROGRAMAR` son solo del líder del día. Las demás las puede enviar cualquiera de la cuadrilla, desde la fecha del día aunque el inicio del líder todavía no haya llegado (puede seguir en su teléfono, sin señal).
+
 Toda operación lleva `id` (UUID), `servicioId`, `diaId`, `ocurridoEn` (hora del teléfono) y, si hay, `latitud` y `longitud`. Quedan guardadas en `operacion_campo`.
+
+### El informe de campo (REQ-148)
+
+«Trabajos realizados» es el informe del servicio. El técnico toma cada foto, describe lo que hizo y lo envía; el analista lo recibe ya puesto en la sección «Fotos» de su Acta de liquidación y completa lo demás.
+
+- **Las pautas** son los puntos de la plantilla de la actividad (lo de «Fotos del servicio», abajo), con su antes y después.
+- **Lo que la plantilla no pide** se agrega como otro trabajo (`PUNTO`): una descripción y las fotos que hagan falta, marcadas o no como antes o después. En el acta es un grupo de fotos más, con la etiqueta «Agregado desde campo».
+- **Descripción:** cada foto puede llevar un texto (hasta 500 letras). En el acta se imprime al pie de la foto, y el analista lo puede corregir.
+- **Volver a tomar una foto:** la nueva viaja con `reemplazaA` (el id de la anterior) y ocupa su lugar. La anterior sale del informe, pero se conserva y queda en la bitácora.
+- **Toda la cuadrilla ve el mismo informe**, con el nombre de quien tomó cada foto.
+- Las partidas cotizadas ya no bajan a la app. Lo que se marcó antes se sigue viendo en la pestaña «Ejecución» del servicio.
 
 ### Fotos del servicio (REQ-103)
 
-- **La lista sale de la plantilla de informe de la actividad** (REQ-100): los mismos casilleros que arma la web, en el mismo orden y repetidos por tanque. `GET /campo/servicios` los envía en `fotos`, con lo que el servidor ya recibió en cada uno (`fotos`, `antes`, `despues`, `verificado`). Una actividad sin plantilla activa no pide fotos.
-- **`POST /campo/fotos`** recibe los campos `id` (UUID), `servicioId`, `diaId`, `plantillaItemId`, `tanqueId`, `momento` (`ANTES` o `DESPUES`), `ocurridoEn`, `latitud`, `longitud` y el archivo en `archivo` (JPG, máximo 8 MB). Es idempotente por `id`: reenviada, no se duplica.
+- **La lista sale de la plantilla de informe de la actividad** (REQ-100): los mismos casilleros que arma la web, en el mismo orden y repetidos por tanque. `GET /campo/servicios` los envía en `fotos`, con lo que el servidor ya recibió en cada uno (`tomas`: quién tomó cada foto, cuándo, si es de antes o de después y su descripción; `verificado` para el video). Una actividad sin plantilla activa no pide fotos.
+- **`POST /campo/fotos`** recibe los campos `id` (UUID), `servicioId`, `diaId`, `plantillaItemId`, `tanqueId`, `momento` (`ANTES` o `DESPUES`), `descripcion`, `reemplazaA`, `ocurridoEn`, `latitud`, `longitud` y el archivo en `archivo` (JPG, máximo 8 MB). Es idempotente por `id`: reenviada, no se duplica.
 - **La foto entra directo al expediente del servicio**, en su casillero, durante la ejecución: cuando el analista abre el informe, las fotos ya están. Guarda cuándo y dónde se tomó (`tomadaEn`, `latitud`, `longitud`) y la operación que la envió.
-- Se aceptan con el día ya iniciado (o culminado, para completar lo que faltó). Si la oficina retiró el casillero del informe, la foto se rechaza con ese motivo.
+- Se aceptan desde la fecha del día (o con el día culminado, para completar lo que faltó). Si la oficina retiró el casillero del informe, la foto se rechaza con ese motivo.
 - Los archivos van al mismo almacenamiento que el resto de adjuntos del sistema (disco del servidor). Pasarlos a Backblaze B2 es un cambio de almacenamiento que no toca la app.
 
 ### Comprobante del gasto (REQ-105)
 
 `POST /campo/fotos` con `destino=GASTO` y `referencia=<id de la operación GASTO>` deja la foto como sustento del gasto, en los archivos del servicio. Llega después del gasto; si el gasto no existe o fue anulado, se rechaza con ese motivo. En la web, el gasto aparece en el módulo Gastos con la etiqueta «Desde campo».
 
-### Trabajos realizados y adicionales (REQ-104)
+### Adicionales (REQ-104)
 
-- **Partidas cotizadas:** `GET /campo/servicios` envía en `trabajos` las partidas del contrato (B.2) de la prevalorización cerrada, con cantidad y unidad y **sin montos**. La marca del líder se guarda aparte (`trabajo_campo`) y la web la muestra en la pestaña «Ejecución» del servicio, en «Trabajos marcados en campo». No cambia la valorización: eso lo sigue decidiendo el analista.
-- **Adicionales:** lo que el líder informa es una **propuesta sin monto** (`reporte_campo`), con su foto (`POST /campo/fotos` con `destino=REPORTE` y `referencia=<id de la operación ADICIONAL>`). En la web aparece dentro de «Adicionales», en «Informados desde campo, por atender»:
+- Lo que la cuadrilla informa es una **propuesta sin monto** (`reporte_campo`), con su foto (`POST /campo/fotos` con `destino=REPORTE` y `referencia=<id de la operación ADICIONAL>`). En la web aparece dentro de «Adicionales», en «Informados desde campo, por atender»:
   - **Registrar** abre el formulario de siempre ya lleno, con la foto como sustento (regla R2). La oficina pone el motivo y el monto, y decide si pide la autorización del cliente. La propuesta queda atendida.
-  - **Descartar** pide un motivo, que el líder ve en su app.
+  - **Descartar** pide un motivo, que la cuadrilla ve en su app.
 - La app muestra cada adicional como «pendiente de autorizar», «autorizado» o «no autorizado» con el motivo, y avisa cuando la oficina responde.
 - La oficina usa `GET /servicios/:id/reportes-campo` y `POST /reportes-campo/:id/descartar`. El registro del adicional lleva `reporteCampoId`.
 
@@ -91,9 +104,12 @@ Primera entrega: ingreso, «Hoy», «Semana», el servicio (iniciar, gastos y cu
 El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app», 13 pantallas): barra azul con el isotipo, franja de envío a todo el ancho, filas con la hora en una columna, barra inferior Hoy / Semana / Envíos, reloj del servicio en curso y acción principal fija abajo.
 
 - **Pantallas:** ingreso (y cambio de la contraseña temporal); «Hoy» (lo de hoy y lo del siguiente día con trabajo); «Semana» (próximos días por fecha y días anteriores); el servicio, que cambia con su estado: programado (datos, «Cómo llegar», tanques, contacto e «Iniciar servicio»), en curso (reloj, gastos, datos de la instalación y «Culminar servicio») y culminado (resumen); «Registrar gasto»; «Cerrar servicio»; «Envíos» (lo pendiente y lo no aceptado, por servicio), «Avisos» y «Ajustes» (apariencia, notificaciones y cierre de sesión).
-- **Fotos del servicio (REQ-103):** el servicio en curso muestra «Fotos del servicio — 8 de 13 · faltan 5 obligatorias». La lista numera lo que pide el formato de CITEC; «antes» y «después» van juntos y el video solo se marca. Las fotos **solo se toman con la cámara de la app**: la pantalla muestra la fecha, la hora, las coordenadas con su precisión y la distancia a la instalación, y ese sello queda grabado al pie de la imagen (reducida a 1600 px para que suba con poca señal). Después de cada foto pasa sola a la siguiente. Las fotos se guardan en el teléfono y se suben de una en una después de los registros; «Envíos» muestra cuántas faltan y cuánto pesan. «Culminar servicio» se habilita cuando están las obligatorias (se exige en el último día del servicio).
+- **Trabajos realizados (REQ-103, REQ-148):** el servicio muestra «Trabajos realizados — 8 de 13 · faltan 5 obligatorias · 2 agregados». La lista numera lo que pide el formato de CITEC; «antes» y «después» van juntos y el video solo se marca. Al final van los trabajos agregados. Tocar un punto sin fotos abre la cámara; con fotos, muestra cada una con su texto, quién la tomó y las opciones de corregir el texto o volver a tomarla.
+- **La cámara:** las fotos **solo se toman con la cámara de la app**. Debajo se ve el sello que quedará grabado al pie de la imagen, en este orden: fecha y hora, coordenadas con su precisión, y nombre de la instalación, guion y su número. La imagen se reduce a 1600 px para que suba con poca señal. Después de cada foto se revisa: se describe, se guarda o se repite, y pasa sola a la siguiente.
+- **Copias en el teléfono:** la foto enviada se conserva mientras el servicio esté en la lista, para verla sin señal. Las de los compañeros se piden al servidor al abrirlas.
+- **Envío de fotos:** se guardan en el teléfono y se suben de una en una después de los registros; «Envíos» muestra cuántas faltan y cuánto pesan. «Culminar servicio» se habilita cuando están las obligatorias (se exige en el último día del servicio).
 - **Gasto (REQ-105):** además del concepto y el monto, «¿Quién pagó?» (Yo lo pagué / Me depositaron) y la foto del comprobante, tomada con la cámara de la app. El comprobante sube después de su gasto.
-- **Trabajos realizados (REQ-104):** la lista de lo cotizado, que se marca tocando la fila, y los adicionales informados con su estado. «Informar un adicional» pide qué se hizo, la cantidad y la foto de sustento (obligatoria).
+- **Adicionales (REQ-104):** lo informado, con su estado. «Informar un adicional» pide qué se hizo, la cantidad y la foto de sustento (obligatoria).
 - **Incidentes (REQ-105):** la lista de lo reportado y «Reportar un incidente», con foto opcional.
 - **Cerrar servicio (REQ-105):** primero el resultado (Ejecutado, No ejecutado, Hay que reprogramar) y luego el resumen. «Ejecutado» exige las fotos obligatorias; los otros dos, el motivo.
 - **Orden de envío:** primero los registros y después las fotos; una foto no sube mientras quede en cola algún registro de su día.

@@ -1795,6 +1795,8 @@ model ExpedienteGrupoFoto {
   obligatorio     Boolean   @default(false)
   /// En un casillero de video: ya se comprobó que el video existe (no se sube).
   verificado      Boolean   @default(false)
+  /// Trabajo que un técnico agregó desde la app de campo (REQ-148): la operación que lo creó.
+  operacionCampoId String?  @unique @db.Uuid
   creadoEn        DateTime  @default(now())
 
   expediente    ExpedienteActa        @relation(fields: [expedienteId], references: [id])
@@ -1815,6 +1817,8 @@ model ExpedienteAdjunto {
   grupoId          Int?
   tipo             String?   @db.VarChar(30) // anexos: ENTREGA_OPERATIVA | PSSR | OTRO
   titulo           String?   @db.VarChar(160)
+  /// Lo que se ve o se hizo en la foto (REQ-148): lo escribe el técnico y lo corrige el analista.
+  descripcion      String?   @db.VarChar(500)
   orden            Int       @default(0)
   /// Operación de la app de campo que subió la foto (REQ-103). Es único: reenviada, no se duplica.
   operacionCampoId String?   @unique @db.Uuid

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
@@ -128,6 +129,14 @@ class ApiCampo {
     return ResultadoOperacion.deJson(
       _cuerpo(await _conSesion('POST', '/campo/fotos', archivo: archivo)),
     );
+  }
+
+  /// Una foto del informe que ya está en el servidor (propia o de un compañero).
+  Future<Uint8List> traerFoto(int adjuntoId) async {
+    final r = await _conSesion('GET', '/campo/fotos/$adjuntoId');
+    if (r.statusCode >= 200 && r.statusCode < 300) return r.bodyBytes;
+    _cuerpo(r);
+    throw ErrorApi('No se pudo abrir la foto.', r.statusCode);
   }
 
   Future<http.Response> _conSesion(

@@ -358,7 +358,7 @@ function DialogoUsuario({
                     </FormControl>
                     <FormDescription>
                       Este usuario solo entra por la app de campo y ve los servicios donde esa
-                      persona es líder de cuadrilla.
+                      persona está asignada.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

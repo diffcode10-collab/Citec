@@ -13,17 +13,23 @@ abstract final class TipoOperacion {
   static const cerrarDia = 'CERRAR_DIA';
   static const gasto = 'GASTO';
   static const video = 'VIDEO';
-  static const trabajo = 'TRABAJO';
+
+  /// Trabajo que el técnico agrega al informe porque la plantilla no lo pide.
+  static const punto = 'PUNTO';
+
+  /// Corrige lo escrito en una foto ya enviada o en un trabajo agregado.
+  static const describir = 'DESCRIBIR';
   static const adicional = 'ADICIONAL';
   static const incidente = 'INCIDENTE';
   static const noEjecutado = 'NO_EJECUTADO';
   static const reprogramar = 'REPROGRAMAR';
 
   /// Lo que vale para todos los días del servicio, no solo para el día en que se registró.
-  static const delServicio = {video, trabajo, adicional, incidente};
+  static const delServicio = {video, punto, describir, adicional, incidente};
 
   static String nombre(String tipo) => switch (tipo) {
-        trabajo => 'Trabajo marcado',
+        punto => 'Trabajo agregado',
+        describir => 'Descripción corregida',
         adicional => 'Adicional',
         incidente => 'Incidente',
         noEjecutado => 'Cierre como no ejecutado',
@@ -36,28 +42,34 @@ abstract final class TipoOperacion {
       };
 }
 
-/// Incidente que el líder reportó en el servicio.
+/// Incidente que la cuadrilla reportó en el servicio.
 class IncidenteCampo {
   const IncidenteCampo({
     required this.operacionId,
     required this.descripcion,
     required this.ocurridoEn,
+    this.por,
   });
 
   final String operacionId;
   final String descripcion;
   final DateTime ocurridoEn;
 
+  /// Quién lo reportó (vacío mientras no se envía).
+  final String? por;
+
   factory IncidenteCampo.deJson(Map<String, dynamic> j) => IncidenteCampo(
         operacionId: j['operacionId'] as String,
         descripcion: j['descripcion'] as String,
         ocurridoEn: DateTime.parse(j['ocurridoEn'] as String).toLocal(),
+        por: j['por'] as String?,
       );
 
   Map<String, dynamic> aJson() => {
         'operacionId': operacionId,
         'descripcion': descripcion,
         'ocurridoEn': ocurridoEn.toUtc().toIso8601String(),
+        'por': por,
       };
 }
 
@@ -110,47 +122,6 @@ class GastoCampo {
   String get montoConSimbolo => '${moneda == 'USD' ? 'US\$' : 'S/'} $monto';
 }
 
-/// Partida cotizada del servicio, sin montos. El líder marca si se hizo.
-class TrabajoCotizado {
-  const TrabajoCotizado({
-    required this.lineaId,
-    required this.descripcion,
-    required this.cantidad,
-    required this.realizado,
-    this.unidad,
-  });
-
-  final int lineaId;
-  final String descripcion;
-  final String cantidad;
-  final String? unidad;
-  final bool realizado;
-
-  factory TrabajoCotizado.deJson(Map<String, dynamic> j) => TrabajoCotizado(
-        lineaId: j['lineaId'] as int,
-        descripcion: j['descripcion'] as String,
-        cantidad: j['cantidad'] as String,
-        unidad: j['unidad'] as String?,
-        realizado: j['realizado'] == true,
-      );
-
-  Map<String, dynamic> aJson() => {
-        'lineaId': lineaId,
-        'descripcion': descripcion,
-        'cantidad': cantidad,
-        'unidad': unidad,
-        'realizado': realizado,
-      };
-
-  TrabajoCotizado con({required bool realizado}) => TrabajoCotizado(
-        lineaId: lineaId,
-        descripcion: descripcion,
-        cantidad: cantidad,
-        unidad: unidad,
-        realizado: realizado,
-      );
-}
-
 /// Lo que la oficina decidió sobre un adicional informado desde la app.
 abstract final class EstadoAdicional {
   static const pendiente = 'PENDIENTE';
@@ -158,7 +129,7 @@ abstract final class EstadoAdicional {
   static const rechazado = 'RECHAZADO';
 }
 
-/// Trabajo fuera de lo cotizado que el líder informó. La oficina lo autoriza o lo rechaza.
+/// Trabajo fuera de lo cotizado que se informó desde campo. La oficina lo autoriza o lo rechaza.
 class AdicionalCampo {
   const AdicionalCampo({
     required this.operacionId,
@@ -166,6 +137,7 @@ class AdicionalCampo {
     required this.cantidad,
     this.estado = EstadoAdicional.pendiente,
     this.respuesta,
+    this.por,
   });
 
   final String operacionId;
@@ -176,12 +148,16 @@ class AdicionalCampo {
   /// Motivo de la oficina si no procedió.
   final String? respuesta;
 
+  /// Quién lo informó (vacío mientras no se envía).
+  final String? por;
+
   factory AdicionalCampo.deJson(Map<String, dynamic> j) => AdicionalCampo(
         operacionId: j['operacionId'] as String,
         descripcion: j['descripcion'] as String,
         cantidad: j['cantidad'] as String,
         estado: j['estado'] as String,
         respuesta: j['respuesta'] as String?,
+        por: j['por'] as String?,
       );
 
   Map<String, dynamic> aJson() => {
@@ -190,14 +166,18 @@ class AdicionalCampo {
         'cantidad': cantidad,
         'estado': estado,
         'respuesta': respuesta,
+        'por': por,
       };
 }
 
-/// Cómo se llena un casillero de la lista de fotos.
+/// Cómo se llena un punto del informe.
 abstract final class ModoCasillero {
   static const foto = 'FOTO';
   static const antesDespues = 'ANTES_DESPUES';
   static const video = 'VIDEO';
+
+  /// Trabajo que agregó un técnico: lleva las fotos que hagan falta.
+  static const libre = 'LIBRE';
 }
 
 /// Momento de una foto en un casillero de «antes y después».
@@ -206,45 +186,129 @@ abstract final class Momento {
   static const despues = 'DESPUES';
 }
 
-/// Un casillero de la lista de fotos del servicio: lo que la plantilla de informe de la actividad
-/// pide fotografiar, con lo que ya se tomó (enviado o por enviar).
+/// Lo más que se puede escribir en una foto (igual que en el servidor).
+const maximoDescripcionFoto = 500;
+
+/// «Antes», «Después» o nada.
+String? nombreDeMomento(String? momento) => switch (momento) {
+      Momento.antes => 'Antes',
+      Momento.despues => 'Después',
+      _ => null,
+    };
+
+/// Una foto del informe: la que ya llegó al servidor o la que espera subirse.
+class Toma {
+  const Toma({
+    required this.id,
+    this.adjuntoId,
+    this.momento,
+    this.descripcion,
+    this.por,
+    this.tomadaEn,
+  });
+
+  /// Operación que la subió. Vacío: la agregó la oficina, y desde la app no se vuelve a tomar.
+  final String? id;
+
+  /// Con qué se pide la imagen al servidor (vacío mientras no se envía).
+  final int? adjuntoId;
+  final String? momento;
+
+  /// Lo que se escribió en la foto.
+  final String? descripcion;
+
+  /// Quién la tomó (vacío mientras no se envía).
+  final String? por;
+  final DateTime? tomadaEn;
+
+  factory Toma.deJson(Map<String, dynamic> j) => Toma(
+        id: j['operacionId'] as String?,
+        adjuntoId: j['adjuntoId'] as int?,
+        momento: j['momento'] as String?,
+        descripcion: j['descripcion'] as String?,
+        por: j['por'] as String?,
+        tomadaEn: DateTime.tryParse((j['tomadaEn'] ?? '') as String)?.toLocal(),
+      );
+
+  Map<String, dynamic> aJson() => {
+        'operacionId': id,
+        'adjuntoId': adjuntoId,
+        'momento': momento,
+        'descripcion': descripcion,
+        'por': por,
+        'tomadaEn': tomadaEn?.toUtc().toIso8601String(),
+      };
+
+  Toma describir(String? texto) => Toma(
+        id: id,
+        adjuntoId: adjuntoId,
+        momento: momento,
+        descripcion: texto,
+        por: por,
+        tomadaEn: tomadaEn,
+      );
+}
+
+/// Un punto del informe: lo que la plantilla de la actividad pide fotografiar o un trabajo que
+/// agregó un técnico, con lo que ya se tomó (enviado o por enviar).
 class Casillero {
   const Casillero({
     required this.clave,
-    required this.plantillaItemId,
+    required int this.plantillaItemId,
     required this.tanqueId,
     required this.descripcion,
     required this.modo,
     required this.fotosMinimas,
     required this.obligatorio,
-    this.fotos = 0,
-    this.antes = 0,
-    this.despues = 0,
+    this.tomas = const [],
     this.verificado = false,
-  });
+  }) : puntoId = null;
+
+  /// Trabajo que la plantilla no pide. [puntoId] es la operación que lo agregó.
+  const Casillero.agregado({
+    required String this.puntoId,
+    required this.descripcion,
+    this.tomas = const [],
+  })  : clave = '$_prefijo$puntoId',
+        plantillaItemId = null,
+        tanqueId = null,
+        modo = ModoCasillero.libre,
+        fotosMinimas = 1,
+        obligatorio = false,
+        verificado = false;
+
+  static const _prefijo = 'punto:';
+
+  /// Clave de un trabajo agregado por la operación [puntoId].
+  static String claveDe(String puntoId) => '$_prefijo$puntoId';
 
   final String clave;
-  final int plantillaItemId;
+  final int? plantillaItemId;
   final int? tanqueId;
+  final String? puntoId;
   final String descripcion;
   final String modo;
   final int fotosMinimas;
   final bool obligatorio;
+  final List<Toma> tomas;
 
-  /// Fotos del casillero (todas), y cuántas son de «antes» y de «después».
-  final int fotos;
-  final int antes;
-  final int despues;
-
-  /// Solo para video: el líder marcó que lo grabó.
+  /// Solo para video: se marcó que se grabó.
   final bool verificado;
 
+  bool get esAgregado => puntoId != null;
   bool get esVideo => modo == ModoCasillero.video;
   bool get esAntesDespues => modo == ModoCasillero.antesDespues;
 
+  /// Sus fotos pueden ser de «antes» o de «después». En un trabajo agregado es opcional.
+  bool get llevaMomento => esAntesDespues || esAgregado;
+
+  /// Fotos del punto (todas), y cuántas son de «antes» y de «después».
+  int get fotos => tomas.length;
+  int get antes => tomas.where((t) => t.momento == Momento.antes).length;
+  int get despues => tomas.where((t) => t.momento == Momento.despues).length;
+
   /// Fotos subidas desde la oficina, sin indicar si son de antes o de después.
   int get _sinMomento => fotos - antes - despues;
-
   bool get tieneAntes => antes > 0 || _sinMomento > 0;
   bool get tieneDespues => despues > 0 || _sinMomento > (antes > 0 ? 0 : 1);
 
@@ -254,9 +318,14 @@ class Casillero {
         _ => fotos >= (fotosMinimas < 1 ? 1 : fotosMinimas),
       };
 
-  /// El momento que toca fotografiar ahora (`null` si el casillero no es de antes y después).
+  /// El momento que toca fotografiar ahora (`null` si el punto no es de antes y después).
   String? get momentoQueFalta =>
       !esAntesDespues ? null : (tieneAntes ? Momento.despues : Momento.antes);
+
+  static List<Toma> _tomas(Map<String, dynamic> j) => [
+        for (final t in (j['tomas'] ?? const <dynamic>[]) as List)
+          Toma.deJson(t as Map<String, dynamic>),
+      ];
 
   factory Casillero.deJson(Map<String, dynamic> j) => Casillero(
         clave: j['clave'] as String,
@@ -266,39 +335,48 @@ class Casillero {
         modo: j['modo'] as String,
         fotosMinimas: (j['fotosMinimas'] ?? 1) as int,
         obligatorio: j['obligatorio'] != false,
-        fotos: (j['fotos'] ?? 0) as int,
-        antes: (j['antes'] ?? 0) as int,
-        despues: (j['despues'] ?? 0) as int,
+        tomas: _tomas(j),
         verificado: j['verificado'] == true,
       );
 
+  factory Casillero.agregadoDeJson(Map<String, dynamic> j) => Casillero.agregado(
+        puntoId: j['operacionId'] as String,
+        descripcion: j['descripcion'] as String,
+        tomas: _tomas(j),
+      );
+
   Map<String, dynamic> aJson() => {
-        'clave': clave,
-        'plantillaItemId': plantillaItemId,
-        'tanqueId': tanqueId,
+        if (esAgregado) 'operacionId': puntoId,
+        if (!esAgregado) ...{
+          'clave': clave,
+          'plantillaItemId': plantillaItemId,
+          'tanqueId': tanqueId,
+          'modo': modo,
+          'fotosMinimas': fotosMinimas,
+          'obligatorio': obligatorio,
+          'verificado': verificado,
+        },
         'descripcion': descripcion,
-        'modo': modo,
-        'fotosMinimas': fotosMinimas,
-        'obligatorio': obligatorio,
-        'fotos': fotos,
-        'antes': antes,
-        'despues': despues,
-        'verificado': verificado,
+        'tomas': [for (final t in tomas) t.aJson()],
       };
 
-  Casillero con({int? fotos, int? antes, int? despues, bool? verificado}) => Casillero(
-        clave: clave,
-        plantillaItemId: plantillaItemId,
-        tanqueId: tanqueId,
-        descripcion: descripcion,
-        modo: modo,
-        fotosMinimas: fotosMinimas,
-        obligatorio: obligatorio,
-        fotos: fotos ?? this.fotos,
-        antes: antes ?? this.antes,
-        despues: despues ?? this.despues,
-        verificado: verificado ?? this.verificado,
-      );
+  Casillero con({List<Toma>? tomas, bool? verificado, String? descripcion}) => esAgregado
+      ? Casillero.agregado(
+          puntoId: puntoId!,
+          descripcion: descripcion ?? this.descripcion,
+          tomas: tomas ?? this.tomas,
+        )
+      : Casillero(
+          clave: clave,
+          plantillaItemId: plantillaItemId!,
+          tanqueId: tanqueId,
+          descripcion: this.descripcion,
+          modo: modo,
+          fotosMinimas: fotosMinimas,
+          obligatorio: obligatorio,
+          tomas: tomas ?? this.tomas,
+          verificado: verificado ?? this.verificado,
+        );
 }
 
 /// Foto tomada con la app que espera subirse (o que el servidor rechazó). El archivo vive en el
@@ -320,24 +398,33 @@ class FotoLocal {
     this.error,
     this.destino = casillero,
     this.referencia,
+    this.descripcion,
+    this.reemplazaA,
   });
 
-  /// Destinos de una foto: un casillero de la lista del servicio, el comprobante de un gasto o el
-  /// sustento de un reporte (adicional).
+  /// Destinos de una foto: un punto del informe (de la plantilla o agregado), el comprobante de un
+  /// gasto o el sustento de un reporte (adicional, incidente).
   static const casillero = 'CASILLERO';
+  static const punto = 'PUNTO';
   static const gasto = 'GASTO';
   static const reporte = 'REPORTE';
 
   /// A qué pertenece la foto.
   final String destino;
 
-  /// Para un comprobante o un reporte: el id de la operación que lo registró.
+  /// Fuera de la plantilla: el id de la operación que registró el trabajo, el gasto o el reporte.
   final String? referencia;
+
+  /// Lo que se ve o se hizo, como lo escribió el técnico.
+  final String? descripcion;
+
+  /// La foto que esta reemplaza: la anterior sale del informe.
+  final String? reemplazaA;
 
   bool get esComprobante => destino == gasto;
 
-  /// Es de la lista de fotos del servicio (no acompaña a un gasto ni a un reporte).
-  bool get esDeLista => destino == casillero;
+  /// Es del informe del servicio (no acompaña a un gasto ni a un reporte).
+  bool get esDelInforme => destino == casillero || destino == punto;
 
   /// UUID generado en el teléfono: el servidor no guarda dos veces la misma foto.
   final String id;
@@ -357,26 +444,44 @@ class FotoLocal {
   bool get pendiente => estado == EstadoOperacion.pendiente;
   bool get rechazada => estado == EstadoOperacion.rechazada;
 
-  bool esDe(Casillero casillero) =>
-      esDeLista &&
-      plantillaItemId == casillero.plantillaItemId &&
-      tanqueId == casillero.tanqueId;
+  bool esDe(Casillero punto) => punto.esAgregado
+      ? destino == FotoLocal.punto && referencia == punto.puntoId
+      : destino == casillero &&
+          plantillaItemId == punto.plantillaItemId &&
+          tanqueId == punto.tanqueId;
+
+  /// La misma foto, como parte del informe.
+  Toma get toma => Toma(
+        id: id,
+        momento: momento,
+        descripcion: descripcion,
+        tomadaEn: tomadaEn,
+      );
 
   /// Campos del formulario que espera `POST /campo/fotos` (el archivo va aparte).
   Map<String, String> aEnvio() => {
         'id': id,
         'servicioId': '$servicioId',
         'diaId': '$diaId',
-        if (!esDeLista) ...{'destino': destino, 'referencia': ?referencia},
-        if (esDeLista) 'plantillaItemId': '$plantillaItemId',
+        if (destino == casillero)
+          'plantillaItemId': '$plantillaItemId'
+        else ...{'destino': destino, 'referencia': ?referencia},
         if (tanqueId != null) 'tanqueId': '$tanqueId',
         'momento': ?momento,
+        'descripcion': ?descripcion,
+        'reemplazaA': ?reemplazaA,
         'ocurridoEn': tomadaEn.toUtc().toIso8601String(),
         if (latitud != null) 'latitud': '$latitud',
         if (longitud != null) 'longitud': '$longitud',
       };
 
-  FotoLocal con({String? estado, String? error}) => FotoLocal(
+  FotoLocal con({required String estado, String? error}) =>
+      _copia(estado: estado, error: error, descripcion: descripcion);
+
+  FotoLocal conDescripcion(String? texto) =>
+      _copia(estado: estado, error: error, descripcion: texto);
+
+  FotoLocal _copia({required String estado, String? error, String? descripcion}) => FotoLocal(
         id: id,
         servicioId: servicioId,
         diaId: diaId,
@@ -388,10 +493,12 @@ class FotoLocal {
         bytes: bytes,
         latitud: latitud,
         longitud: longitud,
-        estado: estado ?? this.estado,
-        error: error ?? this.error,
+        estado: estado,
+        error: error,
         destino: destino,
         referencia: referencia,
+        descripcion: descripcion,
+        reemplazaA: reemplazaA,
       );
 }
 
@@ -439,10 +546,10 @@ class Tanque {
       );
 }
 
-/// Un día de servicio donde la persona es líder, con todo lo necesario para trabajar sin señal.
+/// Un día de servicio donde la persona está asignada, con todo lo necesario para trabajar sin señal.
 ///
 /// Guarda el JSON del servidor tal cual y expone lo que la app usa. Es inmutable: las acciones del
-/// líder producen una copia con [con].
+/// técnico producen una copia con [con].
 class DiaServicio {
   DiaServicio(Map<String, dynamic> json) : _j = Map.unmodifiable(json);
 
@@ -495,11 +602,19 @@ class DiaServicio {
   List<Integrante> get personal => _lista(_j['personal'], Integrante.deJson);
   List<GastoCampo> get gastos => _lista(_j['gastos'], GastoCampo.deJson);
 
-  /// Lista de fotos que pide la plantilla de informe de la actividad (vacía si no tiene).
+  /// El líder mueve el día y registra gastos; el informe lo llena cualquiera de la cuadrilla.
+  bool get soyLider => _j['soyLider'] != false;
+
+  /// Lo que pide la plantilla de informe de la actividad (vacío si no tiene).
   List<Casillero> get casilleros => _lista(_j['fotos'], Casillero.deJson);
 
-  /// Partidas cotizadas del servicio y adicionales informados: valen para todos sus días.
-  List<TrabajoCotizado> get trabajos => _lista(_j['trabajos'], TrabajoCotizado.deJson);
+  /// Trabajos que los técnicos agregaron al informe.
+  List<Casillero> get puntos => _lista(_j['puntos'], Casillero.agregadoDeJson);
+
+  /// Todo el informe, en su orden. Vale para todos los días del servicio, igual que los adicionales
+  /// y los incidentes.
+  List<Casillero> get informe => [...casilleros, ...puntos];
+
   List<AdicionalCampo> get adicionales => _lista(_j['adicionales'], AdicionalCampo.deJson);
 
   List<IncidenteCampo> get incidentes => _lista(_j['incidentes'], IncidenteCampo.deJson);
@@ -535,7 +650,7 @@ class DiaServicio {
     String? realizado,
     List<GastoCampo>? gastos,
     List<Casillero>? casilleros,
-    List<TrabajoCotizado>? trabajos,
+    List<Casillero>? puntos,
     List<AdicionalCampo>? adicionales,
     List<IncidenteCampo>? incidentes,
     SinEjecutar? sinEjecutar,
@@ -548,7 +663,7 @@ class DiaServicio {
     if (realizado != null) copia['realizado'] = realizado;
     if (gastos != null) copia['gastos'] = [for (final g in gastos) g.aJson()];
     if (casilleros != null) copia['fotos'] = [for (final c in casilleros) c.aJson()];
-    if (trabajos != null) copia['trabajos'] = [for (final t in trabajos) t.aJson()];
+    if (puntos != null) copia['puntos'] = [for (final p in puntos) p.aJson()];
     if (adicionales != null) copia['adicionales'] = [for (final a in adicionales) a.aJson()];
     if (incidentes != null) copia['incidentes'] = [for (final i in incidentes) i.aJson()];
     if (sinEjecutar != null) {
@@ -589,7 +704,7 @@ abstract final class EstadoOperacion {
   static const rechazada = 'RECHAZADA';
 }
 
-/// Acción del líder que espera enviarse al servidor (o que el servidor rechazó).
+/// Acción del técnico que espera enviarse al servidor (o que el servidor rechazó).
 class Operacion {
   const Operacion({
     required this.id,

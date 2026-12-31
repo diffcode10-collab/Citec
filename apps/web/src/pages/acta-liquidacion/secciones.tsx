@@ -3,6 +3,7 @@ import {
   DATOS_ACCESORIO,
   DISTANCIA_MAXIMA_FOTO_M,
   GRUPOS_COTIZACION,
+  MAXIMO_DESCRIPCION_FOTO,
   NOMBRE_MODO_ITEM,
   NOMBRE_TIPO_ANEXO,
   TIPOS_ANEXO,
@@ -615,6 +616,48 @@ function Miniatura({ adjuntoId, nombre }: { adjuntoId: number; nombre: string })
   );
 }
 
+/** Pie de una foto: lo que el técnico escribió o dictó, que el analista corrige (REQ-148). */
+function PieDeFoto({
+  foto,
+  etiqueta,
+  alCambiar,
+}: {
+  foto: Expediente['grupos'][number]['fotos'][number];
+  etiqueta: string;
+  alCambiar: AlCambiarExpediente;
+}) {
+  const guardado = foto.descripcion ?? '';
+  const [texto, setTexto] = useState(guardado);
+  useEffect(() => setTexto(guardado), [guardado]);
+
+  async function guardar() {
+    const limpio = texto.trim();
+    if (limpio === guardado) return;
+    try {
+      alCambiar(
+        await api.put<Expediente>(`/expedientes-acta/adjuntos/${foto.id}`, {
+          descripcion: limpio || null,
+        }),
+      );
+    } catch (e) {
+      toast.error(mensajeDeError(e));
+    }
+  }
+
+  return (
+    <Textarea
+      value={texto}
+      rows={2}
+      maxLength={MAXIMO_DESCRIPCION_FOTO}
+      aria-label={etiqueta}
+      placeholder="Texto al pie de la foto (opcional)"
+      className="mt-1.5 min-h-14 resize-none px-2 py-1.5 text-sm"
+      onChange={(e) => setTexto(e.target.value)}
+      onBlur={() => void guardar()}
+    />
+  );
+}
+
 function GrupoDeFotos({
   grupo,
   numero,
@@ -715,6 +758,12 @@ function GrupoDeFotos({
             <span className="text-muted-foreground">Si aplica</span>
           )}
         </p>
+      ) : grupo.deCampo ? (
+        <p className="text-xs">
+          <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-muted-foreground">
+            Agregado desde campo
+          </span>
+        </p>
       ) : null}
       <div className="flex items-end gap-2">
         <div className="grid min-w-0 flex-1 gap-1.5">
@@ -739,11 +788,19 @@ function GrupoDeFotos({
         </Button>
       </div>
       {grupo.fotos.length > 0 ? (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-3">
           {grupo.fotos.map((foto, i) => (
             <li key={foto.id}>
               <div className="relative aspect-[4/3] overflow-hidden rounded-md border bg-muted">
-                <Miniatura adjuntoId={foto.id} nombre={`Foto ${i + 1} del grupo ${numero}`} />
+                <Miniatura
+                  adjuntoId={foto.id}
+                  nombre={foto.descripcion || `Foto ${i + 1} del grupo ${numero}`}
+                />
+                {foto.momento ? (
+                  <span className="absolute bottom-1 left-1 rounded-sm bg-background/90 px-1.5 py-0.5 text-xs font-medium">
+                    {foto.momento}
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
@@ -753,8 +810,14 @@ function GrupoDeFotos({
                   <XIcon className="size-3.5" aria-hidden="true" />
                 </button>
               </div>
+              <PieDeFoto
+                foto={foto}
+                etiqueta={`Texto de la foto ${i + 1} del grupo ${numero}`}
+                alCambiar={alCambiar}
+              />
               {foto.campo ? (
                 <p className="mt-1 text-xs text-muted-foreground">
+                  {foto.campo.por ? <span className="block">{foto.campo.por}</span> : null}
                   {/* Solo se parte entre la fecha y la hora: «a. m.» no queda suelto. */}
                   <span className="cifras block">
                     {formatearFechaHora(foto.campo.tomadaEn).replace(/(?<!,)\s/g, '\u00a0')}
@@ -905,7 +968,7 @@ export function Fotos({
     <div className="grid gap-3">
       <p className="text-sm text-muted-foreground">
         Cada grupo lleva su descripción y sus fotos; el informe pone dos por hoja, normalmente el
-        antes y el después.
+        antes y el después. Lo que los técnicos fotografían y describen en la app llega aquí solo.
       </p>
       {plantilla && plantilla.porAplicar > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2.5">

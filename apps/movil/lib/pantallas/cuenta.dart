@@ -53,7 +53,10 @@ class PantallaCuenta extends StatelessWidget {
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                     ),
                     Text(
-                      ['Líder de cuadrilla', ?cuadrilla].join(' · '),
+                      [
+                        if (estado.dias.any((d) => d.soyLider)) 'Líder de cuadrilla',
+                        ?cuadrilla,
+                      ].join(' · '),
                       style: TextStyle(fontSize: 14, color: Marca.textoSuave),
                     ),
                   ]),

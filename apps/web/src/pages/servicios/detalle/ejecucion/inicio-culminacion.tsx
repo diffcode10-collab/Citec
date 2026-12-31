@@ -499,7 +499,7 @@ export function DialogoRegistro({
                         />
                       </FormControl>
                       <FormDescription>
-                        Queda en el historial. El líder todavía puede enviarlas desde la app.
+                        Queda en el historial. La cuadrilla todavía puede enviarlas desde la app.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>

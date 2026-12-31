@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   Ip,
@@ -13,7 +14,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ActaLiquidacionModule } from '../acta-liquidacion/acta-liquidacion.module.js';
+import { ActaLiquidacionModule, entregar } from '../acta-liquidacion/acta-liquidacion.module.js';
 import { MAX_BYTES_FOTO } from '../acta-liquidacion/expediente.service.js';
 import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import { ArchivosModule } from '../archivos/archivos.module.js';
@@ -96,13 +97,13 @@ export class CampoController {
     await this.auth.cambiarClave(usuario, datos.claveActual, datos.claveNueva);
   }
 
-  /** Lo programado para el líder, con todo lo necesario para trabajar sin señal. */
+  /** Lo programado para el técnico, con todo lo necesario para trabajar sin señal. */
   @Get('servicios')
   servicios(@UsuarioActual() usuario: UsuarioSesion) {
     return this.campo.servicios(usuario);
   }
 
-  /** Lo que el líder hizo en campo. Siempre responde 200 con el resultado de cada operación. */
+  /** Lo que se hizo en campo. Siempre responde 200 con el resultado de cada operación. */
   @Post('operaciones')
   @HttpCode(200)
   async operaciones(
@@ -112,11 +113,21 @@ export class CampoController {
     return { resultados: await this.campo.aplicar(datos.operaciones, usuario) };
   }
 
-  /** Una foto del checklist, con su archivo (`multipart/form-data`, campo `archivo`). */
+  /** Una foto del informe, para verla o volver a tomarla (REQ-148). */
+  @Get('fotos/:adjuntoId')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async abrirFoto(
+    @Param('adjuntoId', ParseIntPipe) adjuntoId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return entregar(await this.campo.abrirFoto(adjuntoId, usuario), true);
+  }
+
+  /** Una foto del informe, con su archivo (`multipart/form-data`, campo `archivo`). */
   @Post('fotos')
   @HttpCode(200)
   @UseInterceptors(
-    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_FOTO, files: 1, fields: 12 } }),
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_FOTO, files: 1, fields: 20 } }),
   )
   foto(
     @Body(new ZodPipe(envioFoto)) datos: EnvioFoto,
@@ -127,7 +138,7 @@ export class CampoController {
   }
 }
 
-/** Lo que la oficina ve y resuelve de lo que el líder informó desde la app (REQ-104, REQ-105). */
+/** Lo que la oficina ve y resuelve de lo que se informó desde la app (REQ-104, REQ-105). */
 @Controller()
 export class ReportesCampoController {
   constructor(private readonly reportes: ReportesCampoService) {}
