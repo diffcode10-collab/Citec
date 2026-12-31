@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:citec_campo/datos/almacen.dart';
 import 'package:citec_campo/datos/api.dart';
 import 'package:citec_campo/estado.dart';
 import 'package:citec_campo/modelos.dart';
 import 'package:citec_campo/pantallas/detalle.dart';
 import 'package:citec_campo/pantallas/informe.dart';
+import 'package:citec_campo/servicios/dictado.dart';
 import 'package:citec_campo/tema.dart';
+import 'package:citec_campo/ui/campo_texto.dart';
 import 'package:citec_campo/ui/comunes.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -13,6 +17,28 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'apoyo.dart';
+
+/// Micrófono de mentira: cada frase termina cuando la prueba lo dice.
+class OidoFalso implements Oido {
+  final frases = <void Function(String)>[];
+  var _fin = Completer<FinDictado>();
+  int callado = 0;
+
+  void terminar(FinDictado fin) => _fin.complete(fin);
+
+  @override
+  Future<FinDictado> escuchar(void Function(String texto) alOir) {
+    frases.add(alOir);
+    _fin = Completer<FinDictado>();
+    return _fin.future;
+  }
+
+  @override
+  Future<void> callar() async {
+    callado++;
+    if (!_fin.isCompleted) _fin.complete(FinDictado.sinVoz);
+  }
+}
 
 void main() {
   setUpAll(() => initializeDateFormatting('es'));
@@ -112,5 +138,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Fachada pintada'), findsOneWidget);
     expect(estado.operaciones.single.datos, {'foto': 'f1', 'descripcion': 'Fachada pintada'});
+  });
+
+  testWidgets('REQ-150: se dicta una descripción por frases, a continuación de lo escrito',
+      (tester) async {
+    final oido = CampoTexto.oido = OidoFalso();
+    final texto = TextEditingController(text: 'Tanque limpio.');
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: CampoTexto(controlador: texto, pista: 'Describe', maximo: 60),
+      ),
+    ));
+    await tester.tap(find.byTooltip('Dictar'));
+    await tester.pump();
+    expect(find.textContaining('Escuchando'), findsOneWidget);
+    oido.frases.last('se cambió');
+    oido.frases.last('se cambió la válvula');
+    expect(texto.text, 'Tanque limpio. se cambió la válvula');
+    // Una pausa no corta el dictado: sigue escuchando hasta que hay silencio.
+    oido.terminar(FinDictado.conVoz);
+    await tester.pump();
+    oido.frases.last('y se probó con agua jabonosa durante una hora');
+    expect(texto.text, hasLength(60), reason: 'respeta el máximo');
+    oido.terminar(FinDictado.sinVoz);
+    await tester.pump();
+    expect(find.textContaining('Escuchando'), findsNothing);
+
+    // Se termina con el mismo botón, y al escribir manda el teclado.
+    texto.clear();
+    await tester.tap(find.byTooltip('Dictar'));
+    await tester.pump();
+    oido.frases.last('fuga');
+    expect(texto.text, 'Fuga');
+    await tester.enterText(find.byType(TextField), 'Fuga corregida');
+    await tester.pump();
+    expect((texto.text, oido.callado), ('Fuga corregida', 1));
+
+    await tester.tap(find.byTooltip('Dictar'));
+    await tester.pump();
+    oido.terminar(FinDictado.noDisponible);
+    await tester.pump();
+    expect(find.textContaining('Sin señal no se puede dictar'), findsOneWidget);
   });
 }

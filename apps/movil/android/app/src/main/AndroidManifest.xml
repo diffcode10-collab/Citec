@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <!-- Fotos del servicio: solo se toman con la cámara de la app, no se eligen de la galería. -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Dictado de las descripciones: lo transcribe el teléfono y solo se guarda el texto. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <!-- Avisos de la programación con la app cerrada (Android 13 en adelante pregunta). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -61,6 +64,9 @@
         <intent>
             <action android:name="android.intent.action.DIAL"/>
             <data android:scheme="tel"/>
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
         </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:citec_campo/logica/proyeccion.dart';
@@ -107,7 +108,7 @@ void main() {
     final original = img.Image(width: 2400, height: 1800);
     img.fill(original, color: img.ColorRgb8(200, 200, 200));
     final sellada = img.decodeJpg(
-      sellarFoto((bytes: img.encodeJpg(original), lineas: lineas)),
+      sellarFoto((bytes: img.encodeJpg(original), lineas: lineas)).bytes,
     )!;
     expect((sellada.width, sellada.height), (1600, 1200));
     final franja = sellada.getPixel(1500, 1190);
@@ -117,7 +118,7 @@ void main() {
     // La tilde se dibuja sobre la letra, y un nombre largo ocupa más renglones en vez de cortarse.
     int claros(String texto, {int ancho = 900}) {
       final foto = img.Image(width: ancho, height: 700);
-      final lista = img.decodeJpg(sellarFoto((bytes: img.encodeJpg(foto), lineas: [texto])))!;
+      final lista = img.decodeJpg(sellarFoto((bytes: img.encodeJpg(foto), lineas: [texto])).bytes)!;
       return lista.where((p) => p.r > 200).length;
     }
 
@@ -128,6 +129,66 @@ void main() {
 
     // Lo que no es una imagen vuelve intacto: la foto no se pierde por el sello.
     final basura = Uint8List.fromList([1, 2, 3]);
-    expect(sellarFoto((bytes: basura, lineas: lineas)), basura);
+    expect(sellarFoto((bytes: basura, lineas: lineas)).bytes, basura);
+  });
+
+  test('REQ-150: avisa si la foto salió movida o desenfocada, no si la escena es lisa', () {
+    // Una escena con bordes, sombras suaves y el ruido propio de una cámara.
+    img.Image escena(int semilla) {
+      final azar = math.Random(semilla);
+      final foto = img.Image(width: 1200, height: 900);
+      for (final p in foto) {
+        p.r = p.g = p.b = 90 + 60 * p.y / 900;
+      }
+      for (var i = 0; i < 40; i++) {
+        final x = azar.nextInt(1000);
+        final y = azar.nextInt(750);
+        final tono = azar.nextInt(255);
+        img.fillRect(
+          foto,
+          x1: x,
+          y1: y,
+          x2: x + 20 + azar.nextInt(180),
+          y2: y + 20 + azar.nextInt(130),
+          color: img.ColorRgb8(tono, tono, tono),
+        );
+      }
+      return foto;
+    }
+
+    img.Image conRuido(img.Image foto) {
+      final azar = math.Random(7);
+      for (final p in foto) {
+        final v = (p.r + azar.nextInt(5) - 2).clamp(0, 255);
+        p.r = p.g = p.b = v;
+      }
+      return foto;
+    }
+
+    img.Image movida(img.Image foto, int pasos) {
+      final copia = img.Image.from(foto);
+      for (final p in copia) {
+        var suma = 0.0;
+        for (var i = 0; i < pasos; i++) {
+          suma += foto.getPixel((p.x + i).clamp(0, foto.width - 1), p.y).r;
+        }
+        p.r = p.g = p.b = suma / pasos;
+      }
+      return copia;
+    }
+
+    bool borrosa(img.Image foto) =>
+        sellarFoto((bytes: img.encodeJpg(foto, quality: 90), lineas: ['x'])).borrosa;
+
+    for (final semilla in [1, 2, 3]) {
+      final nitida = escena(semilla);
+      expect(borrosa(conRuido(img.Image.from(nitida))), isFalse, reason: 'nítida $semilla');
+      expect(borrosa(conRuido(img.gaussianBlur(img.Image.from(nitida), radius: 8))), isTrue,
+          reason: 'desenfocada $semilla');
+      expect(borrosa(conRuido(movida(nitida, 18))), isTrue, reason: 'movida $semilla');
+    }
+    final lisa = img.Image(width: 1200, height: 900);
+    img.fill(lisa, color: img.ColorRgb8(200, 200, 200));
+    expect(borrosa(conRuido(lisa)), isFalse);
   });
 }
