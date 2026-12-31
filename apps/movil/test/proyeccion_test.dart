@@ -97,17 +97,69 @@ void main() {
     expect(motivoNoIniciar(dias[1], dias), contains('día 1'));
   });
 
-  test('la agenda separa hoy, próximos y anteriores; lo que sigue en curso va en hoy', () {
+  test('la agenda separa hoy, próximos y hechos; lo que falta resolver va en hoy', () {
     final agenda = armarAgenda([
       diaDePrueba(id: 1, fecha: '2026-12-23', horaInicio: '14:00'),
       diaDePrueba(id: 2, fecha: '2026-12-23', horaInicio: '08:00'),
       diaDePrueba(id: 3, fecha: '2026-12-25'),
       diaDePrueba(id: 4, fecha: '2026-12-21', estado: EstadoDia.ejecutado),
       diaDePrueba(id: 5, fecha: '2026-12-22', estado: EstadoDia.enCurso),
+      // REQ-159: atrasado, en curso antes de su fecha, y cerrados hoy o antes de su fecha.
+      diaDePrueba(id: 6, fecha: '2026-11-20'),
+      diaDePrueba(id: 7, fecha: '2026-12-24', estado: EstadoDia.enCurso),
+      diaDePrueba(
+        id: 8,
+        fecha: '2026-12-10',
+        estado: EstadoDia.ejecutado,
+        finReal: DateTime(2026, 12, 23, 8).toUtc().toIso8601String(),
+      ),
+      diaDePrueba(id: 9, fecha: '2026-12-26', estado: EstadoDia.ejecutado),
     ], '2026-12-23');
-    expect(agenda.hoy.map((d) => d.id), [5, 2, 1]);
+    expect(agenda.hoy.map((d) => d.id), [6, 8, 5, 2, 1, 7]);
     expect(agenda.proximos.map((d) => d.id), [3]);
-    expect(agenda.anteriores.map((d) => d.id), [4]);
+    expect(agenda.hechos.map((d) => d.id), [9, 4, 8]);
+  });
+
+  test('REQ-159: el historial junta lo del teléfono y lo del servidor sin repetir', () {
+    FilaHistorial fila(int id, String fecha, {String cliente = 'Cliente demo'}) => FilaHistorial(
+          id: id,
+          numero: 1,
+          total: 1,
+          fecha: fecha,
+          codigoActa: 'ACTA-$id',
+          actividad: 'Mantenimiento',
+          cliente: cliente,
+          numeroInstalacion: '$id',
+        );
+    final telefono = [
+      diaDePrueba(
+        estado: EstadoDia.ejecutado,
+        informe: envioDePrueba('APROBADO'),
+        puntos: [
+          {
+            'operacionId': 'p',
+            'descripcion': 'Trabajo demo',
+            'tomas': [tomaDePrueba('a'), tomaDePrueba('b', diaId: 7), tomaDePrueba(null)],
+          },
+        ],
+      ),
+    ];
+    final traidas = [fila(1, '2026-12-23', cliente: 'Versión vieja'), fila(2, '2026-10-01')];
+    final todo = juntarHistorial(telefono, traidas, '');
+    expect(todo.map((f) => f.id), [1, 2]);
+    // Manda lo del teléfono, que ya tiene lo pendiente; solo cuenta las fotos de ese día.
+    expect((todo.first.cliente, todo.first.fotos, todo.first.informe),
+        ('Cliente ficticio 10', 1, 'APROBADO'));
+    for (final (q, cuantos) in [('FICTICIO', 1), ('9000001', 1), ('acta-demo', 1), ('múdanza', 0)]) {
+      expect(juntarHistorial(telefono, const [], q), hasLength(cuantos), reason: q);
+    }
+  });
+
+  test('REQ-159: un día de hace más de 15 días se consulta, pero no se le agrega nada', () {
+    final dia = diaDePrueba(estado: EstadoDia.ejecutado);
+    expect(sePuedeInformar(dia, '2026-12-23'), isTrue);
+    expect(sePuedeInformar(dia.comoConsulta(), '2026-12-23'), isFalse);
+    expect(sePuedeCorregir(dia.comoConsulta(), '2026-12-23'), isFalse);
   });
 
   test('el trabajo agregado y el adicional valen para todos los días del servicio', () {

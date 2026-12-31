@@ -24,7 +24,10 @@ class EstadoDelEnvio extends StatelessWidget {
       aviso = Aviso(
         icono: Icons.undo_rounded,
         titulo: 'El analista devolvió el informe$delDia.',
-        texto: [?envio.nota, 'Corrígelo y envíalo de nuevo.'].join('\n'),
+        texto: [
+          ?envio.nota,
+          if (!dia.soloConsulta) 'Corrígelo y envíalo de nuevo.',
+        ].join('\n'),
       );
     } else if (envio.aprobado) {
       aviso = Aviso.exito(
@@ -52,7 +55,7 @@ class EstadoDelEnvio extends StatelessWidget {
           else if (!enCola)
             'Te avisaremos cuando responda.',
         ].join(' '),
-        accion: estado.sinConexion
+        accion: estado.sinConexion && !dia.soloConsulta
             ? Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(

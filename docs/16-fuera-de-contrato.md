@@ -86,6 +86,7 @@ El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando 
 | REQ-151 OK del analista para cerrar | En la propuesta el líder cerraba el servicio por su cuenta. Agrega el envío del informe, la respuesta del analista, el OK dado sin señal y sus avisos |
 | REQ-152 Reporte de personal | M7 contempla reportes en Excel de los servicios, no el seguimiento de las horas y la ocupación de cada persona ni de lo que registra cada usuario |
 | REQ-158 OK del analista por cada día | Cambia el OK único de REQ-151: un envío y una respuesta por día de trabajo, con el avance por día en la web |
+| REQ-159 Historial en la app de campo | La propuesta de la app mostraba lo programado, no lo ya realizado. Agrega la consulta y la búsqueda de todo lo trabajado |
 | REQ-157 Plantilla de Excel para cargar ingresos de almacén | Amplía los movimientos de almacén (REQ-116), que ya van a la adenda. Desarrollado el 31/12/2026 |
 
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026

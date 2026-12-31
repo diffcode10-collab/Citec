@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../logica/proyeccion.dart';
 import '../modelos.dart';
 import '../tema.dart';
 import '../ui/comunes.dart';
@@ -7,8 +8,9 @@ import 'avisos.dart';
 import 'cuenta.dart';
 import 'detalle.dart';
 import 'envios.dart';
+import 'historial.dart';
 
-/// Raíz de la app con sesión iniciada: Hoy, Semana y Envíos.
+/// Raíz de la app con sesión iniciada: Hoy, Semana, Historial y Envíos.
 class PantallaInicio extends StatefulWidget {
   const PantallaInicio({super.key});
 
@@ -23,12 +25,13 @@ class _PantallaInicioState extends State<PantallaInicio> {
   Widget build(BuildContext context) {
     final estado = Alcance.de(context);
     final pendientes = estado.porEnviar + estado.sinAceptar;
-    void irAEnvios() => setState(() => _pestana = 2);
+    void irAEnvios() => setState(() => _pestana = 3);
 
     return Scaffold(
       body: switch (_pestana) {
         0 => _Hoy(alVerEnvios: irAEnvios),
         1 => _Semana(alVerEnvios: irAEnvios),
+        2 => VistaHistorial(alVerEnvios: irAEnvios),
         _ => const VistaEnvios(),
       },
       bottomNavigationBar: DecoratedBox(
@@ -39,6 +42,7 @@ class _PantallaInicioState extends State<PantallaInicio> {
           destinations: [
             const NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Hoy'),
             const NavigationDestination(icon: Icon(Icons.view_agenda_outlined), label: 'Semana'),
+            const NavigationDestination(icon: Icon(Icons.history_rounded), label: 'Historial'),
             NavigationDestination(
               icon: Badge(
                 isLabelVisible: pendientes > 0,
@@ -78,8 +82,8 @@ class _BotonAvisos extends StatelessWidget {
   }
 }
 
-class _BotonCuenta extends StatelessWidget {
-  const _BotonCuenta();
+class BotonCuenta extends StatelessWidget {
+  const BotonCuenta({super.key});
 
   @override
   Widget build(BuildContext context) => IconButton(
@@ -92,7 +96,7 @@ class _BotonCuenta extends StatelessWidget {
       );
 }
 
-/// Lo de hoy en orden de hora y, debajo, lo del siguiente día con trabajo.
+/// Lo de hoy y lo atrasado, en orden de fecha y hora, y, debajo, lo del siguiente día con trabajo.
 class _Hoy extends StatelessWidget {
   const _Hoy({required this.alVerEnvios});
 
@@ -114,7 +118,7 @@ class _Hoy extends StatelessWidget {
         titulo: 'Hoy',
         conLogo: true,
         apoyo: [fechaLarga(estado.hoy), ?cuadrilla].join(' · '),
-        acciones: const [_BotonAvisos(), _BotonCuenta()],
+        acciones: const [_BotonAvisos(), BotonCuenta()],
       ),
       FranjaSync(alTocar: alVerEnvios),
       Expanded(
@@ -148,7 +152,7 @@ class _Hoy extends StatelessWidget {
   }
 }
 
-/// Próximos días agrupados por fecha y, al final, los ya trabajados.
+/// Próximos días agrupados por fecha. Lo ya trabajado está en el historial.
 class _Semana extends StatelessWidget {
   const _Semana({required this.alVerEnvios});
 
@@ -168,7 +172,7 @@ class _Semana extends StatelessWidget {
         titulo: 'Semana',
         conLogo: true,
         apoyo: 'Lo que la oficina te programó',
-        acciones: [_BotonCuenta()],
+        acciones: [BotonCuenta()],
       ),
       FranjaSync(alTocar: alVerEnvios),
       Expanded(
@@ -178,7 +182,7 @@ class _Semana extends StatelessWidget {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              if (fechas.isEmpty && agenda.anteriores.isEmpty)
+              if (fechas.isEmpty)
                 const _Vacio(
                   titulo: 'Nada programado para los próximos días',
                   texto: 'Aquí verás tus servicios de las próximas dos semanas.',
@@ -186,10 +190,6 @@ class _Semana extends StatelessWidget {
               for (final MapEntry(key: fecha, value: dias) in fechas.entries) ...[
                 Seccion(fechaLarga(fecha)),
                 for (final dia in dias) FilaServicio(dia: dia),
-              ],
-              if (agenda.anteriores.isNotEmpty) ...[
-                const Seccion('Días anteriores'),
-                for (final dia in agenda.anteriores) FilaServicio(dia: dia, conFecha: true),
               ],
             ],
           ),
@@ -286,7 +286,9 @@ class FilaServicio extends StatelessWidget {
               Wrap(spacing: 8, runSpacing: 6, children: [
                 ChipEstado(dia.estado),
                 if (dia.sinEjecutar case final informe?)
-                  Etiqueta.aviso(informe.porReprogramar ? 'Por reprogramar' : 'No ejecutado'),
+                  Etiqueta.aviso(informe.porReprogramar ? 'Por reprogramar' : 'No ejecutado')
+                else if (estaAtrasado(dia, estado.hoy))
+                  const Etiqueta.error('Atrasado', icono: Icons.schedule_rounded),
                 if (dia.total > 1)
                   hecho
                       ? Etiqueta.gris('Día ${dia.numero} de ${dia.total}')

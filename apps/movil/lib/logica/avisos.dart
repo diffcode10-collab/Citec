@@ -86,13 +86,13 @@ String _cuando(DiaServicio dia) {
   return dia.horaInicio == null ? fecha : '$fecha ${dia.horaInicio}';
 }
 
-bool _porHacer(DiaServicio dia, String hoy) =>
-    dia.estado == EstadoDia.programado && dia.fecha.compareTo(hoy) >= 0;
+bool _porHacer(DiaServicio dia) => dia.estado == EstadoDia.programado;
 
 /// Compara lo que había en el teléfono con lo que acaba de bajar y arma los avisos: servicios
 /// nuevos, cambios de fecha u hora y servicios que salieron de la lista. De la programación solo
-/// mira lo que está por hacer (de [hoy] en adelante y sin iniciar). También avisa lo que la oficina
-/// decidió sobre los adicionales y sobre el informe.
+/// mira lo que está por hacer: nuevo o cambiado, de [hoy] en adelante; retirado, también lo atrasado,
+/// que sigue en la lista hasta que la oficina lo resuelve. También avisa lo que la oficina decidió
+/// sobre los adicionales y sobre el informe.
 List<AvisoCampo> avisosDeCambios(
   List<DiaServicio> antes,
   List<DiaServicio> ahora, {
@@ -112,7 +112,7 @@ List<AvisoCampo> avisosDeCambios(
         diaId: diaId,
       );
 
-  for (final dia in ahora.where((d) => _porHacer(d, hoy))) {
+  for (final dia in ahora.where((d) => _porHacer(d) && d.fecha.compareTo(hoy) >= 0)) {
     final previo = previos[dia.id];
     if (previo == null) {
       avisos.add(aviso(AvisoCampo.nuevo, 'Nuevo servicio', '${dia.cliente} · ${_cuando(dia)}', dia.id));
@@ -125,7 +125,7 @@ List<AvisoCampo> avisosDeCambios(
       ));
     }
   }
-  for (final dia in antes.where((d) => _porHacer(d, hoy))) {
+  for (final dia in antes.where(_porHacer)) {
     if (!actuales.containsKey(dia.id)) {
       avisos.add(aviso(
         AvisoCampo.retirado,

@@ -204,7 +204,12 @@ DiaServicio _sinBloqueoResuelto(DiaServicio dia, Iterable<DiaServicio> todos) {
 /// Si ya se puede llenar el informe del día. El líder primero lo inicia; a un compañero no lo
 /// detiene un inicio que quizá sigue en el teléfono del líder, sin señal: le basta la fecha.
 bool sePuedeInformar(DiaServicio dia, String hoy) =>
-    dia.estado != EstadoDia.programado || (!dia.soyLider && dia.fecha.compareTo(hoy) <= 0);
+    !dia.soloConsulta &&
+    (dia.estado != EstadoDia.programado || (!dia.soyLider && dia.fecha.compareTo(hoy) <= 0));
+
+/// Su fecha ya pasó y no se inició: sigue en «Hoy» hasta que se haga o la oficina lo reprograme.
+bool estaAtrasado(DiaServicio dia, String hoy) =>
+    dia.estado == EstadoDia.programado && dia.fecha.compareTo(hoy) < 0;
 
 /// Por qué el líder no puede iniciar el día (`null` si puede).
 String? motivoNoIniciar(DiaServicio dia, List<DiaServicio> todos) {
@@ -220,29 +225,36 @@ String? motivoNoIniciar(DiaServicio dia, List<DiaServicio> todos) {
 
 /// Los días agrupados para la pantalla principal.
 class Agenda {
-  const Agenda({required this.hoy, required this.proximos, required this.anteriores});
+  const Agenda({required this.hoy, required this.proximos, required this.hechos});
 
   final List<DiaServicio> hoy;
   final List<DiaServicio> proximos;
-  final List<DiaServicio> anteriores;
 
-  bool get vacia => hoy.isEmpty && proximos.isEmpty && anteriores.isEmpty;
+  /// Lo que ya se cerró, del más reciente al más antiguo. Lo que se cerró hoy está también en [hoy].
+  final List<DiaServicio> hechos;
+
+  bool get vacia => hoy.isEmpty && proximos.isEmpty && hechos.isEmpty;
 }
 
-/// Separa los días en hoy, próximos y anteriores. Lo que sigue en curso de un día anterior se
-/// muestra en «hoy»: es lo que el líder tiene que cerrar.
+/// Separa los días en hoy, próximos y hechos. En «hoy» va lo de la fecha y todo lo que aún hay que
+/// resolver: lo que está en curso, sea de la fecha que sea, y lo atrasado. Lo que se cerró hoy se
+/// queda ahí hasta mañana.
 Agenda armarAgenda(List<DiaServicio> dias, String hoy) {
   final deHoy = <DiaServicio>[];
   final proximos = <DiaServicio>[];
-  final anteriores = <DiaServicio>[];
+  final hechos = <DiaServicio>[];
   for (final dia in dias) {
-    final orden = dia.fecha.compareTo(hoy);
-    if (orden == 0 || (orden < 0 && dia.estado == EstadoDia.enCurso)) {
+    final hecho = dia.estado == EstadoDia.ejecutado;
+    final cierre = dia.finReal;
+    final cerradoHoy = hecho && cierre != null && _enFecha(cierre) == hoy;
+    if (hecho) hechos.add(dia);
+    if (dia.fecha == hoy ||
+        dia.estado == EstadoDia.enCurso ||
+        cerradoHoy ||
+        estaAtrasado(dia, hoy)) {
       deHoy.add(dia);
-    } else if (orden > 0) {
+    } else if (!hecho) {
       proximos.add(dia);
-    } else {
-      anteriores.add(dia);
     }
   }
   int porHorario(DiaServicio a, DiaServicio b) {
@@ -252,8 +264,42 @@ Agenda armarAgenda(List<DiaServicio> dias, String hoy) {
 
   deHoy.sort(porHorario);
   proximos.sort(porHorario);
-  anteriores.sort((a, b) => porHorario(b, a));
-  return Agenda(hoy: deHoy, proximos: proximos, anteriores: anteriores);
+  hechos.sort((a, b) => porHorario(b, a));
+  return Agenda(hoy: deHoy, proximos: proximos, hechos: hechos);
+}
+
+String _enFecha(DateTime momento) => momento.toLocal().toIso8601String().substring(0, 10);
+
+/// El historial para la pantalla: lo que hay en el teléfono (con lo pendiente ya aplicado) y lo que
+/// trajo el servidor, sin repetir y del más reciente al más antiguo. [q] filtra lo del teléfono; lo
+/// traído ya viene filtrado.
+List<FilaHistorial> juntarHistorial(
+  List<DiaServicio> delTelefono,
+  List<FilaHistorial> traidas,
+  String q,
+) {
+  final buscado = _sinTildes(q);
+  final porId = {
+    for (final fila in traidas) fila.id: fila,
+    for (final fila in delTelefono.map(FilaHistorial.deDia))
+      if ([fila.cliente, fila.numeroInstalacion, fila.codigoActa, fila.actividad]
+          .any((texto) => _sinTildes(texto).contains(buscado)))
+        fila.id: fila,
+  };
+  return porId.values.toList()
+    ..sort((a, b) {
+      final fecha = b.fecha.compareTo(a.fecha);
+      return fecha != 0 ? fecha : b.id.compareTo(a.id);
+    });
+}
+
+String _sinTildes(String texto) {
+  const con = 'áéíóúü';
+  const sin = 'aeiouu';
+  return texto.trim().toLowerCase().split('').map((letra) {
+    final i = con.indexOf(letra);
+    return i < 0 ? letra : sin[i];
+  }).join();
 }
 
 /// Valida un monto escrito por el líder y lo devuelve con dos decimales («45.50»), o `null`.

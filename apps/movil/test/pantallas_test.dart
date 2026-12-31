@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:citec_campo/datos/almacen.dart';
 import 'package:citec_campo/datos/api.dart';
 import 'package:citec_campo/estado.dart';
 import 'package:citec_campo/modelos.dart';
 import 'package:citec_campo/pantallas/detalle.dart';
+import 'package:citec_campo/pantallas/hoy.dart';
 import 'package:citec_campo/pantallas/informe.dart';
 import 'package:citec_campo/servicios/dictado.dart';
 import 'package:citec_campo/tema.dart';
@@ -44,7 +46,12 @@ void main() {
   setUpAll(() => initializeDateFormatting('es'));
 
   /// La app sin señal, con [dia] ya descargado.
-  Future<EstadoApp> mostrar(WidgetTester tester, DiaServicio dia, Widget pantalla) async {
+  Future<EstadoApp> mostrar(
+    WidgetTester tester,
+    DiaServicio dia,
+    Widget pantalla, {
+    http.Client? servidor,
+  }) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -57,7 +64,8 @@ void main() {
       api: ApiCampo(
         base: 'http://prueba/api',
         credenciales: credenciales,
-        cliente: MockClient((_) async => throw http.ClientException('sin señal')),
+        cliente: servidor ??
+            MockClient((_) async => throw http.ClientException('sin señal')),
       ),
       ahora: () => DateTime(2026, 12, 23, 9, 30),
     );
@@ -214,6 +222,113 @@ void main() {
     expect(find.text('Día 1 cerrado. Falta 1 día.'), findsOneWidget);
     expect(estado.dia(1)!.estado, EstadoDia.ejecutado);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('REQ-159: lo atrasado sigue en Hoy, con su aviso', (tester) async {
+    await mostrar(tester, diaDePrueba(fecha: '2026-12-10'), const PantallaInicio());
+    expect(find.text('Atrasado'), findsOneWidget);
+    await tester.tap(find.text('Cliente ficticio 10'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Este día era el jueves 10 de diciembre'), findsOneWidget);
+    expect(find.text('Iniciar servicio'), findsOneWidget);
+  });
+
+  testWidgets('REQ-159: sin señal el historial muestra lo del teléfono y lo filtra', (tester) async {
+    await mostrar(
+      tester,
+      diaDePrueba(
+        fecha: '2026-12-15',
+        estado: EstadoDia.ejecutado,
+        informe: envioDePrueba('APROBADO'),
+      ),
+      const PantallaInicio(),
+    );
+    expect(find.text('Cliente ficticio 10'), findsNothing, reason: 'ya no es de hoy');
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Diciembre de 2026'), findsOneWidget);
+    expect(find.text('Cliente ficticio 10'), findsOneWidget);
+    expect(find.text('Con el OK'), findsOneWidget);
+    expect(find.textContaining('Sin señal: aquí ves los últimos 15 días'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'otra cosa');
+    await tester.pump();
+    expect(find.text('Cliente ficticio 10'), findsNothing);
+    await tester.pumpAndSettle(const Duration(milliseconds: 500));
+    await tester.tap(find.byTooltip('Borrar la búsqueda'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Cliente ficticio 10'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PantallaDetalle), findsOneWidget);
+  });
+
+  testWidgets('REQ-159: lo antiguo se trae del servidor y solo se consulta', (tester) async {
+    final antiguo = diaDePrueba(
+      id: 7,
+      servicioId: 20,
+      fecha: '2026-09-02',
+      estado: EstadoDia.ejecutado,
+    );
+    final consultas = <String>[];
+    final servidor = MockClient((peticion) async {
+      final ruta = peticion.url.path;
+      http.Response json(Object cuerpo) => http.Response(
+            jsonEncode(cuerpo),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+      if (ruta.endsWith('/campo/renovar')) return json({'accessToken': 'acceso'});
+      if (ruta.endsWith('/campo/historial/7')) return json(jsonDecode(antiguo.aTexto()) as Object);
+      if (ruta.endsWith('/campo/historial')) {
+        consultas.add(peticion.url.query);
+        final pagina = int.parse(peticion.url.queryParameters['pagina']!);
+        return json({
+          'total': 2,
+          'pagina': pagina,
+          'porPagina': 1,
+          'dias': [
+            {
+              'id': pagina == 1 ? 6 : 7,
+              'numero': 1,
+              'total': 1,
+              'fecha': pagina == 1 ? '2026-10-05' : '2026-09-02',
+              'codigoActa': 'ACTA-DEMO-20',
+              'actividad': 'Mantenimiento demo',
+              'cliente': pagina == 1 ? 'Cliente ficticio 19' : 'Cliente ficticio 20',
+              'numeroInstalacion': '90000020',
+              'distrito': 'Lima',
+              'fotos': 4,
+              'informe': null,
+            },
+          ],
+        });
+      }
+      throw http.ClientException('sin señal');
+    });
+    final estado = await mostrar(
+      tester,
+      diaDePrueba(estado: EstadoDia.ejecutado),
+      const PantallaInicio(),
+      servidor: servidor,
+    );
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cliente ficticio 19'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver más antiguos'));
+    await tester.pumpAndSettle();
+    expect(consultas, ['pagina=1', 'pagina=2']);
+    expect(find.text('Ver más antiguos'), findsNothing);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cliente ficticio 20'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PantallaDetalle), findsOneWidget);
+    expect(find.text('Resumen'), findsOneWidget);
+    expect(find.text('Ver o registrar gastos'), findsNothing);
+    expect(estado.dias.map((d) => d.id), [1], reason: 'lo consultado no entra a la agenda');
   });
 
   testWidgets('corregir el texto de una foto enviada deja un registro por enviar', (tester) async {

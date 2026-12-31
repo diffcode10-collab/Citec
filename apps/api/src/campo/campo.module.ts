@@ -10,6 +10,7 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -48,6 +49,8 @@ import {
   envioFoto,
   EnvioOperaciones,
   envioOperaciones,
+  FiltroHistorial,
+  filtroHistorial,
   TokenCampo,
   tokenCampo,
 } from './esquemas.js';
@@ -105,6 +108,23 @@ export class CampoController {
   @Get('servicios')
   servicios(@UsuarioActual() usuario: UsuarioSesion) {
     return this.campo.servicios(usuario);
+  }
+
+  /** Los días que el técnico ya trabajó, para consultarlos (REQ-159). */
+  @Get('historial')
+  historial(
+    @Query(new ZodPipe(filtroHistorial)) filtro: FiltroHistorial,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.campo.historial(filtro, usuario);
+  }
+
+  @Get('historial/:diaId')
+  delHistorial(
+    @Param('diaId', ParseIntPipe) diaId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.campo.delHistorial(diaId, usuario);
   }
 
   /** Lo que se hizo en campo. Siempre responde 200 con el resultado de cada operación. */

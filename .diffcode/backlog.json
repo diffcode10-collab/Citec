@@ -2396,6 +2396,22 @@
         "Sin señal, el OK dado por teléfono permite cerrar el día y empezar el siguiente"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-159",
+      "nombre": "Historial de servicios realizados en la app de campo",
+      "descripcion": "Lo cerrado desaparecía del teléfono a los tres días y un día que no se cerró a tiempo dejaba de verse. La app guarda los últimos 15 días y tiene un historial con todo lo que el técnico ya hizo. Fuera del contrato: amplía la app de campo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "El historial lista los días que la persona trabajó, del más reciente al más antiguo, con la instalación, las fotos y la respuesta del analista",
+        "Se busca por instalación, cliente, acta o actividad",
+        "Los últimos 15 días se ven sin señal; lo más antiguo se pide al servidor",
+        "Un día programado que no se trabajó sigue en «Hoy», marcado como atrasado, hasta que se cierre o se reprograme",
+        "Un día en curso siempre está en «Hoy», aunque su fecha sea otra",
+        "Cada técnico ve solo los días donde estuvo asignado, sin montos del servicio"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

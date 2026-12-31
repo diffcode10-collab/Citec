@@ -1783,4 +1783,94 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       'del día 2 de 2',
     ]);
   });
+
+  it('REQ-159: lo atrasado y lo de los últimos 15 días siguen en el teléfono', async () => {
+    const lider = await crearLider();
+    const { dia1, dia2 } = await servicioDe(lider);
+    const hoy = new Date(`${hoyEnLima()}T00:00:00.000Z`).getTime();
+    const mover = (id: number, dias: number, datos: object = {}) =>
+      prisma.servicioDia.update({
+        where: { id },
+        data: { fecha: new Date(hoy + dias * DIA_MS), ...datos },
+      });
+    const enElTelefono = async () => (await diasDe(lider)).map((d) => d.id);
+
+    // Programado hace un mes y sin hacer: no se pierde de vista.
+    await mover(dia1, -30);
+    expect(await enElTelefono()).toEqual([dia1, dia2]);
+
+    // Cerrado: queda 15 días, desde su fecha o desde que se cerró.
+    await mover(dia1, -15, { estado: 'EJECUTADO', finReal: new Date(hoy - 15 * DIA_MS) });
+    expect(await enElTelefono()).toEqual([dia1, dia2]);
+    await mover(dia1, -16, { finReal: new Date(hoy - 16 * DIA_MS) });
+    expect(await enElTelefono()).toEqual([dia2]);
+    await mover(dia1, -16, { finReal: new Date(hoy - DIA_MS) });
+    expect(await enElTelefono()).toEqual([dia1, dia2]);
+  });
+
+  it('REQ-159: el historial es de cada técnico, se busca y no lleva montos', async () => {
+    const lider = await crearLider();
+    const { dia1, dia2, codigoActa, instalacion, servicioId } = await servicioDe(lider);
+    const historial = async (quien: Lider, consulta = '') => {
+      const { body } = await http()
+        .get(`/api/campo/historial${consulta}`)
+        .set(quien.auth)
+        .expect(200);
+      return body as { total: number; dias: { id: number; fotos: number; informe: string }[] };
+    };
+    expect(await historial(lider)).toMatchObject({ total: 0, dias: [] });
+    await enviar(lider, [operacion('INICIAR', servicioId, dia1, haceMinutos(10))]).expect(200);
+    await conOk(lider, servicioId, dia1);
+
+    // Dos meses atrás: ya no baja al teléfono, pero sigue en el historial.
+    const hoy = new Date(`${hoyEnLima()}T00:00:00.000Z`).getTime();
+    for (const [id, dias] of [
+      [dia1, 61],
+      [dia2, 60],
+    ] as const) {
+      const fecha = new Date(hoy - dias * DIA_MS);
+      await prisma.servicioDia.update({
+        where: { id },
+        data: { fecha, estado: 'EJECUTADO', inicioReal: fecha, finReal: fecha },
+      });
+    }
+    expect(await diasDe(lider)).toEqual([]);
+    const todo = await historial(lider);
+    expect(todo.dias.map((d) => d.id)).toEqual([dia2, dia1]);
+    expect(todo.dias[1]).toMatchObject({
+      numero: 1,
+      total: 2,
+      codigoActa,
+      numeroInstalacion: instalacion,
+      cliente: 'Cliente ficticio',
+      informe: 'APROBADO',
+      fotos: 1,
+    });
+    expect(todo.dias[0]).toMatchObject({ informe: null, fotos: 0 });
+    expect(await historial(lider, '?porPagina=1&pagina=2')).toMatchObject({
+      total: 2,
+      dias: [{ id: dia1 }],
+    });
+
+    for (const [q, cuantos] of [
+      [codigoActa.toLowerCase(), 2],
+      [instalacion, 2],
+      ['cliente ficticio', 2],
+      ['mantenimiento', 2],
+      ['no existe', 0],
+    ] as const) {
+      expect((await historial(lider, `?q=${encodeURIComponent(q)}`)).total, q).toBe(cuantos);
+    }
+
+    // El detalle tiene la misma forma que la descarga, sin montos del servicio.
+    const detalle = await http().get(`/api/campo/historial/${dia1}`).set(lider.auth).expect(200);
+    expect(detalle.body).toMatchObject({ id: dia1, estado: 'EJECUTADO', soyLider: true });
+    expect(JSON.stringify(detalle.body)).not.toContain('costoUnitario');
+
+    // A otro técnico no le aparece ni lo puede abrir; la oficina no usa estas rutas.
+    const otro = await crearLider();
+    expect((await historial(otro)).total).toBe(0);
+    await http().get(`/api/campo/historial/${dia1}`).set(otro.auth).expect(404);
+    await http().get('/api/campo/historial').set(coordinacion.auth).expect(403);
+  });
 });
