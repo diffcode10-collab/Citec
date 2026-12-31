@@ -58,6 +58,7 @@ import {
 import type { PersonalDia } from '@/lib/personal-dia';
 import { textoHorarioDia } from '@/lib/dias';
 import { formatearFecha, formatearFechaHora, formatearPorcentaje, hoyISO } from '@/lib/formato';
+import { primerDiaDeMes } from '@/lib/periodo';
 import { cn } from '@/lib/utils';
 
 // ───────────── Utilidades de fecha (trabajamos con AAAA-MM-DD en UTC) ─────────────
@@ -122,14 +123,6 @@ interface Rango {
 
 /** Días que se pueden ver a la vez (unos 6 meses). */
 const MAX_DIAS_RANGO = 186;
-
-/** Primer día del mes que está a `meses` del de la fecha. */
-function primerDiaDeMes(iso: string, meses = 0): string {
-  const fecha = fechaUTC(iso);
-  return new Date(Date.UTC(fecha.getUTCFullYear(), fecha.getUTCMonth() + meses, 1))
-    .toISOString()
-    .slice(0, 10);
-}
 
 /** Cantidad de días de un rango, contando los dos extremos. */
 const largoDeRango = ({ desde, hasta }: Rango) =>

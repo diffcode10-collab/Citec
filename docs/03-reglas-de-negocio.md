@@ -218,6 +218,17 @@ El módulo **Acta de liquidación** arma el expediente completo que se envía a 
 - **Sin señal:** el técnico llama al analista y registra en la app quién le dio el OK. Con eso puede cerrar. Queda en la bitácora que fue por falta de señal, con ambos nombres y la hora, y el analista lo **confirma** en el sistema cuando le llega.
 - Cerrar un día sin ejecutarlo, o cerrar desde la oficina, no pide el OK. Desde la oficina siguen mandando las fotos obligatorias o un motivo (REQ-125).
 
+### Reporte de personal (REQ-152, fuera del contrato)
+
+Solo para **Gerencia y Coordinación** (`/reportes/personal`), por día, semana (lunes a domingo) o mes. Es de lectura.
+
+- **Qué cuenta:** los días en que la persona está asignada. No cuentan los días anulados o reprogramados ni los servicios anulados o cancelados.
+- **Horas ejecutadas de una persona en un día:** las horas-hombre que se registraron a su nombre; si no hay, las horas ejecutadas del día. Un día sin ejecutar suma 0.
+- **Ocupación:** (horas ejecutadas + horas programadas que faltan) ÷ (días laborables × jornada). Un período que sigue más allá de esta semana se mide hasta el domingo: lo que aún no se programa no es falta de trabajo.
+- **Señales:** sin horas es «Sin asignación»; por debajo del mínimo, «Poca asignación»; sobre 100 %, «Más de su jornada».
+- **Parámetros:** jornada normal (8 h), días laborables por semana (6) y mínimo de ocupación (50 %).
+- **Usuarios del sistema:** cuenta lo que cada usuario registró según la bitácora y en cuántos días. No mide horas de trabajo.
+
 ## 6. Programación (prioridad nueva; ver [05-cronograma-repriorizado.md](05-cronograma-repriorizado.md))
 
 - **Bolsa de servicios:** una fila por servicio (instalación + actividad). Hoy hay 511: Norte 275, Sur 140 y Lima 96.

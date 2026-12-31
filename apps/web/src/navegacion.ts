@@ -29,6 +29,7 @@ import {
   SlidersHorizontalIcon,
   TruckIcon,
   UserCogIcon,
+  UserRoundCheckIcon,
   UsersIcon,
   WarehouseIcon,
   type LucideIcon,
@@ -162,6 +163,13 @@ export const MENU: GrupoMenu[] = [
   {
     entradas: [
       { titulo: 'Reportes', ruta: '/reportes', icono: FileSpreadsheetIcon, roles: SIN_SOMA },
+      // REQ-152: qué hizo cada persona y a quién le falta trabajo.
+      {
+        titulo: 'Reporte de personal',
+        ruta: '/reportes/personal',
+        icono: UserRoundCheckIcon,
+        roles: SOLO_ADMIN,
+      },
     ],
   },
   {
