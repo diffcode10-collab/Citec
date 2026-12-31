@@ -122,6 +122,68 @@ void main() {
     expect(find.text('Volver a tomar'), findsNothing);
   });
 
+  testWidgets('REQ-151: envía el informe y, sin señal, registra el OK del analista',
+      (tester) async {
+    final dia = diaDePrueba(
+      estado: EstadoDia.enCurso,
+      analistas: ['Ana Demo', 'Coordinación Demo'],
+      puntos: [
+        {
+          'operacionId': 'p1',
+          'descripcion': 'Cambio de manguera demo',
+          'tomas': [tomaDePrueba('f1')],
+        },
+      ],
+    );
+    final estado = await mostrar(tester, dia, const PantallaDetalle(diaId: 1));
+    expect(find.text('Envía el informe: se culmina con el OK del analista.'), findsOneWidget);
+    await tester.tap(find.text('Enviar informe al analista'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enviar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enviar informe al analista'), findsNothing);
+    expect(find.textContaining('El informe saldrá cuando haya señal'), findsOneWidget);
+
+    await tester.tap(find.text('Registrar el OK del analista'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Registrar el OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('Elige quién te dio el OK.'), findsOneWidget);
+    await tester.tap(find.text('Ana Demo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Registrar el OK'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Validado internamente con Ana Demo'), findsOneWidget);
+    expect(estado.operaciones.map((o) => o.tipo), [
+      TipoOperacion.enviarInforme,
+      TipoOperacion.okInterno,
+    ]);
+    expect(estado.operaciones.last.datos, {'analista': 'Ana Demo'});
+  });
+
+  testWidgets('REQ-151: devuelto se ve qué falta; aprobado ya no se cambia', (tester) async {
+    final punto = {
+      'operacionId': 'p1',
+      'descripcion': 'Cambio de manguera demo',
+      'tomas': [tomaDePrueba('f1')],
+    };
+    DiaServicio con(Map<String, dynamic> informe) =>
+        diaDePrueba(estado: EstadoDia.enCurso, puntos: [punto], informe: informe);
+    await mostrar(
+      tester,
+      con(envioDePrueba('DEVUELTO', nota: 'Falta la foto de la placa')),
+      const PantallaInforme(diaId: 1),
+    );
+    expect(find.textContaining('Falta la foto de la placa'), findsOneWidget);
+    expect(find.text('Enviar el informe corregido'), findsOneWidget);
+    expect(find.text('Agregar otro trabajo'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    await mostrar(tester, con(envioDePrueba('APROBADO')), const PantallaInforme(diaId: 1));
+    expect(find.textContaining('Ana Demo dio el OK'), findsOneWidget);
+    expect(find.text('Agregar otro trabajo'), findsNothing);
+  });
+
   testWidgets('corregir el texto de una foto enviada deja un registro por enviar', (tester) async {
     final casilleros = casillerosDePrueba();
     casilleros[0] = {

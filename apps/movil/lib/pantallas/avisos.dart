@@ -71,7 +71,7 @@ class _PantallaAvisosState extends State<PantallaAvisos> {
                     const SizedBox(height: 6),
                     Text(
                       'Aquí verás cuando la oficina te programe un servicio, '
-                      'le cambie la hora, lo retire de tu lista o responda un adicional.',
+                      'le cambie la hora, lo retire de tu lista o responda un adicional o el informe.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 15, height: 1.45, color: Marca.textoSuave),
                     ),

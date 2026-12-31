@@ -22,7 +22,7 @@ export const cambioClaveCampo = z.object({
 export type CambioClaveCampo = z.infer<typeof cambioClaveCampo>;
 
 /**
- * Operaciones que la app de campo envía como JSON (REQ-101, REQ-103 a REQ-105, REQ-148).
+ * Operaciones que la app de campo envía como JSON (REQ-101, REQ-103 a REQ-105, REQ-148, REQ-151).
  * `TRABAJO` ya no sale de la app: se acepta por los teléfonos con una versión anterior.
  */
 export const TIPOS_OPERACION = [
@@ -32,6 +32,8 @@ export const TIPOS_OPERACION = [
   'VIDEO',
   'PUNTO',
   'DESCRIBIR',
+  'ENVIAR_INFORME',
+  'OK_INTERNO',
   'TRABAJO',
   'ADICIONAL',
   'INCIDENTE',
@@ -48,6 +50,8 @@ export const NOMBRE_OPERACION: Record<TipoOperacion, string> = {
   VIDEO: 'Marcar un video',
   PUNTO: 'Agregar un trabajo al informe',
   DESCRIBIR: 'Corregir una descripción',
+  ENVIAR_INFORME: 'Enviar el informe',
+  OK_INTERNO: 'Registrar el OK dado sin señal',
   TRABAJO: 'Marcar un trabajo realizado',
   ADICIONAL: 'Informar un adicional',
   INCIDENTE: 'Reportar un incidente',
@@ -170,6 +174,15 @@ export const datosDescribirTrabajo = z.object({
   descripcion: descripcionTrabajo,
 });
 
+/** Sin señal: el analista que dio el OK del informe por teléfono (REQ-151). */
+export const datosOkInterno = z.object({
+  analista: z
+    .string('Indica qué analista dio el OK')
+    .trim()
+    .min(3, 'Indica qué analista dio el OK')
+    .max(120, 'Máximo 120 caracteres'),
+});
+
 /** El video no se sube: solo se marca que se grabó. */
 export const datosVideo = z.object({ ...casillero, verificado: z.boolean().default(true) });
 
@@ -215,6 +228,12 @@ export const descartarReporte = z.object({
   motivo: z.string('Indica el motivo').trim().min(3, 'Indica el motivo').max(500),
 });
 export type DescartarReporte = z.infer<typeof descartarReporte>;
+
+/** El analista devuelve el informe: qué hay que corregir (REQ-151). */
+export const devolverInforme = z.object({
+  motivo: z.string('Indica qué falta').trim().min(3, 'Indica qué falta').max(500),
+});
+export type DevolverInforme = z.infer<typeof devolverInforme>;
 
 /** Un campo de formulario vacío equivale a «no enviado». */
 const opcional = (valor: unknown) => (valor === '' || valor === undefined ? undefined : valor);

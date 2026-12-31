@@ -170,3 +170,14 @@ export async function evidenciasPendientes(
     return falta ? [{ descripcion: casillero.descripcion, falta }] : [];
   });
 }
+
+/** «Faltan 5 evidencias obligatorias: Fachada, Placa y 3 más.» */
+export function textoSinFotos(pendientes: EvidenciaPendiente[]): string {
+  const nombres = pendientes.slice(0, 2).map((p) => p.descripcion);
+  const mas = pendientes.length - nombres.length;
+  return `${
+    pendientes.length === 1
+      ? 'Falta 1 evidencia obligatoria'
+      : `Faltan ${pendientes.length} evidencias obligatorias`
+  }: ${nombres.join(', ')}${mas > 0 ? ` y ${mas} más` : ''}`;
+}

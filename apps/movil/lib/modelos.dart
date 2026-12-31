@@ -19,6 +19,11 @@ abstract final class TipoOperacion {
 
   /// Corrige lo escrito en una foto ya enviada o en un trabajo agregado.
   static const describir = 'DESCRIBIR';
+  /// Envía el informe para el OK del analista (REQ-151).
+  static const enviarInforme = 'ENVIAR_INFORME';
+
+  /// Sin señal: el analista dio el OK por teléfono.
+  static const okInterno = 'OK_INTERNO';
   static const adicional = 'ADICIONAL';
   static const incidente = 'INCIDENTE';
   static const noEjecutado = 'NO_EJECUTADO';
@@ -30,6 +35,8 @@ abstract final class TipoOperacion {
   static String nombre(String tipo) => switch (tipo) {
         punto => 'Trabajo agregado',
         describir => 'Descripción corregida',
+        enviarInforme => 'Envío del informe',
+        okInterno => 'OK dado sin señal',
         adicional => 'Adicional',
         incidente => 'Incidente',
         noEjecutado => 'Cierre como no ejecutado',
@@ -39,6 +46,75 @@ abstract final class TipoOperacion {
         cerrarDia => 'Cierre del día',
         gasto => 'Gasto',
         _ => tipo,
+      };
+}
+
+/// Envío del informe y el OK del analista. Sin ese OK no se cierra el servicio desde la app.
+class EnvioInforme {
+  const EnvioInforme({
+    required this.estado,
+    required this.enviadoEn,
+    this.enviadoPor,
+    this.okInternoDe,
+    this.resueltoPor,
+    this.resueltoEn,
+    this.nota,
+  });
+
+  factory EnvioInforme.deJson(Map<String, dynamic> j) {
+    DateTime? fecha(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : null;
+    return EnvioInforme(
+      estado: j['estado'] as String,
+      enviadoEn: fecha(j['enviadoEn']) ?? DateTime.now(),
+      enviadoPor: j['enviadoPor'] as String?,
+      okInternoDe: j['okInternoDe'] as String?,
+      resueltoPor: j['resueltoPor'] as String?,
+      resueltoEn: fecha(j['resueltoEn']),
+      nota: j['nota'] as String?,
+    );
+  }
+
+  static const _enviado = 'ENVIADO';
+
+  final String estado;
+  final DateTime enviadoEn;
+
+  /// Quién lo envió (vacío mientras no sale del teléfono).
+  final String? enviadoPor;
+
+  /// Analista que dio el OK por teléfono, sin señal.
+  final String? okInternoDe;
+  final String? resueltoPor;
+  final DateTime? resueltoEn;
+
+  /// Qué hay que corregir, si lo devolvieron.
+  final String? nota;
+
+  bool get aprobado => estado == 'APROBADO';
+  bool get devuelto => estado == 'DEVUELTO';
+
+  /// Ya se puede cerrar: con el OK en el sistema o con el que se dio sin señal.
+  bool get tieneOk => aprobado || (!devuelto && okInternoDe != null);
+
+  bool get esperaOk => !devuelto && !tieneOk;
+
+  EnvioInforme conOkInterno(String analista) => EnvioInforme(
+        estado: estado,
+        enviadoEn: enviadoEn,
+        enviadoPor: enviadoPor,
+        okInternoDe: analista,
+      );
+
+  static EnvioInforme nuevo(DateTime cuando) => EnvioInforme(estado: _enviado, enviadoEn: cuando);
+
+  Map<String, dynamic> aJson() => {
+        'estado': estado,
+        'enviadoEn': enviadoEn.toUtc().toIso8601String(),
+        'enviadoPor': enviadoPor,
+        'okInternoDe': okInternoDe,
+        'resueltoPor': resueltoPor,
+        'resueltoEn': resueltoEn?.toUtc().toIso8601String(),
+        'nota': nota,
       };
 }
 
@@ -626,6 +702,18 @@ class DiaServicio {
     return valor is Map<String, dynamic> ? SinEjecutar.deJson(valor) : null;
   }
 
+  /// El último envío del informe desde este día (`null` si no se envió).
+  EnvioInforme? get envio {
+    final valor = _j['informe'];
+    return valor is Map<String, dynamic> ? EnvioInforme.deJson(valor) : null;
+  }
+
+  /// Quienes pueden dar el OK en la base del servicio.
+  List<String> get analistas => [
+        if (_j['analistas'] case final List<dynamic> nombres)
+          for (final nombre in nombres) nombre as String,
+      ];
+
   bool get esUltimoDia => numero >= total;
 
   bool get tieneUbicacion => (latitud != null && longitud != null) || enlaceMapa != null;
@@ -654,6 +742,7 @@ class DiaServicio {
     List<AdicionalCampo>? adicionales,
     List<IncidenteCampo>? incidentes,
     SinEjecutar? sinEjecutar,
+    EnvioInforme? envio,
     bool sinBloqueo = false,
   }) {
     final copia = Map<String, dynamic>.from(_j);
@@ -666,6 +755,7 @@ class DiaServicio {
     if (puntos != null) copia['puntos'] = [for (final p in puntos) p.aJson()];
     if (adicionales != null) copia['adicionales'] = [for (final a in adicionales) a.aJson()];
     if (incidentes != null) copia['incidentes'] = [for (final i in incidentes) i.aJson()];
+    if (envio != null) copia['informe'] = envio.aJson();
     if (sinEjecutar != null) {
       copia['sinEjecutar'] = sinEjecutar.aJson();
       copia['estado'] = EstadoDia.programado;

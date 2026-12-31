@@ -46,6 +46,13 @@ export const AVISOS_CORREO: readonly DefinicionAviso[] = [
     activoPorDefecto: true,
   },
   {
+    tipo: 'INFORME_CAMPO',
+    nombre: 'Informe de campo por aprobar',
+    descripcion:
+      'La cuadrilla envió el informe y espera el OK para cerrar el servicio. A los analistas de la base y a Coordinación. También aparece en la campana del sistema.',
+    activoPorDefecto: true,
+  },
+  {
     tipo: 'SIN_INICIO',
     nombre: 'Servicio sin inicio',
     descripcion:

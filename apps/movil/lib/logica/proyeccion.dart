@@ -31,6 +31,14 @@ DiaServicio aplicarOperacion(DiaServicio dia, Operacion op) {
         finReal: op.ocurridoEn,
         realizado: op.datos['realizado'] as String?,
       );
+    case TipoOperacion.enviarInforme:
+      final envio = dia.envio;
+      if (envio != null && !envio.devuelto) return dia;
+      return dia.con(envio: EnvioInforme.nuevo(op.ocurridoEn));
+    case TipoOperacion.okInterno:
+      final envio = dia.envio;
+      if (envio == null || !envio.esperaOk) return dia;
+      return dia.con(envio: envio.conOkInterno((op.datos['analista'] ?? '') as String));
     case TipoOperacion.noEjecutado || TipoOperacion.reprogramar:
       if (dia.estado != EstadoDia.enCurso) return dia;
       return dia.con(
@@ -340,12 +348,51 @@ String? resumenFotos(DiaServicio dia) {
   return '$avance · ${faltan == 1 ? 'falta 1 obligatoria' : 'faltan $faltan obligatorias'}';
 }
 
-/// Por qué el líder todavía no puede culminar (`null` si puede). Las fotos se exigen al culminar
-/// el servicio, es decir, en su último día: las de «después» no existen antes.
-String? motivoNoCulminar(DiaServicio dia) =>
-    dia.esUltimoDia && fotosObligatoriasPendientes(dia) > 0
-        ? 'Completa las fotos obligatorias para culminar.'
-        : null;
+/// Por qué el líder todavía no puede culminar (`null` si puede). Las fotos y el OK del analista se
+/// exigen al culminar el servicio, es decir, en su último día: las de «después» no existen antes.
+String? motivoNoCulminar(DiaServicio dia) {
+  if (!dia.esUltimoDia) return null;
+  final envio = dia.envio;
+  if (envio != null && envio.tieneOk) return null;
+  if (fotosObligatoriasPendientes(dia) > 0) return 'Completa las fotos obligatorias para culminar.';
+  if (envio == null) return 'Envía el informe: se culmina con el OK del analista.';
+  return envio.devuelto
+      ? 'Corrige el informe y envíalo de nuevo para culminar.'
+      : 'Espera el OK del analista para culminar.';
+}
+
+/// Si el informe está listo para enviarse: en el último día, con las fotos obligatorias, al menos
+/// una foto y sin otro envío en curso.
+bool sePuedeEnviarInforme(DiaServicio dia, String hoy) =>
+    dia.esUltimoDia &&
+    sePuedeInformar(dia, hoy) &&
+    (dia.envio == null || dia.envio!.devuelto) &&
+    fotosObligatoriasPendientes(dia) == 0 &&
+    dia.informe.any((c) => c.tomas.isNotEmpty);
+
+/// Aprobado, el informe ya no se cambia desde la app.
+bool sePuedeCorregir(DiaServicio dia, String hoy) =>
+    sePuedeInformar(dia, hoy) && !(dia.envio?.aprobado ?? false);
+
+/// Registros que esperan a que suban las fotos del informe: el servidor revisa que esté completo,
+/// así que el envío, el OK y el cierre que le siguen salen después de ellas.
+Set<String> enEsperaDeFotos(List<Operacion> pendientes, List<FotoLocal> fotos) {
+  final conFotos = {
+    for (final f in fotos)
+      if (f.pendiente && f.esDelInforme) f.servicioId,
+  };
+  final enviados = <int>{};
+  return {
+    for (final op in pendientes)
+      if (conFotos.contains(op.servicioId))
+        if (switch (op.tipo) {
+          TipoOperacion.enviarInforme => enviados.add(op.servicioId) || true,
+          TipoOperacion.okInterno || TipoOperacion.cerrarDia => enviados.contains(op.servicioId),
+          _ => false,
+        })
+          op.id,
+  };
+}
 
 /// El siguiente casillero que falta, empezando después de [desde]: primero los obligatorios.
 /// Los videos no cuentan: no se fotografían.

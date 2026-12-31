@@ -27,6 +27,7 @@ import {
 } from '@/lib/expediente-acta';
 import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
+import { RespuestaDelInforme } from '../servicios/detalle/ejecucion/informe-campo';
 import { aBorrador, aCuerpo, hayCambios, type Borrador } from './borrador';
 import { EstadoExpedienteBadge } from './comun';
 import {
@@ -569,6 +570,8 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
           </Button>
         </div>
       </header>
+
+      <RespuestaDelInforme servicioId={servicioId} className="mb-4" />
 
       {expediente.anulado ? (
         <p role="alert" className="mb-4 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">

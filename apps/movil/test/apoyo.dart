@@ -15,6 +15,8 @@ DiaServicio diaDePrueba({
   List<Map<String, dynamic>> puntos = const [],
   List<Map<String, dynamic>> adicionales = const [],
   bool soyLider = true,
+  Map<String, dynamic>? informe,
+  List<String> analistas = const [],
 }) =>
     DiaServicio({
       'id': id,
@@ -25,6 +27,8 @@ DiaServicio diaDePrueba({
       'horaFin': '13:00',
       'estado': estado,
       'soyLider': soyLider,
+      'informe': informe,
+      'analistas': analistas,
       'inicioReal': null,
       'finReal': null,
       'realizado': null,
@@ -65,6 +69,17 @@ DiaServicio diaDePrueba({
         ],
       },
     });
+
+/// Envío del informe como lo devuelve el servidor.
+Map<String, dynamic> envioDePrueba(String estado, {String? nota, String? okInternoDe}) => {
+      'estado': estado,
+      'enviadoPor': 'Marco Demo',
+      'enviadoEn': '2026-12-23T14:30:00.000Z',
+      'okInternoDe': okInternoDe,
+      'resueltoPor': estado == 'ENVIADO' ? null : 'Ana Demo',
+      'resueltoEn': estado == 'ENVIADO' ? null : '2026-12-23T15:00:00.000Z',
+      'nota': nota,
+    };
 
 Operacion operacionDePrueba(
   String id,

@@ -255,6 +255,26 @@ void main() {
     expect(estado.avisos, hasLength(2));
   });
 
+  test('REQ-151: avisa cuando el analista responde el informe', () async {
+    Future<void> con(String envio, {String? nota}) {
+      servidor.dias = [
+        _json(diaDePrueba(estado: EstadoDia.enCurso, informe: envioDePrueba(envio, nota: nota))),
+      ];
+      return estado.sincronizar();
+    }
+
+    await con('ENVIADO');
+    expect(estado.esperandoOk, isTrue);
+    expect(estado.avisos, isEmpty);
+    await con('DEVUELTO', nota: 'Falta la placa');
+    await con('ENVIADO');
+    await con('APROBADO');
+    await con('APROBADO');
+    expect(estado.esperandoOk, isFalse);
+    expect(estado.avisos.map((a) => a.titulo), ['Informe aprobado', 'Informe devuelto']);
+    expect(estado.avisos.last.texto, contains('Falta la placa'));
+  });
+
   test('la apariencia elegida sobrevive al cierre de sesión', () async {
     await estado.ponerApariencia('OSCURO');
     await estado.salir();
@@ -470,6 +490,35 @@ void main() {
       await sincronizado();
       expect(servidor.recibidas.last, [op.id]);
       expect(servidor.fotos, hasLength(1));
+      expect(estado.porEnviar, 0);
+    });
+
+    test('REQ-151: el envío, el OK y el cierre esperan a las fotos; lo demás no', () async {
+      servidor.sinSenal = true;
+      DiaServicio dia() => estado.agenda.hoy.single;
+      await estado.agregarTrabajo(dia(), 'Trabajo demo');
+      await estado.registrarFoto(dia(), dia().puntos.single, foto(await archivo('i.jpg')));
+      await estado.enviarInforme(dia());
+      await estado.validarInternamente(dia(), 'Ana Demo');
+      await estado.cerrarDia(dia());
+      await quieto();
+      final [punto, envio, ok, cierre] = estado.operaciones;
+      expect(estado.agenda.hoy.single.estado, EstadoDia.ejecutado);
+
+      // Vuelve la señal, pero la foto se corta: solo sale el trabajo.
+      servidor
+        ..sinSenal = false
+        ..fotoSeCorta = true;
+      await sincronizado();
+      expect(servidor.recibidas, [
+        [punto.id],
+      ]);
+      expect(estado.operaciones.map((o) => o.id), [envio.id, ok.id, cierre.id]);
+
+      servidor.fotoSeCorta = false;
+      await sincronizado();
+      expect(servidor.fotos, hasLength(1));
+      expect(servidor.recibidas.last, [envio.id, ok.id, cierre.id]);
       expect(estado.porEnviar, 0);
     });
 

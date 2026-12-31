@@ -38,7 +38,7 @@ void main() {
     expect(siguienteFoto(proyectado, desde: fachada.clave)!.clave, valvula.clave);
   });
 
-  test('con todo lo obligatorio se puede culminar aunque falte la opcional', () {
+  test('con todo lo obligatorio se envía el informe, y con el OK se culmina', () {
     final fotos = [
       fotoDePrueba('a', 1),
       fotoDePrueba('b', 2, momento: Momento.antes),
@@ -51,9 +51,31 @@ void main() {
     });
     final [listo] = proyectar([dia()], [video], fotos);
     expect(fotosObligatoriasPendientes(listo), 0);
-    expect(motivoNoCulminar(listo), isNull);
+    expect(motivoNoCulminar(dia()), contains('fotos obligatorias'));
+    expect(sePuedeEnviarInforme(dia(), '2026-12-23'), isFalse);
+    expect(motivoNoCulminar(listo), contains('Envía el informe'));
+    expect(sePuedeEnviarInforme(listo, '2026-12-23'), isTrue);
     expect(resumenFotos(listo), '3 de 4 · obligatorias completas');
     expect(siguienteFoto(listo)!.descripcion, 'Otros hallazgos');
+
+    // REQ-151: enviado, espera; con el OK dado por teléfono, o en el sistema, se cierra.
+    final envio = operacionDePrueba('e', TipoOperacion.enviarInforme);
+    final [enviado] = proyectar([listo], [envio], const []);
+    expect(motivoNoCulminar(enviado), contains('Espera el OK'));
+    expect(sePuedeEnviarInforme(enviado, '2026-12-23'), isFalse);
+    final ok = operacionDePrueba('o', TipoOperacion.okInterno, datos: {'analista': 'Ana Demo'});
+    final [sinSenal] = proyectar([listo], [envio, ok], const []);
+    expect((motivoNoCulminar(sinSenal), sinSenal.envio!.okInternoDe), (null, 'Ana Demo'));
+    DiaServicio con(Map<String, dynamic> informe) =>
+        diaDePrueba(estado: EstadoDia.enCurso, informe: informe);
+    expect(motivoNoCulminar(con(envioDePrueba('APROBADO'))), isNull);
+    expect(sePuedeCorregir(con(envioDePrueba('APROBADO')), '2026-12-23'), isFalse);
+
+    // Devuelto: el OK por teléfono ya no vale, se corrige y se envía otra vez.
+    final devuelto = con(envioDePrueba('DEVUELTO', nota: 'Falta la placa', okInternoDe: 'Ana'));
+    expect(motivoNoCulminar(devuelto), contains('Corrige el informe'));
+    final [otraVez] = proyectar([devuelto], [envio], const []);
+    expect((otraVez.envio!.esperaOk, otraVez.envio!.nota), (true, null));
   });
 
   test('la lista es del servicio: vale en todos sus días y solo se exige en el último', () {
