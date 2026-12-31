@@ -2412,6 +2412,19 @@
         "Cada técnico ve solo los días donde estuvo asignado, sin montos del servicio"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-160",
+      "nombre": "Aviso cuando el acta va sin legajo",
+      "descripcion": "Si el acta no tenía elegido al ingeniero, el expediente salía sin legajo y nada lo decía en la vista previa. Se avisa por qué falta y se lleva a la sección donde se corrige.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La vista previa avisa si falta elegir al ingeniero, si su legajo está vacío o si se eligió no adjuntarlo",
+        "El aviso abre «Anexos y firmas»",
+        "Al elegir al ingeniero y guardar, el aviso desaparece y el legajo sale en la vista previa"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

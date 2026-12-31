@@ -1418,6 +1418,9 @@ export function Anexos({
   );
 }
 
+/** Selector del ingeniero: la vista previa lleva aquí cuando el acta va sin legajo (REQ-160). */
+export const ID_INGENIERO = 'firma-ingeniero';
+
 const ROLES_FIRMA = [
   {
     clave: 'responsableId',
@@ -1467,9 +1470,10 @@ export function Firmas({
           const elegido = firmantes.find((f) => f.id === elegidoId);
           // Un firmante inactivo sigue visible si ya estaba elegido en esta acta.
           const opciones = firmantes.filter((f) => f.activo || f.id === elegidoId);
+          const idCampo = rol.clave === 'ingenieroId' ? ID_INGENIERO : `${id}-${rol.clave}`;
           return (
             <div key={rol.clave} className="grid content-start gap-1.5">
-              <Label htmlFor={`${id}-${rol.clave}`}>{rol.etiqueta}</Label>
+              <Label htmlFor={idCampo}>{rol.etiqueta}</Label>
               <Select
                 value={elegidoId === null ? NINGUNO : String(elegidoId)}
                 onValueChange={(valor) =>
@@ -1477,7 +1481,7 @@ export function Firmas({
                 }
               >
                 <SelectTrigger
-                  id={`${id}-${rol.clave}`}
+                  id={idCampo}
                   className={cn('w-full', elegidoId === null && CLASE_FALTA)}
                 >
                   <SelectValue />

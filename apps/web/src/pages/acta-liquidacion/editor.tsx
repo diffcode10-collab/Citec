@@ -11,6 +11,7 @@ import {
   SaveIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Button } from '@/components/ui/button';
@@ -45,6 +46,7 @@ import {
   DocumentosDeSustento,
   Firmas,
   Fotos,
+  ID_INGENIERO,
   Seccion,
   Tanques,
 } from './secciones';
@@ -59,11 +61,37 @@ const CAMPOS_INFORME_CLIENTE = [
   'tipoInstalacionInforme',
 ] as const;
 
-/** Qué se suma al final del expediente y, si no hay nada, qué falta para que aparezca (REQ-146). */
+/** Por qué el expediente va a salir sin legajo, o `null` si lo lleva (REQ-160). */
+export function faltaDeLegajo(
+  expediente: Pick<Expediente, 'legajo' | 'ingeniero' | 'incluirLegajo'>,
+): { texto: string; accion: string } | null {
+  const { legajo, ingeniero, incluirLegajo } = expediente;
+  if (!incluirLegajo) {
+    return {
+      texto: 'está desmarcado en «Anexos y firmas»',
+      accion: 'Ver anexos y firmas',
+    };
+  }
+  if (!ingeniero) {
+    return { texto: 'falta elegir al ingeniero que firma el informe', accion: 'Elegir ingeniero' };
+  }
+  if (legajo.length === 0) {
+    return {
+      texto: `${ingeniero.nombre} no tiene documentos; se suben en Firmantes`,
+      accion: 'Ver anexos y firmas',
+    };
+  }
+  return null;
+}
+
+/**
+ * Qué se suma al final del expediente (REQ-146). Si no lleva legajo, lo dice el aviso de la vista
+ * previa.
+ */
 export function resumenAdjuntos(
   expediente: Pick<Expediente, 'anexos' | 'legajo' | 'ingeniero' | 'incluirLegajo'>,
 ): string[] {
-  const { anexos, legajo, ingeniero, incluirLegajo } = expediente;
+  const { anexos, legajo, ingeniero } = expediente;
   const sustentos = anexos.filter((a) => vaTrasLaCotizacion(a.tipo));
   const otros = anexos.filter((a) => !vaTrasLaCotizacion(a.tipo));
   const deAnexos = [
@@ -74,18 +102,11 @@ export function resumenAdjuntos(
         : 'Anexos: todavía no se subió ninguno.'
       : `Anexos (${otros.length}): ${otros.map((a) => a.titulo).join(', ')}.`,
   ];
-  let deLegajo: string;
-  if (!incluirLegajo) {
-    deLegajo = 'Legajo: no se adjunta, está desmarcado en «Anexos y firmas».';
-  } else if (!ingeniero) {
-    deLegajo =
-      'Legajo: elige al ingeniero que firma el informe en «Anexos y firmas» y guarda para verlo.';
-  } else if (legajo.length === 0) {
-    deLegajo = `Legajo: ${ingeniero.nombre} no tiene documentos; súbelos en Firmantes.`;
-  } else {
-    deLegajo = `Legajo de ${ingeniero.nombre} (${legajo.length}): ${legajo.map((d) => d.titulo).join(', ')}.`;
-  }
-  return [...deAnexos, deLegajo];
+  if (faltaDeLegajo(expediente)) return deAnexos;
+  return [
+    ...deAnexos,
+    `Legajo de ${ingeniero!.nombre} (${legajo.length}): ${legajo.map((d) => d.titulo).join(', ')}.`,
+  ];
 }
 
 /** Parte del documento que se abre al ver los adjuntos. */
@@ -100,6 +121,7 @@ function VistaPrevia({
   onConAdjuntos,
   destino,
   onDestino,
+  onVerFirmas,
   className,
 }: {
   expediente: Expediente;
@@ -112,6 +134,8 @@ function VistaPrevia({
   onConAdjuntos: (valor: boolean) => void;
   destino: Destino;
   onDestino: (destino: Destino) => void;
+  /** Lleva a «Anexos y firmas», donde se corrige que el acta vaya sin legajo. */
+  onVerFirmas: () => void;
   className?: string;
 }) {
   const { servicioId } = expediente;
@@ -169,6 +193,8 @@ function VistaPrevia({
     return numero ? [{ clave, texto, numero }] : [];
   });
 
+  const sinLegajo = faltaDeLegajo(expediente);
+
   return (
     <div className={cn('flex min-h-0 flex-col gap-2', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -192,6 +218,19 @@ function VistaPrevia({
           Actualizar
         </Button>
       </div>
+      {sinLegajo ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md bg-advertencia-fondo px-3 py-1.5 text-sm text-advertencia"
+        >
+          <p className="min-w-0 flex-1 basis-56">
+            <span className="font-medium">El acta sale sin legajo:</span> {sinLegajo.texto}.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={onVerFirmas}>
+            {sinLegajo.accion}
+          </Button>
+        </div>
+      ) : null}
       {conAdjuntos ? (
         <div
           role="status"
@@ -306,6 +345,8 @@ function Formulario({
   alCambiar,
   alTerminarLote,
   onAnexoSubido,
+  pestana,
+  onPestana,
 }: {
   expediente: Expediente;
   borrador: Borrador;
@@ -313,13 +354,15 @@ function Formulario({
   alCambiar: (expediente: Expediente, opciones?: { enLote?: boolean }) => void;
   alTerminarLote: () => void;
   onAnexoSubido: (tipo: TipoAnexo) => void;
+  pestana: string;
+  onPestana: (pestana: string) => void;
 }) {
   const firmantes = useFirmantes();
   const comunes = { expediente, borrador, cambiar };
   const formato = borrador.formatoInforme ?? expediente.formatoAutomatico;
   const largo = formato === 'LARGO';
   return (
-    <Tabs defaultValue="caratula" className="min-w-0 gap-4">
+    <Tabs value={pestana} onValueChange={onPestana} className="min-w-0 gap-4">
       <div className="overflow-x-auto overflow-y-hidden">
         <TabsList>
           <TabsTrigger value="caratula">Carátula</TabsTrigger>
@@ -434,6 +477,7 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
   const [vista, setVista] = useState<'formulario' | 'documento'>('formulario');
   const [conAdjuntos, setConAdjuntos] = useState(false);
   const [destino, setDestino] = useState<Destino>('ADJUNTOS');
+  const [pestana, setPestana] = useState('caratula');
   const cargado = useRef<number | null>(null);
 
   // El borrador nace del expediente una sola vez; después manda lo que hay en pantalla.
@@ -672,6 +716,8 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
             cambiar={cambiar}
             alCambiar={alCambiar}
             alTerminarLote={() => setVersionVista((v) => v + 1)}
+            pestana={pestana}
+            onPestana={setPestana}
             onAnexoSubido={(tipo) => {
               setDestino(vaTrasLaCotizacion(tipo) ? 'SUSTENTO' : 'ADJUNTOS');
               setConAdjuntos(true);
@@ -684,6 +730,14 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
           onConAdjuntos={setConAdjuntos}
           destino={destino}
           onDestino={setDestino}
+          onVerFirmas={() => {
+            // La pestaña tiene que estar en pantalla para llevar el foco al campo que falta.
+            flushSync(() => {
+              setPestana('anexos');
+              setVista('formulario');
+            });
+            document.getElementById(ID_INGENIERO)?.focus();
+          }}
           version={versionVista}
           pendiente={pendiente}
           className={cn(

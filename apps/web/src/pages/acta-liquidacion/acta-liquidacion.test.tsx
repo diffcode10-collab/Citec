@@ -15,7 +15,7 @@ import {
   lineasDeConclusiones,
   tanquesEnPantalla,
 } from './borrador';
-import { resumenAdjuntos } from './editor';
+import { faltaDeLegajo, resumenAdjuntos } from './editor';
 
 // Valores ficticios.
 const COORDINACION = { ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' };
@@ -301,7 +301,36 @@ describe('Módulo Acta de liquidación (REQ-099)', () => {
     await expect.poll(() => consultas.at(-1)).toBe('true');
     const resumen = screen.getByTestId('resumen-adjuntos');
     expect(resumen).toHaveTextContent('Anexos (1): PSSR.');
-    expect(resumen).toHaveTextContent('elige al ingeniero que firma el informe');
+    expect(resumen).not.toHaveTextContent('Legajo');
+  });
+
+  it('REQ-160: avisa que el acta sale sin legajo y lleva a donde se corrige', async () => {
+    abrir(COORDINACION, '/acta-liquidacion/5');
+    const usuario = userEvent.setup();
+    const aviso = await screen.findByText('El acta sale sin legajo:');
+    expect(aviso.parentElement).toHaveTextContent('falta elegir al ingeniero que firma el informe');
+
+    await usuario.click(screen.getByRole('button', { name: 'Elegir ingeniero' }));
+    expect(screen.getByRole('tab', { name: 'Anexos y firmas' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('combobox', { name: 'Ingeniero que firma el informe' })).toHaveFocus();
+  });
+
+  it('REQ-160: el motivo es el que toca, y con legajo no hay aviso', () => {
+    const ingeniero = { id: 3, nombre: 'Ingeniera Demo' } as Expediente['ingeniero'];
+    const legajo = [{ id: 1, titulo: 'CIP' }] as unknown as Expediente['legajo'];
+    expect(faltaDeLegajo({ ingeniero, legajo: [], incluirLegajo: true })?.texto).toContain(
+      'Ingeniera Demo no tiene documentos',
+    );
+    expect(faltaDeLegajo({ ingeniero, legajo, incluirLegajo: false })?.texto).toContain(
+      'está desmarcado',
+    );
+    expect(faltaDeLegajo({ ingeniero, legajo, incluirLegajo: true })).toBeNull();
+    expect(
+      resumenAdjuntos({ anexos: [], ingeniero, legajo, incluirLegajo: true } as never).at(-1),
+    ).toBe('Legajo de Ingeniera Demo (1): CIP.');
   });
 
   it('REQ-146: si el anexo no sube, dice cuál y por qué', async () => {
