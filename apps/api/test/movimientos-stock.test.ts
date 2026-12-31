@@ -4,12 +4,14 @@
  * lo que hay sin motivo; lo errado se anula; y el pedido sugerido cubre lo requerido y el mínimo.
  */
 import { INestApplication } from '@nestjs/common';
+import ExcelJS from 'exceljs';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sumarDias } from '@citec/shared';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { hoyEnLima } from '../src/tipo-cambio/tipo-cambio.module.js';
-import { crearApp, crearUsuarioConToken, unico } from './util.js';
+import { COLUMNAS_INGRESOS } from '../src/stock/movimientos.service.js';
+import { construirXlsx, crearApp, crearUsuarioConToken, unico } from './util.js';
 
 type Usuario = Awaited<ReturnType<typeof crearUsuarioConToken>>;
 
@@ -253,6 +255,164 @@ describe('Movimientos de almacén (REQ-116)', { timeout: 60_000 }, () => {
     expect(de(pedido.id)).toMatchObject({ pedir: '5', valorUsd: '10' });
     expect(de(soloMinimo.id)).toMatchObject({ requerido: '0', pedir: '4', valorUsd: null });
     expect(de(sobra.id)).toBeUndefined();
+  });
+
+  describe('importación de ingresos (REQ-157)', () => {
+    type Fila = (string | number | null)[];
+    const importar = async (filas: Fila[], simular?: boolean, usuario = analista) =>
+      (
+        await http()
+          .post(
+            `/api/stock-materiales/movimientos/importar${simular === undefined ? '' : `?simular=${simular}`}`,
+          )
+          .set(usuario.auth)
+          .attach('archivo', await construirXlsx(COLUMNAS_INGRESOS, filas), 'ingresos.xlsx')
+          .expect(201)
+      ).body;
+    const crearBase = async () => {
+      const codigo = unico('B').toUpperCase().slice(-10);
+      return prisma.base.create({ data: { codigo, nombre: `Sede ${codigo} Ñandú` } });
+    };
+
+    it('un solo archivo registra los ingresos de varias bases y no los repite', async () => {
+      const [norte, sur] = [await crearBase(), await crearBase()];
+      const usuario = await crearUsuarioConToken(app, prisma, 'ANALISTA', [norte.id, sur.id]);
+      const [a, b] = [await crearMaterial(), await crearMaterial()];
+      const filas: Fila[] = [
+        // La base va con su código o con su nombre, sin importar tildes ni mayúsculas.
+        [hoy, norte.codigo.toLowerCase(), a.codigo, 10, 'Guía 001'],
+        [hoy, sur.nombre.toUpperCase().replace('Ú', 'U'), a.codigo.toLowerCase(), 4.5, 'Guía 002'],
+        [hoy, sur.codigo, b.codigo, 2, null],
+      ];
+      const stock = async (materialId: number) => {
+        const { body } = await get(`/stock-materiales?materialId=${materialId}`, usuario);
+        return Object.fromEntries(
+          body.map((e: { baseId: number; stock: string }) => [e.baseId, e.stock]),
+        );
+      };
+
+      // Si no se indica, solo simula.
+      const simulado = await importar(filas, undefined, usuario);
+      expect(simulado).toMatchObject({
+        filas: 3,
+        nuevas: 3,
+        existentes: 0,
+        antesDelConteo: 0,
+        porBase: [
+          { base: norte.nombre, ingresos: 1 },
+          { base: sur.nombre, ingresos: 2 },
+        ],
+        errores: [],
+        simulado: true,
+        cargado: false,
+      });
+      expect(await prisma.movimientoStock.count({ where: { materialId: a.id } })).toBe(0);
+
+      expect(await importar(filas, false, usuario)).toMatchObject({ nuevas: 3, cargado: true });
+      expect(await stock(a.id)).toEqual({ [norte.id]: '10', [sur.id]: '4.5' });
+      const [registrado] = await prisma.movimientoStock.findMany({
+        where: { materialId: a.id, baseId: norte.id },
+      });
+      expect(registrado).toMatchObject({ tipo: 'INGRESO', referencia: 'Guía 001' });
+      const [bitacora] = await prisma.bitacora.findMany({
+        where: { entidad: 'MovimientoStock', entidadId: String(registrado!.id) },
+      });
+      expect(bitacora!.motivo).toBe('Importación desde Excel: ingresos.xlsx');
+
+      // El mismo archivo con una fila nueva: solo entra la nueva.
+      const otra: Fila[] = [...filas, [ayer, norte.codigo, b.codigo, 1, 'Guía 003']];
+      expect(await importar(otra, false, usuario)).toMatchObject({ nuevas: 1, existentes: 3 });
+      expect(await stock(a.id)).toEqual({ [norte.id]: '10', [sur.id]: '4.5' });
+
+      // La misma guía con otra cantidad es un error de digitación, no otro ingreso.
+      const cambiado = await importar(
+        [[hoy, norte.codigo, a.codigo, 12, 'guia 001']],
+        false,
+        usuario,
+      );
+      expect(cambiado).toMatchObject({ nuevas: 0, existentes: 0, cargado: false });
+      expect(cambiado.errores).toMatchObject([{ fila: 2, columna: 'Cantidad' }]);
+
+      // Lo anulado ya no cuenta: se puede volver a cargar.
+      await http()
+        .post(`/api/stock-materiales/movimientos/${registrado!.id}/anular`)
+        .set(usuario.auth)
+        .send({ motivo: 'Error de digitación' })
+        .expect(201);
+      expect(await importar([filas[0]!], false, usuario)).toMatchObject({ nuevas: 1 });
+    });
+
+    it('avisa los de fecha anterior al último conteo', async () => {
+      const material = await crearMaterial();
+      await contar(material.id, 7);
+      const base = await prisma.base.findUniqueOrThrow({ where: { id: baseId } });
+      expect(await importar([[ayer, base.codigo, material.codigo, 3, null]], false)).toMatchObject({
+        nuevas: 1,
+        antesDelConteo: 1,
+        cargado: true,
+      });
+      expect(await stockDe(material.id)).toBe('7');
+    });
+
+    it('con un error no graba nada y dice la fila', async () => {
+      const [material, inactivo] = [await crearMaterial(), await crearMaterial()];
+      await prisma.material.update({ where: { id: inactivo.id }, data: { activo: false } });
+      const base = await prisma.base.findUniqueOrThrow({ where: { id: baseId } });
+      const ajena = await crearBase();
+      const res = await importar(
+        [
+          [hoy, base.codigo, material.codigo, 5, 'G-1'],
+          [hoy, base.codigo, material.codigo, 6, 'g-1'],
+          [sumarDias(hoy, 1), base.codigo, material.codigo, 1, null],
+          [hoy, 'Marte', material.codigo, 1, null],
+          [hoy, ajena.codigo, material.codigo, 1, null],
+          [hoy, base.codigo, 'NO-EXISTE', 1, null],
+          [hoy, base.codigo, inactivo.codigo, 1, null],
+          [ayer, base.codigo, material.codigo, 0, null],
+          [null, base.codigo, material.codigo, -2, null],
+        ],
+        false,
+      );
+      expect(res).toMatchObject({ filas: 9, nuevas: 1, cargado: false });
+      expect(
+        res.errores.map((e: { fila: number; columna: string }) => `${e.fila} ${e.columna}`),
+      ).toEqual([
+        '3 Material',
+        '4 Fecha',
+        '5 Base',
+        '6 Base',
+        '7 Material',
+        '8 Material',
+        '9 Cantidad',
+        '10 Fecha',
+        '10 Cantidad',
+      ]);
+      expect(await prisma.movimientoStock.count({ where: { materialId: material.id } })).toBe(0);
+    });
+
+    it('la plantilla se puede llenar y volver a subir, y trae los materiales activos', async () => {
+      const material = await crearMaterial();
+      const { body } = await get('/stock-materiales/movimientos/plantilla')
+        .buffer(true)
+        .parse((res, listo) => {
+          const partes: Buffer[] = [];
+          res.on('data', (parte: Buffer) => partes.push(parte));
+          res.on('end', () => listo(null, Buffer.concat(partes)));
+        })
+        .expect(200);
+      const libro = new ExcelJS.Workbook();
+      await libro.xlsx.load(body as unknown as ExcelJS.Buffer);
+      expect(libro.worksheets.map((h) => h.name)).toEqual(['Ingresos', 'Materiales']);
+      const codigos = libro.getWorksheet('Materiales')!.getColumn(1).values;
+      expect(codigos).toContain(material.codigo);
+      const soma = await crearUsuarioConToken(app, prisma, 'SOMA', [baseId]);
+      await get('/stock-materiales/movimientos/plantilla', soma).expect(403);
+      await http()
+        .post('/api/stock-materiales/movimientos/importar')
+        .set(soma.auth)
+        .attach('archivo', body as Buffer, 'ingresos.xlsx')
+        .expect(403);
+    });
   });
 
   it('valida la entrada, los roles y las bases', async () => {
