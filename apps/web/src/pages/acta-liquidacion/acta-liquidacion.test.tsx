@@ -1,3 +1,4 @@
+import { elementosDelActa } from '@citec/shared';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -114,6 +115,13 @@ const EXPEDIENTE = {
     { numero: 1, nombre: 'Cotización', automatico: true, marcado: true },
     { numero: 2, nombre: 'Informe técnico', automatico: false, marcado: false },
   ],
+  formato: 'CORTO',
+  formatoAutomatico: 'CORTO',
+  elementos: elementosDelActa({}, {}),
+  elementosInstalacion: elementosDelActa({}, {}),
+  recomendaciones: [],
+  observaciones: {},
+  observacionesEquipos: {},
   conclusiones: null,
   grupos: [],
   anexos: [],
@@ -376,6 +384,15 @@ describe('Módulo Acta de liquidación (REQ-099)', () => {
 });
 
 describe('Borrador del acta', () => {
+  /** Lo del informe largo (REQ-153), sin tocar. */
+  const SIN_LARGO = {
+    formatoInforme: null,
+    elementos: {},
+    recomendaciones: [],
+    observaciones: {},
+    observacionesEquipos: {},
+  };
+
   it('no manda nada si no se cambió nada', () => {
     const borrador = aBorrador(EXPEDIENTE);
     expect(hayCambios(EXPEDIENTE, borrador)).toBe(false);
@@ -387,6 +404,7 @@ describe('Borrador del acta', () => {
       gruposLinea: {},
       lineasConNota: [],
       tanqueNuevoId: null,
+      ...SIN_LARGO,
     });
   });
 
@@ -414,6 +432,7 @@ describe('Borrador del acta', () => {
       gruposLinea: {},
       lineasConNota: [],
       tanqueNuevoId: null,
+      ...SIN_LARGO,
     });
   });
 
@@ -457,6 +476,7 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
     id: 2,
     nombre: 'Cambio de válvulas demo',
     titulo: 'INFORME DEMO',
+    formato: 'CORTO',
     conclusiones: ['Se cambiaron las válvulas demo.'],
     activo: true,
     actividades: [{ id: 4, nombre: 'Cambio de válvulas' }],
@@ -468,6 +488,7 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
         fotosMinimas: 1,
         porTanque: false,
         obligatorio: true,
+        seccion: 'ESTABLECIMIENTO',
       },
       {
         id: 12,
@@ -476,6 +497,7 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
         fotosMinimas: 0,
         porTanque: false,
         obligatorio: true,
+        seccion: 'TRABAJOS',
       },
     ],
   };
@@ -645,7 +667,9 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Plantillas de informe' }),
     ).toBeInTheDocument();
-    expect(await screen.findByText('1 foto · 1 video · 1 conclusión')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Informe corto · 1 foto · 1 video · 1 conclusión'),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Sin plantilla: Rotación/)).toBeInTheDocument();
 
     await usuario.click(
@@ -660,6 +684,13 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
       'Antes y después',
     );
     await usuario.click(screen.getByRole('checkbox', { name: 'La foto 3 se repite por tanque' }));
+    // REQ-153: la sección solo se pide en el informe largo.
+    expect(screen.queryByRole('combobox', { name: /Sección/ })).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole('radio', { name: 'Largo (13 secciones)' }));
+    await usuario.selectOptions(
+      screen.getByRole('combobox', { name: 'Sección de la foto 3' }),
+      '8. Elementos',
+    );
     await usuario.click(screen.getByRole('button', { name: 'Subir la foto 3' }));
     await usuario.click(screen.getByRole('checkbox', { name: 'Rotación' }));
     await usuario.click(screen.getByRole('button', { name: 'Guardar plantilla' }));
@@ -668,6 +699,7 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
     expect(guardados[0]).toEqual({
       nombre: 'Cambio de válvulas demo',
       titulo: 'INFORME DEMO',
+      formato: 'LARGO',
       conclusiones: ['Se cambiaron las válvulas demo.'],
       activo: true,
       actividadIds: [4, 6],
@@ -679,6 +711,7 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
           fotosMinimas: 1,
           porTanque: false,
           obligatorio: true,
+          seccion: 'ESTABLECIMIENTO',
         },
         {
           descripcion: 'Placa demo',
@@ -686,6 +719,7 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
           fotosMinimas: 2,
           porTanque: true,
           obligatorio: true,
+          seccion: 'ELEMENTOS',
         },
         {
           id: 12,
@@ -694,6 +728,7 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
           fotosMinimas: 0,
           porTanque: false,
           obligatorio: true,
+          seccion: 'TRABAJOS',
         },
       ],
     });
@@ -704,5 +739,173 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
     expect(
       await screen.findByRole('heading', { name: 'No tienes acceso a esta pantalla' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('Informe largo de 13 secciones (REQ-153)', () => {
+  const LARGO = {
+    ...EXPEDIENTE,
+    formato: 'LARGO',
+    formatoAutomatico: 'LARGO',
+    plantilla: { id: 2, nombre: 'Mantenimiento demo', porAplicar: 0 },
+  } as unknown as Expediente;
+  const grupo = (id: number, descripcion: string, seccion: string, extra: object = {}) => ({
+    id,
+    descripcion,
+    modo: 'FOTO',
+    fotosMinimas: 1,
+    obligatorio: false,
+    verificado: false,
+    completo: false,
+    falta: null,
+    deCampo: false,
+    seccion,
+    tanqueId: null,
+    sinFoto: null,
+    fotos: [],
+    ...extra,
+  });
+
+  it('el informe corto no pide nada de esto; al elegir el largo aparecen sus secciones', async () => {
+    const guardados: { datos: Record<string, unknown> }[] = [];
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'PUT /expedientes-acta/5': ({ cuerpo }) => {
+        guardados.push(cuerpo as { datos: Record<string, unknown> });
+        return { status: 200, cuerpo: EXPEDIENTE };
+      },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('tab', { name: 'Informe' }));
+    expect(screen.getByRole('heading', { name: '6. Conclusiones' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '12. Recomendaciones' })).not.toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('radio', { name: 'Largo (13 secciones)' }));
+    expect(screen.getByText(/Cambiado solo en esta acta/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '11. Conclusiones' })).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Agregar extintor' }));
+    const marca = screen.getByRole('textbox', { name: 'Marca de extintor 1' });
+    expect(marca).toHaveFocus();
+    await usuario.type(marca, 'Marca Demo');
+    // Una fila vacía no viaja.
+    await usuario.click(screen.getByRole('button', { name: 'Agregar bomba' }));
+    await usuario.type(
+      screen.getByRole('textbox', { name: 'Una recomendación por línea' }),
+      'Cambiar el regulador demo',
+    );
+    await usuario.type(
+      screen.getByRole('textbox', { name: '13.3. Observaciones en zona de tanque' }),
+      'Pintura gastada demo',
+    );
+    // Lo que se imprimirá si queda vacío: hay extintor, pero no vaporizador.
+    expect(screen.getByRole('textbox', { name: 'Extintor' })).toHaveAttribute(
+      'placeholder',
+      'NINGUNA',
+    );
+    expect(screen.getByRole('textbox', { name: 'Vaporizador' })).toHaveAttribute(
+      'placeholder',
+      'NO APLICA',
+    );
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }));
+    await expect.poll(() => guardados.length).toBe(1);
+    expect(guardados[0]!.datos).toMatchObject({
+      formatoInforme: 'LARGO',
+      elementos: { EXTINTOR: [{ marca: 'Marca Demo' }] },
+      recomendaciones: ['Cambiar el regulador demo'],
+      observaciones: { TANQUES: ['Pintura gastada demo'] },
+      observacionesEquipos: {},
+    });
+    expect(Object.keys(guardados[0]!.datos.elementos as object)).toEqual(['EXTINTOR']);
+  });
+
+  it('solo manda los accesorios que difieren de los de la instalación', () => {
+    const deInstalacion = elementosDelActa({ BOMBA: [{ marca: 'Bomba Demo' }] }, {});
+    const expediente = {
+      ...LARGO,
+      elementos: deInstalacion,
+      elementosInstalacion: deInstalacion,
+    };
+    const borrador = aBorrador(expediente);
+    expect(hayCambios(expediente, borrador)).toBe(false);
+    expect(aCuerpo(expediente, borrador).datos).toMatchObject({
+      formatoInforme: null,
+      elementos: {},
+    });
+    // Quitar la única bomba dice que no hay; no es lo mismo que no tocarla.
+    borrador.elementos.BOMBA = [];
+    expect(aCuerpo(expediente, borrador).datos.elementos).toEqual({ BOMBA: [] });
+    expect(hayCambios(expediente, borrador)).toBe(true);
+  });
+
+  it('las fotos van por sección y se dice por qué un elemento no lleva foto', async () => {
+    const CON_FOTOS = {
+      ...LARGO,
+      grupos: [
+        grupo(41, 'Pintado demo', 'TRABAJOS', { modo: 'LIBRE' }),
+        grupo(42, 'Vaporizador demo', 'ELEMENTOS'),
+        grupo(43, 'Bomba demo', 'ELEMENTOS'),
+        grupo(44, 'Fachada demo', 'ESTABLECIMIENTO', { obligatorio: true, falta: 'falta 1 foto' }),
+      ],
+    };
+    const cambios: unknown[] = [];
+    const responder = ({ cuerpo }: { cuerpo: unknown }) => {
+      cambios.push(cuerpo);
+      return { status: 200, cuerpo: CON_FOTOS };
+    };
+    let marcados = 0;
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'GET /expedientes-acta/5': { status: 200, cuerpo: CON_FOTOS },
+      'PUT /expedientes-acta/grupos/41': responder,
+      'PUT /expedientes-acta/grupos/42': responder,
+      'POST /expedientes-acta/5/grupos/no-cuenta': () => {
+        marcados += 1;
+        return {
+          status: 201,
+          cuerpo: {
+            ...CON_FOTOS,
+            grupos: CON_FOTOS.grupos.map((g) =>
+              g.seccion === 'ELEMENTOS' ? { ...g, sinFoto: 'NO_CUENTA', completo: true } : g,
+            ),
+          },
+        };
+      },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('tab', { name: 'Fotos' }));
+    expect((await screen.findAllByRole('heading', { level: 3 })).map((h) => h.textContent)).toEqual(
+      ['7. Establecimiento (1)', '8. Elementos (2)', '9. Trabajos realizados (1)'],
+    );
+
+    await usuario.selectOptions(
+      screen.getByRole('combobox', { name: 'Tanque del grupo 1' }),
+      'Tanque 1 · SER-1',
+    );
+    // El motivo solo se pide en los elementos; el tanque, en lo agregado a mano.
+    expect(screen.queryByRole('combobox', { name: 'Tanque del grupo 2' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: 'Por qué el grupo 4 no lleva foto' }),
+    ).not.toBeInTheDocument();
+    await usuario.selectOptions(
+      screen.getByRole('combobox', { name: 'Por qué el grupo 2 no lleva foto' }),
+      'Elemento inaccesible',
+    );
+    await waitFor(() =>
+      expect(cambios).toEqual([
+        { descripcion: 'Pintado demo', tanqueId: 7 },
+        { descripcion: 'Vaporizador demo', sinFoto: 'INACCESIBLE' },
+      ]),
+    );
+
+    await usuario.click(screen.getByRole('button', { name: 'Marcar que no cuenta con ellos' }));
+    const dialogo = await screen.findByRole('alertdialog');
+    expect(dialogo).toHaveTextContent('Vaporizador demo, Bomba demo');
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Marcar que no cuenta' }));
+    await expect.poll(() => marcados).toBe(1);
+    expect(
+      await screen.findAllByText('Saldrá en el informe con ese texto en vez de la foto.'),
+    ).toHaveLength(2);
+    expect(
+      screen.queryByRole('button', { name: 'Marcar que no cuenta con ellos' }),
+    ).not.toBeInTheDocument();
   });
 });

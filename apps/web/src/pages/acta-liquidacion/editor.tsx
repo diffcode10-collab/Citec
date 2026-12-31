@@ -31,6 +31,12 @@ import { RespuestaDelInforme } from '../servicios/detalle/ejecucion/informe-camp
 import { aBorrador, aCuerpo, hayCambios, type Borrador } from './borrador';
 import { EstadoExpedienteBadge } from './comun';
 import {
+  ElementosDeLaInstalacion,
+  FormatoDelInforme,
+  ObservacionesGenerales,
+  Recomendaciones,
+} from './informe-largo';
+import {
   Anexos,
   CamposDeParte,
   Conclusiones,
@@ -309,6 +315,8 @@ function Formulario({
 }) {
   const firmantes = useFirmantes();
   const comunes = { expediente, borrador, cambiar };
+  const formato = borrador.formatoInforme ?? expediente.formatoAutomatico;
+  const largo = formato === 'LARGO';
   return (
     <Tabs defaultValue="caratula" className="min-w-0 gap-4">
       <div className="overflow-x-auto overflow-y-hidden">
@@ -348,6 +356,7 @@ function Formulario({
       </TabsContent>
       <TabsContent value="informe" className="grid gap-6">
         <Seccion titulo="Informe técnico">
+          <FormatoDelInforme {...comunes} />
           <CamposDeParte {...comunes} parte="INFORME" claves={CAMPOS_INFORME_GENERAL} />
         </Seccion>
         <Seccion titulo="1. Información del cliente y 2. Tipo de instalación">
@@ -362,13 +371,35 @@ function Formulario({
         >
           <Tanques {...comunes} />
         </Seccion>
-        <Seccion titulo="6. Conclusiones">
+        {largo ? (
+          <Seccion titulo="5. Accesorios en redes y 6. Equipos de la instalación">
+            <ElementosDeLaInstalacion {...comunes} alCambiar={alCambiar} />
+          </Seccion>
+        ) : null}
+        <Seccion titulo={largo ? '11. Conclusiones' : '6. Conclusiones'}>
           <Conclusiones {...comunes} />
         </Seccion>
+        {largo ? (
+          <>
+            <Seccion titulo="12. Recomendaciones">
+              <Recomendaciones {...comunes} />
+            </Seccion>
+            <Seccion titulo="13. Observaciones generales">
+              <ObservacionesGenerales {...comunes} />
+            </Seccion>
+          </>
+        ) : null}
       </TabsContent>
       <TabsContent value="fotos" className="grid gap-6">
-        <Seccion titulo="5. Trabajos realizados (fotos)">
-          <Fotos expediente={expediente} alCambiar={alCambiar} alTerminarLote={alTerminarLote} />
+        <Seccion
+          titulo={largo ? '7 a 10. Evidencia fotográfica' : '5. Trabajos realizados (fotos)'}
+        >
+          <Fotos
+            expediente={expediente}
+            formato={formato}
+            alCambiar={alCambiar}
+            alTerminarLote={alTerminarLote}
+          />
         </Seccion>
       </TabsContent>
       <TabsContent value="anexos" className="grid gap-6">

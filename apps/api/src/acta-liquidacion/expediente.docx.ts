@@ -1,11 +1,17 @@
 import {
   ACCESORIOS_TANQUE,
   DATOS_ACCESORIO,
-  hojasDeFotos,
+  elementosDeParte,
   MARCA_NOTA_COTIZACION,
   NOMBRE_ROL_TANQUE,
+  observacionDeEquipo,
+  SIN_OBSERVACIONES,
   TIPOS_INSTALACION_ACTA,
+  ZONAS_OBSERVACION,
   type ClaveCampoExpediente,
+  type ClaveElemento,
+  type Elemento,
+  type ParteElemento,
 } from '@citec/shared';
 import {
   AlignmentType,
@@ -26,6 +32,7 @@ import {
 } from 'docx';
 import { DATOS_TANQUE, type ExpedienteArmado, type FirmanteArmado } from './expediente.js';
 import { DATOS_CITEC } from './expediente.html.js';
+import { hojasDelInforme } from './hojas-de-fotos.js';
 
 /** Imagen lista para el Word: Word no abre WebP, así que solo entran JPG y PNG. */
 export interface ImagenWord {
@@ -109,6 +116,21 @@ const titulo = (valor: string) =>
     spacing: { before: 240, after: 120 },
     keepNext: true,
     children: [texto(valor, { negrita: true, tamano: 20, color: AZUL })],
+  });
+
+const subtitulo = (valor: string) =>
+  new Paragraph({
+    heading: HeadingLevel.HEADING_3,
+    spacing: { before: 160, after: 80 },
+    keepNext: true,
+    children: [texto(valor, { negrita: true, tamano: 18 })],
+  });
+
+const vineta = (valor: string) =>
+  new Paragraph({
+    numbering: { reference: 'vinetas', level: 0 },
+    spacing: { after: 80 },
+    children: [texto(valor, { tamano: 20 })],
   });
 
 const BORDE = { style: BorderStyle.SINGLE, size: 4, color: '7A8699' };
@@ -196,6 +218,66 @@ const membrete = () => [
     },
   ),
 ];
+
+/** Secciones 5 y 6 del informe largo: una tabla por tipo de accesorio o equipo (REQ-153). */
+function elementosDeLaInstalacion(e: ExpedienteArmado) {
+  const seccion = (parte: ParteElemento, numero: number, nombre: string) => [
+    titulo(`${numero}. ${nombre}`),
+    ...elementosDeParte(parte).flatMap((tipo, i) => {
+      const filas = e.elementos[tipo.clave as ClaveElemento];
+      return [
+        subtitulo(`${numero}.${i + 1}. ${tipo.nombre}`),
+        tabla(
+          [1, ...tipo.datos.map(() => 3)],
+          [
+            ['N.°', ...tipo.datos.map((d) => d.nombre)].map((valor) => ({
+              valor,
+              etiqueta: true,
+              centro: true,
+            })),
+            ...(filas.length > 0 ? filas : [{} as Elemento]).map((fila, n) => [
+              { valor: filas.length > 0 ? String(n + 1) : '-', centro: true },
+              ...tipo.datos.map((d) => ({ valor: fila[d.clave] ?? '-', centro: true })),
+            ]),
+          ],
+        ),
+      ];
+    }),
+  ];
+  return [
+    ...seccion('RED', 5, 'ACCESORIOS EN REDES'),
+    ...seccion('EQUIPO', 6, 'EQUIPOS DE LA INSTALACIÓN'),
+  ];
+}
+
+/** Secciones 12 y 13 del informe largo (REQ-153). */
+function observacionesGenerales(e: ExpedienteArmado) {
+  const lista = (lineas: readonly string[] | undefined) =>
+    lineas?.length ? lineas.map(vineta) : [parrafo(SIN_OBSERVACIONES)];
+  return [
+    titulo('12. RECOMENDACIONES'),
+    ...lista(e.recomendaciones),
+    titulo('13. OBSERVACIONES GENERALES'),
+    ...ZONAS_OBSERVACION.flatMap(({ clave, nombre }, i) => [
+      subtitulo(`13.${i + 1}. ${nombre}`),
+      ...lista(e.observaciones[clave]),
+    ]),
+    subtitulo(`13.${ZONAS_OBSERVACION.length + 1}. Observaciones en equipos varios`),
+    tabla(
+      [3, 7],
+      [
+        ['Equipo', 'Observación'].map((valor) => ({ valor, etiqueta: true })),
+        ...elementosDeParte('EQUIPO').map((tipo) => {
+          const clave = tipo.clave as ClaveElemento;
+          return [
+            tipo.nombre,
+            observacionDeEquipo(e.observacionesEquipos[clave], e.elementos[clave].length > 0),
+          ];
+        }),
+      ],
+    ),
+  ];
+}
 
 /**
  * Word de las partes que el sistema genera (carátula, cotización e informe), para retocarlas a
@@ -405,12 +487,7 @@ export async function wordExpediente(
 
   // En una rotación solo se detallan los accesorios del tanque nuevo (REQ-149).
   const conAccesorios = e.tanques.filter((t) => t.rol !== 'RETIRADO');
-  const hojas = hojasDeFotos(
-    e.grupos.map((g) => ({
-      descripcion: g.descripcion,
-      fotos: g.fotos.map((f) => ({ id: f.archivo.id, texto: f.descripcion })),
-    })),
-  );
+  const largo = e.formato === 'LARGO';
   const informe = [
     salto(),
     ...membrete(),
@@ -477,27 +554,35 @@ export async function wordExpediente(
         ),
       ],
     ),
-    ...hojas.flatMap((hoja, i) => [
+    ...(largo ? elementosDeLaInstalacion(e) : []),
+    ...hojasDelInforme(e).flatMap((hoja) => [
       salto(),
-      ...(i === 0 ? [titulo('5. TRABAJOS REALIZADOS EN EL TANQUE')] : []),
-      ...(hoja.descripcion ? [parrafo(`(${hoja.descripcion})`, { centro: true })] : []),
-      ...hoja.fotos.flatMap(({ id, texto }) => [
-        imagenes.has(id)
-          ? imagen(imagenes.get(id), 520, texto ? 340 : 400)
-          : parrafo('[Foto en un formato que Word no abre: ver el PDF]', { centro: true }),
-        ...(texto ? [parrafo(texto)] : []),
-      ]),
+      ...hoja.flatMap((bloque) => {
+        switch (bloque.tipo) {
+          case 'SECCION':
+            return [titulo(bloque.texto)];
+          case 'SUBSECCION':
+            return [subtitulo(bloque.texto)];
+          case 'TITULO':
+            return [parrafo(bloque.texto, { centro: !largo })];
+          case 'NOTA':
+            return [parrafo(bloque.texto, { negrita: true })];
+          case 'FOTO': {
+            const { id, texto } = bloque.foto;
+            return [
+              imagenes.has(id)
+                ? imagen(imagenes.get(id), 520, texto ? 340 : 400)
+                : parrafo('[Foto en un formato que Word no abre: ver el PDF]', { centro: true }),
+              ...(texto ? [parrafo(texto)] : []),
+            ];
+          }
+        }
+      }),
     ]),
     salto(),
-    titulo('6. CONCLUSIONES'),
-    ...(e.conclusiones ?? []).map(
-      (conclusion) =>
-        new Paragraph({
-          numbering: { reference: 'vinetas', level: 0 },
-          spacing: { after: 80 },
-          children: [texto(conclusion, { tamano: 20 })],
-        }),
-    ),
+    titulo(`${largo ? 11 : 6}. CONCLUSIONES`),
+    ...(e.conclusiones ?? []).map(vineta),
+    ...(largo ? observacionesGenerales(e) : []),
     espacio(),
     firma(ing),
     parrafo(ing?.nombre?.toUpperCase(), { negrita: true, centro: true }),

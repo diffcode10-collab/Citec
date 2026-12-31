@@ -2,6 +2,7 @@ import {
   diaEnLima,
   faltanEvidencias,
   type ModoCasillero,
+  type MotivoSinFoto,
   plazoCierre,
   sinInicio,
   type TipoAtencion,
@@ -78,6 +79,7 @@ export async function leerSinEvidencias(prisma: PrismaService, where: Prisma.Ser
               fotosMinimas: true,
               obligatorio: true,
               verificado: true,
+              sinFoto: true,
               _count: { select: { fotos: { where: { retiradoEn: null } } } },
             },
           },
@@ -87,9 +89,10 @@ export async function leerSinEvidencias(prisma: PrismaService, where: Prisma.Ser
   });
   return servicios.flatMap(({ expedienteActa, ...servicio }) => {
     const falta = faltanEvidencias(
-      (expedienteActa?.grupos ?? []).map(({ _count, modo, ...grupo }) => ({
+      (expedienteActa?.grupos ?? []).map(({ _count, modo, sinFoto, ...grupo }) => ({
         ...grupo,
         modo: modo as ModoCasillero,
+        sinFoto: sinFoto as MotivoSinFoto | null,
         fotos: _count.fotos,
       })),
     );

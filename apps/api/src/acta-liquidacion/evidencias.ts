@@ -4,6 +4,7 @@ import {
   faltaEnCasillero,
   type ItemDePlantilla,
   type ModoItemInforme,
+  type MotivoSinFoto,
 } from '@citec/shared';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService, Tx } from '../prisma/prisma.service.js';
@@ -36,6 +37,7 @@ export const seleccionRecibido = {
       operacionCampoId: true,
       descripcion: true,
       verificado: true,
+      sinFoto: true,
       retiradoEn: true,
       fotos: {
         where: { retiradoEn: null, clase: 'FOTO' },
@@ -134,6 +136,7 @@ export function casillerosConRecibido(servicio: ServicioConEvidencias) {
           antes: tomas.filter((t) => t.momento === 'ANTES').length,
           despues: tomas.filter((t) => t.momento === 'DESPUES').length,
           verificado: grupo?.verificado ?? false,
+          sinFoto: (grupo?.sinFoto ?? null) as MotivoSinFoto | null,
           tomas,
         },
       ];

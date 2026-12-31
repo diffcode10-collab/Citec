@@ -540,6 +540,8 @@ model Instalacion {
   requisitosAcceso String?  @db.VarChar(1000)
   /// RUC o DNI del cliente atendido, para el informe del acta de liquidación (REQ-099).
   ruc              String?  @db.VarChar(15)
+  /// Accesorios en redes y equipos (REQ-153): `ElementosInstalacion` de @citec/shared, por tipo.
+  elementos        Json     @default("{}")
   observaciones    String?
   /// Rubro que informa Solgas (catálogo RUBRO, REQ-050).
   rubroId          Int?
@@ -1802,6 +1804,10 @@ model ExpedienteGrupoFoto {
   verificado       Boolean   @default(false)
   /// Trabajo que un técnico agregó desde la app de campo (REQ-148): la operación que lo creó.
   operacionCampoId String?   @unique @db.Uuid
+  /// Sección del informe largo (REQ-153): SECCIONES_FOTO de @citec/shared.
+  seccion          String    @default("TRABAJOS") @db.VarChar(15)
+  /// Por qué el elemento no lleva foto (REQ-153): NO_CUENTA | INACCESIBLE
+  sinFoto          String?   @db.VarChar(15)
   creadoEn         DateTime  @default(now())
 
   expediente    ExpedienteActa        @relation(fields: [expedienteId], references: [id])
@@ -1960,6 +1966,8 @@ model PlantillaInforme {
   id            Int      @id @default(autoincrement())
   nombre        String   @unique @db.VarChar(80)
   titulo        String   @db.VarChar(120)
+  /// CORTO (6 secciones) o LARGO (13 secciones, REQ-153)
+  formato       String   @default("CORTO") @db.VarChar(10)
   /// Lista de frases: `string[]`.
   conclusiones  Json     @default("[]")
   activo        Boolean  @default(true)
@@ -1983,6 +1991,8 @@ model PlantillaInformeItem {
   fotosMinimas Int       @default(1)
   porTanque    Boolean   @default(false)
   obligatorio  Boolean   @default(true)
+  /// Sección del informe largo (REQ-153): SECCIONES_FOTO de @citec/shared.
+  seccion      String    @default("TRABAJOS") @db.VarChar(15)
   retiradoEn   DateTime?
   creadoEn     DateTime  @default(now())
 

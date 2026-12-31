@@ -6,11 +6,14 @@ import {
   MARCA_NOTA_COTIZACION,
   MAXIMO_DESCRIPCION_FOTO,
   NOMBRE_MODO_ITEM,
+  NOMBRE_MOTIVO_SIN_FOTO,
+  NOMBRE_SECCION_FOTO,
   NOMBRE_TIPO_ANEXO,
   TIPOS_ANEXO,
   TIPOS_INSTALACION_ACTA,
   TIPOS_INSTALACION_INFORME,
   TITULO_GRUPO_COTIZACION,
+  type FormatoInforme,
   type GrupoCotizacion,
   type ParteExpediente,
   type TipoAnexo,
@@ -60,10 +63,11 @@ import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import { conAccesorio, lineasDeConclusiones, tanquesEnPantalla, type Borrador } from './borrador';
 import { CLASE_FALTA } from './comun';
+import { ElementosSinFoto, porSecciones, UbicacionDelGrupo } from './informe-largo';
 
-type Cambiar = (cambio: (anterior: Borrador) => Borrador) => void;
+export type Cambiar = (cambio: (anterior: Borrador) => Borrador) => void;
 /** `enLote`: viene otro cambio enseguida, todavía no se regenera la vista previa (REQ-149). */
-type AlCambiarExpediente = (expediente: Expediente, opciones?: { enLote?: boolean }) => void;
+export type AlCambiarExpediente = (expediente: Expediente, opciones?: { enLote?: boolean }) => void;
 
 const NINGUNO = '__ninguno__';
 
@@ -786,11 +790,15 @@ function PieDeFoto({
 }
 
 function GrupoDeFotos({
+  expediente,
+  formato,
   grupo,
   numero,
   alCambiar,
   alTerminarLote,
 }: {
+  expediente: Expediente;
+  formato: FormatoInforme;
   grupo: Expediente['grupos'][number];
   numero: number;
   alCambiar: AlCambiarExpediente;
@@ -872,6 +880,7 @@ function GrupoDeFotos({
   }
 
   const hojas = Math.ceil(grupo.fotos.length / 2);
+  const cuantas = `${grupo.fotos.length} foto${grupo.fotos.length === 1 ? '' : 's'}`;
   const esCasillero = grupo.modo !== 'LIBRE';
   const esVideo = grupo.modo === 'VIDEO';
   return (
@@ -889,7 +898,7 @@ function GrupoDeFotos({
           ) : grupo.completo ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-exito-fondo px-2 py-0.5 font-medium text-exito">
               <CheckIcon className="size-3" aria-hidden="true" />
-              Completo
+              {grupo.sinFoto ? NOMBRE_MOTIVO_SIN_FOTO[grupo.sinFoto] : 'Completo'}
             </span>
           ) : (
             <span className="text-muted-foreground">Si aplica</span>
@@ -924,6 +933,14 @@ function GrupoDeFotos({
           <XIcon aria-hidden="true" />
         </Button>
       </div>
+      {formato === 'LARGO' ? (
+        <UbicacionDelGrupo
+          expediente={expediente}
+          grupo={grupo}
+          numero={numero}
+          alCambiar={alCambiar}
+        />
+      ) : null}
       {grupo.fotos.length > 0 ? (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-3">
           {grupo.fotos.map((foto, i) => (
@@ -1021,8 +1038,13 @@ function GrupoDeFotos({
             (grupo.fotos.length === 0
               ? esVideo
                 ? 'Opcional: fotos de la prueba para el informe.'
-                : 'Sin fotos: este grupo no saldrá en el informe.'
-              : `${grupo.fotos.length} foto${grupo.fotos.length === 1 ? '' : 's'} · ${hojas} hoja${hojas === 1 ? '' : 's'} (2 por hoja)`)}
+                : grupo.sinFoto && formato === 'LARGO' && grupo.seccion === 'ELEMENTOS'
+                  ? 'Saldrá en el informe con ese texto en vez de la foto.'
+                  : 'Sin fotos: este grupo no saldrá en el informe.'
+              : // En el largo comparte hoja con otros grupos.
+                formato === 'LARGO'
+                ? cuantas
+                : `${cuantas} · ${hojas} hoja${hojas === 1 ? '' : 's'} (2 por hoja)`)}
         </p>
       </div>
       <ConfirmDialog
@@ -1047,10 +1069,13 @@ function GrupoDeFotos({
 
 export function Fotos({
   expediente,
+  formato,
   alCambiar,
   alTerminarLote,
 }: {
   expediente: Expediente;
+  /** En el largo, los grupos van por sección (REQ-153). */
+  formato: FormatoInforme;
   alCambiar: AlCambiarExpediente;
   /** Ya se subieron todas las fotos elegidas: toca regenerar la vista previa. */
   alTerminarLote: () => void;
@@ -1108,7 +1133,10 @@ export function Fotos({
     <div className="grid gap-3">
       <p className="text-sm text-muted-foreground">
         Cada grupo lleva su descripción y sus fotos; el informe pone dos por hoja, normalmente el
-        antes y el después. Lo que los técnicos fotografían y describen en la app llega aquí solo.
+        antes y el después. Lo que los técnicos fotografían y describen en la app llega aquí solo
+        {formato === 'LARGO'
+          ? ', como trabajo realizado: cámbialo de sección si corresponde.'
+          : '.'}
       </p>
       {plantilla && plantilla.porAplicar > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2.5">
@@ -1168,6 +1196,9 @@ export function Fotos({
           </label>
         </div>
       ) : null}
+      {formato === 'LARGO' ? (
+        <ElementosSinFoto expediente={expediente} alCambiar={alCambiar} />
+      ) : null}
       {expediente.grupos.length === 0 ? (
         <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
           {plantilla
@@ -1179,14 +1210,26 @@ export function Fotos({
           No falta ninguna foto obligatoria.
         </p>
       ) : (
-        visibles.map(({ grupo, numero }) => (
-          <GrupoDeFotos
-            key={grupo.id}
-            grupo={grupo}
-            numero={numero}
-            alCambiar={alCambiar}
-            alTerminarLote={alTerminarLote}
-          />
+        porSecciones(formato, visibles).map(({ seccion, grupos }) => (
+          <div key={seccion ?? 'todos'} className="grid gap-3">
+            {seccion ? (
+              <h3 className="mt-2 text-sm font-medium">
+                {NOMBRE_SECCION_FOTO[seccion]}{' '}
+                <span className="cifras font-normal text-muted-foreground">({grupos.length})</span>
+              </h3>
+            ) : null}
+            {grupos.map(({ grupo, numero }) => (
+              <GrupoDeFotos
+                key={grupo.id}
+                expediente={expediente}
+                formato={formato}
+                grupo={grupo}
+                numero={numero}
+                alCambiar={alCambiar}
+                alTerminarLote={alTerminarLote}
+              />
+            ))}
+          </div>
         ))
       )}
       <form onSubmit={crear} className="flex flex-wrap items-end gap-2">
