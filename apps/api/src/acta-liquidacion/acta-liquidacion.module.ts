@@ -10,12 +10,14 @@ import {
   Post,
   Put,
   Query,
+  Res,
   StreamableFile,
   UploadedFile,
   UseFilters,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { z } from 'zod';
 import {
   ArchivoRecibido,
@@ -228,12 +230,14 @@ export class ExpedienteController {
     @Param('servicioId', ParseIntPipe) servicioId: number,
     @Query(new ZodPipe(consultaVistaPrevia)) consulta: z.infer<typeof consultaVistaPrevia>,
     @UsuarioActual() usuario: UsuarioSesion,
+    @Res({ passthrough: true }) respuesta: Response,
   ) {
-    const { archivo, nombre } = await this.expedientes.vistaPrevia(
+    const { archivo, nombre, paginaAdjuntos } = await this.expedientes.vistaPrevia(
       servicioId,
       consulta.legajo === 'true',
       usuario,
     );
+    if (paginaAdjuntos) respuesta.setHeader('X-Pagina-Adjuntos', String(paginaAdjuntos));
     return pdf(archivo, nombre, true);
   }
 

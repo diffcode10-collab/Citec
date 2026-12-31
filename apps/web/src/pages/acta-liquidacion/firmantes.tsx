@@ -219,6 +219,8 @@ function TarjetaFirmante({ firmante, onEditar }: { firmante: Firmante; onEditar:
   const [titulo, setTitulo] = useState('');
   const [vence, setVence] = useState('');
   const [archivo, setArchivo] = useState<File | null>(null);
+  /** Último archivo que entró al legajo: se confirma con su nombre (REQ-146). */
+  const [subido, setSubido] = useState<string | null>(null);
   const [retirar, setRetirar] = useState<DocumentoLegajo | null>(null);
   const entradaLegajo = useRef<HTMLInputElement>(null);
 
@@ -257,7 +259,8 @@ function TarjetaFirmante({ firmante, onEditar }: { firmante: Firmante; onEditar:
       setVence('');
       setArchivo(null);
       if (entradaLegajo.current) entradaLegajo.current.value = '';
-      toast.success('Documento agregado al legajo');
+      setSubido(archivo.name);
+      toast.success(`Subido al legajo: ${archivo.name}`);
     } catch (e) {
       toast.error(mensajeDeError(e));
     } finally {
@@ -412,10 +415,22 @@ function TarjetaFirmante({ firmante, onEditar }: { firmante: Firmante; onEditar:
             required
             accept="application/pdf,image/jpeg,image/png"
             className="w-64"
-            onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              const elegido = e.target.files?.[0] ?? null;
+              setArchivo(elegido);
+              setSubido(null);
+              // El nombre del documento parte del archivo; se corrige antes de subirlo.
+              if (elegido && !titulo.trim()) {
+                setTitulo(elegido.name.replace(/\.[^.]+$/, '').slice(0, 160));
+              }
+            }}
           />
         </div>
-        <Button type="submit" variant="outline" disabled={subiendo !== null || !archivo}>
+        <Button
+          type="submit"
+          variant={archivo ? 'default' : 'outline'}
+          disabled={subiendo !== null || !archivo}
+        >
           {subiendo === 'legajo' ? (
             <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
           ) : (
@@ -423,6 +438,17 @@ function TarjetaFirmante({ firmante, onEditar }: { firmante: Firmante; onEditar:
           )}
           Agregar al legajo
         </Button>
+        <p role="status" className="w-full text-xs">
+          {subiendo === 'legajo' ? (
+            <span className="text-muted-foreground">Subiendo {archivo?.name}…</span>
+          ) : archivo ? (
+            <span className="font-medium text-advertencia">
+              {archivo.name} todavía no se subió: pulsa «Agregar al legajo».
+            </span>
+          ) : subido ? (
+            <span className="font-medium text-exito">Subido al legajo: {subido}</span>
+          ) : null}
+        </p>
       </form>
 
       <ConfirmDialog

@@ -678,11 +678,22 @@ export class ExpedienteService {
 
   // ───────────── PDF ─────────────
 
-  /** Vista previa: sombrea lo que falta y no guarda nada. */
-  async vistaPrevia(servicioId: number, conLegajo: boolean, usuario: UsuarioSesion) {
+  /**
+   * Vista previa: sombrea lo que falta y no guarda nada. Con `conAdjuntos` suma los anexos y, si el
+   * expediente lo lleva, el legajo; `paginaAdjuntos` dice en qué página empiezan (REQ-146).
+   */
+  async vistaPrevia(servicioId: number, conAdjuntos: boolean, usuario: UsuarioSesion) {
     const expediente = await this.obtener(servicioId, usuario);
-    const { archivo } = await this.armarPdf(expediente, { borrador: true, conLegajo });
-    return { archivo, nombre: nombreArchivo(`vista-previa-${expediente.codigoActa}`, 'pdf') };
+    const { archivo, paginaAdjuntos } = await this.armarPdf(expediente, {
+      borrador: true,
+      conAnexos: conAdjuntos,
+      conLegajo: conAdjuntos && expediente.incluirLegajo,
+    });
+    return {
+      archivo,
+      paginaAdjuntos,
+      nombre: nombreArchivo(`vista-previa-${expediente.codigoActa}`, 'pdf'),
+    };
   }
 
   /**
@@ -715,6 +726,7 @@ export class ExpedienteService {
     if (!expediente.tieneFinal) throw new ConflictException(MENSAJE_SIN_FINAL);
     const { archivo, paginas } = await this.armarPdf(expediente, {
       borrador: false,
+      conAnexos: true,
       conLegajo: expediente.incluirLegajo,
     });
     const nombre = `${nombreArchivo(expediente.codigoActa, 'pdf')}`;
@@ -764,8 +776,8 @@ export class ExpedienteService {
 
   private async armarPdf(
     expediente: ExpedienteArmado,
-    opciones: { borrador: boolean; conLegajo: boolean },
-  ): Promise<{ archivo: Buffer; paginas: number }> {
+    opciones: { borrador: boolean; conAnexos: boolean; conLegajo: boolean },
+  ): Promise<{ archivo: Buffer; paginas: number; paginaAdjuntos: number | null }> {
     // Imágenes que van dentro del HTML: fotos del informe y firmas escaneadas.
     const ids = [
       ...expediente.grupos.flatMap((g) => g.fotos.map((f) => f.archivo.id)),
@@ -797,11 +809,14 @@ export class ExpedienteService {
       if (!MIMES_UNIBLES.includes(leido.mime)) return;
       partes.push({ nombre: titulo, mime: leido.mime, contenido: leido.contenido });
     };
-    for (const anexo of expediente.anexos) await anexar(anexo.archivo, anexo.titulo);
+    if (opciones.conAnexos) {
+      for (const anexo of expediente.anexos) await anexar(anexo.archivo, anexo.titulo);
+    }
     if (opciones.conLegajo) {
       for (const documento of expediente.legajo) await anexar(documento.archivo, documento.titulo);
     }
-    return unirPdf(partes);
+    const { archivo, paginas, inicios } = await unirPdf(partes);
+    return { archivo, paginas, paginaAdjuntos: inicios[1] ?? null };
   }
 
   // ───────────── Lecturas y permisos ─────────────

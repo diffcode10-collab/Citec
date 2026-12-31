@@ -1010,44 +1010,52 @@ export function Fotos({
 export function Anexos({
   expediente,
   alCambiar,
+  onSubido,
 }: {
   expediente: Expediente;
   alCambiar: AlCambiarExpediente;
+  /** El anexo ya se guardó: la vista previa pasa a mostrarlo. */
+  onSubido?: () => void;
 }) {
   const id = useId();
   const entrada = useRef<HTMLInputElement>(null);
   const [tipo, setTipo] = useState<TipoAnexo>('ENTREGA_OPERATIVA');
   const [titulo, setTitulo] = useState('');
-  const [archivo, setArchivo] = useState<File | null>(null);
-  const [subiendo, setSubiendo] = useState(false);
+  const [aviso, setAviso] = useState<{ tipo: 'subiendo' | 'listo' | 'error'; texto: string }>();
+  const subiendo = aviso?.tipo === 'subiendo';
 
-  async function subir(evento: FormEvent) {
-    evento.preventDefault();
+  /** REQ-146: el archivo se sube apenas se elige; antes quedaba elegido y parecía subido. */
+  async function subir(archivo: File | undefined) {
     if (!archivo) return;
-    setSubiendo(true);
+    // Sin nombre escrito, un documento «Otro» se llama como su archivo.
+    const nombre = titulo.trim() || archivo.name.replace(/\.[^.]+$/, '').slice(0, 160);
+    setAviso({ tipo: 'subiendo', texto: `Subiendo ${archivo.name}…` });
     try {
       alCambiar(
         await subirConCampos<Expediente>(
           `/expedientes-acta/${expediente.servicioId}/anexos`,
           archivo,
           archivo.name,
-          { tipo, ...(tipo === 'OTRO' && titulo.trim() ? { titulo: titulo.trim() } : {}) },
+          { tipo, ...(tipo === 'OTRO' ? { titulo: nombre } : {}) },
         ),
       );
-      setArchivo(null);
       setTitulo('');
-      if (entrada.current) entrada.current.value = '';
-      toast.success('Anexo agregado');
+      setAviso({ tipo: 'listo', texto: `Anexo subido: ${archivo.name}` });
+      toast.success(`Anexo subido: ${archivo.name}`);
+      onSubido?.();
     } catch (e) {
-      toast.error(mensajeDeError(e));
+      const motivo = mensajeDeError(e);
+      setAviso({ tipo: 'error', texto: `No se subió ${archivo.name}. ${motivo}` });
+      toast.error(motivo);
     } finally {
-      setSubiendo(false);
+      if (entrada.current) entrada.current.value = '';
     }
   }
 
   async function retirar(anexoId: number) {
     try {
       alCambiar(await api.post<Expediente>(`/expedientes-acta/adjuntos/${anexoId}/retirar`));
+      setAviso(undefined);
     } catch (e) {
       toast.error(mensajeDeError(e));
     }
@@ -1060,7 +1068,7 @@ export function Anexos({
         y van tal cual después del informe, en este orden.
       </p>
       {expediente.anexos.length > 0 ? (
-        <ol className="divide-y rounded-md border">
+        <ol className="divide-y rounded-md border" aria-label="Anexos subidos">
           {expediente.anexos.map((anexo, i) => (
             <li key={anexo.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="cifras text-muted-foreground">{i + 1}.</span>
@@ -1083,7 +1091,7 @@ export function Anexos({
           ))}
         </ol>
       ) : null}
-      <form onSubmit={subir} className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-end gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-tipo`}>Documento</Label>
           <Select value={tipo} onValueChange={(valor) => setTipo(valor as TipoAnexo)}>
@@ -1101,39 +1109,53 @@ export function Anexos({
         </div>
         {tipo === 'OTRO' ? (
           <div className="grid gap-1.5">
-            <Label htmlFor={`${id}-titulo`}>Nombre del documento</Label>
+            <Label htmlFor={`${id}-titulo`}>Nombre del documento (opcional)</Label>
             <Input
               id={`${id}-titulo`}
               value={titulo}
               maxLength={160}
-              required
               autoComplete="off"
               className="w-56"
               onChange={(e) => setTitulo(e.target.value)}
             />
           </div>
         ) : null}
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-archivo`}>Archivo (PDF, JPG o PNG)</Label>
-          <Input
-            id={`${id}-archivo`}
-            ref={entrada}
-            type="file"
-            required
-            accept="application/pdf,image/jpeg,image/png"
-            className="w-64"
-            onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
-          />
-        </div>
-        <Button type="submit" variant="outline" disabled={subiendo || !archivo}>
+        <input
+          ref={entrada}
+          type="file"
+          accept="application/pdf,image/jpeg,image/png"
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="Archivo del anexo"
+          onChange={(e) => void subir(e.target.files?.[0])}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={subiendo}
+          onClick={() => entrada.current?.click()}
+        >
           {subiendo ? (
             <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
           ) : (
             <UploadIcon aria-hidden="true" />
           )}
-          Subir anexo
+          Elegir y subir anexo
         </Button>
-      </form>
+      </div>
+      <p
+        role={aviso?.tipo === 'error' ? 'alert' : 'status'}
+        className={cn(
+          'text-xs break-words',
+          aviso?.tipo === 'error'
+            ? 'text-error'
+            : aviso?.tipo === 'listo'
+              ? 'font-medium text-exito'
+              : 'text-muted-foreground',
+        )}
+      >
+        {aviso?.texto ?? 'PDF, JPG o PNG de hasta 20 MB. Se sube apenas lo eliges.'}
+      </p>
     </div>
   );
 }

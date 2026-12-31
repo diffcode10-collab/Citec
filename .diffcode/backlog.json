@@ -2180,6 +2180,20 @@
         "Un día sin servicios lo dice y no ofrece nada para copiar"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-146",
+      "nombre": "Acta de liquidación: ver anexos y legajo y confirmar la subida",
+      "descripcion": "Observación de CITEC (31/12/2026). En la vista previa del acta, «Ver también anexos y legajo» no mostraba nada y al subir un archivo no quedaba claro si se había guardado. Los anexos iban al final y la vista se quedaba en la página 1, el archivo elegido no se subía hasta pulsar otro botón y nadie avisaba que faltaba el ingeniero.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Al elegir el anexo se sube y se confirma con el nombre del archivo",
+        "Con «Ver también anexos y legajo» la vista previa se abre en la primera página de esos documentos",
+        "Si no hay anexos ni legajo, la pantalla dice qué falta",
+        "Si un archivo no se puede incluir, se muestra el motivo"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

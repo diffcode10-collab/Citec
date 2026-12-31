@@ -22,9 +22,12 @@ export const MIMES_UNIBLES = ['application/pdf', 'image/jpeg', 'image/png'];
  */
 export async function unirPdf(
   partes: ParteDelExpediente[],
-): Promise<{ archivo: Buffer; paginas: number }> {
+): Promise<{ archivo: Buffer; paginas: number; inicios: number[] }> {
   const salida = await PDFDocument.create();
+  /** Página (desde 1) en la que empieza cada parte. */
+  const inicios: number[] = [];
   for (const parte of partes) {
+    inicios.push(salida.getPageCount() + 1);
     try {
       if (parte.mime === 'application/pdf') {
         const origen = await PDFDocument.load(parte.contenido);
@@ -58,5 +61,5 @@ export async function unirPdf(
     }
   }
   const bytes = await salida.save();
-  return { archivo: Buffer.from(bytes), paginas: salida.getPageCount() };
+  return { archivo: Buffer.from(bytes), paginas: salida.getPageCount(), inicios };
 }
