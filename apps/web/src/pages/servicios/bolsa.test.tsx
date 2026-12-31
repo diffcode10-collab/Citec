@@ -90,7 +90,7 @@ describe('Bolsa de servicios', () => {
   it('lista los servicios de la bolsa', async () => {
     abrir(USUARIO_DE_PRUEBA);
 
-    expect(await screen.findByRole('heading', { name: 'Servicios' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Bolsa de servicios' })).toBeInTheDocument();
     expect(await screen.findByText('ACTA-CTL-12345678')).toBeInTheDocument();
     // El código de acta identifica al servicio; la columna OT ya no existe.
     expect(screen.getByRole('columnheader', { name: 'Código de acta' })).toBeInTheDocument();

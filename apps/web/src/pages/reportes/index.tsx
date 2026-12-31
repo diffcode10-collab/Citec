@@ -49,7 +49,7 @@ export function PaginaReportes() {
   return (
     <>
       <PageHeader
-        titulo="Reportes"
+        titulo="Reportes en Excel"
         descripcion="Descarga en Excel la información de control. Los filtros se aplican a todos los reportes y solo incluyen las bases que puedes ver."
       />
 

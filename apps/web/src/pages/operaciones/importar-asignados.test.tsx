@@ -103,9 +103,7 @@ describe('Importar de Solgas', () => {
 
   it('Operaciones enlaza la importación solo para Gerencia y Coordinación', async () => {
     abrir('COORDINACION', {}, '/operaciones');
-    expect(
-      await screen.findByRole('heading', { name: 'Operaciones · Alta guiada' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Alta de servicios' })).toBeInTheDocument();
     // Una en el menú lateral y otra en la cabecera de Operaciones.
     const enlaces = screen.getAllByRole('link', { name: 'Importar de Solgas' });
     expect(enlaces.some((e) => e.closest('main') !== null)).toBe(true);
@@ -114,9 +112,7 @@ describe('Importar de Solgas', () => {
 
   it('un analista no ve el enlace de importación en Operaciones', async () => {
     abrir('ANALISTA', {}, '/operaciones');
-    expect(
-      await screen.findByRole('heading', { name: 'Operaciones · Alta guiada' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Alta de servicios' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Importar de Solgas' })).not.toBeInTheDocument();
   });
 

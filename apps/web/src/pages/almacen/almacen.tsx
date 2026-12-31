@@ -40,7 +40,7 @@ import { DialogoMovimiento, type MovimientoAbierto } from './movimiento';
 
 /**
  * Almacén (REQ-116): qué falta entregar a cada servicio programado, los movimientos de la base y
- * qué conviene pedir. El conteo físico y los mínimos siguen en Maestros → Stock por base.
+ * qué conviene pedir. El conteo físico y los mínimos siguen en Almacén → Stock por base.
  */
 
 function ErrorDeConsulta({ error }: { error: unknown }) {
@@ -556,7 +556,7 @@ export function PaginaAlmacen() {
   return (
     <>
       <PageHeader
-        titulo="Almacén"
+        titulo="Entregas y movimientos"
         descripcion="Entrega el material de cada servicio, registra lo que vuelve y lo que ingresa. El stock se actualiza solo desde el último conteo."
         acciones={
           <div className="flex flex-wrap items-center gap-2">

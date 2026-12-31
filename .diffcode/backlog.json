@@ -2329,6 +2329,22 @@
         "La bitácora guarda con qué avisos se generó cada versión"
       ],
       "modulo": "Acta de liquidación"
+    },
+    {
+      "codigo": "REQ-155",
+      "nombre": "Menú ordenado por el flujo del trabajo",
+      "descripcion": "El menú mezclaba grupos con opciones sueltas y repartía los materiales entre Planificación y Maestros. Se reagrupa sin quitar pantallas ni cambiar permisos o direcciones.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Los grupos son Servicios, Planificación, Almacén, Administración, Reportes, Maestros y Configuración",
+        "Almacén reúne entregas y movimientos, stock por base y requerimiento",
+        "Administración reúne acta de liquidación, control de cobro y gastos, según el permiso de cada rol",
+        "Tipo de cambio y Parámetros están en Configuración",
+        "Un grupo con una sola pantalla visible se muestra como entrada suelta",
+        "Ningún nombre del menú sale cortado"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

@@ -382,8 +382,8 @@ export function PaginaBolsa({
   return (
     <>
       <PageHeader
-        titulo="Servicios"
-        descripcion="Bolsa de servicios: cada código de acta con su instalación, estado, fecha límite y acciones."
+        titulo="Bolsa de servicios"
+        descripcion="Cada código de acta con su instalación, estado, fecha límite y acciones."
         acciones={
           operar ? (
             <Button onClick={() => setNuevo(true)}>
