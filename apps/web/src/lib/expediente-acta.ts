@@ -1,5 +1,6 @@
 import type {
   AccesoriosTanque,
+  AvisoActa,
   ClaveElemento,
   Elemento,
   ElementosInstalacion,
@@ -180,6 +181,8 @@ export interface Expediente {
     generadoPor: string | null;
   }[];
   faltantes: string[];
+  /** Lo que Solgas suele observar: no impide generar el PDF (REQ-154). */
+  avisos: AvisoActa[];
 }
 
 export interface DocumentoLegajo {

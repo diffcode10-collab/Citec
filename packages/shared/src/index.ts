@@ -27,6 +27,7 @@ export * from './plan-accion';
 export * from './prioridad';
 export * from './programacion-dias';
 export * from './registro-diario';
+export * from './avisos-acta';
 export * from './informe-largo';
 export * from './plantilla-informe';
 export * from './rendicion-gastos';

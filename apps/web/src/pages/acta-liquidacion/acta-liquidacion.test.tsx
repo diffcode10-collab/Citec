@@ -132,6 +132,7 @@ const EXPEDIENTE = {
   legajo: [],
   versiones: [],
   faltantes: ['OT', 'Conclusiones'],
+  avisos: [],
 } as unknown as Expediente;
 
 const VACIO = {
@@ -739,6 +740,49 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
     expect(
       await screen.findByRole('heading', { name: 'No tienes acceso a esta pantalla' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('Avisos antes de generar (REQ-154)', () => {
+  const AVISOS = [
+    {
+      tipo: 'COTIZACION_REPETIDA',
+      texto: 'El número de cotización COT-1 ya está en otra acta',
+      detalle: ['ACTA-DEMO-0009'],
+    },
+    {
+      tipo: 'PRECIO_SOBRE_CONTRATO',
+      texto: '1 precio supera el del contrato',
+      detalle: ['Trasiego demo: USD 70.00; el contrato dice USD 60.00'],
+    },
+  ];
+
+  it('los muestra con su detalle, los repite al generar y no detiene el PDF', async () => {
+    let generados = 0;
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'GET /expedientes-acta/5': { status: 200, cuerpo: { ...EXPEDIENTE, avisos: AVISOS } },
+      'POST /expedientes-acta/5/generar': () => {
+        generados += 1;
+        return { status: 201, cuerpo: { ...EXPEDIENTE, avisos: AVISOS } };
+      },
+    });
+    const usuario = userEvent.setup();
+    const avisos = await screen.findByRole('region', { name: 'Avisos del acta' });
+    expect(within(avisos).getByText('ACTA-DEMO-0009')).toBeInTheDocument();
+    expect(within(avisos).getByText(/el contrato dice USD 60\.00/)).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Generar PDF' }));
+    const dialogo = await screen.findByRole('alertdialog');
+    expect(dialogo).toHaveTextContent('Revisa antes de enviarla a Solgas');
+    expect(dialogo).toHaveTextContent('1 precio supera el del contrato');
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Generar PDF' }));
+    await expect.poll(() => generados).toBe(1);
+  });
+
+  it('sin avisos no muestra nada', async () => {
+    abrir(COORDINACION, '/acta-liquidacion/5');
+    expect(await screen.findByRole('heading', { name: 'ACTA-DEMO-0005' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Avisos del acta' })).not.toBeInTheDocument();
   });
 });
 

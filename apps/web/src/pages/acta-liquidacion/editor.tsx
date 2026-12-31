@@ -29,6 +29,7 @@ import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import { RespuestaDelInforme } from '../servicios/detalle/ejecucion/informe-campo';
 import { aBorrador, aCuerpo, hayCambios, type Borrador } from './borrador';
+import { AvisosDelActa } from './avisos-acta';
 import { EstadoExpedienteBadge } from './comun';
 import {
   ElementosDeLaInstalacion,
@@ -631,6 +632,8 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
         </details>
       ) : null}
 
+      <AvisosDelActa avisos={expediente.avisos} />
+
       {/* Pantalla angosta: el formulario y el documento se alternan. */}
       <div
         role="group"
@@ -692,9 +695,21 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
         onAbiertoChange={setConfirmarGenerar}
         titulo="¿Generar el PDF del expediente?"
         descripcion={
-          expediente.faltantes.length > 0
-            ? `Todavía faltan ${expediente.faltantes.length} dato(s): saldrán en blanco. Se guarda como una versión nueva; las anteriores se conservan.`
-            : 'Se guardan los cambios y se genera una versión nueva con todo el expediente. Las anteriores se conservan.'
+          <>
+            {expediente.faltantes.length > 0
+              ? `Todavía faltan ${expediente.faltantes.length} dato(s): saldrán en blanco. Se guarda como una versión nueva; las anteriores se conservan.`
+              : 'Se guardan los cambios y se genera una versión nueva con todo el expediente. Las anteriores se conservan.'}
+            {expediente.avisos.length > 0 ? (
+              <span className="mt-3 block text-foreground">
+                <span className="font-medium">Revisa antes de enviarla a Solgas:</span>
+                {expediente.avisos.map((aviso) => (
+                  <span key={aviso.tipo} className="mt-1 block">
+                    • {aviso.texto}.
+                  </span>
+                ))}
+              </span>
+            ) : null}
+          </>
         }
         textoConfirmar="Generar PDF"
         onConfirmar={generar}
