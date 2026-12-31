@@ -167,6 +167,25 @@ void main() {
     expect(tomas.first.adjuntoId, isNull, reason: 'todavía no llega al servidor');
   });
 
+  test('REQ-158: lo que tiene el OK queda como está; lo que se agrega después se puede corregir', () {
+    final dia = diaDePrueba(id: 2, numero: 2, total: 2, estado: EstadoDia.enCurso, puntos: [
+      {
+        'operacionId': 'p1',
+        'descripcion': 'Cambio de manguera demo',
+        'aprobado': true,
+        'tomas': [tomaDePrueba('f1', aprobado: true), tomaDePrueba(null, adjuntoId: 2)],
+      },
+    ]);
+    final vista = proyectar([dia], const [], [fotoDePrueba('f2', 0, punto: 'p1', diaId: 2)]).single;
+    final punto = DiaServicio.deTexto(vista.aTexto()).puntos.single;
+    expect(punto.aprobado, isTrue);
+    expect(punto.tomas.map((t) => (t.diaId, t.sePuedeCambiar)), [
+      (1, false),
+      (null, false),
+      (2, true),
+    ]);
+  });
+
   test('un compañero llena el informe desde la fecha; el líder, después de iniciar', () {
     const hoy = '2026-12-23';
     expect(sePuedeInformar(diaDePrueba(), hoy), isFalse);

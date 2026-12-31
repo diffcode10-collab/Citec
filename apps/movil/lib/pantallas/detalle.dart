@@ -87,7 +87,7 @@ class PantallaDetalle extends StatelessWidget {
     );
 
     final faltanFotos = fotosObligatoriasPendientes(dia);
-    final noCulminar = motivoNoCulminar(dia);
+    final noCerrar = motivoNoCerrar(dia);
     final puedeInformar = sePuedeInformar(dia, estado.hoy);
     final porEnviar = sePuedeEnviarInforme(dia, estado.hoy);
 
@@ -217,15 +217,15 @@ class PantallaDetalle extends StatelessWidget {
                   ),
                 ],
               EstadoDia.enCurso => [
-                  if (noCulminar != null)
+                  if (noCerrar != null)
                     Text(
-                      noCulminar,
+                      noCerrar,
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 13.5, color: Marca.textoSuave),
                     ),
                   if (porEnviar) BotonEnviarInforme(dia: dia),
                   // Se puede entrar aunque falte algo: el día también se cierra sin ejecutar.
-                  if (noCulminar != null)
+                  if (noCerrar != null)
                     OutlinedButton(
                       onPressed: irAlCierre,
                       child: Text(accionDia('Cerrar', dia)),
@@ -801,8 +801,20 @@ class _PantallaCierreState extends State<PantallaCierre> {
       ..showSnackBar(const SnackBar(content: Text('Guardado. La oficina decidirá qué sigue.')));
   }
 
+  /// «Falta el día 2: 08/01.»
+  static String _loQueQueda(DiaServicio dia, List<DiaServicio> dias) {
+    final siguiente = dias
+        .where((d) => d.servicioId == dia.servicioId && d.numero == dia.numero + 1)
+        .firstOrNull;
+    final faltan = dia.total - dia.numero;
+    if (siguiente == null) return faltan == 1 ? 'Falta 1 día.' : 'Faltan $faltan días.';
+    final [_, mes, numero] = siguiente.fecha.split('-');
+    return 'Sigue el día ${siguiente.numero} de ${dia.total}: $numero/$mes.';
+  }
+
   Future<void> _culminar(DiaServicio dia) async {
     setState(() => _guardando = true);
+    final dias = Alcance.leer(context).dias;
     final navegador = Navigator.of(context);
     final mensajero = ScaffoldMessenger.of(context);
     await Alcance.leer(context).cerrarDia(dia, realizado: _realizado.text);
@@ -810,19 +822,25 @@ class _PantallaCierreState extends State<PantallaCierre> {
     mensajero
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text(dia.total > 1 ? 'Día culminado.' : 'Servicio culminado.')),
+        SnackBar(
+          content: Text(
+            dia.esUltimoDia
+                ? 'Servicio culminado.'
+                : 'Día ${dia.numero} cerrado. ${_loQueQueda(dia, dias)}',
+          ),
+        ),
       );
   }
 
   @override
   Widget build(BuildContext context) {
-    final dia = Alcance.de(context).dia(widget.diaId);
+    final estado = Alcance.de(context);
+    final dia = estado.dia(widget.diaId);
     if (dia == null) {
       return const Scaffold(body: Column(children: [Cabecera(titulo: 'Cerrar servicio')]));
     }
-    final ultimo = dia.numero >= dia.total;
     final seEjecuto = _resultado == _ejecutado;
-    final noCulminar = seEjecuto ? motivoNoCulminar(dia) : null;
+    final noCerrar = seEjecuto ? motivoNoCerrar(dia) : null;
     return Scaffold(
       body: Column(children: [
         Cabecera(
@@ -866,6 +884,17 @@ class _PantallaCierreState extends State<PantallaCierre> {
                   ),
                 ),
               ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              child: Aviso.info(
+                texto: !seEjecuto
+                    ? 'El día vuelve a la oficina con tu motivo y la hora en que lo iniciaste.'
+                    : dia.esUltimoDia
+                    ? 'Al culminar, el servicio queda ejecutado. No se puede deshacer desde la app.'
+                    : 'Cierras solo el día ${dia.numero}. ${_loQueQueda(dia, estado.dias)} '
+                        'El cierre no se puede deshacer desde la app.',
+              ),
+            ),
             const Seccion('Resumen'),
             DosDatos(
               Dato('Inicio', dia.inicioReal == null ? '—' : horaDe(dia.inicioReal!)),
@@ -905,32 +934,21 @@ class _PantallaCierreState extends State<PantallaCierre> {
                   ),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Aviso.info(
-                texto: !seEjecuto
-                    ? 'El día vuelve a la oficina con tu motivo y la hora en que lo iniciaste.'
-                    : ultimo
-                    ? 'Al culminar, el servicio queda ejecutado. No se puede deshacer desde la app.'
-                    : 'Quedan días por trabajar en este servicio. '
-                        'El cierre no se puede deshacer desde la app.',
-              ),
-            ),
           ]),
         ),
         PieFijo(hijos: [
-          if (noCulminar != null)
+          if (noCerrar != null)
             Text(
-              noCulminar,
+              noCerrar,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13.5, color: Marca.textoSuave),
             ),
           if (seEjecuto)
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: Marca.exito),
-              onPressed: _guardando || noCulminar != null ? null : () => _culminar(dia),
+              onPressed: _guardando || noCerrar != null ? null : () => _culminar(dia),
               icon: const Icon(Icons.check_rounded),
-              label: Text(accionDia('Culminar', dia)),
+              label: Text(dia.esUltimoDia ? 'Culminar servicio' : 'Cerrar el día ${dia.numero}'),
             )
           else
             FilledButton(

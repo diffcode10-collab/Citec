@@ -136,7 +136,7 @@ void main() {
       ],
     );
     final estado = await mostrar(tester, dia, const PantallaDetalle(diaId: 1));
-    expect(find.text('Envía el informe: se culmina con el OK del analista.'), findsOneWidget);
+    expect(find.text('Envía el informe: se cierra con el OK del analista.'), findsOneWidget);
     await tester.tap(find.text('Enviar informe al analista'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Enviar'));
@@ -182,6 +182,38 @@ void main() {
     await mostrar(tester, con(envioDePrueba('APROBADO')), const PantallaInforme(diaId: 1));
     expect(find.textContaining('Ana Demo dio el OK'), findsOneWidget);
     expect(find.text('Agregar otro trabajo'), findsNothing);
+  });
+
+  testWidgets('REQ-158: el día 1 de dos se envía y se cierra solo, y avisa que sigue el 2',
+      (tester) async {
+    final dia = diaDePrueba(total: 2, estado: EstadoDia.enCurso, puntos: [
+      {
+        'operacionId': 'p1',
+        'descripcion': 'Cambio de manguera demo',
+        'tomas': [tomaDePrueba('f1')],
+      },
+    ]);
+    final estado = await mostrar(tester, dia, const PantallaDetalle(diaId: 1));
+    expect(find.text('Envía el informe: se cierra con el OK del analista.'), findsOneWidget);
+    await tester.tap(find.text('Enviar informe al analista'));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Enviar el informe del día 1?'), findsOneWidget);
+    expect(find.textContaining('1 foto de este día'), findsOneWidget);
+    await tester.tap(find.text('Enviar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Espera el OK del analista para cerrar.'), findsOneWidget);
+
+    await estado.validarInternamente(estado.dia(1)!, 'Ana Demo');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cerrar el día 1'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Cierras solo el día 1. Falta 1 día.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Cerrar el día 1'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Día 1 cerrado. Falta 1 día.'), findsOneWidget);
+    expect(estado.dia(1)!.estado, EstadoDia.ejecutado);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('corregir el texto de una foto enviada deja un registro por enviar', (tester) async {

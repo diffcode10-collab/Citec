@@ -1,9 +1,11 @@
 import { Controller, Get, Injectable, Module } from '@nestjs/common';
-import { INFORME_POR_RESOLVER, ROLES_OK_INFORME } from '../campo/informe.service.js';
+import { ROLES_OK_INFORME } from '../campo/informe.service.js';
+import { INFORME_POR_RESOLVER } from '../campo/por-resolver.js';
 import { filtroBase, UsuarioActual, UsuarioSesion } from '../comun/sesion.js';
 import { Rol } from '../generated/prisma/enums.js';
 import { leerGruasPedidas } from '../grua/pedidas.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DIAS_VIGENTES } from '../programacion/resumen.js';
 
 /** Algo que espera a este usuario. Desaparece solo cuando se resuelve: no se «marca como leído». */
 export interface Aviso {
@@ -33,21 +35,30 @@ export class AvisosService {
         id: true,
         servicioId: true,
         okInternoDe: true,
+        dia: { select: { numero: true } },
         servicio: {
           select: {
+            _count: { select: { dias: { where: { estado: { in: DIAS_VIGENTES } } } } },
             base: { select: { codigo: true } },
             instalacion: { select: { numero: true, razonSocial: true } },
           },
         },
       },
     });
-    return enviados.map(({ id, servicioId, okInternoDe, servicio }) => ({
+    return enviados.map(({ id, servicioId, okInternoDe, dia, servicio }) => ({
       clave: `INFORME:${id}`,
       tipo: 'INFORME_CAMPO' as const,
       titulo: okInternoDe
         ? 'Informe validado sin señal: confírmalo'
         : 'Informe de campo por aprobar',
-      detalle: `${servicio.instalacion.razonSocial} · ${servicio.instalacion.numero} · ${servicio.base.codigo}`,
+      detalle: [
+        servicio._count.dias > 1 ? `Día ${dia.numero} de ${servicio._count.dias}` : null,
+        servicio.instalacion.razonSocial,
+        servicio.instalacion.numero,
+        servicio.base.codigo,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       servicioId,
     }));
   }

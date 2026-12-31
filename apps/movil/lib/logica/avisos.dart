@@ -166,7 +166,7 @@ List<AvisoCampo> avisosDeCambios(
         AvisoCampo.autorizado,
         'Informe aprobado',
         '${dia.cliente}: ${envio.resueltoPor ?? 'el analista'} dio el OK.'
-            '${dia.estado == EstadoDia.ejecutado ? '' : ' Ya se puede cerrar el servicio.'}',
+            '${dia.estado == EstadoDia.ejecutado ? '' : ' Ya se puede cerrar ${dia.nombreCorto}.'}',
         dia.id,
       ));
     } else if (envio.devuelto) {

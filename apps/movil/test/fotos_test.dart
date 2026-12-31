@@ -21,7 +21,7 @@ void main() {
   test('sin fotos, faltan las tres obligatorias y no se puede culminar', () {
     expect(fotosObligatoriasPendientes(dia()), 3);
     expect(resumenFotos(dia()), '0 de 4 · faltan 3 obligatorias');
-    expect(motivoNoCulminar(dia()), isNotNull);
+    expect(motivoNoCerrar(dia()), isNotNull);
     expect(siguienteFoto(dia())!.descripcion, 'Fachada de la instalación');
   });
 
@@ -51,9 +51,9 @@ void main() {
     });
     final [listo] = proyectar([dia()], [video], fotos);
     expect(fotosObligatoriasPendientes(listo), 0);
-    expect(motivoNoCulminar(dia()), contains('fotos obligatorias'));
+    expect(motivoNoCerrar(dia()), contains('fotos obligatorias'));
     expect(sePuedeEnviarInforme(dia(), '2026-12-23'), isFalse);
-    expect(motivoNoCulminar(listo), contains('Envía el informe'));
+    expect(motivoNoCerrar(listo), contains('Envía el informe'));
     expect(sePuedeEnviarInforme(listo, '2026-12-23'), isTrue);
     expect(resumenFotos(listo), '3 de 4 · obligatorias completas');
     expect(siguienteFoto(listo)!.descripcion, 'Otros hallazgos');
@@ -61,29 +61,57 @@ void main() {
     // REQ-151: enviado, espera; con el OK dado por teléfono, o en el sistema, se cierra.
     final envio = operacionDePrueba('e', TipoOperacion.enviarInforme);
     final [enviado] = proyectar([listo], [envio], const []);
-    expect(motivoNoCulminar(enviado), contains('Espera el OK'));
+    expect(motivoNoCerrar(enviado), contains('Espera el OK'));
     expect(sePuedeEnviarInforme(enviado, '2026-12-23'), isFalse);
     final ok = operacionDePrueba('o', TipoOperacion.okInterno, datos: {'analista': 'Ana Demo'});
     final [sinSenal] = proyectar([listo], [envio, ok], const []);
-    expect((motivoNoCulminar(sinSenal), sinSenal.envio!.okInternoDe), (null, 'Ana Demo'));
+    expect((motivoNoCerrar(sinSenal), sinSenal.envio!.okInternoDe), (null, 'Ana Demo'));
     DiaServicio con(Map<String, dynamic> informe) =>
         diaDePrueba(estado: EstadoDia.enCurso, informe: informe);
-    expect(motivoNoCulminar(con(envioDePrueba('APROBADO'))), isNull);
+    expect(motivoNoCerrar(con(envioDePrueba('APROBADO'))), isNull);
     expect(sePuedeCorregir(con(envioDePrueba('APROBADO')), '2026-12-23'), isFalse);
 
     // Devuelto: el OK por teléfono ya no vale, se corrige y se envía otra vez.
     final devuelto = con(envioDePrueba('DEVUELTO', nota: 'Falta la placa', okInternoDe: 'Ana'));
-    expect(motivoNoCulminar(devuelto), contains('Corrige el informe'));
+    expect(motivoNoCerrar(devuelto), contains('Corrige el informe'));
     final [otraVez] = proyectar([devuelto], [envio], const []);
     expect((otraVez.envio!.esperaOk, otraVez.envio!.nota), (true, null));
   });
 
-  test('la lista es del servicio: vale en todos sus días y solo se exige en el último', () {
+  test('REQ-158: cada día se envía y se cierra con su OK; la lista completa, solo en el último', () {
+    const hoy = '2026-12-23';
     final dias = [dia(total: 2), dia(id: 2, numero: 2, total: 2)];
+    expect(motivoNoCerrar(dias[0]), contains('Toma las fotos de lo que hiciste'));
+    expect(sePuedeEnviarInforme(dias[0], hoy), isFalse);
+
+    // La lista es del servicio: la foto del día 1 se ve en los dos.
     final proyectados = proyectar(dias, const [], [fotoDePrueba('a', 1)]);
     expect(proyectados.map((d) => d.casilleros.first.fotos), [1, 1]);
-    expect(motivoNoCulminar(proyectados[0]), isNull, reason: 'el día 1 se cierra sin las fotos');
-    expect(motivoNoCulminar(proyectados[1]), isNotNull);
+    expect(motivoNoCerrar(proyectados[0]), contains('Envía el informe'));
+    expect(proyectados.map((d) => sePuedeEnviarInforme(d, hoy)), [true, false]);
+    expect(motivoNoCerrar(proyectados[1]), contains('fotos obligatorias'));
+
+    // El envío y el OK son del día: el otro sigue como estaba.
+    final [uno, dos] = proyectar(proyectados, [
+      operacionDePrueba('e', TipoOperacion.enviarInforme),
+      operacionDePrueba('o', TipoOperacion.okInterno, datos: {'analista': 'Ana Demo'}),
+    ], const []);
+    expect(motivoNoCerrar(uno), isNull);
+    expect(dos.envio, isNull);
+
+    // Con la lista completa desde el día 1, el último también pide una foto suya.
+    final completas = proyectar(dias, [
+      operacionDePrueba('v', TipoOperacion.video,
+          datos: {'plantillaItemId': 3, 'tanqueId': null, 'verificado': true}),
+    ], [
+      fotoDePrueba('a', 1),
+      fotoDePrueba('b', 2, momento: Momento.antes),
+      fotoDePrueba('c', 2, momento: Momento.despues),
+    ]);
+    expect(fotosObligatoriasPendientes(completas[1]), 0);
+    expect(sePuedeEnviarInforme(completas[1], hoy), isFalse);
+    final otra = proyectar(completas, const [], [fotoDePrueba('d', 4, diaId: 2)]);
+    expect(sePuedeEnviarInforme(otra[1], hoy), isTrue);
     // Una foto de otro servicio no cuenta.
     final [ajeno] = proyectar([dia()], const [], [fotoDePrueba('z', 1, servicioId: 99)]);
     expect(ajeno.casilleros.first.fotos, 0);

@@ -522,6 +522,78 @@ void main() {
       expect(estado.porEnviar, 0);
     });
 
+    test('REQ-158: dos días sin señal salen en orden, cada uno con sus fotos', () async {
+      servidor
+        ..dias = [
+          _json(diaDePrueba(total: 2, estado: EstadoDia.enCurso)),
+          _json(diaDePrueba(id: 2, numero: 2, total: 2)),
+        ]
+        ..sinSenal = false;
+      await sincronizado();
+      servidor
+        ..sinSenal = true
+        ..recibidas.clear();
+      DiaServicio dia(int id) => estado.dia(id)!;
+      Future<void> trabajar(int id) async {
+        await estado.agregarTrabajo(dia(id), 'Trabajo demo $id');
+        await estado.registrarFoto(dia(id), dia(id).puntos.last, foto(await archivo('$id.jpg')));
+        await estado.enviarInforme(dia(id));
+        await estado.validarInternamente(dia(id), 'Ana Demo');
+        await estado.cerrarDia(dia(id));
+      }
+
+      await trabajar(1);
+      await estado.iniciarDia(dia(2));
+      await trabajar(2);
+      await quieto();
+      final [punto1, envio1, ok1, cierre1, inicio2, punto2, envio2, ok2, cierre2] =
+          [for (final o in estado.operaciones) o.id];
+      final [foto1, foto2] = [for (final f in estado.fotos) f.id];
+
+      servidor.sinSenal = false;
+      await sincronizado();
+      expect(servidor.recibidas, [
+        [punto1],
+        [envio1, ok1, cierre1, inicio2, punto2],
+        [envio2, ok2, cierre2],
+      ]);
+      expect(servidor.fotos, [foto1, foto2]);
+      expect(estado.porEnviar, 0);
+    });
+
+    test('REQ-158: un compañero también junta dos días, y ninguno espera al otro', () async {
+      servidor
+        ..dias = [
+          _json(diaDePrueba(total: 2, soyLider: false, estado: EstadoDia.enCurso)),
+          _json(diaDePrueba(id: 2, numero: 2, total: 2, soyLider: false)),
+        ]
+        ..sinSenal = false;
+      await sincronizado();
+      servidor
+        ..sinSenal = true
+        ..recibidas.clear();
+      for (final id in [1, 2]) {
+        await estado.agregarTrabajo(estado.dia(id)!, 'Trabajo demo $id');
+        await estado.registrarFoto(
+          estado.dia(id)!,
+          estado.dia(id)!.puntos.last,
+          foto(await archivo('$id.jpg')),
+        );
+        await estado.enviarInforme(estado.dia(id)!);
+      }
+      await quieto();
+      final [punto1, envio1, punto2, envio2] = [for (final o in estado.operaciones) o.id];
+      servidor.sinSenal = false;
+      await sincronizado();
+      expect(servidor.recibidas, [
+        [punto1],
+        [envio1, punto2],
+        [envio2],
+      ]);
+      expect(servidor.fotos, hasLength(2));
+      expect(estado.porEnviar, 0);
+    });
+
     test('REQ-148: la foto enviada se sigue viendo sin señal hasta que el servicio sale', () async {
       final conCopias = EstadoApp(
         almacen: almacen,

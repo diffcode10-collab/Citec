@@ -27,7 +27,7 @@ import {
 } from '@/lib/expediente-acta';
 import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
-import { RespuestaDelInforme } from '../servicios/detalle/ejecucion/informe-campo';
+import { RespuestasDelInforme } from '../servicios/detalle/ejecucion/informe-campo';
 import { aBorrador, aCuerpo, hayCambios, type Borrador } from './borrador';
 import { AvisosDelActa } from './avisos-acta';
 import { EstadoExpedienteBadge } from './comun';
@@ -603,7 +603,7 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
         </div>
       </header>
 
-      <RespuestaDelInforme servicioId={servicioId} className="mb-4" />
+      <RespuestasDelInforme servicioId={servicioId} className="mb-4" />
 
       {expediente.anulado ? (
         <p role="alert" className="mb-4 rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
@@ -611,6 +611,9 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
         </p>
       ) : !expediente.tieneFinal ? (
         <p className="mb-4 rounded-md bg-info-fondo px-4 py-3 text-sm text-info">
+          {expediente.culminado
+            ? null
+            : 'La cuadrilla todavía trabaja en este servicio: las fotos van llegando cada día. '}
           Puedes armar el expediente desde ya. El PDF definitivo se genera cuando el servicio tenga
           su valorización FINAL.
         </p>

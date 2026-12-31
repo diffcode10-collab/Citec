@@ -1,5 +1,13 @@
+import { NOMBRE_ESTADO_DIA } from '@citec/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckIcon, CircleCheckIcon, ClockIcon, LoaderCircleIcon, UndoIcon } from 'lucide-react';
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  LoaderCircleIcon,
+  UndoIcon,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { MotivoDialog } from '@/components/motivo-dialog';
@@ -19,23 +27,72 @@ import {
   devolverInformeCampo,
   refrescarServicio,
   useInformeCampo,
+  type DiaInforme,
   type EnvioInforme,
   type FotoInforme,
   type PuntoInforme,
 } from '@/lib/ejecucion';
-import { formatearFechaHora } from '@/lib/formato';
+import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import { ErrorRaiz, Seccion } from './comun';
 
 const NOMBRE_MOMENTO = { ANTES: 'Antes', DESPUES: 'Después' } as const;
 
+/** Foto abierta en grande, con el punto del informe al que pertenece. */
+interface Ampliada {
+  foto: FotoInforme;
+  punto: string;
+}
+
+/** «Día 1 de 2 · 07/01/2027»; en un servicio de un solo día basta la fecha. */
+function nombreDelDia(dia: DiaInforme, total: number): string {
+  const fecha = formatearFecha(dia.fecha);
+  if (!dia.vigente) return `Día reprogramado · ${fecha}`;
+  return total > 1 ? `Día ${dia.numero} de ${total} · ${fecha}` : fecha;
+}
+
+/** En qué va cada día, para verlo de un vistazo aunque esté plegado. */
+function situacionDelDia(dia: DiaInforme): { texto: string; color: string } {
+  const envio = dia.envios[0];
+  if (envio?.estado === 'APROBADO') {
+    return { texto: 'Con el OK', color: 'bg-exito-fondo text-exito' };
+  }
+  if (envio?.estado === 'DEVUELTO') {
+    return { texto: 'Devuelto', color: 'bg-info-fondo text-info' };
+  }
+  if (envio) {
+    return {
+      texto: envio.okInternoDe ? 'Falta confirmar el OK' : 'Espera el OK',
+      color: 'bg-advertencia-fondo text-advertencia',
+    };
+  }
+  const neutro = 'bg-muted text-muted-foreground';
+  if (dia.estado === 'EN_CURSO') return { texto: 'En curso', color: neutro };
+  if (dia.estado === 'EJECUTADO') return { texto: 'Cerrado sin informe', color: neutro };
+  if (dia.estado === 'PROGRAMADO') return { texto: 'Por trabajar', color: neutro };
+  return { texto: NOMBRE_ESTADO_DIA[dia.estado], color: neutro };
+}
+
+/** Los puntos con las fotos de un día. Con `null`, lo que no es de ninguno. */
+function puntosDelDia(puntos: PuntoInforme[], diaId: number | null): PuntoInforme[] {
+  return puntos
+    .map((punto) => ({ ...punto, fotos: punto.fotos.filter((f) => f.diaId === diaId) }))
+    .filter((punto) => punto.fotos.length > 0 || (diaId === null && punto.verificado));
+}
+
+const cuentaFotos = (puntos: PuntoInforme[]) => {
+  const n = puntos.reduce((suma, punto) => suma + punto.fotos.length, 0);
+  return n === 0 ? 'Sin fotos' : `${n} ${n === 1 ? 'foto' : 'fotos'}`;
+};
+
 /**
  * Informe que la cuadrilla llena desde la app: fotos con su descripción, punto por punto, y el OK
- * del analista que permite cerrar el servicio (REQ-151). Sin nada recibido no se muestra.
+ * del analista que permite cerrar cada día (REQ-151, REQ-158). En un servicio de varios días va
+ * separado por día, para revisar el avance. Sin nada recibido no se muestra.
  */
 export function InformeDeCampo({ servicioId }: { servicioId: number }) {
   const consulta = useInformeCampo(servicioId);
-  const [ampliada, setAmpliada] = useState<{ foto: FotoInforme; punto: string } | null>(null);
+  const [ampliada, setAmpliada] = useState<Ampliada | null>(null);
   if (consulta.isError) {
     return (
       <Seccion titulo="Informe de campo">
@@ -44,34 +101,50 @@ export function InformeDeCampo({ servicioId }: { servicioId: number }) {
     );
   }
   const informe = consulta.data;
-  const puntos = informe?.puntos.filter((p) => p.fotos.length > 0 || p.verificado) ?? [];
-  if (!informe || (informe.envios.length === 0 && puntos.length === 0)) return null;
+  const recibidos = informe?.puntos.filter((p) => p.fotos.length > 0 || p.verificado) ?? [];
+  if (!informe || (recibidos.length === 0 && informe.dias.every((d) => d.envios.length === 0))) {
+    return null;
+  }
   const faltan = informe.puntos.filter((p) => p.falta);
+  const [unico] = informe.dias;
+  const sinDia = puntosDelDia(informe.puntos, null);
 
   return (
     <Seccion
       titulo="Informe de campo"
-      descripcion="Lo que la cuadrilla llena desde la app. Pasa solo al Acta de liquidación."
+      descripcion="Lo que la cuadrilla llena desde la app cada día. Pasa solo al Acta de liquidación."
     >
-      <RespuestaDelInforme servicioId={servicioId} />
-      {faltan.length > 0 ? (
-        <p className="text-sm text-advertencia">
-          Falta por recibir: {faltan.map((p) => p.descripcion).join(', ')}.
-        </p>
-      ) : null}
-      {puntos.length > 0 ? (
-        <ol className="flex flex-col divide-y rounded-md border">
-          {puntos.map((punto) => (
-            <Punto
-              key={punto.clave}
+      {informe.dias.length === 1 && unico ? (
+        <>
+          <RespuestaDelDia servicioId={servicioId} dia={unico} total={informe.totalDias} />
+          <Puntos servicioId={servicioId} puntos={recibidos} onAmpliar={setAmpliada} />
+          <EnviosAnteriores envios={unico.envios.slice(1)} />
+        </>
+      ) : (
+        <ul className="flex flex-col divide-y rounded-md border" aria-label="Días de trabajo">
+          {informe.dias.map((dia) => (
+            <DiaDelInforme
+              key={dia.id}
               servicioId={servicioId}
-              punto={punto}
-              onAmpliar={(foto) => setAmpliada({ foto, punto: punto.descripcion })}
+              dia={dia}
+              total={informe.totalDias}
+              puntos={puntosDelDia(informe.puntos, dia.id)}
+              onAmpliar={setAmpliada}
             />
           ))}
-        </ol>
+          {sinDia.length > 0 ? (
+            <li className="flex flex-col gap-3 px-3 py-3 text-sm">
+              <p className="font-medium">De todo el servicio</p>
+              <Puntos servicioId={servicioId} puntos={sinDia} onAmpliar={setAmpliada} />
+            </li>
+          ) : null}
+        </ul>
+      )}
+      {faltan.length > 0 ? (
+        <p className="text-sm text-advertencia">
+          Falta para terminar el servicio: {faltan.map((p) => p.descripcion).join(', ')}.
+        </p>
       ) : null}
-      {informe.envios.length > 1 ? <EnviosAnteriores envios={informe.envios.slice(1)} /> : null}
       <Dialog open={ampliada !== null} onOpenChange={(abierto) => !abierto && setAmpliada(null)}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
@@ -92,22 +165,127 @@ export function InformeDeCampo({ servicioId }: { servicioId: number }) {
 }
 
 /**
- * En qué va el informe y, para el analista y Coordinación, darle el OK o devolverlo. Se usa en la
- * ficha del servicio y en el Acta de liquidación. Sin envíos no se muestra.
+ * Un día con sus fotos y su respuesta. Lo que espera al analista, lo devuelto y lo que está en curso
+ * arranca desplegado; lo aprobado, plegado. Después manda quien lo abre o lo cierra.
  */
-export function RespuestaDelInforme({
+function DiaDelInforme({
+  servicioId,
+  dia,
+  total,
+  puntos,
+  onAmpliar,
+}: {
+  servicioId: number;
+  dia: DiaInforme;
+  total: number;
+  puntos: PuntoInforme[];
+  onAmpliar: (ampliada: Ampliada) => void;
+}) {
+  const envio = dia.envios[0];
+  const [abierto, setAbierto] = useState(
+    envio ? envio.estado !== 'APROBADO' : puntos.length > 0 && dia.estado === 'EN_CURSO',
+  );
+  const { texto, color } = situacionDelDia(dia);
+  const resumen = (
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="cifras font-medium">{nombreDelDia(dia, total)}</span>
+      <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', color)}>
+        {texto}
+      </span>
+      <span className="cifras text-muted-foreground">{cuentaFotos(puntos)}</span>
+    </span>
+  );
+  if (!envio && puntos.length === 0) {
+    return <li className="flex px-3 py-2.5 pl-9 text-sm">{resumen}</li>;
+  }
+  return (
+    <li>
+      <details
+        className="group"
+        open={abierto}
+        onToggle={(evento) => setAbierto(evento.currentTarget.open)}
+      >
+        <summary className="flex cursor-pointer list-none items-start gap-2 px-3 py-2.5 text-sm hover:bg-primary-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground group-open:rotate-90"
+          />
+          {resumen}
+        </summary>
+        {/* Las fotos se piden recién al desplegar el día. */}
+        {abierto ? (
+          <div className="flex flex-col gap-3 border-t px-3 py-3">
+            <RespuestaDelDia servicioId={servicioId} dia={dia} total={total} />
+            <Puntos servicioId={servicioId} puntos={puntos} onAmpliar={onAmpliar} />
+            <EnviosAnteriores envios={dia.envios.slice(1)} />
+          </div>
+        ) : null}
+      </details>
+    </li>
+  );
+}
+
+/**
+ * Las respuestas del informe para el Acta de liquidación: un bloque por cada día que espera algo y
+ * una sola línea con los que ya tienen el OK. Sin envíos no se muestra.
+ */
+export function RespuestasDelInforme({
   servicioId,
   className,
 }: {
   servicioId: number;
   className?: string;
 }) {
-  const queryClient = useQueryClient();
   const informe = useInformeCampo(servicioId).data;
+  const enviados = informe?.dias.filter((d) => d.envios.length > 0) ?? [];
+  if (!informe || enviados.length === 0) return null;
+  const aprobados = enviados.filter((d) => d.envios[0]!.estado === 'APROBADO');
+  const abiertos = enviados.filter((d) => d.envios[0]!.estado !== 'APROBADO');
+  const unico = informe.dias.length === 1;
+  return (
+    <div className={cn('flex flex-col gap-2', className)}>
+      {(unico ? enviados : abiertos).map((dia) => (
+        <RespuestaDelDia
+          key={dia.id}
+          servicioId={servicioId}
+          dia={dia}
+          total={informe.totalDias}
+          conNombre={!unico}
+        />
+      ))}
+      {!unico && aprobados.length > 0 ? (
+        <p className="flex gap-2 rounded-md bg-exito-fondo px-4 py-2 text-sm text-exito">
+          <CircleCheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span className="cifras">
+            Con el OK del analista:{' '}
+            {aprobados.map((dia) => nombreDelDia(dia, informe.totalDias)).join(', ')}.
+          </span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** En qué va el informe del día y, para el analista y Coordinación, darle el OK o devolverlo. */
+function RespuestaDelDia({
+  servicioId,
+  dia,
+  total,
+  conNombre = false,
+}: {
+  servicioId: number;
+  dia: DiaInforme;
+  total: number;
+  /** Dice de qué día es, donde no hay otro título que lo diga. */
+  conNombre?: boolean;
+}) {
+  const queryClient = useQueryClient();
   const [ocupado, setOcupado] = useState(false);
   const [devolviendo, setDevolviendo] = useState(false);
-  const envio = informe?.envios[0];
-  if (!informe || !envio) return null;
+  const envio = dia.envios[0];
+  if (!envio) return null;
+  const varios = total > 1;
+  const delDia = varios ? ` del día ${dia.numero}` : '';
 
   async function resolver(accion: () => Promise<unknown>, hecho: string) {
     setOcupado(true);
@@ -133,19 +311,19 @@ export function RespuestaDelInforme({
       className={cn(
         'flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-md px-4 py-3 text-sm',
         color,
-        className,
       )}
     >
       <div className="flex min-w-0 flex-1 basis-72 gap-2">
         <Icono aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <div className="min-w-0">
+          {conNombre ? <p className="cifras font-medium">{nombreDelDia(dia, total)}</p> : null}
           <p className="font-medium">{titulo}</p>
           {detalle.map((linea) => (
             <p key={linea}>{linea}</p>
           ))}
         </div>
       </div>
-      {informe.puedeResolver ? (
+      {dia.puedeResolver ? (
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -153,6 +331,7 @@ export function RespuestaDelInforme({
             variant="outline"
             className="text-foreground"
             disabled={ocupado}
+            aria-label={varios ? `Devolver el informe${delDia}` : undefined}
             onClick={() => setDevolviendo(true)}
           >
             <UndoIcon aria-hidden="true" />
@@ -163,7 +342,7 @@ export function RespuestaDelInforme({
             size="sm"
             disabled={ocupado}
             onClick={() =>
-              void resolver(() => aprobarInformeCampo(envio.id), 'Informe aprobado').catch(
+              void resolver(() => aprobarInformeCampo(envio.id), `Informe${delDia} aprobado`).catch(
                 () => undefined,
               )
             }
@@ -174,13 +353,14 @@ export function RespuestaDelInforme({
               <CheckIcon aria-hidden="true" />
             )}
             {envio.okInternoDe ? 'Confirmar el OK' : 'Dar el OK'}
+            {varios ? ` al día ${dia.numero}` : ''}
           </Button>
         </div>
       ) : null}
       <MotivoDialog
         abierto={devolviendo}
         onAbiertoChange={setDevolviendo}
-        titulo="Devolver el informe"
+        titulo={`Devolver el informe${delDia}`}
         descripcion="La cuadrilla lo verá en la app, lo corregirá y lo enviará de nuevo."
         etiqueta="Qué hay que corregir"
         textoConfirmar="Devolver"
@@ -219,11 +399,12 @@ function estadoDelEnvio(envio: EnvioInforme) {
     Icono: ClockIcon,
     color: 'bg-advertencia-fondo text-advertencia',
     titulo: interno ? 'Validado sin señal: falta confirmarlo' : 'Espera el OK del analista',
-    detalle: lineas(enviado, interno ?? 'La cuadrilla no puede cerrar el servicio sin el OK.'),
+    detalle: lineas(enviado, interno ?? 'La cuadrilla no puede cerrar el día sin el OK.'),
   };
 }
 
 function EnviosAnteriores({ envios }: { envios: EnvioInforme[] }) {
+  if (envios.length === 0) return null;
   return (
     <details className="text-sm">
       <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
@@ -246,6 +427,30 @@ function pieDe(foto: FotoInforme): string {
   return [foto.descripcion, foto.por, foto.tomadaEn ? formatearFechaHora(foto.tomadaEn) : null]
     .filter(Boolean)
     .join(' · ');
+}
+
+function Puntos({
+  servicioId,
+  puntos,
+  onAmpliar,
+}: {
+  servicioId: number;
+  puntos: PuntoInforme[];
+  onAmpliar: (ampliada: Ampliada) => void;
+}) {
+  if (puntos.length === 0) return null;
+  return (
+    <ol className="flex flex-col divide-y rounded-md border">
+      {puntos.map((punto) => (
+        <Punto
+          key={punto.clave}
+          servicioId={servicioId}
+          punto={punto}
+          onAmpliar={(foto) => onAmpliar({ foto, punto: punto.descripcion })}
+        />
+      ))}
+    </ol>
+  );
 }
 
 function Punto({

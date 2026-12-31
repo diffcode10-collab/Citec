@@ -72,9 +72,11 @@ class Sincronizador {
   Future<ResultadoSync> sincronizar() async {
     try {
       await _subir();
-      await _subirFotos();
-      // El envío del informe esperaba a sus fotos.
-      await _subir();
+      // El envío del informe espera a sus fotos, y el día siguiente, a ese envío. Sin señal se
+      // pueden haber juntado varios días: cada vuelta libera el que sigue.
+      while (await _subirFotos()) {
+        await _subir();
+      }
       await _bajar();
       return ResultadoSync.completo;
     } on SinConexion {
@@ -90,7 +92,7 @@ class Sincronizador {
     while (true) {
       final cola = (await almacen.operaciones()).where((o) => o.pendiente).toList();
       final espera = enEsperaDeFotos(cola, await almacen.fotos());
-      final pendientes = cola.where((o) => !espera.contains(o.id)).toList();
+      final pendientes = cola.where((o) => !espera.containsKey(o.id)).toList();
       if (pendientes.isEmpty) return;
       final lote = pendientes.take(_porEnvio).toList();
       final resultados = await api.enviarOperaciones(lote);
@@ -127,22 +129,26 @@ class Sincronizador {
   }
 
   /// Las fotos van después de los registros (el servidor las acepta con el día ya iniciado) y de
-  /// una en una: si se corta la señal, las que llegaron no se repiten.
-  Future<void> _subirFotos() async {
+  /// una en una: si se corta la señal, las que llegaron no se repiten. Devuelve si alguna salió de
+  /// la cola.
+  Future<bool> _subirFotos() async {
+    var avanzo = false;
     final pendientes = (await almacen.fotos()).where((f) => f.pendiente).toList();
     for (final foto in pendientes) {
       // Una foto espera a los registros de su día: si alguno sigue en cola (se hizo mientras esta
       // sincronización ya corría), el servidor aún no sabe del inicio o del gasto. Sube en la
       // siguiente vuelta.
-      // No cuenta el envío del informe, que es el que espera a las fotos.
+      // No cuenta el envío del informe de ese día, que es el que espera a las fotos.
       final cola = await almacen.operaciones();
       final espera = enEsperaDeFotos(
         cola.where((o) => o.pendiente).toList(),
         await almacen.fotos(),
       );
-      if (cola.any((o) => o.pendiente && o.diaId == foto.diaId && !espera.contains(o.id))) {
+      if (cola.any((o) => o.pendiente && o.diaId == foto.diaId && espera[o.id] != foto.diaId)) {
         continue;
       }
+      // Desde aquí la foto sale de la cola, aceptada o rechazada, o se corta el envío.
+      avanzo = true;
       if (foto.destino != FotoLocal.casillero && cola.any((o) => o.id == foto.referencia)) {
         // Su registro fue rechazado: la foto no tiene a dónde ir.
         await almacen.marcarFotoRechazada(
@@ -187,6 +193,7 @@ class Sincronizador {
         await _borrar(foto.ruta);
       }
     }
+    return avanzo;
   }
 
   /// Si el texto cambió mientras la foto subía, el cambio viaja después como una corrección.

@@ -2379,6 +2379,23 @@
         "Cada quien carga solo en sus bases"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-158",
+      "nombre": "OK del analista por cada día trabajado",
+      "descripcion": "El OK se pedía una sola vez, al terminar el servicio, y las fotos de los días intermedios no se veían en la web hasta el final. Ahora la cuadrilla envía el informe de cada día y el analista lo revisa y le da el OK ese mismo día. Fuera del contrato: amplía la app de campo (REQ-151).",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "En un servicio de varios días, cada día se envía y se cierra con su propio OK",
+        "Para enviar un día hace falta al menos una foto de ese día; las obligatorias de la plantilla se exigen en el último",
+        "La web muestra el informe separado por día, con sus fotos y su respuesta",
+        "El aviso de la campana y el correo dicen qué día espera respuesta",
+        "Un día aprobado ya no cambia: sus fotos no se reemplazan ni se corrigen desde la app",
+        "El acta de liquidación lista también los servicios en ejecución con fotos recibidas, con su avance",
+        "Sin señal, el OK dado por teléfono permite cerrar el día y empezar el siguiente"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }

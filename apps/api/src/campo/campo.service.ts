@@ -12,6 +12,7 @@ import {
   casillerosConRecibido,
   seleccionPlantilla,
   seleccionRecibido,
+  type TomaRecibida,
   trabajosAgregados,
 } from '../acta-liquidacion/evidencias.js';
 import { ExpedienteService } from '../acta-liquidacion/expediente.service.js';
@@ -27,7 +28,7 @@ import { EstadoDia } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES } from '../programacion/resumen.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
-import { type InformeDeCampo, InformeCampoService } from './informe.service.js';
+import { type InformeDeCampo, InformeCampoService, type OrigenDeCampo } from './informe.service.js';
 import {
   type AdicionalDeCampo,
   type IncidenteDeCampo,
@@ -232,8 +233,8 @@ export class CampoService {
 
     const servicioIds = [...new Set(dias.map((d) => d.servicio.id))];
     const baseIds = [...new Set(dias.map((d) => d.servicio.base.id))];
-    const [pendientes, conPreliminar, totales, informados, enviados, analistas] = await Promise.all(
-      [
+    const [pendientes, conPreliminar, totales, informados, enviados, analistas, origen] =
+      await Promise.all([
         this.prisma.servicioDia.findMany({
           where: { servicioId: { in: servicioIds }, estado: { in: DIAS_PENDIENTES } },
           orderBy: [...orden],
@@ -255,8 +256,8 @@ export class CampoService {
         this.reportes.informadosEn(servicioIds),
         this.informes.vigentesDe(dias.map((d) => d.id)),
         this.informes.analistasDe(baseIds),
-      ],
-    );
+        this.informes.origenDe(servicioIds),
+      ]);
     const siguiente = new Map<number, { id: number; numero: number }>();
     for (const p of pendientes) if (!siguiente.has(p.servicioId)) siguiente.set(p.servicioId, p);
     const listos = new Set(conPreliminar.map((v) => v.servicioId));
@@ -279,6 +280,7 @@ export class CampoService {
           incidentes: informados.get(dia.servicio.id)?.incidentes ?? [],
           informe: enviados.get(dia.id) ?? null,
           analistas: analistas.get(dia.servicio.base.id) ?? [],
+          origen,
         }),
       ),
     };
@@ -319,6 +321,7 @@ export class CampoService {
       incidentes: IncidenteDeCampo[];
       informe: InformeDeCampo | null;
       analistas: string[];
+      origen: Map<string, OrigenDeCampo>;
     },
   ) {
     const { servicio, personal, gastos, cuadrilla, vehiculo, reportesCampo, ...resto } = dia;
@@ -327,6 +330,13 @@ export class CampoService {
     // El expediente solo sirve para contar las fotos: no viaja al teléfono.
     const datosServicio: Partial<typeof delServicio> = { ...delServicio };
     delete datosServicio.expedienteActa;
+    // El informe es del servicio, pero cada foto es de un día y su OK la deja fija (REQ-158).
+    const origenDe = (operacionId: string | null) =>
+      extra.origen.get(operacionId ?? '') ?? { diaId: null, aprobado: false };
+    const conOrigen = <T extends { tomas: TomaRecibida[] }>(punto: T) => ({
+      ...punto,
+      tomas: punto.tomas.map((toma) => ({ ...toma, ...origenDe(toma.operacionId) })),
+    });
     return {
       ...resto,
       fecha: aDia(dia.fecha),
@@ -345,11 +355,14 @@ export class CampoService {
         esLider: p.esLider,
       })),
       // El informe: lo que pide la plantilla y los trabajos que los técnicos agregaron (REQ-148).
-      fotos: casillerosConRecibido(servicio),
-      puntos: trabajosAgregados(servicio),
+      fotos: casillerosConRecibido(servicio).map(conOrigen),
+      puntos: trabajosAgregados(servicio).map((trabajo) => ({
+        ...conOrigen(trabajo),
+        aprobado: origenDe(trabajo.operacionId).aprobado,
+      })),
       adicionales: extra.adicionales,
       incidentes: extra.incidentes,
-      // El envío del informe y el OK del analista (REQ-151).
+      // El envío del informe del día y el OK del analista (REQ-151, REQ-158).
       informe: extra.informe,
       analistas: extra.analistas,
       // Lo que el líder informó al no poder ejecutar el día; lo resuelve la oficina (REQ-105).
@@ -604,7 +617,7 @@ export class CampoService {
         );
       }
       const datos = this.validar(datosCierre, operacion.datos);
-      await this.informes.exigirOk(servicioId, dia.id);
+      await this.informes.exigirOk(dia.id);
       const cierre = await this.ejecucion.culminar(
         servicioId,
         { ...datos, fechaHora: momento },
@@ -715,14 +728,17 @@ export class CampoService {
         'trabajo' in operacion.datos
           ? this.validar(datosDescribirTrabajo, operacion.datos)
           : this.validar(datosDescribirFoto, operacion.datos);
+      await this.informes.exigirSinOk('trabajo' in cambio ? cambio.trabajo : cambio.foto);
       return { ...(await this.expediente.describirDeCampo(servicioId, cambio, autor)) };
     }
     if (operacion.tipo === 'FOTO') {
       this.exigirQueToca(dia);
+      const punto = this.puntoDeFoto(operacion.datos);
+      if (punto.reemplazaA) await this.informes.exigirSinOk(punto.reemplazaA);
       const subida = await this.expediente.fotoDeCampo(
         servicioId,
         {
-          ...this.puntoDeFoto(operacion.datos),
+          ...punto,
           operacionId: operacion.id,
           tomadaEn: momento,
           latitud: operacion.latitud ?? null,

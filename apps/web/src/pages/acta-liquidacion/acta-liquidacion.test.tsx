@@ -33,6 +33,8 @@ const FILA = {
   ultimaVersion: null,
   estado: 'SIN_EMPEZAR',
   cierre: { vence: '2026-12-04', nivel: 'VENCIDO', dias: -3, umbral: null },
+  porAprobar: 0,
+  avance: null as object | null,
 };
 
 const campo = (clave: string, etiqueta: string, parte: string, automatico: string) => ({
@@ -64,6 +66,7 @@ const EXPEDIENTE = {
   actividad: 'Mantenimiento demo',
   anulado: false,
   tieneFinal: true,
+  culminado: true,
   estado: 'SIN_EMPEZAR',
   campos: [
     campo('clienteAtendido', 'Cliente atendido', 'CARATULA', 'Cliente Ficticio S.A.'),
@@ -201,6 +204,36 @@ describe('Módulo Acta de liquidación (REQ-099)', () => {
     expect(within(fila).getByText('Vencido hace 3 días')).toBeInTheDocument();
     const menu = screen.getByRole('navigation', { name: 'Principal' });
     expect(within(menu).getByRole('link', { name: 'Acta de liquidación' })).toBeInTheDocument();
+  });
+
+  it('REQ-158: lista el servicio en ejecución con su avance y deja ir armando el acta', async () => {
+    abrir(COORDINACION, '/acta-liquidacion', {
+      'GET /expedientes-acta': {
+        status: 200,
+        cuerpo: [
+          {
+            ...FILA,
+            culminadoEn: null,
+            montoFinal: null,
+            tieneFinal: false,
+            cierre: null,
+            porAprobar: 1,
+            avance: { diasCerrados: 1, dias: 2, fotos: 22 },
+          },
+        ],
+      },
+      'GET /expedientes-acta/5': {
+        status: 200,
+        cuerpo: { ...EXPEDIENTE, tieneFinal: false, culminado: false },
+      },
+    });
+    const enlace = await screen.findByRole('link', { name: 'Armar el acta ACTA-DEMO-0005' });
+    const fila = enlace.closest('tr')!;
+    expect(within(fila).getByText('En ejecución')).toBeInTheDocument();
+    expect(within(fila).getByText('1 de 2 días cerrados · 22 fotos')).toBeInTheDocument();
+    expect(within(fila).getByText('1 informe espera el OK')).toBeInTheDocument();
+    await userEvent.click(enlace);
+    expect(await screen.findByText(/La cuadrilla todavía trabaja/)).toBeInTheDocument();
   });
 
   it('un rol sin permiso del módulo no lo ve en el menú ni entra por URL', async () => {
