@@ -232,11 +232,16 @@ export class ExpedienteController {
     @UsuarioActual() usuario: UsuarioSesion,
     @Res({ passthrough: true }) respuesta: Response,
   ) {
-    const { archivo, nombre, paginaAdjuntos } = await this.expedientes.vistaPrevia(
+    // Si la pantalla pide otra vista previa, cierra esta conexión: no se sigue imprimiendo.
+    const abandono = new AbortController();
+    respuesta.once('close', () => abandono.abort());
+    const { archivo, nombre, paginaSustento, paginaAdjuntos } = await this.expedientes.vistaPrevia(
       servicioId,
       consulta.legajo === 'true',
       usuario,
+      abandono.signal,
     );
+    if (paginaSustento) respuesta.setHeader('X-Pagina-Sustento', String(paginaSustento));
     if (paginaAdjuntos) respuesta.setHeader('X-Pagina-Adjuntos', String(paginaAdjuntos));
     return pdf(archivo, nombre, true);
   }

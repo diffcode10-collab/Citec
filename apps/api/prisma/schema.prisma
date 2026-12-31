@@ -1798,7 +1798,7 @@ model ExpedienteAdjunto {
   archivoId        Int       @unique
   clase            String    @db.VarChar(10) // FOTO | ANEXO
   grupoId          Int?
-  tipo             String?   @db.VarChar(30) // anexos: ENTREGA_OPERATIVA | PSSR | OTRO
+  tipo             String?   @db.VarChar(30) // anexos: TIPOS_ANEXO de @citec/shared
   titulo           String?   @db.VarChar(160)
   orden            Int       @default(0)
   /// Operación de la app de campo que subió la foto (REQ-103). Es único: reenviada, no se duplica.

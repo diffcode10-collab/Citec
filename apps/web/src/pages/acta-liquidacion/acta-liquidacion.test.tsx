@@ -7,7 +7,14 @@ import type { Expediente } from '@/lib/expediente-acta';
 import { crearQueryClient } from '@/lib/query';
 import { crearRouter } from '@/router';
 import { simularApi, USUARIO_DE_PRUEBA } from '@/test/api-simulada';
-import { aBorrador, aCuerpo, hayCambios, lineasDeConclusiones } from './borrador';
+import {
+  aBorrador,
+  aCuerpo,
+  hayCambios,
+  lineasDeConclusiones,
+  tanquesEnPantalla,
+} from './borrador';
+import { resumenAdjuntos } from './editor';
 
 // Valores ficticios.
 const COORDINACION = { ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' };
@@ -61,6 +68,7 @@ const EXPEDIENTE = {
     campo('clienteAtendido', 'Cliente atendido', 'CARATULA', 'Cliente Ficticio S.A.'),
     campo('ot', 'OT', 'CARATULA', ''),
     campo('numeroCotizacion', 'Número de cotización', 'COTIZACION', 'COT-1'),
+    { ...campo('notaCotizacion', 'Nota al pie', 'COTIZACION', ''), opcional: true, falta: false },
     campo('tituloInforme', 'Título del informe', 'INFORME', 'INFORME TÉCNICO DEMO'),
   ],
   cotizacion: {
@@ -81,15 +89,19 @@ const EXPEDIENTE = {
             total: '150.00',
             grupo: 'MANO_OBRA',
             grupoAutomatico: 'MANO_OBRA',
+            conNota: false,
           },
         ],
       },
     ],
     total: '150.00',
+    nota: '',
   },
+  rotacion: null,
   tanques: [
     {
       id: 7,
+      rol: null,
       automatico: VALORES_TANQUE,
       valores: VALORES_TANQUE,
       faltan: ['fabricante', 'porcentaje'],
@@ -112,6 +124,28 @@ const EXPEDIENTE = {
   legajo: [],
   versiones: [],
   faltantes: ['OT', 'Conclusiones'],
+} as unknown as Expediente;
+
+const VACIO = {
+  capacidad: '',
+  serie: '',
+  anio: '',
+  tipo: '',
+  fabricante: '',
+  porcentaje: '',
+};
+const POR_ESCRIBIR = {
+  ...EXPEDIENTE.tanques[0]!,
+  id: 0,
+  rol: 'NUEVO',
+  automatico: VACIO,
+  valores: VACIO,
+};
+/** El mismo expediente, pero de una rotación (REQ-149). */
+const ROTACION = {
+  ...EXPEDIENTE,
+  tanques: [{ ...EXPEDIENTE.tanques[0]!, rol: 'RETIRADO', faltan: [] }, POR_ESCRIBIR],
+  rotacion: { tanqueNuevoId: null, candidatos: [POR_ESCRIBIR] },
 } as unknown as Expediente;
 
 const FIRMANTE = {
@@ -246,6 +280,69 @@ describe('Módulo Acta de liquidación (REQ-099)', () => {
     ).toBeInTheDocument();
   });
 
+  it('REQ-149: marca una línea de la cotización y pide la nota al pie', async () => {
+    const guardados: { datos: object }[] = [];
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'PUT /expedientes-acta/5': ({ cuerpo }) => {
+        guardados.push(cuerpo as { datos: object });
+        return { status: 200, cuerpo: EXPEDIENTE };
+      },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('tab', { name: 'Cotización' }));
+    await usuario.click(
+      screen.getByRole('checkbox', { name: 'Marcar con nota: Cambio de válvula demo' }),
+    );
+    expect(screen.getByText('Marcaste 1 línea con ( * ): escribe la nota al pie.')).toBeVisible();
+    await usuario.type(screen.getByRole('textbox', { name: /Nota al pie/ }), 'Incluye traslado');
+    expect(screen.queryByText(/escribe la nota al pie/)).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }));
+    await expect.poll(() => guardados.length).toBe(1);
+    expect(guardados[0]!.datos).toMatchObject({
+      campos: { notaCotizacion: 'Incluye traslado' },
+      lineasConNota: ['31'],
+    });
+  });
+
+  it('REQ-149: en una rotación pide el tanque nuevo y guarda lo escrito', async () => {
+    const guardados: { datos: object }[] = [];
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'GET /expedientes-acta/5': { status: 200, cuerpo: ROTACION },
+      'PUT /expedientes-acta/5': ({ cuerpo }) => {
+        guardados.push(cuerpo as { datos: object });
+        return { status: 200, cuerpo: ROTACION };
+      },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('tab', { name: 'Informe' }));
+    expect(screen.getByRole('heading', { name: /Tanque retirado.*SER-1/ })).toBeInTheDocument();
+    const nuevo = screen.getByRole('heading', { name: 'Tanque nuevo' }).parentElement!;
+    // Los accesorios son solo los del nuevo, y no se guardan en el maestro si no está ahí.
+    expect(screen.getAllByRole('region', { name: /^Accesorios del/ })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Actualizar en el tanque' })).toBeNull();
+    expect(within(nuevo).getByText(/todavía no está en la instalación/)).toBeInTheDocument();
+    await usuario.type(within(nuevo).getByRole('textbox', { name: 'N.° de serie' }), 'NUEVO-1');
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }));
+    await expect.poll(() => guardados.length).toBe(1);
+    expect(guardados[0]!.datos).toMatchObject({
+      tanques: { '0': { serie: 'NUEVO-1' } },
+      tanqueNuevoId: null,
+    });
+  });
+
+  it('REQ-149: el sustento económico se anuncia aparte de los demás anexos', () => {
+    const anexo = (id: number, tipo: string, titulo: string) => ({ id, tipo, titulo });
+    const lineas = resumenAdjuntos({
+      ...EXPEDIENTE,
+      anexos: [
+        anexo(1, 'HERMETICIDAD', 'Acta de hermeticidad'),
+        anexo(2, 'SUSTENTO_ECONOMICO', 'Sustento'),
+      ] as unknown as Expediente['anexos'],
+    });
+    expect(lineas[0]).toBe('Sustento económico: va después de la cotización.');
+    expect(lineas[1]).toBe('Anexos (1): Acta de hermeticidad.');
+  });
+
   it('sin valorización FINAL deja armar pero no generar el PDF', async () => {
     abrir(COORDINACION, '/acta-liquidacion/5', {
       'GET /expedientes-acta/5': { status: 200, cuerpo: { ...EXPEDIENTE, tieneFinal: false } },
@@ -288,6 +385,8 @@ describe('Borrador del acta', () => {
       conclusiones: null,
       tanques: {},
       gruposLinea: {},
+      lineasConNota: [],
+      tanqueNuevoId: null,
     });
   });
 
@@ -313,6 +412,26 @@ describe('Borrador del acta', () => {
         '7': { fabricante: 'Fabricante Demo', accesorios: { LLENADO: { marca: 'Marca Demo' } } },
       },
       gruposLinea: {},
+      lineasConNota: [],
+      tanqueNuevoId: null,
+    });
+  });
+
+  it('REQ-149: al elegir el tanque nuevo del maestro cambia el que se muestra', () => {
+    const delMaestro = { ...EXPEDIENTE.tanques[0]!, id: 9, rol: 'NUEVO' };
+    const conDos = {
+      ...ROTACION,
+      rotacion: { tanqueNuevoId: null, candidatos: [POR_ESCRIBIR, delMaestro] },
+    } as unknown as Expediente;
+    const ids = (elegido: number | null) => tanquesEnPantalla(conDos, elegido).map((t) => t.id);
+    expect(ids(null)).toEqual([7, 0]);
+    expect(ids(9)).toEqual([7, 9]);
+    const borrador = aBorrador(conDos);
+    expect(hayCambios(conDos, borrador)).toBe(false);
+    expect(hayCambios(conDos, { ...borrador, tanqueNuevoId: 9 })).toBe(true);
+    expect(aCuerpo(conDos, { ...borrador, tanqueNuevoId: 9 }).datos).toMatchObject({
+      tanqueNuevoId: 9,
+      tanques: {},
     });
   });
 

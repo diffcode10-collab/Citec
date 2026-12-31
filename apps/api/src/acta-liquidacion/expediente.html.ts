@@ -1,7 +1,10 @@
 import {
   ACCESORIOS_TANQUE,
   DATOS_ACCESORIO,
+  FOTOS_POR_HOJA,
   hojasDeFotos,
+  MARCA_NOTA_COTIZACION,
+  NOMBRE_ROL_TANQUE,
   partesDeFecha,
   TIPOS_INSTALACION_ACTA,
   TIPOS_INSTALACION_INFORME,
@@ -85,6 +88,7 @@ const ESTILOS = `
   .cot td { font-size: 8px; border-color: #8a94a6; padding: 2px 4px; }
   .cot tr.grupo td { background: #b9cdf0; font-weight: bold; }
   .cot tr.total td { background: #1f3864; color: #fff; font-weight: bold; border-color: #1f3864; }
+  .cot-pie-nota { margin: 6px 0 0; font-size: 8px; font-weight: bold; white-space: pre-line; }
   .cot-nota { font-weight: bold; margin: 42px 0 14px 60px; font-size: 8px; }
   .cot-resp { margin-left: 60px; font-size: 8px; }
   .cot-resp td { border: none; padding: 2px 4px; }
@@ -220,7 +224,7 @@ function htmlCotizacion(e: ExpedienteArmado, o: OpcionesHtml): string {
           (l) => `<tr>
         <td></td>
         <td class="centro">${esc(l.codigo)}</td>
-        <td>${esc(l.descripcion.toUpperCase())}</td>
+        <td>${esc(l.descripcion.toUpperCase())}${l.conNota ? ` ${MARCA_NOTA_COTIZACION}` : ''}</td>
         <td class="centro">${esc(l.unidad)}</td>
         <td class="num">${esc(l.cantidad)}</td>
         <td class="num">${esc(l.precioUnitario)}</td>
@@ -263,6 +267,7 @@ function htmlCotizacion(e: ExpedienteArmado, o: OpcionesHtml): string {
       <tr class="total"><td></td><td></td><td colspan="4">TOTAL FINAL EN DÓLARES (SIN IGV)</td><td class="num${sombra(!e.tieneFinal)}">${esc(e.cotizacion.total)}</td></tr>
     </tbody>
   </table>
+  ${e.cotizacion.nota ? `<p class="cot-pie-nota">${esc(e.cotizacion.nota)}</p>` : ''}
   ${e.tieneFinal ? '' : `<p class="centro${sombra(true)}" style="margin-top:8px">La cotización se llena con la valorización FINAL del servicio.</p>`}
   <div class="evitar-corte">
     <div class="cot-nota">LOS PRECIOS NO INCLUYEN IGV</div>
@@ -278,8 +283,9 @@ function htmlCotizacion(e: ExpedienteArmado, o: OpcionesHtml): string {
 </section>`;
 }
 
-function htmlInforme(e: ExpedienteArmado, o: OpcionesHtml): string {
-  const { v, f, sombra, firma, logo, imagen } = plantilla(e, o);
+/** Primera hoja del informe: cliente, tipo de instalación, tanques y accesorios. */
+function htmlInicioInforme(e: ExpedienteArmado, o: OpcionesHtml): string {
+  const { v, f, sombra, logo } = plantilla(e, o);
   const elegido = campo(e, 'tipoInstalacionInforme').valor;
   const opcionesTipo = TIPOS_INSTALACION_INFORME.flatMap((g) => g.opciones);
   const fila = (etiqueta: string, clave: ClaveCampoExpediente) =>
@@ -288,14 +294,16 @@ function htmlInforme(e: ExpedienteArmado, o: OpcionesHtml): string {
   const tanques = e.tanques
     .map(
       (t, i) =>
-        `<tr><td class="centro">${i + 1}</td>${DATOS_TANQUE.map(
+        `<tr><td class="centro">${t.rol ? NOMBRE_ROL_TANQUE[t.rol] : i + 1}</td>${DATOS_TANQUE.map(
           (d) =>
             `<td class="centro${sombra(t.faltan.includes(d.clave))}">${esc(t.valores[d.clave])}</td>`,
         ).join('')}</tr>`,
     )
     .join('');
 
+  // En una rotación solo se detallan los accesorios del tanque que queda instalado (REQ-149).
   const accesorios = e.tanques
+    .filter((t) => t.rol !== 'RETIRADO')
     .map((t, i) =>
       DATOS_ACCESORIO.map((dato, n) => {
         const celdas = ACCESORIOS_TANQUE.map(
@@ -309,30 +317,6 @@ function htmlInforme(e: ExpedienteArmado, o: OpcionesHtml): string {
       }).join(''),
     )
     .join('');
-
-  const hojas = hojasDeFotos(
-    e.grupos.map((g) => ({
-      descripcion: g.descripcion,
-      fotos: g.fotos.map((foto) => foto.archivo.id),
-    })),
-  );
-  const titulo = '<h2>5. TRABAJOS REALIZADOS EN EL TANQUE</h2>';
-  const hojasHtml = hojas
-    .map(
-      (hoja, i) => `<section class="hoja informe">
-  ${logo}
-  ${i === 0 ? titulo : ''}
-  ${hoja.descripcion ? `<p class="pie-foto">(${esc(hoja.descripcion)})</p>` : ''}
-  ${hoja.fotos.map((id) => `<div class="foto">${imagen(id) ? `<img src="${imagen(id)}" alt="">` : ''}</div>`).join('')}
-</section>`,
-    )
-    .join('');
-  const sinFotos = `<section class="hoja informe">${logo}${titulo}<p class="pie-foto${sombra(true)}">Todavía no se agregaron fotos.</p></section>`;
-
-  const conclusiones = e.conclusiones?.length
-    ? `<ul class="conclusiones">${e.conclusiones.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
-    : `<p class="${sombra(true).trim()}">Todavía no se escribieron las conclusiones.</p>`;
-  const ing = e.ingeniero;
 
   return `<section class="hoja informe">
   <div class="centro">${logo}</div>
@@ -366,14 +350,48 @@ function htmlInforme(e: ExpedienteArmado, o: OpcionesHtml): string {
     ${tanques || `<tr><td class="centro${sombra(true)}" colspan="${DATOS_TANQUE.length + 1}">La instalación no tiene tanques registrados</td></tr>`}
   </table>
 
-  <h2>4. ACCESORIOS DE LOS TANQUES</h2>
+  <h2>4. ${e.rotacion ? 'VÁLVULAS Y ACCESORIOS DEL TANQUE NUEVO' : 'ACCESORIOS DE LOS TANQUES'}</h2>
   <table class="evitar-corte">
     <tr><th>N</th><th>Tanques</th>${ACCESORIOS_TANQUE.map((a) => `<th>${esc(a.nombre)}</th>`).join('')}</tr>
     ${accesorios}
   </table>
-</section>
-${hojasHtml || sinFotos}
-<section class="hoja informe">
+</section>`;
+}
+
+type HojaDelInforme = ReturnType<typeof hojasDeFotos<number>>[number];
+
+/** Hojas de fotos del informe; `primera` lleva el título de la sección. */
+function htmlFotos(
+  e: ExpedienteArmado,
+  hojas: readonly HojaDelInforme[],
+  primera: boolean,
+  o: OpcionesHtml,
+): string {
+  const { sombra, logo, imagen } = plantilla(e, o);
+  const titulo = '<h2>5. TRABAJOS REALIZADOS EN EL TANQUE</h2>';
+  if (primera && hojas.length === 0) {
+    return `<section class="hoja informe">${logo}${titulo}<p class="pie-foto${sombra(true)}">Todavía no se agregaron fotos.</p></section>`;
+  }
+  return hojas
+    .map(
+      (hoja, i) => `<section class="hoja informe">
+  ${logo}
+  ${primera && i === 0 ? titulo : ''}
+  ${hoja.descripcion ? `<p class="pie-foto">(${esc(hoja.descripcion)})</p>` : ''}
+  ${hoja.fotos.map((id) => `<div class="foto">${imagen(id) ? `<img src="${imagen(id)}" alt="">` : ''}</div>`).join('')}
+</section>`,
+    )
+    .join('');
+}
+
+/** Última hoja del informe: conclusiones y firma del ingeniero. */
+function htmlCierreInforme(e: ExpedienteArmado, o: OpcionesHtml): string {
+  const { sombra, firma, logo } = plantilla(e, o);
+  const conclusiones = e.conclusiones?.length
+    ? `<ul class="conclusiones">${e.conclusiones.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
+    : `<p class="${sombra(true).trim()}">Todavía no se escribieron las conclusiones.</p>`;
+  const ing = e.ingeniero;
+  return `<section class="hoja informe">
   ${logo}
   <h2>6. CONCLUSIONES</h2>
   ${conclusiones}
@@ -386,8 +404,67 @@ ${hojasHtml || sinFotos}
 </section>`;
 }
 
-/** HTML completo del expediente: carátula, cotización e informe. */
-export function htmlExpediente(expediente: ExpedienteArmado, opciones: OpcionesHtml): string {
+/**
+ * Fotos por tanda: cada tanda es un PDF aparte, para no cargar todas las fotos a la vez. Medido con
+ * 230 fotos: de a 20, Chromium usa la mitad de memoria que de a 40 y el tiempo es el mismo.
+ */
+export const FOTOS_POR_TANDA = 20;
+
+/** Trozo del expediente que se imprime de una sola vez, con las imágenes que necesita. */
+export interface Tanda {
+  imagenes: number[];
+  html: (opciones: OpcionesHtml) => string;
+}
+
+/**
+ * Reparte el expediente en tandas (REQ-149): la carátula y la cotización van con el inicio del
+ * informe, salvo que entre ambos vaya el sustento económico (`separarActa`); las fotos, de a `FOTOS_POR_TANDA`.
+ */
+export function tandasDelExpediente(
+  e: ExpedienteArmado,
+  separarActa: boolean,
+): { acta: Tanda | null; informe: Tanda[] } {
+  const firmaDe = (persona: FirmanteArmado | null) =>
+    persona?.firmaArchivoId != null ? [persona.firmaArchivoId] : [];
+  const acta: Tanda = {
+    imagenes: firmaDe(e.responsable),
+    html: (o) => htmlCaratula(e, o) + htmlCotizacion(e, o),
+  };
+
+  const hojas = hojasDeFotos(
+    e.grupos.map((g) => ({
+      descripcion: g.descripcion,
+      fotos: g.fotos.map((foto) => foto.archivo.id),
+    })),
+  );
+  const hojasPorTanda = FOTOS_POR_TANDA / FOTOS_POR_HOJA;
+  const informe: Tanda[] = [];
+  for (let desde = 0; desde === 0 || desde < hojas.length; desde += hojasPorTanda) {
+    const deLaTanda = hojas.slice(desde, desde + hojasPorTanda);
+    const primera = desde === 0;
+    const ultima = desde + hojasPorTanda >= hojas.length;
+    informe.push({
+      imagenes: [
+        ...(primera && !separarActa ? acta.imagenes : []),
+        ...deLaTanda.flatMap((hoja) => hoja.fotos),
+        ...(ultima ? firmaDe(e.ingeniero) : []),
+      ],
+      html: (o) =>
+        (primera && !separarActa ? acta.html(o) : '') +
+        (primera ? htmlInicioInforme(e, o) : '') +
+        htmlFotos(e, deLaTanda, primera, o) +
+        (ultima ? htmlCierreInforme(e, o) : ''),
+    });
+  }
+  return { acta: separarActa ? acta : null, informe };
+}
+
+/** Documento HTML de una tanda, listo para imprimir. */
+export function htmlDeTanda(
+  expediente: ExpedienteArmado,
+  tanda: Tanda,
+  opciones: OpcionesHtml,
+): string {
   return `<!doctype html>
 <html lang="es-PE">
 <head>
@@ -396,9 +473,7 @@ export function htmlExpediente(expediente: ExpedienteArmado, opciones: OpcionesH
 <style>${ESTILOS}</style>
 </head>
 <body>
-${htmlCaratula(expediente, opciones)}
-${htmlCotizacion(expediente, opciones)}
-${htmlInforme(expediente, opciones)}
+${tanda.html(opciones)}
 </body>
 </html>`;
 }
