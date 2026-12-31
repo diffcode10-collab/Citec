@@ -29,13 +29,21 @@ abstract interface class Oido {
 /// El reconocimiento de voz del propio teléfono. Primero pide que no salga de él; si el teléfono no
 /// tiene el español descargado, usa el servicio de voz de Android, que necesita señal.
 class OidoDelTelefono implements Oido {
-  final _voz = SpeechToText();
+  OidoDelTelefono([SpeechToText? voz]) : _voz = voz ?? SpeechToText();
+
+  final SpeechToText _voz;
 
   /// `null` hasta la primera frase; después, lo que funcionó en este teléfono.
   bool? _enElTelefono;
 
   Completer<FinDictado>? _frase;
   bool _oyo = false;
+
+  /// Silencio que da por terminada la frase.
+  static const _pausa = Duration(seconds: 3);
+
+  /// Lo que se espera a que el servicio de voz abra el micrófono: la primera vez puede tardar.
+  static const _arranque = Duration(seconds: 10);
 
   static const _sinIdioma = {
     'error_language_not_supported',
@@ -58,7 +66,7 @@ class OidoDelTelefono implements Oido {
                 ? FinDictado.sinPermiso
                 : FinDictado.sinVoz),
         onStatus: (estado) {
-          if (estado == SpeechToText.doneStatus) _terminar(FinDictado.sinVoz);
+          if (estado == SpeechToText.doneStatus) _alTerminar();
         },
         options: [SpeechToText.androidNoBluetooth],
       );
@@ -84,18 +92,28 @@ class OidoDelTelefono implements Oido {
   }) async {
     final frase = _frase = Completer<FinDictado>();
     _oyo = false;
+    var abierto = false;
+    // La pausa se cuenta desde que el micrófono abre, no desde que se pide.
+    void alAbrir() {
+      if (abierto || !identical(frase, _frase) || !_voz.isListening) return;
+      abierto = true;
+      _voz.changePauseFor(_pausa);
+    }
+
     try {
       await _voz.listen(
+        onSoundLevelChange: (_) => alAbrir(),
         onResult: (r) {
           if (!identical(frase, _frase) || r.recognizedWords.trim().isEmpty) return;
           _oyo = true;
+          alAbrir();
           alOir(r.recognizedWords.trim());
         },
         listenOptions: SpeechListenOptions(
           localeId: 'es-PE',
           onDevice: enElTelefono,
           listenMode: ListenMode.dictation,
-          pauseFor: const Duration(seconds: 3),
+          pauseFor: _arranque,
           cancelOnError: true,
         ),
       );
@@ -103,6 +121,16 @@ class OidoDelTelefono implements Oido {
       _terminar(FinDictado.noDisponible);
     }
     return frase.future;
+  }
+
+  /// En Android el «terminó» llega antes que el error que lo causó: si no se oyó nada, se espera un
+  /// instante para saber si fue silencio o que el teléfono no puede.
+  void _alTerminar() {
+    if (_oyo) return _terminar(FinDictado.sinVoz);
+    final frase = _frase;
+    Timer(const Duration(milliseconds: 400), () {
+      if (identical(frase, _frase)) _terminar(FinDictado.sinVoz);
+    });
   }
 
   void _terminar(FinDictado fin) {

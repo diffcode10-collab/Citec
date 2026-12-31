@@ -194,9 +194,9 @@ export function RespuestaDelInforme({
 }
 
 function estadoDelEnvio(envio: EnvioInforme) {
-  const enviado = `Lo envió ${envio.enviadoPor.nombre} el ${formatearFechaHora(envio.enviadoEn)}.`;
+  const enviado = `Lo envió ${envio.enviadoPor.nombre} el ${formatearFechaHora(envio.enviadoEn)}`;
   const interno = envio.okInternoDe
-    ? `Sin señal, ${envio.okInternoPor?.nombre ?? 'el técnico'} registró el OK de ${envio.okInternoDe} el ${formatearFechaHora(envio.okInternoEn)}.`
+    ? `Sin señal, ${envio.okInternoPor?.nombre ?? 'el técnico'} registró el OK de ${envio.okInternoDe} el ${formatearFechaHora(envio.okInternoEn)}`
     : null;
   const lineas = (...textos: (string | null)[]) => textos.filter((t): t is string => t !== null);
   if (envio.estado === 'APROBADO') {
@@ -232,7 +232,7 @@ function EnviosAnteriores({ envios }: { envios: EnvioInforme[] }) {
       <ul className="mt-2 flex flex-col gap-1 pl-4">
         {envios.map((envio) => (
           <li key={envio.id}>
-            {envio.enviadoPor.nombre} lo envió el {formatearFechaHora(envio.enviadoEn)}.{' '}
+            {envio.enviadoPor.nombre} lo envió el {formatearFechaHora(envio.enviadoEn)}{' '}
             {envio.resueltoPor?.nombre} lo devolvió: {envio.nota}
           </li>
         ))}

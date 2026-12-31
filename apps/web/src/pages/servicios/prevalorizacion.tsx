@@ -2333,7 +2333,7 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
                 <div className="rounded-md border bg-muted px-4 py-3 text-sm">
                   Versión {v.numero} en «{ETIQUETA_ESTADO_VERSION[v.estado]}»
                   {v.numeroCotizacion ? ` · cotización ${v.numeroCotizacion}` : ''}
-                  {v.cerradoEn ? ` · cerrada el ${formatearFechaHora(v.cerradoEn)}` : ''}. Es de
+                  {v.cerradoEn ? ` · cerrada el ${formatearFechaHora(v.cerradoEn)}` : '.'} Es de
                   solo lectura.
                   {v.estado === 'PRELIMINAR' || v.estado === 'FINAL'
                     ? ' Para cambiarla, abre una versión nueva desde la pestaña Valorización.'

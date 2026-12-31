@@ -238,8 +238,14 @@ void main() {
 
     await tester.tap(find.byTooltip('Dictar'));
     await tester.pump();
+    oido.terminar(FinDictado.sinVoz);
+    await tester.pump();
+    expect(find.textContaining('No se oyó nada'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Dictar'));
+    await tester.pump();
     oido.terminar(FinDictado.noDisponible);
     await tester.pump();
-    expect(find.textContaining('Sin señal no se puede dictar'), findsOneWidget);
+    expect(find.textContaining('No se pudo dictar'), findsOneWidget);
   });
 }

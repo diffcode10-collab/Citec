@@ -267,7 +267,7 @@ function Error({ children }: { children: ReactNode }) {
 
 function Vacio({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
+    <p className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
       {children}
     </p>
   );
@@ -338,7 +338,7 @@ function Personal({ reporte }: { reporte: ReportePersonal }) {
             : 'No hay personal para mostrar en este período.'}
         </Vacio>
       ) : (
-        <div className="overflow-hidden rounded-lg border">
+        <div className="overflow-hidden rounded-lg border bg-card">
           <div
             aria-hidden="true"
             className={cn(
@@ -565,7 +565,7 @@ function Actividades({ actividades }: { actividades: HorasPorActividad[] }) {
       tabIndex={0}
       role="region"
       aria-labelledby={tituloId}
-      className="overflow-x-auto rounded-lg border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="overflow-x-auto rounded-lg border bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <table className="w-full border-separate border-spacing-0 text-sm [&_tbody_tr:last-child>*]:border-b-0">
         <caption id={tituloId} className="sr-only">
@@ -595,7 +595,7 @@ function Actividades({ actividades }: { actividades: HorasPorActividad[] }) {
             <tr key={fila.actividad}>
               <th
                 scope="row"
-                className="sticky left-0 min-w-44 border-b bg-background px-3 py-2 text-left font-medium"
+                className="sticky left-0 min-w-44 border-b bg-card px-3 py-2 text-left font-medium"
               >
                 {fila.actividad}
               </th>
@@ -616,7 +616,7 @@ function Usuarios({ usuarios }: { usuarios: UsuarioReporte[] }) {
   if (usuarios.length === 0) return <Vacio>No hay usuarios de esta base.</Vacio>;
   return (
     <div className="flex flex-col gap-3">
-      <ul className="divide-y overflow-hidden rounded-lg border">
+      <ul className="divide-y overflow-hidden rounded-lg border bg-card">
         {usuarios.map((usuario) => (
           <FilaDesplegable
             key={usuario.id}
