@@ -564,6 +564,26 @@ describe('Servicios (registro, estados y bolsa)', () => {
       hasta7,
       hasta30,
     ]);
+    // REQ-156: el rango filtra por la fecha límite o por los días programados que siguen vigentes.
+    const fecha = (n: number) => dia(n).toISOString().slice(0, 10);
+    const enRango = async (desde: number, hasta: number, porFecha = '') =>
+      (await pedir(`&desde=${fecha(desde)}&hasta=${fecha(hasta)}${porFecha}`)).datos.map(
+        (s: { id: number }) => s.id,
+      );
+    expect(await enRango(5, 25)).toEqual([hasta7, hasta30]);
+    expect(await enRango(0, 5, '&porFecha=PROGRAMADA')).toEqual([hasta7]);
+    expect(await enRango(-3, 5, '&porFecha=PROGRAMADA')).toEqual([planVencido, hasta7]);
+    // Cuántos servicios de lo filtrado tienen datos por completar.
+    expect(todos.porCompletar).toEqual({ sinFicha: 7, baseSinConfirmar: 0, revisarImportacion: 0 });
+    await prisma.servicio.update({
+      where: { id: vencido },
+      data: { baseConfirmada: false, revisarImportacion: true },
+    });
+    expect((await pedir('&semaforo=VENCIDO')).porCompletar).toEqual({
+      sinFicha: 1,
+      baseSinConfirmar: 1,
+      revisarImportacion: 1,
+    });
     await request(app.getHttpServer())
       .get('/api/servicios?semaforo=OTRO')
       .set(coordinacion.auth)
@@ -816,11 +836,26 @@ describe('Servicios (registro, estados y bolsa)', () => {
       })
       .expect(201);
 
-    const listos = await request(app.getHttpServer())
-      .get(`/api/servicios?actividadId=${e.actividadId}&listos=true`)
-      .set(coordinacion.auth)
-      .expect(200);
-    const idsListos = listos.body.datos.map((s: { id: number }) => s.id);
+    const pedirListos = async () =>
+      (
+        await request(app.getHttpServer())
+          .get(`/api/servicios?actividadId=${e.actividadId}&listos=true`)
+          .set(coordinacion.auth)
+          .expect(200)
+      ).body.datos.map((s: { id: number }) => s.id);
+    // REQ-156: sin la prevalorización cerrada no se puede programar, así que no está listo.
+    expect(await pedirListos()).toEqual([]);
+    await crearPreliminar(listo.body.id);
+    // Tampoco mientras falte concluir su homologación.
+    const homologacion = (estadoHomologacion: 'ELABORADO' | 'CONCLUIDO') =>
+      prisma.servicio.update({
+        where: { id: listo.body.id },
+        data: { requiereHomologacion: true, estadoHomologacion },
+      });
+    await homologacion('ELABORADO');
+    expect(await pedirListos()).toEqual([]);
+    await homologacion('CONCLUIDO');
+    const idsListos = await pedirListos();
     expect(idsListos).toContain(listo.body.id);
     expect(idsListos).not.toContain(reprogramado.body.id);
 

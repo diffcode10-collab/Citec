@@ -2345,6 +2345,23 @@
         "Ningún nombre del menú sale cortado"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-156",
+      "nombre": "Filtros compactos en la bolsa de servicios",
+      "descripcion": "La bolsa mostraba veinte controles y «Listos para programar» contaba servicios que el sistema no deja programar. Queda a la vista lo de uso diario y el resto se agrupa, sin perder ningún filtro.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Buscar, base, estado, actividad y el rango «Desde» y «Hasta» están siempre a la vista en escritorio",
+        "El rango filtra por fecha programada o por fecha límite",
+        "Sin ficha, base por confirmar y cambios de Solgas están en «Por completar», con su cantidad",
+        "Homologación, liquidación y lote de Solgas están en «Más filtros»",
+        "Cada filtro puesto sale como etiqueta y se quita con un clic",
+        "«Listos para programar» solo incluye servicios con la prevalorización cerrada y sin homologación pendiente",
+        "La búsqueda se hace al escribir"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
     }
   ]
 }
