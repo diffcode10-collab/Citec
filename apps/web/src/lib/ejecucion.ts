@@ -1,4 +1,4 @@
-import type { TipoContratacion } from '@citec/shared';
+import type { EstadoDia, TipoContratacion } from '@citec/shared';
 import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, ApiError, refrescarSesion } from './api';
 import type { RefCatalogo } from './datos';
@@ -469,7 +469,7 @@ export function useReportesCampo(servicioId: number) {
   });
 }
 
-// ───────────── Informe de campo y OK del analista (REQ-151) ─────────────
+// ───────────── Informe de campo y OK del analista de cada día (REQ-151, REQ-158) ─────────────
 
 interface Persona {
   id: number;
@@ -496,6 +496,8 @@ export interface FotoInforme {
   descripcion: string | null;
   tomadaEn: string | null;
   por: string | null;
+  /** Día en que se tomó; `null` si la subió la oficina. */
+  diaId: number | null;
 }
 
 export interface PuntoInforme {
@@ -509,10 +511,24 @@ export interface PuntoInforme {
   fotos: FotoInforme[];
 }
 
-export interface InformeCampo {
+/** Un día de trabajo con sus envíos: cada uno lleva su propio OK. */
+export interface DiaInforme {
+  id: number;
+  numero: number;
+  /** `AAAA-MM-DD`. */
+  fecha: string;
+  estado: EstadoDia;
+  /** Falso si el día se movió de fecha o se anuló después de haber informado. */
+  vigente: boolean;
   /** El vigente primero. */
   envios: EnvioInforme[];
   puedeResolver: boolean;
+}
+
+export interface InformeCampo {
+  /** Días del plan vigente. */
+  totalDias: number;
+  dias: DiaInforme[];
   puntos: PuntoInforme[];
 }
 
@@ -520,6 +536,9 @@ export function useInformeCampo(servicioId: number) {
   return useQuery({
     queryKey: ['servicio', servicioId, 'informe-campo'],
     queryFn: () => api.get<InformeCampo>(`/servicios/${servicioId}/informe-campo`),
+    // Mientras la cuadrilla trabaja, las fotos van llegando sin recargar la página.
+    refetchInterval: ({ state }) =>
+      state.data?.dias.some((d) => d.estado === 'EN_CURSO') ? 60_000 : false,
   });
 }
 

@@ -6,6 +6,7 @@ App de campo para los técnicos de cuadrilla (REQ-102, REQ-148). El diseño y la
 
 - Inicio de sesión (con cambio de la contraseña temporal en el primer ingreso).
 - «Hoy» y «Semana»: los servicios de la persona, con horario, cliente, trabajo, lugar y estado.
+- «Historial»: lo que la persona ya trabajó, con búsqueda. Los últimos 15 días se ven sin señal.
 - El servicio programado: horario, dirección y «Cómo llegar» (abre la app de mapas), indicaciones, tanques, contacto con «Llamar» e «Iniciar servicio».
 - El servicio en curso: reloj, gastos, datos de la instalación y «Culminar servicio». Todo funciona sin señal y se envía solo al recuperarla.
 - Franja de envío siempre visible y «Envíos», con lo pendiente y lo que el servidor no aceptó.
@@ -20,7 +21,7 @@ El diseño sigue la maqueta de DIFFCODE; lo que aún no se construye está en `d
 | `lib/datos/` | Base local SQLite (`base_local.dart`), cliente de la API (`api.dart`), copias de las fotos enviadas (`copias_fotos.dart`) |
 | `lib/logica/` | Reglas sin pantalla: lo pendiente aplicado sobre lo descargado (`proyeccion.dart`) y la sincronización (`sincronizador.dart`) |
 | `lib/estado.dart` | Estado de la app: sesión, agenda, cola y acciones del técnico |
-| `lib/pantallas/` | Ingreso, inicio (Hoy y Semana), servicio (detalle, informe, adicionales, incidentes, gastos, cierre), cámara, envíos y cuenta |
+| `lib/pantallas/` | Ingreso, inicio (Hoy y Semana), historial, servicio (detalle, informe, adicionales, incidentes, gastos, cierre), cámara, envíos y cuenta |
 | `test/` | Pruebas de la lógica sin señal, con un servidor simulado |
 
 ## Desarrollo

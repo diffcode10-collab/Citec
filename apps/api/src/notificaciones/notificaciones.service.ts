@@ -23,6 +23,7 @@ import { leerGruasPedidas } from '../grua/pedidas.js';
 import { leerVencimientosInstalacion } from '../instalaciones/vencimientos.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DIAS_VIGENTES } from '../programacion/resumen.js';
 import { leerExistencias } from '../stock/stock.service.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import {
@@ -719,22 +720,31 @@ export class NotificacionesService {
 
   /** La cuadrilla espera el OK para cerrar el servicio: avisa una vez por envío. */
   async avisarInformeDeCampo(informeId: number) {
-    const { enviadoEn, enviadoPor, servicio } = await this.prisma.informeCampo.findUniqueOrThrow({
-      where: { id: informeId },
-      select: {
-        enviadoEn: true,
-        enviadoPor: { select: { nombre: true } },
-        servicio: { select: seleccionServicio },
-      },
-    });
+    const { enviadoEn, enviadoPor, dia, servicio } =
+      await this.prisma.informeCampo.findUniqueOrThrow({
+        where: { id: informeId },
+        select: {
+          enviadoEn: true,
+          enviadoPor: { select: { nombre: true } },
+          dia: { select: { numero: true } },
+          servicio: {
+            select: {
+              ...seleccionServicio,
+              _count: { select: { dias: { where: { estado: { in: DIAS_VIGENTES } } } } },
+            },
+          },
+        },
+      });
+    const total = servicio._count.dias;
+    const delDia = total > 1 ? ` del día ${dia.numero} de ${total}` : '';
     return this.notificar(
       {
         clave: `INFORME_CAMPO:${informeId}`,
         tipo: TIPOS_NOTIFICACION.INFORME_CAMPO,
-        asunto: `Informe de campo por aprobar: acta ${servicio.codigoActa}`,
+        asunto: `Informe de campo${delDia} por aprobar: acta ${servicio.codigoActa}`,
         parrafos: [
-          `${enviadoPor.nombre} envió el informe de campo el ${formatoFechaHora(enviadoEn)}. ` +
-            'La cuadrilla espera tu OK para cerrar el servicio.',
+          `${enviadoPor.nombre} envió el informe de campo${delDia} el ${formatoFechaHora(enviadoEn)}. ` +
+            'La cuadrilla espera tu OK para cerrar el día.',
           lineasServicio(servicio),
           'Revísalo en la ficha del servicio, pestaña Ejecución: dale el OK o devuélvelo con lo que falta.',
         ],

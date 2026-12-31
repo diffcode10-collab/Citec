@@ -330,6 +330,22 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     expect(await ubicacion()).toMatchObject({ latitud: -12, longitud: -77 });
   });
 
+  /** El analista ya le dio el OK a ese día (el flujo completo lo prueban REQ-151 y REQ-158). */
+  async function conOkDado(lider: { id: number }, servicioId: number, diaId: number) {
+    await prisma.informeCampo.create({
+      data: {
+        operacionCampoId: randomUUID(),
+        servicioId,
+        servicioDiaId: diaId,
+        enviadoPorId: lider.id,
+        enviadoEn: new Date(),
+        estado: 'APROBADO',
+        resueltoPorId: analista.id,
+        resueltoEn: new Date(),
+      },
+    });
+  }
+
   it('descarga solo los días donde la persona está asignada, con lo necesario para trabajar', async () => {
     const lider = await crearLider();
     const otro = await crearLider();
@@ -392,6 +408,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
   it('aplica en orden iniciar, gasto y cierre, y un reenvío no duplica nada', async () => {
     const lider = await crearLider();
     const { servicioId, dia1, dia2 } = await servicioDe(lider);
+    await conOkDado(lider, servicioId, dia1);
 
     const inicio = haceMinutos(120);
     const cierre = haceMinutos(10);
@@ -454,6 +471,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
   it('cerrar el último día culmina el servicio', async () => {
     const lider = await crearLider();
     const { servicioId, dia1, dia2 } = await servicioDe(lider);
+    await conOkDado(lider, servicioId, dia1);
     const envio = await enviar(lider, [
       operacion('INICIAR', servicioId, dia1, haceMinutos(240)),
       operacion('CERRAR_DIA', servicioId, dia1, haceMinutos(180)),
@@ -615,7 +633,9 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     await enviar(lider, [operacion('ENVIAR_INFORME', servicioId, diaId, haceMinutos(7))]).expect(
       200,
     );
-    const informe = await prisma.informeCampo.findFirstOrThrow({ where: { servicioId } });
+    const informe = await prisma.informeCampo.findFirstOrThrow({
+      where: { servicioDiaId: diaId },
+    });
     await post(`/informes-campo/${informe.id}/aprobar`, analista).expect(201);
   }
 
@@ -753,9 +773,10 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       { texto: 'Sin ubicación', revisar: true },
     ]);
 
-    // Desde la app, el informe no se envía sin las obligatorias; los días intermedios sí se cierran.
+    // Desde la app, el informe del último día no se envía sin las obligatorias.
     const otro = await servicioDe(lider);
     await conPlantilla(otro.servicioId);
+    await conOkDado(lider, otro.servicioId, otro.dia1);
     const { body } = await enviar(lider, [
       operacion('INICIAR', otro.servicioId, otro.dia1, haceMinutos(50)),
       operacion('CERRAR_DIA', otro.servicioId, otro.dia1, haceMinutos(40)),
@@ -1415,6 +1436,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
   it('si el líder logra iniciar otra vez el día, lo informado queda atendido', async () => {
     const lider = await crearLider();
     const { servicioId, dia1 } = await servicioDe(lider);
+    await conOkDado(lider, servicioId, dia1);
     const envio = await enviar(lider, [
       operacion('INICIAR', servicioId, dia1, haceMinutos(60)),
       operacion('NO_EJECUTADO', servicioId, dia1, haceMinutos(50), { motivo: 'Lluvia ficticia' }),
@@ -1437,6 +1459,7 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
   async function enUltimoDia(lider: Lider) {
     const servicio = await servicioDe(lider);
     const { servicioId, dia1, dia2 } = servicio;
+    await conOkDado(lider, servicioId, dia1);
     const trabajo = operacion('PUNTO', servicioId, dia2, haceMinutos(100), {
       descripcion: 'Cambio de manguera ficticia',
     });
@@ -1467,26 +1490,19 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
 
   it('REQ-151: sin el OK del analista no se cierra; devuelto, se corrige y se envía otra vez', async () => {
     const lider = await crearLider();
-    const { servicioId, dia1, dia2, fotografiar } = await enUltimoDia(lider);
+    const { servicioId, dia2, fotografiar } = await enUltimoDia(lider);
     const tecnico = await conCompanero([dia2]);
     const cerrar = () =>
       enviar(lider, [operacion('CERRAR_DIA', servicioId, dia2, haceMinutos(5))]).expect(200);
 
-    // Ni sin informe, ni con un informe vacío, ni desde un día que no es el último.
+    // Ni sin informe, ni con un informe vacío.
     expect(errores(await cerrar())).toEqual([
-      'Primero envía el informe y espera el OK del analista',
+      'Primero envía el informe del día y espera el OK del analista',
     ]);
     const envio = operacion('ENVIAR_INFORME', servicioId, dia2, haceMinutos(60));
     expect(errores(await enviar(tecnico, [envio]).expect(200))).toEqual([
-      'Agrega al menos una foto antes de enviarlo',
+      'Agrega al menos una foto de este día antes de enviarlo',
     ]);
-    expect(
-      errores(
-        await enviar(lider, [
-          operacion('ENVIAR_INFORME', servicioId, dia1, haceMinutos(60)),
-        ]).expect(200),
-      ),
-    ).toEqual(['El informe se envía el último día del servicio']);
 
     // Lo envía cualquiera de la cuadrilla. Si el líder también lo envía, es el mismo informe.
     await fotografiar();
@@ -1494,27 +1510,37 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     await enviar(tecnico, [bueno]).expect(200);
     await enviar(tecnico, [bueno]).expect(200);
     await enviar(lider, [{ ...envio, id: randomUUID() }]).expect(200);
-    const [informe, ...otros] = await prisma.informeCampo.findMany({ where: { servicioId } });
+    const [informe, ...otros] = await prisma.informeCampo.findMany({
+      where: { servicioDiaId: dia2 },
+    });
     expect(otros).toEqual([]);
     expect((await diasDe(lider)).find((d) => d.id === dia2)!.informe).toMatchObject({
       estado: 'ENVIADO',
       enviadoPor: 'Técnico de prueba',
     });
-    expect(errores(await cerrar())).toEqual(['El informe todavía no tiene el OK del analista']);
+    expect(errores(await cerrar())).toEqual([
+      'El informe del día todavía no tiene el OK del analista',
+    ]);
 
     // Le avisa al analista de la base y a Coordinación, por la campana y por correo (una vez).
     const gerencia = await crearUsuarioConToken(app, prisma, 'GERENCIA');
     const deOtraBase = await crearUsuarioConToken(app, prisma, 'ANALISTA', [bases.CTN]);
     for (const quien of [analista, coordinacion]) {
       expect(await avisosDe(quien, servicioId)).toMatchObject([
-        { tipo: 'INFORME_CAMPO', titulo: 'Informe de campo por aprobar' },
+        {
+          tipo: 'INFORME_CAMPO',
+          titulo: 'Informe de campo por aprobar',
+          detalle: expect.stringMatching(/^Día 2 de 2 · /),
+        },
       ]);
     }
     for (const quien of [gerencia, deOtraBase]) {
       expect(await avisosDe(quien, servicioId)).toEqual([]);
     }
     const clave = `INFORME_CAMPO:${informe!.id}`;
-    expect(await prisma.notificacion.count({ where: { clave } })).toBe(1);
+    expect(await prisma.notificacion.findMany({ where: { clave } })).toMatchObject([
+      { asunto: expect.stringContaining('Informe de campo del día 2 de 2 por aprobar') },
+    ]);
 
     // El analista lo revisa con sus fotos sin entrar al Acta de liquidación, y lo devuelve.
     const vista = await http()
@@ -1522,10 +1548,22 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       .set(analista.auth)
       .expect(200);
     expect(vista.body).toMatchObject({
-      puedeResolver: true,
-      envios: [{ id: informe!.id, estado: 'ENVIADO' }],
+      totalDias: 2,
+      dias: [
+        { numero: 1, estado: 'EJECUTADO', puedeResolver: false, envios: [{ estado: 'APROBADO' }] },
+        {
+          id: dia2,
+          numero: 2,
+          vigente: true,
+          puedeResolver: true,
+          envios: [{ id: informe!.id, estado: 'ENVIADO' }],
+        },
+      ],
       puntos: [
-        { descripcion: 'Cambio de manguera ficticia', fotos: [{ descripcion: 'Manguera nueva' }] },
+        {
+          descripcion: 'Cambio de manguera ficticia',
+          fotos: [{ descripcion: 'Manguera nueva', diaId: dia2 }],
+        },
       ],
     });
     const { adjuntoId } = vista.body.puntos[0].fotos[0];
@@ -1596,7 +1634,9 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
       null,
       null,
     ]);
-    const informe = await prisma.informeCampo.findFirstOrThrow({ where: { servicioId } });
+    const informe = await prisma.informeCampo.findFirstOrThrow({
+      where: { servicioDiaId: dia2 },
+    });
     expect(informe).toMatchObject({
       estado: 'ENVIADO',
       okInternoDe: nombre,
@@ -1619,5 +1659,218 @@ describe('API de campo (REQ-101)', { timeout: 60_000 }, () => {
     const textos = historial.map((h) => h.comentario);
     expect(textos[0]).toContain('Por falta de señal');
     expect(textos[1]).toContain('confirma el OK dado sin señal');
+  });
+
+  // ───────────── REQ-158: el OK de cada día y el avance en la web ─────────────
+
+  it('REQ-158: cada día se envía y se cierra con su propio OK, y la web lo ve avanzar', async () => {
+    const lider = await crearLider();
+    const { servicioId, codigoActa, dia1, dia2 } = await servicioDe(lider);
+    const items = await conPlantilla(servicioId);
+    const actas = async (consulta = '') =>
+      (
+        await http()
+          .get(`/api/expedientes-acta?q=${codigoActa}${consulta}`)
+          .set(coordinacion.auth)
+          .expect(200)
+      ).body;
+    const armar = () =>
+      http()
+        .post(`/api/expedientes-acta/${servicioId}/grupos`)
+        .set(coordinacion.auth)
+        .send({ descripcion: 'Grupo ficticio' });
+    const cerrar = (diaId: number, hace = 5) =>
+      operacion('CERRAR_DIA', servicioId, diaId, haceMinutos(hace));
+    const enviarDia = (diaId: number) =>
+      operacion('ENVIAR_INFORME', servicioId, diaId, haceMinutos(10));
+    const fotografiar = (diaId: number, campos: Record<string, string | number>) => {
+      const id = randomUUID();
+      return subirFoto(lider, { id, servicioId, diaId, ocurridoEn: haceMinutos(20), ...campos })
+        .expect(200)
+        .then((r) => ({ id, ...(r.body as { estado: string; error: string | null }) }));
+    };
+    const aprobar = async (diaId: number) => {
+      const { id } = await prisma.informeCampo.findFirstOrThrow({
+        where: { servicioDiaId: diaId, estado: 'ENVIADO' },
+      });
+      await post(`/informes-campo/${id}/aprobar`, analista).expect(201);
+    };
+
+    // Sin fotos, el servicio en curso no está en Actas ni se arma.
+    await enviar(lider, [operacion('INICIAR', servicioId, dia1, haceMinutos(60))]).expect(200);
+    expect(await actas()).toEqual([]);
+    expect((await armar()).status).toBe(409);
+
+    // El primer día pide una foto suya, no las obligatorias de todo el servicio.
+    expect(errores(await enviar(lider, [cerrar(dia1), enviarDia(dia1)]).expect(200))).toEqual([
+      'Primero envía el informe del día y espera el OK del analista',
+      'Agrega al menos una foto de este día antes de enviarlo',
+    ]);
+    const fachada = await fotografiar(dia1, { plantillaItemId: items.fachada });
+    expect(fachada.estado).toBe('APLICADA');
+    expect(errores(await enviar(lider, [enviarDia(dia1), cerrar(dia1)]).expect(200))).toEqual([
+      null,
+      'El informe del día todavía no tiene el OK del analista',
+    ]);
+
+    // El analista ya ve el avance en Actas y puede ir armando el expediente.
+    expect(await actas()).toMatchObject([
+      {
+        servicioId,
+        culminadoEn: null,
+        tieneFinal: false,
+        porAprobar: 1,
+        cierre: null,
+        avance: { diasCerrados: 0, dias: 2, fotos: 1 },
+      },
+    ]);
+    expect(await actas(`&desde=${hoyEnLima()}`)).toEqual([]);
+    expect((await armar()).status).toBe(201);
+    await aprobar(dia1);
+
+    // Aprobado el día, su foto ya no se cambia, ni siquiera desde el día siguiente.
+    const op = operacion;
+    expect(
+      errores(
+        await enviar(lider, [
+          cerrar(dia1),
+          op('INICIAR', servicioId, dia2, haceMinutos(4)),
+          op('DESCRIBIR', servicioId, dia2, haceMinutos(3), {
+            foto: fachada.id,
+            descripcion: 'Otra cosa',
+          }),
+        ]).expect(200),
+      ),
+    ).toEqual([null, null, 'El analista ya dio el OK a ese día: lo aprobado no se cambia']);
+    const otra = await fotografiar(dia2, {
+      plantillaItemId: items.fachada,
+      reemplazaA: fachada.id,
+    });
+    expect(otra).toMatchObject({ estado: 'RECHAZADA' });
+    const enLaApp = (await diasDe(lider)).find((d) => d.id === dia2) as unknown as {
+      fotos: { plantillaItemId: number; tomas: object[] }[];
+    };
+    expect(enLaApp.fotos.find((f) => f.plantillaItemId === items.fachada)!.tomas).toMatchObject([
+      { operacionId: fachada.id, diaId: dia1, aprobado: true },
+    ]);
+
+    // El último sí completa las obligatorias. Una foto de ayer no cuenta como de hoy.
+    expect(errores(await enviar(lider, [enviarDia(dia2)]).expect(200))[0]).toContain(
+      'evidencias obligatorias',
+    );
+    for (const momento of ['ANTES', 'DESPUES']) {
+      await fotografiar(dia2, { plantillaItemId: items.valvula, momento });
+    }
+    const video = op('VIDEO', servicioId, dia2, haceMinutos(3), {
+      plantillaItemId: items.video,
+      tanqueId: null,
+      verificado: true,
+    });
+    expect(errores(await enviar(lider, [video, enviarDia(dia2)]).expect(200))).toEqual([
+      null,
+      null,
+    ]);
+    await aprobar(dia2);
+    expect(errores(await enviar(lider, [cerrar(dia2, 1)]).expect(200))).toEqual([null]);
+    expect(await actas()).toMatchObject([{ servicioId, porAprobar: 0, avance: null }]);
+    const historial = await prisma.historialServicio.findMany({
+      where: { servicioId, comentario: { contains: 'dio el OK al informe' } },
+      orderBy: { id: 'asc' },
+      select: { comentario: true },
+    });
+    expect(historial.map((h) => /del día \d de \d/.exec(h.comentario ?? '')?.[0])).toEqual([
+      'del día 1 de 2',
+      'del día 2 de 2',
+    ]);
+  });
+
+  it('REQ-159: lo atrasado y lo de los últimos 15 días siguen en el teléfono', async () => {
+    const lider = await crearLider();
+    const { dia1, dia2 } = await servicioDe(lider);
+    const hoy = new Date(`${hoyEnLima()}T00:00:00.000Z`).getTime();
+    const mover = (id: number, dias: number, datos: object = {}) =>
+      prisma.servicioDia.update({
+        where: { id },
+        data: { fecha: new Date(hoy + dias * DIA_MS), ...datos },
+      });
+    const enElTelefono = async () => (await diasDe(lider)).map((d) => d.id);
+
+    // Programado hace un mes y sin hacer: no se pierde de vista.
+    await mover(dia1, -30);
+    expect(await enElTelefono()).toEqual([dia1, dia2]);
+
+    // Cerrado: queda 15 días, desde su fecha o desde que se cerró.
+    await mover(dia1, -15, { estado: 'EJECUTADO', finReal: new Date(hoy - 15 * DIA_MS) });
+    expect(await enElTelefono()).toEqual([dia1, dia2]);
+    await mover(dia1, -16, { finReal: new Date(hoy - 16 * DIA_MS) });
+    expect(await enElTelefono()).toEqual([dia2]);
+    await mover(dia1, -16, { finReal: new Date(hoy - DIA_MS) });
+    expect(await enElTelefono()).toEqual([dia1, dia2]);
+  });
+
+  it('REQ-159: el historial es de cada técnico, se busca y no lleva montos', async () => {
+    const lider = await crearLider();
+    const { dia1, dia2, codigoActa, instalacion, servicioId } = await servicioDe(lider);
+    const historial = async (quien: Lider, consulta = '') => {
+      const { body } = await http()
+        .get(`/api/campo/historial${consulta}`)
+        .set(quien.auth)
+        .expect(200);
+      return body as { total: number; dias: { id: number; fotos: number; informe: string }[] };
+    };
+    expect(await historial(lider)).toMatchObject({ total: 0, dias: [] });
+    await enviar(lider, [operacion('INICIAR', servicioId, dia1, haceMinutos(10))]).expect(200);
+    await conOk(lider, servicioId, dia1);
+
+    // Dos meses atrás: ya no baja al teléfono, pero sigue en el historial.
+    const hoy = new Date(`${hoyEnLima()}T00:00:00.000Z`).getTime();
+    for (const [id, dias] of [
+      [dia1, 61],
+      [dia2, 60],
+    ] as const) {
+      const fecha = new Date(hoy - dias * DIA_MS);
+      await prisma.servicioDia.update({
+        where: { id },
+        data: { fecha, estado: 'EJECUTADO', inicioReal: fecha, finReal: fecha },
+      });
+    }
+    expect(await diasDe(lider)).toEqual([]);
+    const todo = await historial(lider);
+    expect(todo.dias.map((d) => d.id)).toEqual([dia2, dia1]);
+    expect(todo.dias[1]).toMatchObject({
+      numero: 1,
+      total: 2,
+      codigoActa,
+      numeroInstalacion: instalacion,
+      cliente: 'Cliente ficticio',
+      informe: 'APROBADO',
+      fotos: 1,
+    });
+    expect(todo.dias[0]).toMatchObject({ informe: null, fotos: 0 });
+    expect(await historial(lider, '?porPagina=1&pagina=2')).toMatchObject({
+      total: 2,
+      dias: [{ id: dia1 }],
+    });
+
+    for (const [q, cuantos] of [
+      [codigoActa.toLowerCase(), 2],
+      [instalacion, 2],
+      ['cliente ficticio', 2],
+      ['mantenimiento', 2],
+      ['no existe', 0],
+    ] as const) {
+      expect((await historial(lider, `?q=${encodeURIComponent(q)}`)).total, q).toBe(cuantos);
+    }
+
+    // El detalle tiene la misma forma que la descarga, sin montos del servicio.
+    const detalle = await http().get(`/api/campo/historial/${dia1}`).set(lider.auth).expect(200);
+    expect(detalle.body).toMatchObject({ id: dia1, estado: 'EJECUTADO', soyLider: true });
+    expect(JSON.stringify(detalle.body)).not.toContain('costoUnitario');
+
+    // A otro técnico no le aparece ni lo puede abrir; la oficina no usa estas rutas.
+    const otro = await crearLider();
+    expect((await historial(otro)).total).toBe(0);
+    await http().get(`/api/campo/historial/${dia1}`).set(otro.auth).expect(404);
+    await http().get('/api/campo/historial').set(coordinacion.auth).expect(403);
   });
 });

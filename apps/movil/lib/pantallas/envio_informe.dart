@@ -18,24 +18,28 @@ class EstadoDelEnvio extends StatelessWidget {
     if (envio == null) return const SizedBox.shrink();
     final estado = Alcance.de(context);
     final cerrado = dia.estado == EstadoDia.ejecutado;
+    final delDia = dia.total > 1 ? ' del día ${dia.numero}' : '';
     final Widget aviso;
     if (envio.devuelto) {
       aviso = Aviso(
         icono: Icons.undo_rounded,
-        titulo: 'El analista devolvió el informe.',
-        texto: [?envio.nota, 'Corrígelo y envíalo de nuevo.'].join('\n'),
+        titulo: 'El analista devolvió el informe$delDia.',
+        texto: [
+          ?envio.nota,
+          if (!dia.soloConsulta) 'Corrígelo y envíalo de nuevo.',
+        ].join('\n'),
       );
     } else if (envio.aprobado) {
       aviso = Aviso.exito(
-        titulo: 'Informe aprobado.',
+        titulo: 'Informe$delDia aprobado.',
         texto: '${envio.resueltoPor ?? 'El analista'} dio el OK'
             '${envio.resueltoEn == null ? '' : ' a las ${horaDe(envio.resueltoEn!)}'}.'
-            '${cerrado ? '' : ' Ya se puede cerrar el servicio.'}',
+            '${cerrado ? '' : ' Ya se puede cerrar ${dia.nombreCorto}.'}',
       );
     } else if (envio.okInternoDe != null) {
       aviso = Aviso.exito(
         titulo: 'Validado internamente con ${envio.okInternoDe}.',
-        texto: '${cerrado ? '' : 'Ya se puede cerrar el servicio. '}'
+        texto: '${cerrado ? '' : 'Ya se puede cerrar ${dia.nombreCorto}. '}'
             'El analista lo confirmará en el sistema.',
       );
     } else {
@@ -43,15 +47,15 @@ class EstadoDelEnvio extends StatelessWidget {
             (o) => o.pendiente && o.tipo == TipoOperacion.enviarInforme,
           );
       aviso = Aviso.info(
-        titulo: enCola ? 'El informe saldrá cuando haya señal.' : 'Informe enviado.',
+        titulo: enCola ? 'El informe$delDia saldrá cuando haya señal.' : 'Informe$delDia enviado.',
         texto: [
-          if (!cerrado) 'Se cierra con el OK del analista.',
+          if (!cerrado) 'Para cerrar ${dia.nombreCorto} falta el OK del analista.',
           if (estado.sinConexion)
             'Sin señal, llama al analista. Si te da el OK, regístralo aquí.'
           else if (!enCola)
             'Te avisaremos cuando responda.',
         ].join(' '),
-        accion: estado.sinConexion
+        accion: estado.sinConexion && !dia.soloConsulta
             ? Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
@@ -89,10 +93,10 @@ class BotonEnviarInforme extends StatelessWidget {
     final confirma = await showDialog<bool>(
       context: context,
       builder: (dialogo) => AlertDialog(
-        title: const Text('¿Enviar el informe?'),
+        title: Text(dia.total > 1 ? '¿Enviar el informe del día ${dia.numero}?' : '¿Enviar el informe?'),
         content: Text(
-          'El analista lo revisará y dará el OK para cerrar el servicio.\n\n'
-          '${resumenInforme(dia)}',
+          'El analista revisará lo que se hizo y dará el OK para cerrar ${dia.nombreCorto}.\n\n'
+          '${dia.esUltimoDia ? resumenInforme(dia) : _fotosDelDia(dia)}',
         ),
         actions: [
           TextButton(
@@ -104,6 +108,13 @@ class BotonEnviarInforme extends StatelessWidget {
       ),
     );
     if (confirma == true) await estado.enviarInforme(dia);
+  }
+
+  /// «6 fotos de este día». Lo que falta de la lista se completa los días que siguen.
+  static String _fotosDelDia(DiaServicio dia) {
+    final n = dia.informe.expand((c) => c.tomas).where((t) => t.diaId == dia.id).length;
+    return '${n == 1 ? '1 foto' : '$n fotos'} de este día. '
+        'Lo que falta de la lista se completa los días que siguen.';
   }
 
   @override

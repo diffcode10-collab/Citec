@@ -63,7 +63,7 @@ class PantallaInforme extends StatelessWidget {
             for (final (i, punto) in dia.casilleros.indexed) fila(punto, numero: i + 1),
             if (dia.puntos.isNotEmpty) Seccion(conPlantilla ? 'Agregados' : 'Lo que se hizo'),
             for (final punto in dia.puntos) fila(punto),
-            if (!aprobado)
+            if (!aprobado && !dia.soloConsulta)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Aviso.info(
@@ -261,7 +261,7 @@ class PantallaPunto extends StatelessWidget {
           titulo: punto.descripcion,
           apoyo: detalleDePunto(punto),
           acciones: [
-            if (punto.esAgregado && puede)
+            if (punto.esAgregado && puede && !punto.aprobado)
               IconButton(
                 tooltip: 'Corregir el trabajo',
                 color: Colors.white,
@@ -288,7 +288,10 @@ class PantallaPunto extends StatelessWidget {
                 numero: i + 1,
                 toma: toma,
                 porEnviar: estado.fotos.any((f) => f.pendiente && f.id == toma.id),
-                alDescribir: !puede || toma.id == null
+                dia: dia.total > 1
+                    ? estado.dias.where((d) => d.id == toma.diaId).firstOrNull?.numero
+                    : null,
+                alDescribir: !puede || !toma.sePuedeCambiar
                     ? null
                     : () async {
                         final texto = await pedirTexto(
@@ -301,7 +304,7 @@ class PantallaPunto extends StatelessWidget {
                         if (texto != null) await estado.describirFoto(dia, toma, texto);
                       },
                 alRepetir:
-                    !puede || toma.id == null ? null : () => camara(reemplaza: toma),
+                    !puede || !toma.sePuedeCambiar ? null : () => camara(reemplaza: toma),
               ),
           ]),
         ),
@@ -337,6 +340,7 @@ class _TarjetaFoto extends StatelessWidget {
     required this.numero,
     required this.toma,
     required this.porEnviar,
+    required this.dia,
     required this.alDescribir,
     required this.alRepetir,
   });
@@ -345,7 +349,10 @@ class _TarjetaFoto extends StatelessWidget {
   final Toma toma;
   final bool porEnviar;
 
-  /// Vacíos si la foto la agregó la oficina o el informe no se puede cambiar.
+  /// Número del día en que se tomó, si el servicio dura varios.
+  final int? dia;
+
+  /// Vacíos si la foto la agregó la oficina o su día ya tiene el OK del analista.
   final VoidCallback? alDescribir;
   final VoidCallback? alRepetir;
 
@@ -355,8 +362,10 @@ class _TarjetaFoto extends StatelessWidget {
     final texto = toma.descripcion;
     final cuando = toma.tomadaEn;
     final origen = [
+      if (dia != null) 'Día $dia',
       toma.id == null ? 'La agregó la oficina' : (toma.por ?? 'Tomada por ti'),
       if (cuando != null) horaDe(cuando),
+      if (toma.aprobada) 'con el OK',
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),

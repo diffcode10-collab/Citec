@@ -417,6 +417,8 @@ export interface ExpedienteArmado {
   anulado: boolean;
   /** Hay valorización FINAL: se puede generar el PDF definitivo. */
   tieneFinal: boolean;
+  /** Falso mientras la cuadrilla todavía trabaja: las fotos siguen llegando (REQ-158). */
+  culminado: boolean;
   estado: EstadoExpediente;
   campos: CampoArmado[];
   cotizacion: {
@@ -926,6 +928,7 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
     actividad: servicio.actividad.nombre,
     anulado: servicio.anuladoEn !== null,
     tieneFinal,
+    culminado: servicio.estado === 'EJECUTADO' || servicio.culminadoEn !== null,
     estado: estadoExpediente({
       existe: expediente !== null,
       actualizadoEn: expediente?.actualizadoEn,

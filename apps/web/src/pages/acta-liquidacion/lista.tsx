@@ -25,17 +25,22 @@ import {
 } from '@/components/ui/table';
 import { mensajeDeError } from '@/lib/api';
 import { useBasesVisibles } from '@/lib/bases';
-import { useExpedientes } from '@/lib/expediente-acta';
+import { useExpedientes, type FilaExpediente } from '@/lib/expediente-acta';
 import { formatearDinero, formatearFecha } from '@/lib/formato';
 import { EstadoExpedienteBadge, TextoPlazoCierre } from './comun';
+
+/** «1 de 2 días cerrados · 22 fotos» */
+const textoAvance = ({ diasCerrados, dias, fotos }: NonNullable<FilaExpediente['avance']>) =>
+  `${dias > 1 ? `${diasCerrados} de ${dias} días cerrados · ` : ''}${fotos} ${fotos === 1 ? 'foto' : 'fotos'}`;
 
 const TODAS = '__todas__';
 const TODOS = '__todos__';
 const COLUMNAS = 7;
 
 /**
- * Módulo «Acta de liquidación» (REQ-099): servicios ya ejecutados, con el estado del expediente
- * que se envía a Solgas. Entran los roles con permiso del módulo.
+ * Módulo «Acta de liquidación» (REQ-099): los servicios con el estado del expediente que se envía a
+ * Solgas. Primero los que la cuadrilla todavía trabaja y ya mandan fotos (REQ-158); después los
+ * ejecutados. Entran los roles con permiso del módulo.
  */
 export function PaginaActasLiquidacion() {
   const bases = useBasesVisibles();
@@ -61,7 +66,7 @@ export function PaginaActasLiquidacion() {
     <>
       <PageHeader
         titulo="Acta de liquidación"
-        descripcion="Servicios ejecutados. Abre uno para armar el expediente que se envía a Solgas: acta, cotización, informe con fotos, anexos y legajo."
+        descripcion="Servicios ejecutados y los que están en ejecución con fotos recibidas. Abre uno para armar el expediente que se envía a Solgas: acta, cotización, informe con fotos, anexos y legajo."
         acciones={
           <>
             <Button asChild variant="outline">
@@ -177,12 +182,14 @@ export function PaginaActasLiquidacion() {
         <div className="flex flex-col gap-3">
           <div
             role="region"
-            aria-label="Servicios ejecutados"
+            aria-label="Servicios y su expediente"
             tabIndex={0}
             className="rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <Table aria-busy={consulta.isFetching}>
-              <caption className="sr-only">Servicios ejecutados y estado de su expediente</caption>
+              <caption className="sr-only">
+                Servicios en ejecución y ejecutados, con el estado de su expediente
+              </caption>
               <TableHeader className="bg-primary-50">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="h-9 px-3 text-xs font-semibold">Código de acta</TableHead>
@@ -215,7 +222,7 @@ export function PaginaActasLiquidacion() {
                     >
                       {filtrosActivos
                         ? 'No hay servicios con estos filtros.'
-                        : 'Todavía no hay servicios ejecutados. Aparecen aquí cuando se culminan.'}
+                        : 'Todavía no hay servicios. Aparecen aquí cuando llegan las primeras fotos de la cuadrilla o cuando se culminan.'}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -245,7 +252,18 @@ export function PaginaActasLiquidacion() {
                         {fila.actividad}
                       </TableCell>
                       <TableCell className="cifras px-3 align-top">
-                        {fila.culminadoEn ? formatearFecha(fila.culminadoEn) : '—'}
+                        {fila.avance ? (
+                          <>
+                            <span className="font-medium text-info">En ejecución</span>
+                            <span className="block text-xs text-muted-foreground">
+                              {textoAvance(fila.avance)}
+                            </span>
+                          </>
+                        ) : fila.culminadoEn ? (
+                          formatearFecha(fila.culminadoEn)
+                        ) : (
+                          '—'
+                        )}
                       </TableCell>
                       <TableCell className="cifras px-3 text-right align-top">
                         {fila.tieneFinal ? (
@@ -261,6 +279,13 @@ export function PaginaActasLiquidacion() {
                         {fila.ultimaVersion ? (
                           <span className="cifras ml-2 text-xs text-muted-foreground">
                             v{fila.ultimaVersion}
+                          </span>
+                        ) : null}
+                        {fila.porAprobar > 0 ? (
+                          <span className="cifras mt-1 block text-xs font-medium text-advertencia">
+                            {fila.porAprobar === 1
+                              ? '1 informe espera el OK'
+                              : `${fila.porAprobar} informes esperan el OK`}
                           </span>
                         ) : null}
                       </TableCell>

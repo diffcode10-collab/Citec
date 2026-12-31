@@ -22,6 +22,7 @@ import { extname } from 'node:path';
 import { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import { ArchivosService } from '../archivos/archivos.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
+import { INFORME_POR_RESOLVER } from '../campo/por-resolver.js';
 import { exigirBase, filtroBase, UsuarioSesion } from '../comun/sesion.js';
 import { nombreArchivo } from '../documentos/formato.js';
 import { PdfService } from '../documentos/pdf.service.js';
@@ -29,6 +30,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { ParametrosService } from '../parametros/parametros.module.js';
 import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
+import { DIAS_VIGENTES } from '../programacion/resumen.js';
 import { hoy } from '../tarifario/utiles.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
 import { leerImagen, wordExpediente, type ImagenWord } from './expediente.docx.js';
@@ -55,7 +57,7 @@ import {
   tanquesDelServicio,
   type ExpedienteArmado,
 } from './expediente.js';
-import { ajustesCierre, EJECUTADOS } from './cierre.js';
+import { ajustesCierre, EJECUTADOS, EN_EJECUCION_CON_FOTOS } from './cierre.js';
 import { htmlDeTanda, tandasDelExpediente, type Tanda } from './expediente.html.js';
 import { MIMES_UNIBLES, unirPdf, type ParteDelExpediente } from './unir-pdf.js';
 
@@ -92,6 +94,35 @@ export function exigirExtension(
   }
 }
 
+const seleccionFila = {
+  id: true,
+  codigoActa: true,
+  culminadoEn: true,
+  montoFinal: true,
+  base: { select: { codigo: true } },
+  actividad: { select: { nombre: true } },
+  instalacion: { select: { numero: true, razonSocial: true } },
+  controlSolgas: { select: { fechaEnvio: true } },
+  versiones: { where: { estado: 'FINAL' }, select: { id: true }, take: 1 },
+  dias: { where: { estado: { in: DIAS_VIGENTES } }, select: { estado: true } },
+  _count: { select: { informesCampo: { where: INFORME_POR_RESOLVER } } },
+  expedienteActa: {
+    select: {
+      actualizadoEn: true,
+      versiones: {
+        orderBy: { numero: 'desc' },
+        take: 1,
+        select: { numero: true, creadoEn: true },
+      },
+      _count: {
+        select: {
+          adjuntos: { where: { clase: 'FOTO', retiradoEn: null, grupo: { retiradoEn: null } } },
+        },
+      },
+    },
+  },
+} as const satisfies Prisma.ServicioSelect;
+
 /** El expediente con lo que conviene revisar antes de enviarlo (REQ-154). */
 export type ExpedienteConAvisos = ExpedienteArmado & { avisos: AvisoActa[] };
 
@@ -105,7 +136,11 @@ export class ExpedienteService {
     private readonly parametros: ParametrosService,
   ) {}
 
-  /** Servicios ejecutados con el estado de su expediente, del más reciente al más antiguo. */
+  /**
+   * Servicios con el estado de su expediente. Primero los que la cuadrilla todavía trabaja y ya
+   * mandan fotos (REQ-158), con su avance; después los ejecutados, del más reciente al más antiguo.
+   * El filtro de fechas es por la de ejecución: con él solo salen los ejecutados.
+   */
   async listar(consulta: ConsultaLista, usuario: UsuarioSesion) {
     const culminado: Prisma.DateTimeNullableFilter = {};
     // Los días del filtro son días del Perú (UTC−5).
@@ -114,50 +149,41 @@ export class ExpedienteService {
       culminado.lt = new Date(new Date(`${consulta.hasta}T05:00:00Z`).getTime() + 86_400_000);
     }
     const q = consulta.q;
-    const servicios = await this.prisma.servicio.findMany({
-      where: {
-        AND: [
-          EJECUTADOS,
-          filtroBase(usuario),
-          consulta.baseId ? { baseId: consulta.baseId } : {},
-          consulta.desde || consulta.hasta ? { culminadoEn: culminado } : {},
-          q
-            ? {
-                OR: [
-                  { codigoActa: { contains: q, mode: 'insensitive' } },
-                  { instalacion: { numero: { contains: q, mode: 'insensitive' } } },
-                  { instalacion: { razonSocial: { contains: q, mode: 'insensitive' } } },
-                ],
-              }
-            : {},
-        ],
-      },
-      orderBy: [{ culminadoEn: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
-      take: 500,
-      select: {
-        id: true,
-        codigoActa: true,
-        culminadoEn: true,
-        montoFinal: true,
-        base: { select: { codigo: true } },
-        actividad: { select: { nombre: true } },
-        instalacion: { select: { numero: true, razonSocial: true } },
-        controlSolgas: { select: { fechaEnvio: true } },
-        versiones: { where: { estado: 'FINAL' }, select: { id: true }, take: 1 },
-        expedienteActa: {
-          select: {
-            actualizadoEn: true,
-            versiones: {
-              orderBy: { numero: 'desc' },
-              take: 1,
-              select: { numero: true, creadoEn: true },
-            },
-          },
-        },
-      },
-    });
+    const porFechas = Boolean(consulta.desde || consulta.hasta);
+    const filtros: Prisma.ServicioWhereInput[] = [
+      filtroBase(usuario),
+      consulta.baseId ? { baseId: consulta.baseId } : {},
+      q
+        ? {
+            OR: [
+              { codigoActa: { contains: q, mode: 'insensitive' } },
+              { instalacion: { numero: { contains: q, mode: 'insensitive' } } },
+              { instalacion: { razonSocial: { contains: q, mode: 'insensitive' } } },
+            ],
+          }
+        : {},
+    ];
+    const buscar = (
+      where: Prisma.ServicioWhereInput,
+      orderBy: Prisma.ServicioOrderByWithRelationInput[],
+    ) =>
+      this.prisma.servicio.findMany({
+        where: { AND: [where, ...filtros] },
+        orderBy,
+        take: 500,
+        select: seleccionFila,
+      });
+    const [enEjecucion, ejecutados] = await Promise.all([
+      porFechas
+        ? []
+        : buscar(EN_EJECUCION_CON_FOTOS, [{ fechaProgramada: 'desc' }, { id: 'desc' }]),
+      buscar({ AND: [EJECUTADOS, porFechas ? { culminadoEn: culminado } : {}] }, [
+        { culminadoEn: { sort: 'desc', nulls: 'last' } },
+        { id: 'desc' },
+      ]),
+    ]);
     const ajustes = { ...(await ajustesCierre(this.parametros)), hoy: hoyEnLima() };
-    return servicios.map((s) => ({
+    return [...enEjecucion, ...ejecutados].map((s, i) => ({
       servicioId: s.id,
       codigoActa: s.codigoActa,
       base: s.base.codigo,
@@ -181,6 +207,17 @@ export class ExpedienteService {
         },
         ajustes,
       ),
+      /** Informes de campo que esperan el OK. */
+      porAprobar: s._count.informesCampo,
+      /** Solo mientras se ejecuta: cuánto va y cuánto llegó. */
+      avance:
+        i < enEjecucion.length
+          ? {
+              diasCerrados: s.dias.filter((d) => d.estado === 'EJECUTADO').length,
+              dias: s.dias.length,
+              fotos: s.expedienteActa?._count.adjuntos ?? 0,
+            }
+          : null,
     }));
   }
 
@@ -1210,7 +1247,15 @@ export class ExpedienteService {
     const servicio = await this.leer(db, servicioId, usuario);
     if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
     if (servicio.estado !== 'EJECUTADO' && !servicio.culminadoEn) {
-      throw new ConflictException('El acta se arma cuando el servicio ya se ejecutó');
+      // REQ-158: con las primeras fotos de la cuadrilla ya se puede ir armando.
+      const conFotos = await db.servicio.count({
+        where: { AND: [EN_EJECUCION_CON_FOTOS, { id: servicioId }] },
+      });
+      if (conFotos === 0) {
+        throw new ConflictException(
+          'El acta se arma cuando llegan fotos de la cuadrilla o el servicio ya se ejecutó',
+        );
+      }
     }
     return servicio;
   }

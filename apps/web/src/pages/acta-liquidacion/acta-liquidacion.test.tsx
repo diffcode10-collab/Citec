@@ -15,7 +15,7 @@ import {
   lineasDeConclusiones,
   tanquesEnPantalla,
 } from './borrador';
-import { resumenAdjuntos } from './editor';
+import { faltaDeLegajo, resumenAdjuntos } from './editor';
 
 // Valores ficticios.
 const COORDINACION = { ...USUARIO_DE_PRUEBA, rol: 'COORDINACION' };
@@ -33,6 +33,8 @@ const FILA = {
   ultimaVersion: null,
   estado: 'SIN_EMPEZAR',
   cierre: { vence: '2026-12-04', nivel: 'VENCIDO', dias: -3, umbral: null },
+  porAprobar: 0,
+  avance: null as object | null,
 };
 
 const campo = (clave: string, etiqueta: string, parte: string, automatico: string) => ({
@@ -64,6 +66,7 @@ const EXPEDIENTE = {
   actividad: 'Mantenimiento demo',
   anulado: false,
   tieneFinal: true,
+  culminado: true,
   estado: 'SIN_EMPEZAR',
   campos: [
     campo('clienteAtendido', 'Cliente atendido', 'CARATULA', 'Cliente Ficticio S.A.'),
@@ -203,6 +206,36 @@ describe('Módulo Acta de liquidación (REQ-099)', () => {
     expect(within(menu).getByRole('link', { name: 'Acta de liquidación' })).toBeInTheDocument();
   });
 
+  it('REQ-158: lista el servicio en ejecución con su avance y deja ir armando el acta', async () => {
+    abrir(COORDINACION, '/acta-liquidacion', {
+      'GET /expedientes-acta': {
+        status: 200,
+        cuerpo: [
+          {
+            ...FILA,
+            culminadoEn: null,
+            montoFinal: null,
+            tieneFinal: false,
+            cierre: null,
+            porAprobar: 1,
+            avance: { diasCerrados: 1, dias: 2, fotos: 22 },
+          },
+        ],
+      },
+      'GET /expedientes-acta/5': {
+        status: 200,
+        cuerpo: { ...EXPEDIENTE, tieneFinal: false, culminado: false },
+      },
+    });
+    const enlace = await screen.findByRole('link', { name: 'Armar el acta ACTA-DEMO-0005' });
+    const fila = enlace.closest('tr')!;
+    expect(within(fila).getByText('En ejecución')).toBeInTheDocument();
+    expect(within(fila).getByText('1 de 2 días cerrados · 22 fotos')).toBeInTheDocument();
+    expect(within(fila).getByText('1 informe espera el OK')).toBeInTheDocument();
+    await userEvent.click(enlace);
+    expect(await screen.findByText(/La cuadrilla todavía trabaja/)).toBeInTheDocument();
+  });
+
   it('un rol sin permiso del módulo no lo ve en el menú ni entra por URL', async () => {
     abrir(USUARIO_DE_PRUEBA, '/acta-liquidacion/5');
 
@@ -268,7 +301,36 @@ describe('Módulo Acta de liquidación (REQ-099)', () => {
     await expect.poll(() => consultas.at(-1)).toBe('true');
     const resumen = screen.getByTestId('resumen-adjuntos');
     expect(resumen).toHaveTextContent('Anexos (1): PSSR.');
-    expect(resumen).toHaveTextContent('elige al ingeniero que firma el informe');
+    expect(resumen).not.toHaveTextContent('Legajo');
+  });
+
+  it('REQ-160: avisa que el acta sale sin legajo y lleva a donde se corrige', async () => {
+    abrir(COORDINACION, '/acta-liquidacion/5');
+    const usuario = userEvent.setup();
+    const aviso = await screen.findByText('El acta sale sin legajo:');
+    expect(aviso.parentElement).toHaveTextContent('falta elegir al ingeniero que firma el informe');
+
+    await usuario.click(screen.getByRole('button', { name: 'Elegir ingeniero' }));
+    expect(screen.getByRole('tab', { name: 'Anexos y firmas' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('combobox', { name: 'Ingeniero que firma el informe' })).toHaveFocus();
+  });
+
+  it('REQ-160: el motivo es el que toca, y con legajo no hay aviso', () => {
+    const ingeniero = { id: 3, nombre: 'Ingeniera Demo' } as Expediente['ingeniero'];
+    const legajo = [{ id: 1, titulo: 'CIP' }] as unknown as Expediente['legajo'];
+    expect(faltaDeLegajo({ ingeniero, legajo: [], incluirLegajo: true })?.texto).toContain(
+      'Ingeniera Demo no tiene documentos',
+    );
+    expect(faltaDeLegajo({ ingeniero, legajo, incluirLegajo: false })?.texto).toContain(
+      'está desmarcado',
+    );
+    expect(faltaDeLegajo({ ingeniero, legajo, incluirLegajo: true })).toBeNull();
+    expect(
+      resumenAdjuntos({ anexos: [], ingeniero, legajo, incluirLegajo: true } as never).at(-1),
+    ).toBe('Legajo de Ingeniera Demo (1): CIP.');
   });
 
   it('REQ-146: si el anexo no sube, dice cuál y por qué', async () => {

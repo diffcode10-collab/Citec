@@ -49,7 +49,7 @@ abstract final class TipoOperacion {
       };
 }
 
-/// Envío del informe y el OK del analista. Sin ese OK no se cierra el servicio desde la app.
+/// Envío del informe de un día y el OK del analista. Sin ese OK no se cierra el día desde la app.
 class EnvioInforme {
   const EnvioInforme({
     required this.estado,
@@ -74,7 +74,9 @@ class EnvioInforme {
     );
   }
 
-  static const _enviado = 'ENVIADO';
+  static const enviado = 'ENVIADO';
+  static const conOk = 'APROBADO';
+  static const porCorregir = 'DEVUELTO';
 
   final String estado;
   final DateTime enviadoEn;
@@ -90,8 +92,8 @@ class EnvioInforme {
   /// Qué hay que corregir, si lo devolvieron.
   final String? nota;
 
-  bool get aprobado => estado == 'APROBADO';
-  bool get devuelto => estado == 'DEVUELTO';
+  bool get aprobado => estado == conOk;
+  bool get devuelto => estado == porCorregir;
 
   /// Ya se puede cerrar: con el OK en el sistema o con el que se dio sin señal.
   bool get tieneOk => aprobado || (!devuelto && okInternoDe != null);
@@ -105,7 +107,7 @@ class EnvioInforme {
         okInternoDe: analista,
       );
 
-  static EnvioInforme nuevo(DateTime cuando) => EnvioInforme(estado: _enviado, enviadoEn: cuando);
+  static EnvioInforme nuevo(DateTime cuando) => EnvioInforme(estado: enviado, enviadoEn: cuando);
 
   Map<String, dynamic> aJson() => {
         'estado': estado,
@@ -281,6 +283,8 @@ class Toma {
     this.descripcion,
     this.por,
     this.tomadaEn,
+    this.diaId,
+    this.aprobada = false,
   });
 
   /// Operación que la subió. Vacío: la agregó la oficina, y desde la app no se vuelve a tomar.
@@ -297,6 +301,15 @@ class Toma {
   final String? por;
   final DateTime? tomadaEn;
 
+  /// Día de trabajo en que se tomó. Vacío: la agregó la oficina.
+  final int? diaId;
+
+  /// El analista ya dio el OK a su día: la foto queda como está.
+  final bool aprobada;
+
+  /// Se puede describir o volver a tomar desde la app.
+  bool get sePuedeCambiar => id != null && !aprobada;
+
   factory Toma.deJson(Map<String, dynamic> j) => Toma(
         id: j['operacionId'] as String?,
         adjuntoId: j['adjuntoId'] as int?,
@@ -304,6 +317,8 @@ class Toma {
         descripcion: j['descripcion'] as String?,
         por: j['por'] as String?,
         tomadaEn: DateTime.tryParse((j['tomadaEn'] ?? '') as String)?.toLocal(),
+        diaId: j['diaId'] as int?,
+        aprobada: j['aprobado'] == true,
       );
 
   Map<String, dynamic> aJson() => {
@@ -313,6 +328,8 @@ class Toma {
         'descripcion': descripcion,
         'por': por,
         'tomadaEn': tomadaEn?.toUtc().toIso8601String(),
+        'diaId': diaId,
+        'aprobado': aprobada,
       };
 
   Toma describir(String? texto) => Toma(
@@ -322,6 +339,8 @@ class Toma {
         descripcion: texto,
         por: por,
         tomadaEn: tomadaEn,
+        diaId: diaId,
+        aprobada: aprobada,
       );
 }
 
@@ -338,13 +357,15 @@ class Casillero {
     required this.obligatorio,
     this.tomas = const [],
     this.verificado = false,
-  }) : puntoId = null;
+  })  : puntoId = null,
+        aprobado = false;
 
   /// Trabajo que la plantilla no pide. [puntoId] es la operación que lo agregó.
   const Casillero.agregado({
     required String this.puntoId,
     required this.descripcion,
     this.tomas = const [],
+    this.aprobado = false,
   })  : clave = '$_prefijo$puntoId',
         plantillaItemId = null,
         tanqueId = null,
@@ -370,6 +391,10 @@ class Casillero {
 
   /// Solo para video: se marcó que se grabó.
   final bool verificado;
+
+  /// Solo en un trabajo agregado: el analista ya dio el OK al día en que se agregó, y lo escrito
+  /// queda como está.
+  final bool aprobado;
 
   bool get esAgregado => puntoId != null;
   bool get esVideo => modo == ModoCasillero.video;
@@ -419,10 +444,11 @@ class Casillero {
         puntoId: j['operacionId'] as String,
         descripcion: j['descripcion'] as String,
         tomas: _tomas(j),
+        aprobado: j['aprobado'] == true,
       );
 
   Map<String, dynamic> aJson() => {
-        if (esAgregado) 'operacionId': puntoId,
+        if (esAgregado) ...{'operacionId': puntoId, 'aprobado': aprobado},
         if (!esAgregado) ...{
           'clave': clave,
           'plantillaItemId': plantillaItemId,
@@ -441,6 +467,7 @@ class Casillero {
           puntoId: puntoId!,
           descripcion: descripcion ?? this.descripcion,
           tomas: tomas ?? this.tomas,
+          aprobado: aprobado,
         )
       : Casillero(
           clave: clave,
@@ -532,6 +559,7 @@ class FotoLocal {
         momento: momento,
         descripcion: descripcion,
         tomadaEn: tomadaEn,
+        diaId: diaId,
       );
 
   /// Campos del formulario que espera `POST /campo/fotos` (el archivo va aparte).
@@ -716,6 +744,18 @@ class DiaServicio {
 
   bool get esUltimoDia => numero >= total;
 
+  /// Viene del historial, de hace más de 15 días: se consulta, pero ya no se le agrega nada.
+  bool get soloConsulta => _j['consulta'] == true;
+
+  DiaServicio comoConsulta() => DiaServicio({..._j, 'consulta': true});
+
+  /// «el día 1» o «el servicio», según dure varios días o uno.
+  String get nombreCorto => total > 1 ? 'el día $numero' : 'el servicio';
+
+  /// Tiene al menos una foto de este día. Las que agregó la oficina valen para cualquiera.
+  bool get tieneFotosDelDia =>
+      informe.any((c) => c.tomas.any((t) => t.diaId == null || t.diaId == id));
+
   bool get tieneUbicacion => (latitud != null && longitud != null) || enlaceMapa != null;
 
   /// Distrito y provincia, sin repetir («Lima» y no «Lima, Lima»).
@@ -896,4 +936,85 @@ class Descarga {
         hasta: j['hasta'] as String?,
         persona: ((j['persona'] as Map<String, dynamic>?)?['nombre'] ?? '') as String,
       );
+}
+
+/// Un día ya trabajado, tal como se lista en el historial.
+class FilaHistorial {
+  const FilaHistorial({
+    required this.id,
+    required this.numero,
+    required this.total,
+    required this.fecha,
+    required this.codigoActa,
+    required this.actividad,
+    required this.cliente,
+    required this.numeroInstalacion,
+    this.distrito,
+    this.fotos = 0,
+    this.informe,
+  });
+
+  factory FilaHistorial.deJson(Map<String, dynamic> j) => FilaHistorial(
+        id: j['id'] as int,
+        numero: j['numero'] as int,
+        total: j['total'] as int,
+        fecha: j['fecha'] as String,
+        codigoActa: j['codigoActa'] as String,
+        actividad: j['actividad'] as String,
+        cliente: j['cliente'] as String,
+        numeroInstalacion: j['numeroInstalacion'] as String,
+        distrito: j['distrito'] as String?,
+        fotos: (j['fotos'] ?? 0) as int,
+        informe: j['informe'] as String?,
+      );
+
+  /// El mismo resumen, de un día que está en el teléfono.
+  factory FilaHistorial.deDia(DiaServicio dia) => FilaHistorial(
+        id: dia.id,
+        numero: dia.numero,
+        total: dia.total,
+        fecha: dia.fecha,
+        codigoActa: dia.codigoActa,
+        actividad: dia.actividad,
+        cliente: dia.cliente,
+        numeroInstalacion: dia.numeroInstalacion,
+        distrito: dia.distrito,
+        fotos: dia.informe.expand((c) => c.tomas).where((t) => t.diaId == dia.id).length,
+        informe: dia.envio?.estado,
+      );
+
+  final int id;
+  final int numero;
+  final int total;
+
+  /// Fecha programada, `AAAA-MM-DD`.
+  final String fecha;
+  final String codigoActa;
+  final String actividad;
+  final String cliente;
+  final String numeroInstalacion;
+  final String? distrito;
+
+  /// Fotos que se tomaron ese día.
+  final int fotos;
+
+  /// Estado del informe del día (`EnvioInforme.estado`). Vacío si no se envió desde la app.
+  final String? informe;
+}
+
+/// Una página del historial que respondió el servidor.
+class PaginaHistorial {
+  const PaginaHistorial({required this.total, required this.pagina, required this.filas});
+
+  factory PaginaHistorial.deJson(Map<String, dynamic> j) => PaginaHistorial(
+        total: j['total'] as int,
+        pagina: j['pagina'] as int,
+        filas: [
+          for (final d in j['dias'] as List) FilaHistorial.deJson(d as Map<String, dynamic>),
+        ],
+      );
+
+  final int total;
+  final int pagina;
+  final List<FilaHistorial> filas;
 }
