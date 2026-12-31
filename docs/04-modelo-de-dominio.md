@@ -57,7 +57,8 @@ Servicio  ⟵ unidad de control  (código de acta de Solgas, único)
  ├─ Valorizacion
  │     └─ VersionValorizacion (v1 PRELIMINAR, v2…, estado, montos, usuario, fecha)
  │           └─ LineaValorizacion (partida | material | otro, cant., tarifa congelada, subtotal,
- │                                  origen: prevalorizada/sugerida/adicional/ajuste/registro diario → GastoDia)
+ │                                  origen: prevalorizada/sugerida/adicional/ajuste/registro diario → GastoDia;
+ │                                  en B.3: qué se contrata, proveedor, descripción adicional y moneda del costo, REQ-147)
  ├─ Adicional (partida, cant., motivo, sustento adjunto, estado autorización: pendiente/autorizado/rechazado)
  ├─ Otro (tipo, costo est./real, margen, precio, cobrable, aprobación Solgas, cotizaciones ≥2, requisitos especiales)
  ├─ Montos (preliminar, final, presentado, aprobado) + Diferencia (Δ1, Δ2, Δ3, motivo, comentario)
@@ -75,7 +76,7 @@ Bitacora (entidad, id, acción, antes/después, usuario, fecha)  — transversal
 PermisoModulo (REQ-096): qué rol ve cada módulo restringido (Administrativo, Gastos); Gerencia siempre entra
 ControlAdministrativo (REQ-097): 1:1 con el Servicio; lo que se registra a mano para el cobro (OT, Manttone, status de informe y acta, detracción, factura, pago)
 RendicionGasto (REQ-098): 1:1 con cada GastoDia, o suelta (gasto registrado en el módulo, con responsable y, desde REQ-139, un servicio opcional). `previsto` marca el que se anticipa antes de ejecutar (REQ-140); depositado, gastado, comprobantes y fecha de saldo. La diferencia y «a favor de» se calculan
-OperacionCampo (REQ-101): cada acción que el líder envía desde la app de campo (iniciar, cerrar el día, gasto), con el identificador que genera el teléfono, su resultado (aplicada o rechazada con motivo), la hora del teléfono y el GPS. Usuario.personaId enlaza al usuario de campo con su ficha de personal; GastoDia.operacionCampoId marca los gastos registrados desde la app.
+OperacionCampo (REQ-101): cada acción que un técnico envía desde la app de campo (iniciar, cerrar el día, gasto, informe), con el identificador que genera el teléfono, su resultado (aplicada o rechazada con motivo), la hora del teléfono y el GPS. Usuario.personaId enlaza al usuario de campo con su ficha de personal; GastoDia.operacionCampoId marca los gastos registrados desde la app.
 Catálogos: motivos (adicional, diferencia, reprogramación, cancelación, anulación, no ejecución), tipos de «Otros», parámetros (tolerancia 10 %, capacidad cuadrilla y días laborables por semana, recargos 20 %/50 %, factor de rentabilidad, escalamiento de reprogramaciones)
 MotivoAccion (REQ-064): plan de acción del motivo de reprogramación (categoría, responsable, acción sugerida, plazo en días), 1:1 con su valor del catálogo
 Catálogos que se alimentan solos con la importación de Solgas (REQ-050): servicio de Solgas (mapeado a la actividad principal), alcance, rubro (de la instalación) y clasificación

@@ -68,7 +68,10 @@ void main() {
 
   test('las fotos que subió la oficina, sin antes ni después, también completan', () {
     final casilleros = casillerosDePrueba();
-    casilleros[1] = {...casilleros[1], 'fotos': 2};
+    casilleros[1] = {
+      ...casilleros[1],
+      'tomas': [tomaDePrueba(null), tomaDePrueba(null, adjuntoId: 2)],
+    };
     final valvula = diaDePrueba(fotos: casilleros).casilleros[1];
     expect(valvula.completo, isTrue);
   });
@@ -82,16 +85,24 @@ void main() {
     expect(textoPeso(9856614), '9.4 MB');
   });
 
-  test('el sello graba fecha, hora y GPS, y reduce la foto', () {
+  test('el sello graba fecha, hora, GPS e instalación, y reduce la foto', () {
     final lineas = lineasDeSello(
       momento: DateTime(2026, 12, 23, 9, 32, 8),
-      acta: 'ACTA-DEMO-10',
+      instalacion: 'Panadería Ñandú Ficticia ',
+      numero: '90000010',
       latitud: -12.0931,
       longitud: -77.0045,
       precision: 6.2,
     );
-    expect(lineas, ['23/12/2026 09:32:08', '-12.09310, -77.00450 (+/-6 m)', 'ACTA-DEMO-10']);
-    expect(lineasDeSello(momento: DateTime(2026), acta: 'A')[1], 'Sin GPS');
+    expect(lineas, [
+      '23/12/2026 09:32:08',
+      '-12.09310, -77.00450 (+/-6 m)',
+      'Panadería Ñandú Ficticia - 90000010',
+    ]);
+    expect(
+      lineasDeSello(momento: DateTime(2026), instalacion: 'A', numero: '1')[1],
+      'Sin GPS',
+    );
 
     final original = img.Image(width: 2400, height: 1800);
     img.fill(original, color: img.ColorRgb8(200, 200, 200));
@@ -102,6 +113,18 @@ void main() {
     final franja = sellada.getPixel(1500, 1190);
     expect(franja.r, lessThan(120), reason: 'la franja del sello oscurece el pie de la foto');
     expect(sellada.getPixel(800, 100).r, greaterThan(180));
+
+    // La tilde se dibuja sobre la letra, y un nombre largo ocupa más renglones en vez de cortarse.
+    int claros(String texto, {int ancho = 900}) {
+      final foto = img.Image(width: ancho, height: 700);
+      final lista = img.decodeJpg(sellarFoto((bytes: img.encodeJpg(foto), lineas: [texto])))!;
+      return lista.where((p) => p.r > 200).length;
+    }
+
+    expect(claros('PERÚ'), greaterThan(claros('PERU')));
+    expect(claros('ÑANDÚ'), greaterThan(claros('NANDU')));
+    final largo = List.filled(12, 'INSTALACION').join(' ');
+    expect(claros(largo, ancho: 500), greaterThan(claros('INSTALACION', ancho: 500) * 10));
 
     // Lo que no es una imagen vuelve intacto: la foto no se pierde por el sello.
     final basura = Uint8List.fromList([1, 2, 3]);

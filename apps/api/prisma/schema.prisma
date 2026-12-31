@@ -241,6 +241,7 @@ model Usuario {
   contactosCliente        ContactoCliente[]
   cotizacionesGrua        CotizacionGrua[]         @relation("CotizacionRegistradaPor")
   gruasElegidas           CotizacionGrua[]         @relation("CotizacionElegidaPor")
+  gruasContratadas        GruaServicio[]           @relation("GruaContratadaPor")
   vencimientosInstalacion VencimientoInstalacion[]
 
   @@map("usuario")
@@ -1193,6 +1194,13 @@ model GruaServicio {
   /// Horas del trabajo con grúa, para comparar cotizaciones; nulo usa las del servicio.
   horas      Decimal? @db.Decimal(6, 2)
 
+  /// Quién dejó contratada la grúa y con quién (REQ-147).
+  contratadaEn        DateTime?
+  contratadaPorId     Int?
+  proveedorContratado String?   @db.VarChar(160)
+  notaContratacion    String?   @db.VarChar(300)
+
+  contratadaPor Usuario? @relation("GruaContratadaPor", fields: [contratadaPorId], references: [id], onDelete: SetNull)
   servicio Servicio @relation(fields: [servicioId], references: [id], onDelete: Cascade)
 
   @@map("grua_servicio")
@@ -1358,6 +1366,13 @@ model LineaValorizacion {
   precioUnitario Decimal  @default(0) @db.Decimal(14, 4)
   /// Grúa: monto propuesto por el supervisor del cliente.
   montoPropuesto Decimal? @db.Decimal(14, 4)
+  /// Moneda del costo si no es la del precio (REQ-147).
+  monedaCosto    Moneda?
+  /// Qué se contrata a un tercero en B.3: CUARTA | EMPRESA | GRUA (REQ-147).
+  tipoContratacion String? @db.VarChar(10)
+  /// Internos: no salen en la prevalorización que recibe Solgas.
+  proveedor      String?  @db.VarChar(160)
+  detalle        String?  @db.VarChar(600)
   cobrable       Boolean  @default(true)
   aplicaRecargo  Boolean  @default(false)
   realizada      Boolean?
@@ -1780,6 +1795,8 @@ model ExpedienteGrupoFoto {
   obligatorio     Boolean   @default(false)
   /// En un casillero de video: ya se comprobó que el video existe (no se sube).
   verificado      Boolean   @default(false)
+  /// Trabajo que un técnico agregó desde la app de campo (REQ-148): la operación que lo creó.
+  operacionCampoId String?  @unique @db.Uuid
   creadoEn        DateTime  @default(now())
 
   expediente    ExpedienteActa        @relation(fields: [expedienteId], references: [id])
@@ -1800,6 +1817,8 @@ model ExpedienteAdjunto {
   grupoId          Int?
   tipo             String?   @db.VarChar(30) // anexos: TIPOS_ANEXO de @citec/shared
   titulo           String?   @db.VarChar(160)
+  /// Lo que se ve o se hizo en la foto (REQ-148): lo escribe el técnico y lo corrige el analista.
+  descripcion      String?   @db.VarChar(500)
   orden            Int       @default(0)
   /// Operación de la app de campo que subió la foto (REQ-103). Es único: reenviada, no se duplica.
   operacionCampoId String?   @unique @db.Uuid

@@ -107,11 +107,17 @@ export interface GrupoDeFotosApi {
   completo: boolean;
   /** Lo que falta si es obligatorio («faltan 2 fotos»); `null` si nada. */
   falta: string | null;
+  /** Lo agregó un técnico desde la app de campo, aparte de la plantilla (REQ-148). */
+  deCampo?: boolean;
   fotos: {
     id: number;
     archivo: ArchivoExpediente;
-    /** Cuándo y a qué distancia se tomó con la app de campo; `null` si se subió desde la web. */
-    campo?: ({ tomadaEn: string | null } & UbicacionDeFoto) | null;
+    /** «Antes» o «Después»; `null` si no aplica. */
+    momento?: string | null;
+    /** Sale al pie de la foto; la escribe el técnico en la app o el analista aquí. */
+    descripcion?: string | null;
+    /** Quién, cuándo y a qué distancia la tomó en la app; `null` si se subió desde la web. */
+    campo?: ({ tomadaEn: string | null; por?: string | null } & UbicacionDeFoto) | null;
   }[];
 }
 

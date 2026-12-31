@@ -202,12 +202,17 @@ export const seleccionExpediente = {
           fotosMinimas: true,
           obligatorio: true,
           verificado: true,
+          operacionCampoId: true,
           fotos: {
             where: { retiradoEn: null },
             orderBy: [{ orden: 'asc' }, { id: 'asc' }],
             select: {
               id: true,
-              archivo: { select: seleccionArchivo },
+              titulo: true,
+              descripcion: true,
+              archivo: {
+                select: { ...seleccionArchivo, subidoPor: { select: { nombre: true } } },
+              },
               operacionCampoId: true,
               tomadaEn: true,
               latitud: true,
@@ -328,11 +333,17 @@ export interface GrupoArmado {
   completo: boolean;
   /** Lo que le falta si es obligatorio («faltan 2 fotos»); `null` si nada. */
   falta: string | null;
+  /** Lo agregó un técnico desde la app de campo, aparte de la plantilla (REQ-148). */
+  deCampo: boolean;
   fotos: {
     id: number;
     archivo: ArchivoArmado;
-    /** Cuándo y dónde se tomó, si vino de la app de campo; `null` si se subió desde la web. */
-    campo: ({ tomadaEn: Date | null } & UbicacionDeFoto) | null;
+    /** «Antes» o «Después»; `null` si no aplica. */
+    momento: string | null;
+    /** Lo que escribió el técnico, corregido por el analista. Sale al pie de la foto. */
+    descripcion: string | null;
+    /** Quién, cuándo y dónde la tomó, si vino de la app de campo; `null` si se subió en la web. */
+    campo: ({ tomadaEn: Date | null; por: string | null } & UbicacionDeFoto) | null;
   }[];
 }
 
@@ -756,11 +767,18 @@ export function armarExpediente(servicio: RegistroExpediente, hoy: Date): Expedi
         verificado: g.verificado,
         completo: casilleroCompleto(estado),
         falta: faltaEnCasillero(estado),
+        deCampo: g.operacionCampoId !== null,
         fotos: g.fotos.map((f) => ({
           id: f.id,
           archivo: archivo(f.archivo),
+          momento: f.titulo,
+          descripcion: f.descripcion,
           campo: f.operacionCampoId
-            ? { tomadaEn: f.tomadaEn, ...ubicacionDeFoto(punto(f), punto(servicio.instalacion)) }
+            ? {
+                tomadaEn: f.tomadaEn,
+                por: f.archivo.subidoPor?.nombre ?? null,
+                ...ubicacionDeFoto(punto(f), punto(servicio.instalacion)),
+              }
             : null,
         })),
       };

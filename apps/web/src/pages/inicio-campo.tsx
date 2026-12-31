@@ -12,7 +12,7 @@ import { DialogoAtender, PlazoInforme } from './servicios/detalle/ejecucion/nove
 const MAXIMO = 5;
 
 /**
- * Lo que los líderes informaron desde la app y espera a la oficina (REQ-105): incidentes, días sin
+ * Lo que los técnicos informaron desde la app y espera a la oficina (REQ-105): incidentes, días sin
  * ejecutar y adicionales. Si no hay nada, el panel no ocupa lugar.
  */
 export function ReportesPorAtender() {
@@ -29,7 +29,7 @@ export function ReportesPorAtender() {
           Reportes de campo por atender ({pendientes.length})
         </h2>
         <p className="text-xs text-muted-foreground">
-          Informados por los líderes desde la app · todas tus bases
+          Informados por los técnicos desde la app · todas tus bases
         </p>
       </div>
       <ul className="flex flex-col divide-y divide-border">

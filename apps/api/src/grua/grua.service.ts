@@ -11,7 +11,14 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
 import { hoy } from '../tarifario/utiles.js';
 import { TipoCambioService } from '../tipo-cambio/tipo-cambio.module.js';
-import { CorregirMarca, GuardarRegla, IndicarHoras, RegistrarCotizacion } from './esquemas.js';
+import {
+  ContratarGrua,
+  CorregirMarca,
+  GuardarRegla,
+  IndicarHoras,
+  RegistrarCotizacion,
+} from './esquemas.js';
+import { leerGruasPedidas } from './pedidas.js';
 
 const seleccionRegla = {
   id: true,
@@ -185,8 +192,18 @@ export class GruaService {
   /** La marca del servicio y sus cotizaciones, con el total para las horas del trabajo. */
   async delServicio(servicioId: number, usuario: UsuarioSesion) {
     const servicio = await this.exigirServicio(this.prisma, servicioId, usuario);
-    const [necesidades, cotizaciones] = await Promise.all([
+    const [necesidades, [pedida], marca, cotizaciones] = await Promise.all([
       this.necesidades([servicioId]),
+      leerGruasPedidas(this.prisma, { id: servicioId }),
+      this.prisma.gruaServicio.findUnique({
+        where: { servicioId },
+        select: {
+          contratadaEn: true,
+          proveedorContratado: true,
+          notaContratacion: true,
+          contratadaPor: { select: { id: true, nombre: true } },
+        },
+      }),
       this.prisma.cotizacionGrua.findMany({
         where: { servicioId },
         orderBy: { id: 'asc' },
@@ -209,6 +226,16 @@ export class GruaService {
     );
     return {
       ...necesidades.get(servicioId)!,
+      // REQ-147: lo que pide la ficha y si ya se contrató.
+      pedida: pedida ? { descripciones: pedida.descripciones, detalle: pedida.detalle } : null,
+      contratacion: marca?.contratadaEn
+        ? {
+            en: marca.contratadaEn,
+            por: marca.contratadaPor,
+            proveedor: marca.proveedorContratado,
+            nota: marca.notaContratacion,
+          }
+        : null,
       horas,
       horasIndicadas: servicio.grua?.horas != null,
       tipoCambio,
@@ -274,6 +301,50 @@ export class GruaService {
         servicioId,
         'EDITAR',
         { antes: { horas: grua?.horas ?? null }, despues: { horas } },
+        autor,
+      );
+    });
+    return this.delServicio(servicioId, autor);
+  }
+
+  /** REQ-147: deja la grúa como contratada (con quién) o quita la marca, con motivo. */
+  async contratar(servicioId: number, datos: ContratarGrua, autor: UsuarioSesion) {
+    await this.prisma.$transaction(async (tx) => {
+      const { grua } = await this.exigirServicio(tx, servicioId, autor, true);
+      if (!datos.contratada && !grua?.contratadaEn) {
+        throw new ConflictException('La grúa no está marcada como contratada');
+      }
+      const cambio = datos.contratada
+        ? {
+            contratadaEn: new Date(),
+            contratadaPorId: autor.id,
+            proveedorContratado: datos.proveedor ?? null,
+            notaContratacion: datos.nota ?? null,
+          }
+        : {
+            contratadaEn: null,
+            contratadaPorId: null,
+            proveedorContratado: null,
+            notaContratacion: null,
+          };
+      await tx.gruaServicio.upsert({
+        where: { servicioId },
+        create: { servicioId, ...cambio },
+        update: cambio,
+      });
+      await this.anotar(
+        tx,
+        'GruaServicio',
+        servicioId,
+        datos.contratada ? 'CONTRATAR' : 'QUITAR_CONTRATACION',
+        {
+          antes: {
+            contratadaEn: grua?.contratadaEn ?? null,
+            proveedor: grua?.proveedorContratado ?? null,
+          },
+          despues: { contratada: datos.contratada, proveedor: cambio.proveedorContratado },
+          motivo: datos.nota ?? undefined,
+        },
         autor,
       );
     });

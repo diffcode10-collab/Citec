@@ -9,6 +9,7 @@ import {
   TIPOS_INSTALACION_ACTA,
   TIPOS_INSTALACION_INFORME,
   type ClaveCampoExpediente,
+  type HojaDeFotos,
 } from '@citec/shared';
 import { esc } from '../documentos/formato.js';
 import { LOGO_CITEC } from '../documentos/plantillas/logo.js';
@@ -105,6 +106,9 @@ const ESTILOS = `
   .pie-foto { margin: 0 0 6px; font-size: 9.5px; }
   .foto { border: 1px solid #111; height: 104mm; display: flex; align-items: center; justify-content: center; overflow: hidden; margin-bottom: 4mm; }
   .foto img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  /* Con texto al pie la foto cede alto: dos fotos y sus textos siguen entrando en la hoja. */
+  .foto.con-texto { height: 88mm; margin-bottom: 1mm; }
+  .texto-foto { margin: 0 0 3mm; font-size: 9.5px; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
   .conclusiones { margin: 0; padding-left: 34px; line-height: 1.5; }
   .firma-informe { margin-top: 40px; text-align: center; }
   .firma-informe img { max-height: 80px; max-width: 240px; }
@@ -358,7 +362,8 @@ function htmlInicioInforme(e: ExpedienteArmado, o: OpcionesHtml): string {
 </section>`;
 }
 
-type HojaDelInforme = ReturnType<typeof hojasDeFotos<number>>[number];
+/** Cada foto con el texto de su pie (REQ-148). */
+type HojaDelInforme = HojaDeFotos<{ id: number; texto: string | null }>;
 
 /** Hojas de fotos del informe; `primera` lleva el título de la sección. */
 function htmlFotos(
@@ -378,7 +383,14 @@ function htmlFotos(
   ${logo}
   ${primera && i === 0 ? titulo : ''}
   ${hoja.descripcion ? `<p class="pie-foto">(${esc(hoja.descripcion)})</p>` : ''}
-  ${hoja.fotos.map((id) => `<div class="foto">${imagen(id) ? `<img src="${imagen(id)}" alt="">` : ''}</div>`).join('')}
+  ${hoja.fotos
+    .map(
+      ({ id, texto }) =>
+        `<div class="foto${texto ? ' con-texto' : ''}">${imagen(id) ? `<img src="${imagen(id)}" alt="">` : ''}</div>${
+          texto ? `<p class="texto-foto">${esc(texto)}</p>` : ''
+        }`,
+    )
+    .join('')}
 </section>`,
     )
     .join('');
@@ -434,7 +446,7 @@ export function tandasDelExpediente(
   const hojas = hojasDeFotos(
     e.grupos.map((g) => ({
       descripcion: g.descripcion,
-      fotos: g.fotos.map((foto) => foto.archivo.id),
+      fotos: g.fotos.map((foto) => ({ id: foto.archivo.id, texto: foto.descripcion })),
     })),
   );
   const hojasPorTanda = FOTOS_POR_TANDA / FOTOS_POR_HOJA;
@@ -446,7 +458,7 @@ export function tandasDelExpediente(
     informe.push({
       imagenes: [
         ...(primera && !separarActa ? acta.imagenes : []),
-        ...deLaTanda.flatMap((hoja) => hoja.fotos),
+        ...deLaTanda.flatMap((hoja) => hoja.fotos.map((foto) => foto.id)),
         ...(ultima ? firmaDe(e.ingeniero) : []),
       ],
       html: (o) =>

@@ -60,7 +60,7 @@ El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando 
 
 | Requerimiento | Por qué está fuera del contrato |
 |---|---|
-| REQ-149 Rotación con dos tanques, sustento económico, nota al pie, más tipos de anexo, OT automática y expedientes grandes | Amplía el módulo Acta de liquidación (REQ-099), que ya va a la adenda. Implementado el 31/12/2026, pendiente de unir a `dev` |
+| REQ-149 Rotación con dos tanques, sustento económico, nota al pie, más tipos de anexo, OT automática y expedientes grandes | Amplía el módulo Acta de liquidación (REQ-099), que ya va a la adenda. Implementado en `dev` el 31/12/2026 |
 
 ### Gráficos del panel (pedido del 24/12/2026)
 
@@ -73,6 +73,13 @@ El módulo «Acta de liquidación», del mismo pedido, también va aquí cuando 
 | Requerimiento | Por qué está fuera del contrato |
 |---|---|
 | REQ-128 Contraseña temporal por correo, historial de ingresos y sesiones abiertas | Amplía el inicio de sesión (REQ-004) ya entregado. Los límites y controles del servidor son mejoras de seguridad |
+
+### Observaciones de CITEC (pedido del 31/12/2026)
+
+| Requerimiento | Por qué está fuera del contrato |
+|---|---|
+| REQ-147 Servicios contratados y grúa por contratar | Amplía la ficha de prevalorización (REQ-009 y siguientes) y el requerimiento de materiales con los tipos de contratación, el margen por línea, la marca de grúa contratada y la campana de avisos |
+| REQ-148 Informe de campo | La app de la Fase 3 era solo para el líder y marcaba partidas; ahora toda la cuadrilla llena el informe con fotos descritas, trabajos agregados y reemplazos, y llega al acta |
 
 ## 2. Funciones de la Fase 2 acordadas el 26/11/2026
 

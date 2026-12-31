@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
@@ -486,6 +486,61 @@ describe('Plantillas de informe por actividad (REQ-100)', () => {
       { id: 6, nombre: 'Rotación', plantillaInformeId: null },
     ],
   };
+
+  it('REQ-148: muestra lo que escribió el técnico al pie de su foto y deja corregirlo', async () => {
+    const grupo = (descripcion: string | null) => ({
+      ...EXPEDIENTE,
+      plantilla: null,
+      grupos: [
+        {
+          id: 31,
+          descripcion: 'Cambio de manguera ficticia',
+          modo: 'LIBRE',
+          fotosMinimas: 0,
+          obligatorio: false,
+          verificado: false,
+          completo: true,
+          falta: null,
+          deCampo: true,
+          fotos: [
+            {
+              id: 7,
+              archivo: { id: 7, nombre: 'foto-7.jpg', mime: 'image/jpeg' },
+              momento: 'Antes',
+              descripcion,
+              campo: {
+                tomadaEn: '2026-12-31T15:30:00.000Z',
+                por: 'Técnica de prueba',
+                texto: 'A 18 m',
+                revisar: false,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const usuario = userEvent.setup();
+    const enviados: unknown[] = [];
+    abrir(COORDINACION, '/acta-liquidacion/5', {
+      'GET /expedientes-acta/5': { status: 200, cuerpo: grupo('Manguera agrietada') },
+      'GET /expedientes-acta/adjuntos/7/archivo': { status: 200, cuerpo: 'jpg' },
+      'PUT /expedientes-acta/adjuntos/7': ({ cuerpo }) => {
+        enviados.push(cuerpo);
+        return { status: 200, cuerpo: grupo('Manguera cambiada') };
+      },
+    });
+    await usuario.click(await screen.findByRole('tab', { name: 'Fotos' }));
+    const pie = await screen.findByRole('textbox', { name: 'Texto de la foto 1 del grupo 1' });
+    expect(pie).toHaveValue('Manguera agrietada');
+    expect(screen.getByText('Agregado desde campo')).toBeInTheDocument();
+    expect(screen.getByText('Técnica de prueba')).toBeInTheDocument();
+    expect(screen.getByText('Antes')).toBeInTheDocument();
+    await usuario.clear(pie);
+    await usuario.type(pie, 'Manguera cambiada');
+    await usuario.tab();
+    await waitFor(() => expect(enviados).toEqual([{ descripcion: 'Manguera cambiada' }]));
+    expect(pie).toHaveValue('Manguera cambiada');
+  });
 
   it('REQ-125: dice cuándo y a qué distancia se tomó cada foto de la app', async () => {
     const foto = (id: number, campo: object | null) => ({

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:citec_campo/logica/avisos.dart';
 import 'package:citec_campo/datos/almacen.dart';
 import 'package:citec_campo/datos/api.dart';
+import 'package:citec_campo/datos/copias_fotos.dart';
 import 'package:citec_campo/estado.dart';
 import 'package:citec_campo/logica/segundo_plano.dart';
 import 'package:citec_campo/logica/sincronizador.dart';
@@ -299,18 +300,14 @@ void main() {
       return ruta;
     }
 
+    FotoTomada foto(String ruta) =>
+        (ruta: ruta, bytes: 4, tomadaEn: ahora, latitud: -12.05, longitud: -77.04);
+
     test('la foto queda en el teléfono sin señal y se sube sola al volver', () async {
       servidor.sinSenal = true;
       final dia = estado.agenda.hoy.single;
       final ruta = await archivo('a.jpg');
-      await estado.registrarFoto(
-        dia,
-        dia.casilleros.first,
-        ruta: ruta,
-        bytes: 4,
-        tomadaEn: ahora,
-        posicion: (latitud: -12.05, longitud: -77.04, precision: 6),
-      );
+      await estado.registrarFoto(dia, dia.casilleros.first, foto(ruta));
       await quieto();
 
       expect(estado.porEnviar, 1);
@@ -332,9 +329,7 @@ void main() {
         await estado.registrarFoto(
           estado.dia(dia.id)!,
           dia.casilleros.first,
-          ruta: await archivo(nombre),
-          bytes: 4,
-          tomadaEn: ahora,
+          foto(await archivo(nombre)),
         );
       }
       await quieto();
@@ -356,7 +351,7 @@ void main() {
       servidor.sinSenal = true;
       final dia = estado.agenda.hoy.single;
       final ruta = await archivo('c.jpg');
-      await estado.registrarFoto(dia, dia.casilleros.first, ruta: ruta, bytes: 4, tomadaEn: ahora);
+      await estado.registrarFoto(dia, dia.casilleros.first, foto(ruta));
       await quieto();
       final id = estado.fotos.single.id;
       servidor
@@ -381,13 +376,7 @@ void main() {
         concepto: 'Peaje',
         monto: '12.50',
         pagador: 'LIDER',
-        comprobante: (
-          ruta: await archivo('boleta.jpg'),
-          bytes: 4,
-          tomadaEn: ahora,
-          latitud: null,
-          longitud: null,
-        ),
+        comprobante: foto(await archivo('boleta.jpg')),
       );
       await quieto();
       final gasto = estado.operaciones.single;
@@ -435,13 +424,7 @@ void main() {
         dia,
         descripcion: ' Cambio de manguera ',
         cantidad: '3',
-        foto: (
-          ruta: await archivo('sustento.jpg'),
-          bytes: 4,
-          tomadaEn: ahora,
-          latitud: null,
-          longitud: null,
-        ),
+        foto: foto(await archivo('sustento.jpg')),
       );
       await quieto();
       final op = estado.operaciones.single;
@@ -456,6 +439,84 @@ void main() {
       expect(servidor.recibidas.last, [op.id]);
       expect(servidor.fotos, hasLength(1));
       expect(estado.porEnviar, 0);
+    });
+
+    test('REQ-148: el trabajo agregado viaja antes que sus fotos, con su texto', () async {
+      servidor.sinSenal = true;
+      final dia = estado.agenda.hoy.single;
+      final clave = await estado.agregarTrabajo(dia, ' Cambio de manguera ');
+      final punto = estado.dia(dia.id)!.puntos.single;
+      expect(punto.clave, clave);
+      await estado.registrarFoto(
+        dia,
+        punto,
+        foto(await archivo('antes.jpg')),
+        momento: Momento.antes,
+        descripcion: ' Manguera rota ',
+      );
+      // Mientras no se envía, corregir el texto no agrega registros.
+      await estado.describirFoto(dia, estado.dia(dia.id)!.puntos.single.tomas.single, 'Agrietada');
+      await quieto();
+      final op = estado.operaciones.single;
+      expect(op.tipo, TipoOperacion.punto);
+      expect(op.datos, {'descripcion': 'Cambio de manguera'});
+      final envio = estado.fotos.single.aEnvio();
+      expect(envio, containsPair('destino', 'PUNTO'));
+      expect(envio, containsPair('referencia', op.id));
+      expect(envio, containsPair('momento', 'ANTES'));
+      expect(envio, containsPair('descripcion', 'Agrietada'));
+
+      servidor.sinSenal = false;
+      await sincronizado();
+      expect(servidor.recibidas.last, [op.id]);
+      expect(servidor.fotos, hasLength(1));
+      expect(estado.porEnviar, 0);
+    });
+
+    test('REQ-148: la foto enviada se sigue viendo sin señal hasta que el servicio sale', () async {
+      final conCopias = EstadoApp(
+        almacen: almacen,
+        api: api,
+        copias: CopiasDeFotos(carpeta.path),
+        ahora: () => ahora,
+      );
+      await conCopias.abrir();
+      Future<void> listo() async {
+        await conCopias.sincronizar();
+        while (conCopias.sincronizando) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      }
+
+      final dia = conCopias.agenda.hoy.single;
+      servidor.sinSenal = true;
+      final ruta = await archivo('a.jpg');
+      await conCopias.registrarFoto(dia, dia.casilleros.first, foto(ruta));
+      final id = conCopias.fotos.single.id;
+      final enviada = conCopias.dia(dia.id)!;
+      // El servidor ya la devuelve en la descarga que sigue al envío.
+      servidor
+        ..sinSenal = false
+        ..dias = [_json(enviada)];
+      await listo();
+      final toma = conCopias.dia(dia.id)!.casilleros.first.tomas.single;
+      expect(File(ruta).existsSync(), isFalse);
+      expect(conCopias.archivoDe(toma)!.existsSync(), isTrue);
+
+      // Corregir lo ya enviado sí es un registro nuevo.
+      servidor.sinSenal = true;
+      await conCopias.describirFoto(dia, toma, 'Fachada completa');
+      expect(conCopias.operaciones.single.datos, {'foto': id, 'descripcion': 'Fachada completa'});
+      expect(
+        conCopias.dia(dia.id)!.casilleros.first.tomas.single.descripcion,
+        'Fachada completa',
+      );
+
+      servidor
+        ..sinSenal = false
+        ..dias = [];
+      await listo();
+      expect(CopiasDeFotos(carpeta.path).archivo(id).existsSync(), isFalse);
     });
 
     test('el video solo se marca y viaja como un registro más', () async {

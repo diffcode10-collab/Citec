@@ -67,6 +67,12 @@ const MAXIMO_ANEXOS = 20;
  */
 export const MAX_BYTES_EXPEDIENTE = 200 * 1024 * 1024;
 
+/** Punto del informe al que va una foto de campo: un casillero de la plantilla o un trabajo. */
+export type PuntoDelInforme =
+  | { plantillaItemId: number; tanqueId: number | null }
+  /** Trabajo agregado desde la app: el id de la operación que lo creó. */
+  | { trabajo: string };
+
 const EXTENSIONES_FOTO = ['.jpg', '.jpeg', '.png', '.webp'];
 export const EXTENSIONES_UNIBLES = ['.pdf', '.jpg', '.jpeg', '.png'];
 
@@ -420,6 +426,21 @@ export class ExpedienteService {
     return this.obtener(servicioId, autor);
   }
 
+  /** Escribe o corrige lo que dice el pie de una foto del informe (REQ-148). */
+  async describirFoto(adjuntoId: number, descripcion: string | null, autor: UsuarioSesion) {
+    const servicioId = await this.prisma.$transaction(async (tx) => {
+      const adjunto = await this.leerAdjunto(tx, adjuntoId, autor);
+      if (adjunto.clase !== 'FOTO') throw new NotFoundException('No se encontró la foto');
+      await tx.expedienteAdjunto.update({
+        where: { id: adjuntoId },
+        data: { descripcion: descripcion || null },
+      });
+      await this.tocar(tx, adjunto.expedienteId, autor);
+      return adjunto.expediente.servicioId;
+    });
+    return this.obtener(servicioId, autor);
+  }
+
   /**
    * Crea los casilleros de la plantilla que el expediente aún no tiene y los deja en el orden del
    * informe. Devuelve cuántos creó. La usan la web (REQ-100) y la app de campo (REQ-103).
@@ -476,19 +497,22 @@ export class ExpedienteService {
     return nuevos.length;
   }
 
-  // ───────────── App de campo (REQ-103) ─────────────
+  // ───────────── App de campo (REQ-103, REQ-148) ─────────────
 
   /**
-   * Foto tomada con la app de campo: va al casillero de la plantilla que el líder eligió. A
-   * diferencia de la web, llega **durante** la ejecución, así que no exige que el servicio esté
-   * culminado. `operacionId` la identifica: reenviada, no se duplica.
+   * Foto tomada con la app de campo: va al punto del informe que el técnico eligió, sea un
+   * casillero de la plantilla o un trabajo que él agregó. A diferencia de la web, llega **durante**
+   * la ejecución, así que no exige que el servicio esté culminado. `operacionId` la identifica:
+   * reenviada, no se duplica. Con `reemplazaA`, la foto anterior sale del informe y esta ocupa su
+   * lugar (el archivo anterior se conserva).
    */
   async fotoDeCampo(
     servicioId: number,
     foto: {
       operacionId: string;
-      plantillaItemId: number;
-      tanqueId: number | null;
+      destino: PuntoDelInforme;
+      descripcion: string | null;
+      reemplazaA: string | null;
       momento: 'ANTES' | 'DESPUES' | null;
       tomadaEn: Date;
       latitud: number | null;
@@ -508,19 +532,28 @@ export class ExpedienteService {
     }
     const servicio = await this.leer(this.prisma, servicioId, autor);
     if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
-    const casillero = casillerosDelServicio(servicio).find(
-      (c) => c.plantillaItemId === foto.plantillaItemId && c.tanqueId === foto.tanqueId,
-    );
-    if (!casillero) {
+    const { destino } = foto;
+    const casillero =
+      'trabajo' in destino
+        ? null
+        : casillerosDelServicio(servicio).find(
+            (c) => c.plantillaItemId === destino.plantillaItemId && c.tanqueId === destino.tanqueId,
+          );
+    if (casillero === undefined) {
       throw new ConflictException('Esa foto ya no está en la lista de fotos del servicio');
     }
-    if (casillero.modo === 'VIDEO') {
+    if (casillero?.modo === 'VIDEO') {
       throw new ConflictException(`«${casillero.descripcion}» es un video: solo se marca`);
     }
     return this.archivos.subirSuelto(archivo, autor, async (tx, archivoId) => {
       const expedienteId = await this.asegurar(tx, servicioId, autor);
       await this.crearCasilleros(tx, servicio, expedienteId);
-      const grupo = await this.grupoDeCasillero(tx, expedienteId, casillero);
+      const grupo = casillero
+        ? await this.grupoDeCasillero(tx, expedienteId, casillero)
+        : await this.grupoDeTrabajo(tx, expedienteId, destino);
+      const anterior = foto.reemplazaA
+        ? await this.sacarReemplazada(tx, expedienteId, foto.reemplazaA, foto.operacionId, autor)
+        : null;
       const cuenta = await tx.expedienteAdjunto.count({
         where: { expedienteId, clase: 'FOTO', retiradoEn: null },
       });
@@ -539,7 +572,8 @@ export class ExpedienteService {
           grupoId: grupo.id,
           titulo:
             foto.momento === 'ANTES' ? 'Antes' : foto.momento === 'DESPUES' ? 'Después' : null,
-          orden: (ultimo._max.orden ?? 0) + 1,
+          descripcion: foto.descripcion,
+          orden: anterior?.grupoId === grupo.id ? anterior.orden : (ultimo._max.orden ?? 0) + 1,
           operacionCampoId: foto.operacionId,
           tomadaEn: foto.tomadaEn,
           latitud: foto.latitud,
@@ -552,7 +586,88 @@ export class ExpedienteService {
     });
   }
 
-  /** El líder marca (o desmarca) que grabó el video de un casillero; el video no se sube. */
+  /**
+   * Trabajo que el técnico agrega al informe porque la plantilla no lo pide (REQ-148). Es un grupo
+   * de fotos más: el analista lo ve en el acta y lo corrige o lo quita como cualquier otro.
+   */
+  async trabajoDeCampo(
+    servicioId: number,
+    trabajo: { operacionId: string; descripcion: string },
+    autor: UsuarioSesion,
+  ): Promise<{ grupoId: number }> {
+    return this.prisma.$transaction(async (tx) => {
+      const previo = await tx.expedienteGrupoFoto.findUnique({
+        where: { operacionCampoId: trabajo.operacionId },
+        select: { id: true },
+      });
+      if (previo) return { grupoId: previo.id };
+      const servicio = await this.leer(tx, servicioId, autor);
+      if (servicio.anuladoEn) throw new ConflictException('El servicio está anulado');
+      const expedienteId = await this.asegurar(tx, servicioId, autor);
+      await this.crearCasilleros(tx, servicio, expedienteId);
+      const cuenta = await tx.expedienteGrupoFoto.aggregate({
+        where: { expedienteId, retiradoEn: null },
+        _count: true,
+        _max: { orden: true },
+      });
+      if (cuenta._count >= MAXIMO_GRUPOS_EXPEDIENTE) {
+        throw new ConflictException(
+          `Máximo ${MAXIMO_GRUPOS_EXPEDIENTE} grupos de fotos por expediente`,
+        );
+      }
+      const grupo = await tx.expedienteGrupoFoto.create({
+        data: {
+          expedienteId,
+          descripcion: trabajo.descripcion,
+          operacionCampoId: trabajo.operacionId,
+          orden: (cuenta._max.orden ?? 0) + 1,
+        },
+        select: { id: true },
+      });
+      await this.tocar(tx, expedienteId, autor);
+      return { grupoId: grupo.id };
+    });
+  }
+
+  /** El técnico corrige lo que escribió en una foto o en un trabajo que él agregó (REQ-148). */
+  async describirDeCampo(
+    servicioId: number,
+    cambio: { foto: string; descripcion: string | null } | { trabajo: string; descripcion: string },
+    autor: UsuarioSesion,
+  ): Promise<{ adjuntoId: number } | { grupoId: number }> {
+    return this.prisma.$transaction(async (tx) => {
+      if ('trabajo' in cambio) {
+        const grupo = await tx.expedienteGrupoFoto.findFirst({
+          where: {
+            operacionCampoId: cambio.trabajo,
+            retiradoEn: null,
+            expediente: { servicioId },
+          },
+          select: { id: true, expedienteId: true },
+        });
+        if (!grupo) throw new ConflictException('Ese trabajo ya no está en el informe');
+        await tx.expedienteGrupoFoto.update({
+          where: { id: grupo.id },
+          data: { descripcion: cambio.descripcion },
+        });
+        await this.tocar(tx, grupo.expedienteId, autor);
+        return { grupoId: grupo.id };
+      }
+      const foto = await tx.expedienteAdjunto.findFirst({
+        where: { operacionCampoId: cambio.foto, retiradoEn: null, expediente: { servicioId } },
+        select: { id: true, expedienteId: true },
+      });
+      if (!foto) throw new ConflictException('Esa foto ya no está en el informe');
+      await tx.expedienteAdjunto.update({
+        where: { id: foto.id },
+        data: { descripcion: cambio.descripcion },
+      });
+      await this.tocar(tx, foto.expedienteId, autor);
+      return { adjuntoId: foto.id };
+    });
+  }
+
+  /** El técnico marca (o desmarca) que grabó el video de un casillero; el video no se sube. */
   async videoDeCampo(
     servicioId: number,
     video: { plantillaItemId: number; tanqueId: number | null; verificado: boolean },
@@ -599,6 +714,59 @@ export class ExpedienteService {
       );
     }
     return grupo;
+  }
+
+  private async grupoDeTrabajo(tx: Tx, expedienteId: number, destino: PuntoDelInforme) {
+    const grupo =
+      'trabajo' in destino
+        ? await tx.expedienteGrupoFoto.findUnique({
+            where: { operacionCampoId: destino.trabajo },
+            select: { id: true, expedienteId: true, descripcion: true, retiradoEn: true },
+          })
+        : null;
+    if (!grupo || grupo.expedienteId !== expedienteId) {
+      throw new ConflictException('El trabajo de esta foto no llegó al sistema');
+    }
+    if (grupo.retiradoEn) {
+      throw new ConflictException(
+        `La oficina retiró «${grupo.descripcion}» del informe de este servicio`,
+      );
+    }
+    return grupo;
+  }
+
+  /**
+   * Saca del informe la foto que el técnico volvió a tomar. Si ya no estaba (otro compañero la
+   * reemplazó antes, o nunca llegó), la nueva se agrega sin más.
+   */
+  private async sacarReemplazada(
+    tx: Tx,
+    expedienteId: number,
+    operacionId: string,
+    nuevaId: string,
+    autor: UsuarioSesion,
+  ): Promise<{ grupoId: number | null; orden: number } | null> {
+    const anterior = await tx.expedienteAdjunto.findUnique({
+      where: { operacionCampoId: operacionId },
+      select: { id: true, expedienteId: true, grupoId: true, orden: true, retiradoEn: true },
+    });
+    if (!anterior || anterior.expedienteId !== expedienteId || anterior.retiradoEn) return null;
+    await tx.expedienteAdjunto.update({
+      where: { id: anterior.id },
+      data: { retiradoEn: new Date() },
+    });
+    await this.bitacora.registrar(
+      {
+        entidad: 'ExpedienteActa',
+        entidadId: expedienteId,
+        accion: 'REEMPLAZAR_FOTO',
+        antes: { adjuntoId: anterior.id, operacionId },
+        despues: { operacionId: nuevaId },
+        usuarioId: autor.id,
+      },
+      tx,
+    );
+    return { grupoId: anterior.grupoId, orden: anterior.orden };
   }
 
   // ───────────── Anexos ─────────────

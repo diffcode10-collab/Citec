@@ -2196,6 +2196,39 @@
       "modulo": "Observaciones de CITEC (diciembre)"
     },
     {
+      "codigo": "REQ-147",
+      "nombre": "Servicios contratados y grúa por contratar en B.3",
+      "descripcion": "En B.3 se registra lo que CITEC contrata a un tercero: servicio por cuarta categoría, contratación a otra empresa o alquiler de grúa, con el costo del proveedor, lo que se cobra a Solgas, el margen y una descripción adicional. La grúa pedida avisa a Gerencia y pasa al requerimiento de materiales.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "B.3 permite elegir servicio por cuarta, otra empresa o alquiler de grúa",
+        "La pantalla muestra el costo del proveedor, el precio a Solgas y el margen; el PDF que recibe Solgas no muestra el costo ni el proveedor",
+        "El costo puede ir en soles y el precio en dólares",
+        "La grúa toma la tarifa del tarifario y su costo puede quedar por negociar",
+        "Al pedir una grúa, Gerencia la ve en la campana del sistema y recibe un correo, una vez por servicio",
+        "Gerencia, Coordinación o el analista marcan la grúa como contratada; quitar la marca pide motivo",
+        "El requerimiento de materiales muestra el tipo de contratación, la descripción adicional y si la grúa está contratada"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-148",
+      "nombre": "Informe de campo que llena toda la cuadrilla",
+      "descripcion": "Pedido de CITEC del 31/12/2026. «Trabajos realizados» de la app deja de marcar partidas y pasa a ser el informe del servicio: cada punto de la plantilla y los trabajos agregados llevan fotos con descripción, y el analista lo recibe en su Acta de liquidación.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Cualquier técnico de la cuadrilla llena el informe; solo el líder inicia, cierra y registra gastos",
+        "Cada foto lleva una descripción que el analista puede corregir y que se imprime en el acta",
+        "El técnico agrega trabajos que la plantilla no pide, con fotos de antes y después",
+        "Una foto se puede volver a tomar: la nueva ocupa su lugar y la anterior se conserva",
+        "El sello de la foto lleva fecha y hora, coordenadas, y nombre de la instalación con su número",
+        "Todo funciona sin señal y se envía al recuperarla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
       "codigo": "REQ-149",
       "nombre": "Acta de liquidación: ajustes según los expedientes reales",
       "descripcion": "Al comparar el módulo con seis expedientes enviados a Solgas (31/12/2026) faltaban ajustes: el PDF definitivo no admitía expedientes grandes, la OT se escribía a mano, la carátula no marcaba sola todos los sustentos, la cotización no tenía nota al pie ni lugar para el sustento económico y la Rotación no tenía plantilla ni tanque nuevo.",

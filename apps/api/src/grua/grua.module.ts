@@ -18,9 +18,12 @@ import {
   UsuarioSesion,
 } from '../comun/sesion.js';
 import { ZodPipe } from '../comun/zod.pipe.js';
+import { Rol } from '../generated/prisma/enums.js';
 import { CambioEstado, cambioEstado } from '../tarifario/utiles.js';
 import { TipoCambioModule } from '../tipo-cambio/tipo-cambio.module.js';
 import {
+  ContratarGrua,
+  contratarGrua,
   CorregirMarca,
   corregirMarca,
   GuardarRegla,
@@ -99,6 +102,16 @@ export class GruaServicioController {
     @UsuarioActual() autor: UsuarioSesion,
   ) {
     return this.grua.corregir(id, datos, autor);
+  }
+
+  @Put('contratacion')
+  @Roles(Rol.GERENCIA, Rol.COORDINACION, Rol.ANALISTA)
+  contratar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(contratarGrua)) datos: ContratarGrua,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.grua.contratar(id, datos, autor);
   }
 
   @Put('horas')

@@ -45,13 +45,13 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { api, mensajeDeError } from '@/lib/api';
-import { formatearCantidad, formatearDinero } from '@/lib/formato';
+import { formatearCantidad, formatearDinero, formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import type { ServicioDetalle } from './servicio-comun';
 
 /** Grúa del servicio (REQ-118): marca según la regla, corrección y cuadro comparativo. */
 
-interface Cotizacion extends Record<CertificadoGrua, boolean> {
+export interface Cotizacion extends Record<CertificadoGrua, boolean> {
   id: number;
   proveedor: string;
   moneda: 'USD' | 'PEN';
@@ -75,7 +75,15 @@ interface Cotizacion extends Record<CertificadoGrua, boolean> {
   } | null;
 }
 
-interface GruaDelServicio {
+export interface GruaDelServicio {
+  /** REQ-147: lo que pide la última ficha, si pide grúa. */
+  pedida: { descripciones: string[]; detalle: string | null } | null;
+  contratacion: {
+    en: string;
+    por: { id: number; nombre: string } | null;
+    proveedor: string | null;
+    nota: string | null;
+  } | null;
   necesidad: NecesidadGrua;
   segunRegla: NecesidadGrua;
   corregida: boolean;
@@ -116,7 +124,7 @@ const esquema = z.object({
 });
 type Valores = z.infer<typeof esquema>;
 
-const claveGrua = (id: number) => ['servicio', id, 'grua'] as const;
+export const claveGrua = (id: number) => ['servicio', id, 'grua'] as const;
 
 function DialogoCotizacion({ servicioId, onCerrar }: { servicioId: number; onCerrar: () => void }) {
   const queryClient = useQueryClient();
@@ -488,9 +496,11 @@ function Comparativo({
 
 type Confirmacion =
   | { tipo: 'marca'; necesita: boolean | null }
+  | { tipo: 'quitar-contratacion' }
   | { tipo: 'elegir' | 'anular'; cotizacion: Cotizacion };
 
 function tituloDe(confirmar: Confirmacion): string {
+  if (confirmar.tipo === 'quitar-contratacion') return 'Quitar la marca de contratada';
   if (confirmar.tipo !== 'marca') {
     const { proveedor } = confirmar.cotizacion;
     return confirmar.tipo === 'elegir'
@@ -501,16 +511,146 @@ function tituloDe(confirmar: Confirmacion): string {
   return confirmar.necesita ? 'Marcar que necesita grúa' : 'Marcar que no necesita grúa';
 }
 
+/** Marca la grúa como contratada, con quién y una nota (REQ-147). */
+function DialogoContratada({
+  proveedorSugerido,
+  guardando,
+  onGuardar,
+  onCerrar,
+}: {
+  proveedorSugerido: string;
+  guardando: boolean;
+  onGuardar: (datos: { proveedor: string | null; nota: string | null }) => void;
+  onCerrar: () => void;
+}) {
+  const id = useId();
+  const [proveedor, setProveedor] = useState(proveedorSugerido);
+  const [nota, setNota] = useState('');
+  function guardar(evento: FormEvent) {
+    evento.preventDefault();
+    onGuardar({ proveedor: proveedor.trim() || null, nota: nota.trim() || null });
+  }
+  return (
+    <Dialog open onOpenChange={(abierto) => (abierto || guardando ? undefined : onCerrar())}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Marcar la grúa como contratada</DialogTitle>
+          <DialogDescription>
+            Queda registrado con tu nombre y deja de aparecer como pendiente para Gerencia.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={guardar} noValidate className="flex flex-col gap-4">
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-proveedor`}>Proveedor (opcional)</Label>
+            <Input
+              id={`${id}-proveedor`}
+              autoComplete="off"
+              maxLength={160}
+              disabled={guardando}
+              value={proveedor}
+              onChange={(evento) => setProveedor(evento.target.value)}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-nota`}>Nota (opcional)</Label>
+            <Textarea
+              id={`${id}-nota`}
+              rows={2}
+              maxLength={300}
+              placeholder="Hora de llegada, condiciones, contacto…"
+              disabled={guardando}
+              value={nota}
+              onChange={(evento) => setNota(evento.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={guardando} onClick={onCerrar}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={guardando}>
+              {guardando ? <LoaderCircleIcon aria-hidden="true" className="animate-spin" /> : null}
+              Marcar como contratada
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Qué grúa pide la ficha y si ya se contrató (REQ-147). */
+function GruaPedida({
+  grua,
+  puede,
+  onContratar,
+  onQuitar,
+}: {
+  grua: GruaDelServicio;
+  puede: boolean;
+  onContratar: () => void;
+  onQuitar: () => void;
+}) {
+  const { pedida, contratacion } = grua;
+  if (!pedida && !contratacion) return null;
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap items-start justify-between gap-3 rounded-md px-3 py-2.5 text-sm',
+        contratacion ? 'bg-exito-fondo' : 'bg-advertencia-fondo',
+      )}
+    >
+      <div className="min-w-0 flex-1 basis-60">
+        <p className={cn('font-medium', contratacion ? 'text-exito' : 'text-advertencia')}>
+          {contratacion
+            ? `Contratada${contratacion.proveedor ? ` con ${contratacion.proveedor}` : ''}`
+            : 'Por contratar'}
+        </p>
+        {pedida ? (
+          <p className="mt-0.5 break-words">
+            {pedida.descripciones.join('; ')}
+            {pedida.detalle ? (
+              <span className="block text-muted-foreground">{pedida.detalle}</span>
+            ) : null}
+          </p>
+        ) : (
+          <p className="mt-0.5">La ficha ya no pide grúa.</p>
+        )}
+        {contratacion ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {contratacion.por?.nombre ? `${contratacion.por.nombre}, ` : ''}
+            {formatearFechaHora(contratacion.en)}
+            {contratacion.nota ? ` · ${contratacion.nota}` : ''}
+          </p>
+        ) : null}
+      </div>
+      {!puede ? null : contratacion ? (
+        <Button variant="ghost" size="sm" onClick={onQuitar}>
+          Quitar marca
+        </Button>
+      ) : (
+        <Button size="sm" onClick={onContratar}>
+          Marcar como contratada
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function GruaDelServicioSeccion({
   servicio,
   operar,
+  contratar: puedeMarcar = false,
 }: {
   servicio: ServicioDetalle;
   operar: boolean;
+  /** Gerencia, Coordinación y Analista dejan contratada la grúa (REQ-147). */
+  contratar?: boolean;
 }) {
   const idTitulo = useId();
   const queryClient = useQueryClient();
   const puede = operar && servicio.anuladoEn === null;
+  const puedeContratar = puedeMarcar && servicio.anuladoEn === null;
+  const [contratar, setContratar] = useState(false);
   const [cotizar, setCotizar] = useState(false);
   const [confirmar, setConfirmar] = useState<Confirmacion | null>(null);
   const consulta = useQuery({
@@ -530,7 +670,9 @@ export function GruaDelServicioSeccion({
     onSuccess: async (grua) => {
       queryClient.setQueryData(claveGrua(servicio.id), grua);
       setConfirmar(null);
+      setContratar(false);
       toast.success('Guardado');
+      void queryClient.invalidateQueries({ queryKey: ['avisos'] });
       // La marca también se ve en la bolsa y en el encabezado de la ficha.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['servicios'] }),
@@ -558,6 +700,12 @@ export function GruaDelServicioSeccion({
         <Skeleton className="mt-3 h-10 w-full" />
       ) : (
         <div className="mt-2 flex flex-col gap-4">
+          <GruaPedida
+            grua={grua}
+            puede={puedeContratar}
+            onContratar={() => setContratar(true)}
+            onQuitar={() => setConfirmar({ tipo: 'quitar-contratacion' })}
+          />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm">
               <p className={cn(grua.necesidad === 'SI' && 'font-medium')}>
@@ -590,7 +738,7 @@ export function GruaDelServicioSeccion({
                     {grua.necesidad === 'SI' ? 'No necesita' : 'Sí necesita'}
                   </Button>
                 )}
-                {grua.necesidad === 'SI' || hayCotizaciones ? (
+                {grua.necesidad === 'SI' || grua.pedida || hayCotizaciones ? (
                   <Button variant="outline" size="sm" onClick={() => setCotizar(true)}>
                     <PlusIcon aria-hidden="true" />
                     Cotización
@@ -628,6 +776,20 @@ export function GruaDelServicioSeccion({
       {cotizar ? (
         <DialogoCotizacion servicioId={servicio.id} onCerrar={() => setCotizar(false)} />
       ) : null}
+      {contratar && grua ? (
+        <DialogoContratada
+          proveedorSugerido={grua.cotizaciones.find((c) => c.elegidaEn)?.proveedor ?? ''}
+          guardando={cambiar.isPending}
+          onGuardar={(datos) =>
+            cambiar.mutate({
+              ruta: '/contratacion',
+              metodo: 'put',
+              cuerpo: { contratada: true, ...datos },
+            })
+          }
+          onCerrar={() => setContratar(false)}
+        />
+      ) : null}
       <MotivoDialog
         abierto={confirmar !== null}
         onAbiertoChange={(abierto) => (abierto ? undefined : setConfirmar(null))}
@@ -646,11 +808,17 @@ export function GruaDelServicioSeccion({
           await cambiar.mutateAsync(
             confirmar.tipo === 'marca'
               ? { ruta: '', metodo: 'put', cuerpo: { necesita: confirmar.necesita, motivo } }
-              : {
-                  ruta: `/cotizaciones/${confirmar.cotizacion.id}/${confirmar.tipo}`,
-                  metodo: 'post',
-                  cuerpo: { motivo },
-                },
+              : confirmar.tipo === 'quitar-contratacion'
+                ? {
+                    ruta: '/contratacion',
+                    metodo: 'put',
+                    cuerpo: { contratada: false, nota: motivo },
+                  }
+                : {
+                    ruta: `/cotizaciones/${confirmar.cotizacion.id}/${confirmar.tipo}`,
+                    metodo: 'post',
+                    cuerpo: { motivo },
+                  },
           );
         }}
       />

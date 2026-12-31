@@ -33,6 +33,7 @@ import { debeCambiarClave, NOMBRE_ROL, nombresDeBases, type Usuario } from '@/li
 import { cn } from '@/lib/utils';
 import { useMisModulos } from '@/lib/modulos';
 import { entradaActivaDelMenu, menuPara, type EntradaMenu } from '@/navegacion';
+import { Campana } from './campana';
 
 const CLAVE_COLAPSADO = 'citec.menu.colapsado';
 
@@ -354,7 +355,8 @@ export function AppShell() {
             <PanelLeftIcon aria-hidden="true" />
           </Button>
 
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1">
+            {debeCambiarClave(usuario) ? null : <Campana rol={usuario.rol} />}
             <MenuUsuario usuario={usuario} />
           </div>
         </header>

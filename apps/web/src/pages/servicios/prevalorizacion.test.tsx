@@ -812,6 +812,101 @@ describe('Ficha de prevalorización', () => {
     });
   });
 
+  it('REQ-147: contrata una grúa con la tarifa del contrato y muestra el margen', async () => {
+    let enviado: unknown;
+    const base = versionBase('BORRADOR', null);
+    const linea = {
+      ...base.lineas[0],
+      id: 9,
+      seccion: 'GRUA',
+      descripcion: 'TR-900 · Servicio de grúa ficticio',
+      tipoContratacion: 'GRUA',
+      proveedor: 'Grúas Uno',
+      detalle: 'Turno noche',
+      cantidad: '1',
+      costoUnitario: '375',
+      monedaCosto: 'PEN',
+      precioUnitario: '200',
+      costoUsd: '100.00',
+      ingresoUsd: '200.00',
+    };
+    abrir({
+      'GET /servicios/10/valorizacion': () => ({
+        status: 200,
+        cuerpo: enviado ? { ...base, lineas: [...base.lineas, linea] } : base,
+      }),
+      'GET /servicios/10/historial-otros': { status: 200, cuerpo: [] },
+      'GET /servicios/10/grua': { status: 200, cuerpo: { cotizaciones: [] } },
+      'GET /partidas': {
+        status: 200,
+        cuerpo: [
+          {
+            id: 90,
+            codigo: 'TR-900',
+            descripcion: 'Servicio de grúa ficticio',
+            unidad: 'DIA',
+            tarifaVigente: { monto: '200', moneda: 'USD' },
+          },
+          { id: 91, codigo: 'PT-1', descripcion: 'Pintado', unidad: 'UND', tarifaVigente: null },
+        ],
+      },
+      'POST /valorizaciones/50/lineas': ({ cuerpo }) => {
+        enviado = cuerpo;
+        return { status: 201, cuerpo: { ...base, lineas: [...base.lineas, linea] } };
+      },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('button', { name: 'Contratar servicio' }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    expect(dialogo.getByRole('radio', { name: /Alquiler de grúa/ })).toBeChecked();
+
+    // Solo se ofrecen las partidas de grúa.
+    await usuario.click(await dialogo.findByRole('combobox', { name: 'Partida del tarifario' }));
+    expect(screen.queryByRole('option', { name: /Pintado/ })).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole('option', { name: /TR-900/ }));
+    const resumen = dialogo.getByRole('status');
+    expect(resumen).toHaveTextContent('Por negociar');
+    await usuario.type(dialogo.getByLabelText('Costo del proveedor'), '375');
+    expect(resumen.textContent).toMatch(/Margen.*100\.00.*\(50 %\)/);
+    await usuario.type(dialogo.getByLabelText('Proveedor (opcional)'), 'Grúas Uno');
+    await usuario.type(dialogo.getByLabelText('Descripción adicional (opcional)'), 'Turno noche');
+    await usuario.click(dialogo.getByRole('button', { name: 'Agregar' }));
+
+    await vi.waitFor(() =>
+      expect(enviado).toMatchObject({
+        seccion: 'GRUA',
+        tipoContratacion: 'GRUA',
+        partidaId: 90,
+        descripcion: 'TR-900 · Servicio de grúa ficticio',
+        detalle: 'Turno noche',
+        proveedor: 'Grúas Uno',
+        costoUnitario: '375',
+        monedaCosto: 'PEN',
+        precioUnitario: '200',
+        moneda: 'USD',
+      }),
+    );
+    const tabla = within(await screen.findByRole('table', { name: /B\.3/ }));
+    const fila = tabla.getByText('TR-900 · Servicio de grúa ficticio').closest('tr')!;
+    expect(fila).toHaveTextContent('Alquiler de grúa · Grúas Uno · Turno noche');
+    expect(fila).toHaveTextContent('PEN 375.00');
+    expect(fila).toHaveTextContent('50 %');
+  });
+
+  it('REQ-147: otra empresa exige el costo de CITEC', async () => {
+    abrir({
+      'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
+      'GET /servicios/10/grua': { status: 200, cuerpo: { cotizaciones: [] } },
+    });
+    const usuario = userEvent.setup();
+    await usuario.click(await screen.findByRole('button', { name: 'Contratar servicio' }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    await usuario.click(dialogo.getByRole('radio', { name: /otra empresa/ }));
+    await usuario.type(dialogo.getByLabelText('Descripción'), 'Obra civil ficticia');
+    await usuario.click(dialogo.getByRole('button', { name: 'Agregar' }));
+    expect(await dialogo.findByText('Indica cuánto le cuesta a CITEC')).toBeInTheDocument();
+  });
+
   it('descarga el PDF de la versión con el token en Authorization', async () => {
     let autorizacion: string | null = null;
     abrir({

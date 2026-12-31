@@ -6,6 +6,7 @@ import {
   GRUPOS_COTIZACION,
   LARGO_PLANTILLA_INFORME,
   MAXIMO_CONCLUSIONES_PLANTILLA,
+  MAXIMO_DESCRIPCION_FOTO,
   MAXIMO_FOTOS_MINIMAS,
   MAXIMO_GRUPOS_EXPEDIENTE,
   MAXIMO_ITEMS_PLANTILLA,
@@ -131,6 +132,12 @@ export const grupoFoto = z
   })
   .strict();
 export type GrupoFoto = z.infer<typeof grupoFoto>;
+
+/** Lo que se ve o se hizo en una foto del informe (REQ-148). Vacío la quita. */
+export const describirFoto = z
+  .object({ descripcion: texto(MAXIMO_DESCRIPCION_FOTO).nullable() })
+  .strict();
+export type DescribirFoto = z.infer<typeof describirFoto>;
 
 export const ordenar = z
   .object({ ids: z.array(z.number().int().positive()).min(1).max(MAXIMO_GRUPOS_EXPEDIENTE) })

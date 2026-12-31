@@ -305,7 +305,7 @@ export class AuthService {
       );
     }
     if (canal === 'campo' && rol !== 'CAMPO') {
-      throw new ForbiddenException('La app de campo es solo para los líderes de cuadrilla');
+      throw new ForbiddenException('La app de campo es solo para los técnicos de cuadrilla');
     }
   }
 

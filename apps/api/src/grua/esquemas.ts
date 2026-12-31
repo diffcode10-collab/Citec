@@ -42,6 +42,29 @@ export const indicarHoras = z.object({
 });
 export type IndicarHoras = z.infer<typeof indicarHoras>;
 
+/** REQ-147: Gerencia, Coordinación o el analista dejan contratada la grúa, o quitan la marca. */
+export const contratarGrua = z
+  .object({
+    contratada: z.boolean({ error: 'Indica si la grúa está contratada' }),
+    proveedor: z
+      .string()
+      .trim()
+      .max(160, 'Máximo 160 caracteres')
+      .transform((v) => v || null)
+      .nullish(),
+    nota: z
+      .string()
+      .trim()
+      .max(300, 'Máximo 300 caracteres')
+      .transform((v) => v || null)
+      .nullish(),
+  })
+  .refine((d) => d.contratada || (d.nota?.length ?? 0) >= 3, {
+    path: ['nota'],
+    message: 'Indica el motivo (al menos 3 caracteres)',
+  });
+export type ContratarGrua = z.infer<typeof contratarGrua>;
+
 export const registrarCotizacion = z.object({
   proveedor: z
     .string({ error: 'Indica el proveedor' })

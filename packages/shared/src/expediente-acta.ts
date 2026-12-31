@@ -410,6 +410,8 @@ export const FOTOS_POR_HOJA = 2;
 export const MAXIMO_FOTOS_EXPEDIENTE = 400;
 /** Grupos de fotos (casilleros de la plantilla y grupos a mano) por expediente. */
 export const MAXIMO_GRUPOS_EXPEDIENTE = 300;
+/** Largo de lo que se escribe al pie de una foto: unas cuatro líneas en el informe. */
+export const MAXIMO_DESCRIPCION_FOTO = 500;
 
 export interface GrupoDeFotos<T> {
   descripcion: string;
