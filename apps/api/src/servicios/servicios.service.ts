@@ -33,7 +33,7 @@ import { GruaService } from '../grua/grua.service.js';
 import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { DatosSolgasService } from '../instalaciones/datos-solgas.service.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
-import { ProgramacionService } from '../programacion/programacion.service.js';
+import { OPCIONES_PERSONAL, ProgramacionService } from '../programacion/programacion.service.js';
 import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
 import {
   anularDiasPendientes,
@@ -470,17 +470,18 @@ export class ServiciosService {
   // ───────────── Cambios de estado (con motivo del catálogo e historial) ─────────────
 
   /**
-   * Reprogramación del servicio (REQ-057): mueve el primer día que aún no empieza a la nueva
-   * fecha. Es lo mismo que reprogramar ese día (motivo del catálogo, +1 al contador, estado
-   * REPROGRAMADO y la fecha anterior en el historial).
+   * Reprogramación del servicio: mueve los días pendientes que se indiquen (REQ-161) o, sin ellos,
+   * el primero que aún no empieza. Es una sola reprogramación (motivo del catálogo, +1 al
+   * contador, estado REPROGRAMADO y las fechas anteriores en el historial).
    */
   async reprogramar(id: number, datos: Reprogramar, autor: UsuarioSesion) {
     const { respuesta, escalamiento } = await this.prisma.$transaction(async (tx) => {
-      const { advertencias, escalamiento } = await this.programacion.reprogramarPrimerDia(
+      const { advertencias, escalamiento } = await this.programacion.reprogramarServicio(
         tx,
         id,
         {
-          fecha: aDia(datos.fechaProgramada),
+          dias: datos.dias,
+          fecha: datos.fechaProgramada && aDia(datos.fechaProgramada),
           motivoId: datos.motivoId,
           accionTomada: datos.accionTomada,
           comentario: datos.comentario,
@@ -492,7 +493,7 @@ export class ServiciosService {
         select: seleccionDetalle,
       });
       return { respuesta: { ...despues, advertencias, escalamiento }, escalamiento };
-    });
+    }, OPCIONES_PERSONAL);
     // REQ-064: el aviso por correo sale después de confirmar la reprogramación.
     await this.programacion.avisarEscalamiento(id, escalamiento);
     return respuesta;

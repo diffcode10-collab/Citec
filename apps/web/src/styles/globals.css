@@ -64,6 +64,7 @@
   --color-sidebar-active: var(--sidebar-active);
   --color-sidebar-border: var(--sidebar-border);
   --color-brand-accent: var(--brand-accent);
+  --color-brand-accent-hover: var(--brand-accent-hover);
   --color-brand-accent-foreground: var(--brand-accent-foreground);
 
   --color-exito: var(--exito);

@@ -2425,6 +2425,55 @@
         "Al elegir al ingeniero y guardar, el aviso desaparece y el legajo sale en la vista previa"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-161",
+      "nombre": "Reprogramar todos los días de un servicio",
+      "descripcion": "Al reprogramar un servicio de varios días solo se movía el primer día pendiente. Ahora la reprogramación muestra todos los días que aún no empiezan y deja cambiar la fecha y el horario de cada uno, en una sola operación.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Reprogramar muestra todos los días del servicio que aún no empiezan, con su fecha y horario actuales",
+        "Se cambia uno, varios o todos los días; los que no se tocan quedan igual",
+        "Los días se pueden correr a fechas que otro día del mismo servicio deja libres",
+        "Mover todos los días una cantidad igual de días se hace en un paso",
+        "La operación cuenta como una sola reprogramación, con un motivo y una acción tomada",
+        "El historial dice de qué fecha a qué fecha pasó cada día",
+        "Si una fecha no es válida no se mueve ningún día",
+        "Cada día conserva su personal, cuadrilla y vehículo; quien ya está ocupado se omite con un aviso"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-162",
+      "nombre": "Rediseño visual aprobado por CITEC (opción A)",
+      "descripcion": "CITEC pidió colores más firmes y aprobó la opción A de la maqueta: menú azul marino con la ubicación en ámbar, tarjetas blancas, tablas con cabecera azul marino y la acción principal en ámbar. Se aplica a todo el sistema sin cambiar los flujos.",
+      "prioridad": "alta",
+      "categoria": "diseño",
+      "criterios_aceptacion": [
+        "El menú es azul marino y marca en ámbar la pantalla actual",
+        "Las tablas tienen cabecera azul marino con texto blanco",
+        "La acción principal de cada pantalla va en ámbar; las demás, en azul o con borde",
+        "Los colores de estado solo se usan en los datos, siempre con ícono y texto",
+        "Los textos cumplen el contraste AA",
+        "Todas las pantallas usan el mismo estilo, también el ingreso y las vistas en celular"
+      ],
+      "modulo": "Rediseño visual"
+    },
+    {
+      "codigo": "REQ-163",
+      "nombre": "Formularios grandes en pantalla completa",
+      "descripcion": "Los formularios con muchos datos se abrían en una ventana flotante pequeña. Ahora ocupan toda la pantalla de trabajo, en secciones y columnas. Los cortos siguen en ventana.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Programar y reprogramar un servicio se hacen en una pantalla propia, no en una ventana",
+        "Todo formulario con muchos datos usa la misma pantalla completa, con sus secciones y sus botones siempre a la vista",
+        "Los formularios cortos (motivo, confirmación, pocos campos) siguen en ventana",
+        "Volver, Cancelar o el botón Atrás del navegador regresan a la pantalla anterior con sus filtros",
+        "En celular el formulario se lee en una sola columna"
+      ],
+      "modulo": "Rediseño visual"
     }
   ]
 }

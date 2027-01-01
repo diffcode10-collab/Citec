@@ -147,16 +147,6 @@ function abrir(
       status: 200,
       cuerpo: servicio.cuadrillaId === null ? [] : DIAS,
     },
-    'POST /servicios/10/dias/2/reprogramar': ({ cuerpo }) => {
-      accionesDia.push({ ruta: 'reprogramar', cuerpo });
-      return {
-        status: 201,
-        cuerpo: {
-          dia: DIAS[2],
-          advertencias: ['El día 05/01 pasa la fecha límite (31/12/2099)'],
-        },
-      };
-    },
     'POST /servicios/10/dias/2/anular': ({ cuerpo }) => {
       accionesDia.push({ ruta: 'anular', cuerpo });
       return { status: 201, cuerpo: { ...DIAS[2], estado: 'ANULADO' } };
@@ -208,7 +198,16 @@ function abrir(
         },
       ],
     },
-    'POST /servicios/10/reprogramar': { status: 200, cuerpo: SERVICIO },
+    'POST /servicios/10/reprogramar': ({ cuerpo }) => {
+      accionesDia.push({ ruta: 'reprogramar', cuerpo });
+      return {
+        status: 201,
+        cuerpo: {
+          ...SERVICIO,
+          advertencias: ['El día 05/01 pasa la fecha límite (31/12/2099)'],
+        },
+      };
+    },
     'POST /servicios/10/revision-importacion': ({ cuerpo }) => {
       marcas.push({ ruta: 'revision-importacion', cuerpo });
       return { status: 201, cuerpo: servicio };
@@ -383,8 +382,8 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Reprogramar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Reprogramar servicio' }));
-    fireEvent.change(dialogo.getByLabelText('Nueva fecha programada'), {
+    const dialogo = within(await screen.findByRole('region', { name: 'Reprogramar servicio' }));
+    fireEvent.change(await dialogo.findByLabelText('Nueva fecha'), {
       target: { value: '2099-01-20' },
     });
     await usuario.click(dialogo.getByRole('button', { name: 'Reprogramar' }));
@@ -695,11 +694,13 @@ describe('Ficha del servicio', () => {
     await usuario.click(
       await screen.findByRole('button', { name: /^Reprogramar el domingo, 15 de marzo de 2099/ }),
     );
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Reprogramar día' }));
-    expect(dialogo.getByLabelText('Hora de inicio')).toHaveValue('08:00');
+    const dialogo = within(await screen.findByRole('region', { name: 'Reprogramar servicio' }));
+    expect(dialogo.getByLabelText('Inicio')).toHaveValue('08:00');
+    // Se abre en la fecha del día elegido.
+    expect(dialogo.getByLabelText('Nueva fecha')).toHaveFocus();
     fireEvent.change(dialogo.getByLabelText('Nueva fecha'), { target: { value: '2100-01-05' } });
     // Pasar la fecha límite se permite, con aviso.
-    expect(dialogo.getByRole('status')).toHaveTextContent('Pasa la fecha límite (31/12/2099)');
+    expect(dialogo.getByRole('status')).toHaveTextContent('pasa la fecha límite (31/12/2099)');
     await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
     await usuario.click(await screen.findByRole('option', { name: 'Cliente no disponible' }));
     // REQ-064: el motivo muestra su plan de acción como guía.
@@ -711,7 +712,7 @@ describe('Ficha del servicio', () => {
       'El cliente confirmó la nueva fecha',
     );
     await usuario.type(dialogo.getByLabelText('Comentario'), 'Falta el repuesto');
-    await usuario.click(dialogo.getByRole('button', { name: 'Reprogramar día' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Reprogramar' }));
 
     expect(
       await screen.findByText('El día 05/01 pasa la fecha límite (31/12/2099)'),
@@ -720,9 +721,7 @@ describe('Ficha del servicio', () => {
       {
         ruta: 'reprogramar',
         cuerpo: {
-          fecha: '2100-01-05',
-          horaInicio: '08:00',
-          horaFin: '12:00',
+          dias: [{ diaId: 2, fecha: '2100-01-05' }],
           motivoId: 40,
           accionTomada: 'El cliente confirmó la nueva fecha',
           comentario: 'Falta el repuesto',
