@@ -17,6 +17,12 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -696,64 +702,80 @@ function DialogoPersonalDia({
   }
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Personal del día</DialogTitle>
-          <DialogDescription>
-            {nombreDia(fecha)} · {horario(dia)}. Quien ya trabaja en otro servicio a esa hora no se
-            puede elegir. Quien sale no se borra: queda en el historial.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <fieldset className="flex min-w-0 flex-col gap-1">
-              <legend className="mb-2 text-sm leading-none font-medium">Personal</legend>
-              {errorPersonal ? (
-                <p id={idAyuda} className="text-sm text-error">
-                  {errorPersonal}
-                </p>
-              ) : null}
-              <SelectorPersonal
-                servicioId={servicio.id}
-                dias={[
-                  { fecha, horaInicio: dia.horaInicio, horaFin: dia.horaFin, turnos: dia.turnos },
-                ]}
-                valor={personal}
-                onCambiar={cambiar}
-                disabled={enviando}
-                invalido={Boolean(errorPersonal)}
-                descripcionId={errorPersonal ? idAyuda : undefined}
+    <PantallaFormulario
+      titulo="Personal del día"
+      descripcion="Quien ya trabaja en otro servicio a esa hora no se puede elegir. Quien sale no se borra: queda en el historial."
+      datos={
+        <p className="text-sm">
+          <strong className="cifras">{nombreDia(fecha)}</strong> · {horario(dia)}
+        </p>
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid max-w-6xl items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <SeccionFormulario titulo="Quiénes van">
+              <fieldset className="flex min-w-0 flex-col gap-1">
+                <legend className="sr-only">Personal</legend>
+                {errorPersonal ? (
+                  <p id={idAyuda} className="text-sm text-error">
+                    {errorPersonal}
+                  </p>
+                ) : null}
+                <SelectorPersonal
+                  servicioId={servicio.id}
+                  dias={[
+                    { fecha, horaInicio: dia.horaInicio, horaFin: dia.horaFin, turnos: dia.turnos },
+                  ]}
+                  valor={personal}
+                  onCambiar={cambiar}
+                  disabled={enviando}
+                  invalido={Boolean(errorPersonal)}
+                  descripcionId={errorPersonal ? idAyuda : undefined}
+                />
+              </fieldset>
+            </SeccionFormulario>
+            <SeccionFormulario titulo="Motivo">
+              <FormField
+                control={form.control}
+                name="motivo"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Motivo del cambio</FormLabel>
+                    <FormControl>
+                      <Textarea rows={2} maxLength={300} disabled={enviando} {...field} />
+                    </FormControl>
+                    <FormDescription>Opcional. Queda en el historial.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </fieldset>
-            <FormField
-              control={form.control}
-              name="motivo"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Motivo del cambio</FormLabel>
-                  <FormControl>
-                    <Textarea rows={2} maxLength={300} disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormDescription>Opcional. Queda en el historial.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {error ? (
-              <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
-                {error}
-              </p>
-            ) : null}
-            <PieFormulario enviando={enviando} onCerrar={onCerrar} texto="Guardar personal" />
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+            </SeccionFormulario>
+          </div>
+          {error ? (
+            <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+              {error}
+            </p>
+          ) : null}
+          <BarraAcciones
+            textoConfirmar="Guardar personal"
+            enviando={enviando}
+            resumen={
+              <span>
+                <strong className="cifras">{personal.length}</strong>{' '}
+                {personal.length === 1 ? 'persona' : 'personas'}
+              </span>
+            }
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 

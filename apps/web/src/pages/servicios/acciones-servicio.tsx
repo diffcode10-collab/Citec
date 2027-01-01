@@ -819,95 +819,97 @@ export function ProgramarServicio({
             ) : null}
             <div className="grid items-start gap-5 xl:grid-cols-2">
               <SeccionFormulario titulo="Fechas y días">
-                <div className="grid gap-4 sm:grid-cols-[1fr_1fr_10.5rem]">
-                  <FormField
-                    control={form.control}
-                    name="inicioTentativo"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Inicio tentativo</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="datetime-local"
-                            min={minimo}
-                            required
-                            disabled={enviando}
-                            {...field}
-                            onChange={(evento) => {
-                              field.onChange(evento);
-                              alCambiarInicio(evento.target.value);
-                            }}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="finTentativo"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Fin tentativo</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="datetime-local"
-                            min={inicioTentativo || minimo}
-                            required
-                            disabled={enviando}
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="diasRequeridos"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Cantidad de días</FormLabel>
-                        {/* REQ-080: flechas para subir y bajar; el número también se escribe. */}
-                        <div className="flex items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="shrink-0"
-                            disabled={enviando || (Number(field.value) || 0) <= 1}
-                            onClick={() => ajustarDias(-1)}
-                            aria-label="Un día menos"
-                          >
-                            <MinusIcon aria-hidden="true" />
-                          </Button>
+                <div className="@container">
+                  <div className="grid gap-4 @md:grid-cols-2 @2xl:grid-cols-[1fr_1fr_10.5rem]">
+                    <FormField
+                      control={form.control}
+                      name="inicioTentativo"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Inicio tentativo</FormLabel>
                           <FormControl>
                             <Input
-                              inputMode="numeric"
-                              autoComplete="off"
-                              maxLength={2}
+                              type="datetime-local"
+                              min={minimo}
                               required
                               disabled={enviando}
-                              className="cifras min-w-0 text-center"
+                              {...field}
+                              onChange={(evento) => {
+                                field.onChange(evento);
+                                alCambiarInicio(evento.target.value);
+                              }}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="finTentativo"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Fin tentativo</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="datetime-local"
+                              min={inicioTentativo || minimo}
+                              required
+                              disabled={enviando}
                               {...field}
                             />
                           </FormControl>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="shrink-0"
-                            disabled={enviando || (Number(field.value) || 0) >= MAX_DIAS_SERVICIO}
-                            onClick={() => ajustarDias(1)}
-                            aria-label="Un día más"
-                          >
-                            <PlusIcon aria-hidden="true" />
-                          </Button>
-                        </div>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="diasRequeridos"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Cantidad de días</FormLabel>
+                          {/* REQ-080: flechas para subir y bajar; el número también se escribe. */}
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="shrink-0"
+                              disabled={enviando || (Number(field.value) || 0) <= 1}
+                              onClick={() => ajustarDias(-1)}
+                              aria-label="Un día menos"
+                            >
+                              <MinusIcon aria-hidden="true" />
+                            </Button>
+                            <FormControl>
+                              <Input
+                                inputMode="numeric"
+                                autoComplete="off"
+                                maxLength={2}
+                                required
+                                disabled={enviando}
+                                className="cifras min-w-0 text-center"
+                                {...field}
+                              />
+                            </FormControl>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="shrink-0"
+                              disabled={enviando || (Number(field.value) || 0) >= MAX_DIAS_SERVICIO}
+                              onClick={() => ajustarDias(1)}
+                              aria-label="Un día más"
+                            >
+                              <PlusIcon aria-hidden="true" />
+                            </Button>
+                          </div>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
                 </div>
 
                 <fieldset className="flex min-w-0 flex-col gap-3">
@@ -1028,7 +1030,7 @@ export function ProgramarServicio({
                                       <Input
                                         type="time"
                                         step={60}
-                                        className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
+                                        className="h-8 min-w-0 flex-1 sm:w-32 sm:flex-none"
                                         value={turno.horaInicio}
                                         disabled={enviando}
                                         aria-label={`Hora de inicio${sufijo} del ${nombre}`}
@@ -1047,7 +1049,7 @@ export function ProgramarServicio({
                                       <Input
                                         type="time"
                                         step={60}
-                                        className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
+                                        className="h-8 min-w-0 flex-1 sm:w-32 sm:flex-none"
                                         value={turno.horaFin}
                                         disabled={enviando}
                                         aria-label={`Hora de fin${sufijo} del ${nombre}`}

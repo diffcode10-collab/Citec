@@ -87,7 +87,7 @@ async function completarFormulario(
 ) {
   const usuario = userEvent.setup();
   await usuario.click(await screen.findByRole('button', { name: /Nuevo servicio/ }));
-  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo servicio' });
+  const dialogo = await screen.findByRole('region', { name: 'Nuevo servicio' });
   const enDialogo = within(dialogo);
 
   await usuario.type(enDialogo.getByLabelText('N.° de instalación'), '60000001');
@@ -239,6 +239,6 @@ describe('Formulario de servicio', () => {
     ).toBeInTheDocument();
     expect(enDialogo.getByLabelText('Código de acta')).toHaveAttribute('aria-invalid', 'true');
     // El diálogo sigue abierto para corregir.
-    expect(screen.getByRole('dialog', { name: 'Nuevo servicio' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Nuevo servicio' })).toBeInTheDocument();
   });
 });

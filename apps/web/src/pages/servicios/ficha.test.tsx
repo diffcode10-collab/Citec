@@ -414,7 +414,7 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar servicio' }));
     // La instalación y la actividad se pueden corregir (REQ-071) y la OT ya no existe.
     expect(dialogo.getByLabelText('N.° de instalación')).toHaveValue('60000001');
     expect(dialogo.queryByLabelText('OT')).not.toBeInTheDocument();
@@ -473,7 +473,7 @@ describe('Ficha del servicio', () => {
     expect(historial.getByText('30/06/2099')).toBeInTheDocument();
 
     await usuario.click(screen.getByRole('button', { name: 'Editar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar servicio' }));
     const campo = dialogo.getByLabelText('Fecha límite');
     expect(campo).toHaveValue('');
     expect(campo).toHaveAccessibleDescription(/Complétala cuando Solgas la confirme/);
@@ -489,7 +489,7 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar servicio' }));
     fireEvent.change(dialogo.getByLabelText('Fecha límite'), { target: { value: '2099-06-30' } });
     expect(dialogo.queryByLabelText(/Motivo/)).not.toBeInTheDocument();
     await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
@@ -502,7 +502,7 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar servicio' }));
     const campo = dialogo.getByLabelText('Fecha límite');
     expect(campo).toBeRequired();
     fireEvent.change(campo, { target: { value: '' } });
@@ -784,7 +784,7 @@ describe('Ficha del servicio', () => {
         name: /^Cambiar el personal del domingo, 15 de marzo de 2099/,
       }),
     );
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Personal del día' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Personal del día' }));
     expect(await dialogo.findByRole('checkbox', { name: /Rosa Quispe/ })).toBeChecked();
     await usuario.click(dialogo.getByRole('checkbox', { name: /Luis Ramos/ }));
     await usuario.click(dialogo.getByRole('radio', { name: 'Líder: Luis Ramos' }));

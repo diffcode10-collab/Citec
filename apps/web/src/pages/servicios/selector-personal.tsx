@@ -322,7 +322,7 @@ export function SelectorPersonal({
         aria-describedby={[idResumen, descripcionId].filter(Boolean).join(' ')}
         aria-invalid={invalido || undefined}
         className={cn(
-          'max-h-72 divide-y overflow-y-auto overscroll-contain rounded-md border bg-card',
+          'max-h-[min(26rem,55vh)] divide-y overflow-y-auto overscroll-contain rounded-md border bg-card',
           // Desde 640 px, columnas alineadas: casilla, nombre, cargo o perfil, base, cuadrilla.
           'sm:grid sm:grid-cols-[auto_minmax(9rem,1.5fr)_minmax(5rem,1fr)_auto_minmax(5rem,1fr)_minmax(4rem,max-content)]',
           invalido && 'border-error',

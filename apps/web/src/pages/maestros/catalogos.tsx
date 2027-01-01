@@ -15,6 +15,12 @@ import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -46,7 +52,6 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useActividades, type CatalogoItem, type TipoCatalogoResumen } from '@/lib/datos';
 import { puedeAdministrar } from '@/lib/permisos';
-import { cn } from '@/lib/utils';
 
 type Estado = 'todos' | 'activos' | 'inactivos';
 
@@ -114,8 +119,7 @@ type ValoresItem = z.infer<typeof esquemaItem>;
  */
 function CamposPlanMotivo({ enviando }: { enviando: boolean }) {
   return (
-    <fieldset className="flex flex-col gap-4 rounded-md border bg-card px-3 pt-2 pb-3">
-      <legend className="px-1 text-sm font-medium">Plan de acción</legend>
+    <div className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
         <FormField
           name="categoria"
@@ -195,7 +199,7 @@ function CamposPlanMotivo({ enviando }: { enviando: boolean }) {
           </FormItem>
         )}
       />
-    </fieldset>
+    </div>
   );
 }
 
@@ -283,16 +287,157 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
   const enviando = form.formState.isSubmitting;
   const codigoBloqueado = editando && item.enUso;
 
+  const titulo = editando ? 'Editar valor' : 'Nuevo valor';
+  const textoConfirmar = editando ? 'Guardar cambios' : 'Crear valor';
+
+  const datosBasicos = (
+    <>
+      <FormField
+        control={form.control}
+        name="codigo"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Código</FormLabel>
+            <FormControl>
+              <Input
+                autoCapitalize="characters"
+                autoComplete="off"
+                disabled={enviando || codigoBloqueado}
+                {...field}
+              />
+            </FormControl>
+            {codigoBloqueado ? (
+              <FormDescription>
+                El código no se puede cambiar porque el valor ya está en uso.
+              </FormDescription>
+            ) : null}
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="nombre"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Nombre</FormLabel>
+            <FormControl>
+              <Input autoComplete="off" disabled={enviando} {...field} />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="descripcion"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Descripción</FormLabel>
+            <FormControl>
+              <Textarea rows={2} maxLength={500} disabled={enviando} {...field} />
+            </FormControl>
+            <FormDescription>Opcional.</FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      {conActividad ? (
+        <FormField
+          control={form.control}
+          name="actividadId"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Actividad principal</FormLabel>
+              <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+                <FormControl>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  <SelectItem value={SIN_ACTIVIDAD}>Sin actividad (no se importa)</SelectItem>
+                  {(actividades.data ?? []).map((a) => (
+                    <SelectItem key={a.id} value={String(a.id)}>
+                      {a.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormDescription>
+                La importación del Excel de asignados crea los servicios con esta actividad. Sin
+                actividad, las filas de este servicio quedan con error.
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      ) : null}
+    </>
+  );
+  const campoOrden = (
+    <FormField
+      control={form.control}
+      name="orden"
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>Orden</FormLabel>
+          <FormControl>
+            <Input
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Al final de la lista"
+              disabled={enviando}
+              {...field}
+            />
+          </FormControl>
+          <FormDescription>Opcional. Define el orden en los selectores.</FormDescription>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+
+  // Con plan de acción son ocho datos: van en pantalla completa. Los demás caben en una ventana.
+  if (conPlan) {
+    if (!abierto) return null;
+    return (
+      <PantallaFormulario
+        titulo={titulo}
+        descripcion={nombreTipo}
+        onCerrar={() => onAbiertoChange(false)}
+        bloqueado={enviando}
+      >
+        <Form {...form}>
+          <form
+            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+            noValidate
+            className={FORMULARIO_PANTALLA}
+          >
+            <div className="grid items-start gap-5 xl:grid-cols-2">
+              <SeccionFormulario titulo="Motivo">
+                {datosBasicos}
+                {campoOrden}
+              </SeccionFormulario>
+              <SeccionFormulario titulo="Plan de acción">
+                <CamposPlanMotivo enviando={enviando} />
+              </SeccionFormulario>
+            </div>
+            <BarraAcciones textoConfirmar={textoConfirmar} enviando={enviando} />
+          </form>
+        </Form>
+      </PantallaFormulario>
+    );
+  }
+
   return (
     <Dialog
       open={abierto}
       onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
     >
-      <DialogContent
-        className={cn('sm:max-w-md', conPlan && 'max-h-[calc(100dvh-2rem)] overflow-y-auto')}
-      >
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{editando ? 'Editar valor' : 'Nuevo valor'}</DialogTitle>
+          <DialogTitle>{titulo}</DialogTitle>
           <DialogDescription>{nombreTipo}</DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -301,108 +446,8 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
             noValidate
             className="flex flex-col gap-4"
           >
-            <FormField
-              control={form.control}
-              name="codigo"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Código</FormLabel>
-                  <FormControl>
-                    <Input
-                      autoCapitalize="characters"
-                      autoComplete="off"
-                      disabled={enviando || codigoBloqueado}
-                      {...field}
-                    />
-                  </FormControl>
-                  {codigoBloqueado ? (
-                    <FormDescription>
-                      El código no se puede cambiar porque el valor ya está en uso.
-                    </FormDescription>
-                  ) : null}
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="nombre"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Nombre</FormLabel>
-                  <FormControl>
-                    <Input autoComplete="off" disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="descripcion"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Descripción</FormLabel>
-                  <FormControl>
-                    <Textarea rows={2} maxLength={500} disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormDescription>Opcional.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {conActividad ? (
-              <FormField
-                control={form.control}
-                name="actividadId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Actividad principal</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value={SIN_ACTIVIDAD}>Sin actividad (no se importa)</SelectItem>
-                        {(actividades.data ?? []).map((a) => (
-                          <SelectItem key={a.id} value={String(a.id)}>
-                            {a.nombre}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormDescription>
-                      La importación del Excel de asignados crea los servicios con esta actividad.
-                      Sin actividad, las filas de este servicio quedan con error.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-            {conPlan ? <CamposPlanMotivo enviando={enviando} /> : null}
-            <FormField
-              control={form.control}
-              name="orden"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Orden</FormLabel>
-                  <FormControl>
-                    <Input
-                      inputMode="numeric"
-                      autoComplete="off"
-                      placeholder="Al final de la lista"
-                      disabled={enviando}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormDescription>Opcional. Define el orden en los selectores.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            {datosBasicos}
+            {campoOrden}
             <DialogFooter className="mt-1">
               <Button
                 type="button"
@@ -414,7 +459,7 @@ function DialogoItem({ tipo, nombreTipo, item, abierto, onAbiertoChange }: Dialo
               </Button>
               <Button type="submit" disabled={enviando}>
                 {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Crear valor'}
+                {textoConfirmar}
               </Button>
             </DialogFooter>
           </form>

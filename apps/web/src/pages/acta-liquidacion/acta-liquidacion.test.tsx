@@ -437,7 +437,7 @@ describe('Módulo Acta de liquidación (REQ-099)', () => {
     expect(screen.getByText('Falta la firma escaneada')).toBeInTheDocument();
 
     await usuario.click(screen.getByRole('button', { name: 'Nuevo firmante' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Nuevo firmante' }));
     await usuario.type(dialogo.getByRole('textbox', { name: 'Nombre completo' }), 'Persona Demo');
     await usuario.click(dialogo.getByRole('button', { name: 'Guardar' }));
 

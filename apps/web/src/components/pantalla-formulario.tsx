@@ -69,9 +69,12 @@ export function usePantallasAbiertas(): PantallaAbierta[] {
 const pantallasDe = (estado: unknown): string[] =>
   (estado as { pantallas?: string[] } | undefined)?.pantallas ?? [];
 
+/** Pantallas ya cerradas con un botón cuya entrada está por retirarse: id → temporizador. */
+const porRetirar = new Map<string, number>();
+
 /**
  * Cada pantalla es una entrada del historial: «Atrás» la cierra en vez de salir de la página. Al
- * cerrarla con un botón se retira su entrada.
+ * cerrarla con un botón se retira su entrada; si en ese momento se abre otra, la nueva la ocupa.
  */
 function useEntradaDeHistorial({
   historial,
@@ -94,16 +97,22 @@ function useEntradaDeHistorial({
   useLayoutEffect(() => {
     actual.current = { hayCambios, enviando, alVolver, alIntentarSalir };
   });
-  const retiro = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!historial) return;
-    // El modo estricto monta dos veces: la entrada del primer montaje se aprovecha.
-    window.clearTimeout(retiro.current);
-    const estado = historial.location.state;
-    if (!pantallasDe(estado).includes(id)) {
-      const pantallas = [...pantallasDe(estado), id];
-      historial.push(historial.location.href, { pantallas }, { ignoreBlocker: true });
+    const abiertas = pantallasDe(historial.location.state);
+    const ultima = abiertas.at(-1);
+    const libre = ultima !== undefined && porRetirar.has(ultima);
+    if (libre) {
+      window.clearTimeout(porRetirar.get(ultima));
+      porRetirar.delete(ultima);
+    }
+    // El modo estricto monta dos veces: la entrada del primer montaje (`ultima === id`) se aprovecha.
+    if (!abiertas.includes(id)) {
+      const { href } = historial.location;
+      const opciones = { ignoreBlocker: true };
+      if (libre) historial.replace(href, { pantallas: [...abiertas.slice(0, -1), id] }, opciones);
+      else historial.push(href, { pantallas: [...abiertas, id] }, opciones);
     }
     const dejarDeEscuchar = historial.subscribe(({ location, action }) => {
       if (action.type === 'PUSH' || action.type === 'REPLACE') return;
@@ -112,11 +121,13 @@ function useEntradaDeHistorial({
     return () => {
       dejarDeEscuchar();
       // Si al cerrar se navegó a otra página, la entrada actual ya no es esta y no se toca.
-      retiro.current = window.setTimeout(() => {
+      const temporizador = window.setTimeout(() => {
+        porRetirar.delete(id);
         if (pantallasDe(historial.location.state).at(-1) === id) {
           historial.back({ ignoreBlocker: true });
         }
       });
+      porRetirar.set(id, temporizador);
     };
   }, [historial, id]);
 
@@ -144,12 +155,38 @@ function origenDelFoco(): HTMLElement | null {
   return elemento instanceof HTMLElement && elemento !== document.body ? elemento : null;
 }
 
+/** Foco por devolver al elemento que abrió la pantalla que se acaba de cerrar. */
+let regreso: { origen: HTMLElement | null; cuadro: number } | null = null;
+
+/** Devuelve el foco cuando la página vuelve a verse: mientras está oculta no puede recibirlo. */
+function devolverFoco(origen: HTMLElement | null, intentos = 20) {
+  const cuadro = requestAnimationFrame(() => {
+    regreso = null;
+    if (!origen?.isConnected || document.activeElement !== document.body) return;
+    origen.focus({ preventScroll: true });
+    if (document.activeElement !== origen && intentos > 0) devolverFoco(origen, intentos - 1);
+  });
+  regreso = { origen, cuadro };
+}
+
+/** Lo que la persona ve elegido o escrito, para saber si un botón cambió algún dato. */
+function datosALaVista(zona: HTMLElement): string {
+  const campos = zona.querySelectorAll('input, select, textarea, [aria-pressed], [aria-checked]');
+  return Array.from(campos, (campo) => {
+    if (campo instanceof HTMLInputElement) return `${campo.checked}${campo.value}`;
+    if (campo instanceof HTMLSelectElement || campo instanceof HTMLTextAreaElement)
+      return campo.value;
+    return `${campo.ariaPressed}${campo.ariaChecked}`;
+  }).join('\n');
+}
+
 export function PantallaFormulario({
   titulo,
   descripcion,
   datos,
   onCerrar,
   bloqueado = false,
+  hayCambios: cambiosInformados,
   className,
   children,
 }: {
@@ -160,6 +197,11 @@ export function PantallaFormulario({
   onCerrar: () => void;
   /** Mientras se envía no se puede salir. */
   bloqueado?: boolean;
+  /**
+   * Si hay algo sin guardar. Solo para los formularios que siguen abiertos después de guardar: el
+   * resto no lo pasa y la pantalla lo detecta sola.
+   */
+  hayCambios?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -169,24 +211,30 @@ export function PantallaFormulario({
   const tituloRef = useRef<HTMLHeadingElement>(null);
   // Solo cuentan los cambios que siguen a un gesto de la persona, no los que llegan de la API.
   const interactuo = useRef(false);
-  const [hayCambios, setHayCambios] = useState(false);
+  const [detectados, setDetectados] = useState(false);
+  const hayCambios = cambiosInformados ?? detectados;
   const [salida, setSalida] = useState<((salir: boolean) => void) | null>(null);
 
   const registrar = zona?.registrar;
   useLayoutEffect(() => registrar?.({ id, titulo }), [registrar, id, titulo]);
 
-  const origen = useRef<HTMLElement | null>(null);
-  const regreso = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
-    // El modo estricto monta dos veces: el origen es el del primer montaje.
-    if (regreso.current === undefined) origen.current = origenDelFoco();
-    else cancelAnimationFrame(regreso.current);
-    tituloRef.current?.focus({ preventScroll: true });
+    // Si otra pantalla se cerró en este mismo cuadro (o es el segundo montaje del modo estricto),
+    // se hereda su origen: el suyo ya no existe.
+    if (regreso) cancelAnimationFrame(regreso.cuadro);
+    const origen = regreso ? regreso.origen : origenDelFoco();
+    regreso = null;
+    // Si se abrió desde un menú, este suelta el foco recién cuando termina de cerrarse.
+    let cuadro = 0;
+    const sostener = (intentos: number) => {
+      if (document.activeElement === document.body || intentos === 30)
+        tituloRef.current?.focus({ preventScroll: true });
+      if (intentos > 0) cuadro = requestAnimationFrame(() => sostener(intentos - 1));
+    };
+    sostener(30);
     return () => {
-      // La página vuelve a verse en el siguiente cuadro: antes no puede recibir el foco.
-      regreso.current = requestAnimationFrame(() => {
-        if (origen.current?.isConnected) origen.current.focus({ preventScroll: true });
-      });
+      cancelAnimationFrame(cuadro);
+      devolverFoco(origen);
     };
   }, []);
 
@@ -230,7 +278,16 @@ export function PantallaFormulario({
       onPointerDownCapture={marcarGesto}
       onKeyDownCapture={marcarGesto}
       onChangeCapture={() => {
-        if (interactuo.current) setHayCambios(true);
+        if (interactuo.current) setDetectados(true);
+      }}
+      // Un botón no emite `change`, pero puede cambiar datos: elegir un día, mover todas las fechas.
+      onClickCapture={({ currentTarget }) => {
+        if (detectados) return;
+        const antes = datosALaVista(currentTarget);
+        requestAnimationFrame(() => {
+          if (currentTarget.isConnected && datosALaVista(currentTarget) !== antes)
+            setDetectados(true);
+        });
       }}
       className={cn(
         zona?.contenedor &&

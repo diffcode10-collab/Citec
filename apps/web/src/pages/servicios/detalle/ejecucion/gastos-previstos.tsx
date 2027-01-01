@@ -14,14 +14,13 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { BuscadorOpciones } from '@/components/buscador-opciones';
 import { MotivoDialog } from '@/components/motivo-dialog';
-import { Button } from '@/components/ui/button';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
+import { Button } from '@/components/ui/button';
 import {
   Form,
   FormControl,
@@ -57,7 +56,7 @@ import {
   usePersonalActivo,
   type GastoAsociado,
 } from '@/lib/registro-diario';
-import { ErrorRaiz, PieDialogo, Seccion } from './comun';
+import { ErrorRaiz, Seccion } from './comun';
 import type { ServicioConEjecucion } from './inicio-culminacion';
 
 /**
@@ -131,7 +130,7 @@ export function GastosPrevistos({
       )}
 
       {nuevo ? (
-        <DialogoPrevisto
+        <FormularioPrevisto
           servicio={servicio}
           onCerrar={() => setNuevo(false)}
           onRegistrado={refrescar}
@@ -260,7 +259,7 @@ const esquema = z.object({
 });
 type Valores = z.infer<typeof esquema>;
 
-function DialogoPrevisto({
+function FormularioPrevisto({
   servicio,
   onCerrar,
   onRegistrado,
@@ -302,114 +301,31 @@ function DialogoPrevisto({
   }
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Registrar gasto previsto</DialogTitle>
-          <DialogDescription>
-            Es una previsión: no entra a la valorización. También aparece en el módulo Gastos, donde
-            se le puede registrar el depósito.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <FormField
-              control={form.control}
-              name="tipo"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Tipo de gasto</FormLabel>
-                  <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {TIPOS_GASTO_PREVISTO.map((tipo) => (
-                        <SelectItem key={tipo} value={tipo}>
-                          {NOMBRE_TIPO_GASTO[tipo]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="concepto"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Concepto</FormLabel>
-                  <FormControl>
-                    <Input
-                      required
-                      list="gasto-previsto-conceptos"
-                      maxLength={LARGO_RENDICION_GASTO.concepto}
-                      disabled={enviando}
-                      {...field}
-                    />
-                  </FormControl>
-                  <datalist id="gasto-previsto-conceptos">
-                    {CONCEPTOS_GASTO_SUGERIDOS.map((concepto) => (
-                      <option key={concepto} value={concepto} />
-                    ))}
-                  </datalist>
-                  <FormDescription>Elige uno de la lista o escribe otro.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="detalle"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Detalle (opcional)</FormLabel>
-                  <FormControl>
-                    <Input
-                      maxLength={LARGO_RENDICION_GASTO.detalle}
-                      disabled={enviando}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <div className="grid gap-4 sm:grid-cols-3">
+    <PantallaFormulario
+      titulo="Registrar gasto previsto"
+      descripcion="Es una previsión: no entra a la valorización. También aparece en el módulo Gastos, donde se le puede registrar el depósito."
+      datos={
+        <p className="text-sm">
+          Acta <strong className="cifras break-all">{servicio.codigoActa}</strong>
+        </p>
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid w-full max-w-6xl items-start gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo="Qué se gastará">
               <FormField
                 control={form.control}
-                name="montoEstimado"
+                name="tipo"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Monto previsto</FormLabel>
-                    <FormControl>
-                      <Input
-                        required
-                        inputMode="decimal"
-                        autoComplete="off"
-                        className="cifras"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="moneda"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Moneda</FormLabel>
+                    <FormLabel>Tipo de gasto</FormLabel>
                     <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
                       <FormControl>
                         <SelectTrigger className="w-full">
@@ -417,8 +333,11 @@ function DialogoPrevisto({
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        <SelectItem value="PEN">Soles (S/)</SelectItem>
-                        <SelectItem value="USD">Dólares (USD)</SelectItem>
+                        {TIPOS_GASTO_PREVISTO.map((tipo) => (
+                          <SelectItem key={tipo} value={tipo}>
+                            {NOMBRE_TIPO_GASTO[tipo]}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                     <FormMessage />
@@ -427,52 +346,140 @@ function DialogoPrevisto({
               />
               <FormField
                 control={form.control}
-                name="fecha"
+                name="concepto"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Fecha prevista</FormLabel>
+                    <FormLabel>Concepto</FormLabel>
                     <FormControl>
-                      <Input type="date" required disabled={enviando} {...field} />
+                      <Input
+                        required
+                        list="gasto-previsto-conceptos"
+                        maxLength={LARGO_RENDICION_GASTO.concepto}
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
+                    <datalist id="gasto-previsto-conceptos">
+                      {CONCEPTOS_GASTO_SUGERIDOS.map((concepto) => (
+                        <option key={concepto} value={concepto} />
+                      ))}
+                    </datalist>
+                    <FormDescription>Elige uno de la lista o escribe otro.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="detalle"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Detalle (opcional)</FormLabel>
+                    <FormControl>
+                      <Input
+                        maxLength={LARGO_RENDICION_GASTO.detalle}
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
               />
-            </div>
-            <FormField
-              control={form.control}
-              name="responsableId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Responsable (opcional)</FormLabel>
-                  <FormControl>
-                    <BuscadorOpciones
-                      opciones={(personal.data ?? []).map((p) => ({
-                        valor: String(p.id),
-                        etiqueta: `${p.nombres} ${p.apellidos}`.trim(),
-                      }))}
-                      valor={field.value}
-                      onCambiar={field.onChange}
-                      onBlur={field.onBlur}
-                      disabled={enviando}
-                      placeholder="Escribe un nombre"
-                    />
-                  </FormControl>
-                  <FormDescription>Quien recibirá el dinero, si ya se sabe.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            </SeccionFormulario>
 
-            {error ? <ErrorRaiz>{error}</ErrorRaiz> : null}
-            <PieDialogo
-              enviando={enviando}
-              onCerrar={onCerrar}
-              textoConfirmar="Registrar gasto previsto"
-            />
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+            <SeccionFormulario titulo="Monto y responsable">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="montoEstimado"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Monto previsto</FormLabel>
+                      <FormControl>
+                        <Input
+                          required
+                          inputMode="decimal"
+                          autoComplete="off"
+                          className="cifras"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="moneda"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Moneda</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="PEN">Soles (S/)</SelectItem>
+                          <SelectItem value="USD">Dólares (USD)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="fecha"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Fecha prevista</FormLabel>
+                      <FormControl>
+                        <Input type="date" required disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+              <FormField
+                control={form.control}
+                name="responsableId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Responsable (opcional)</FormLabel>
+                    <FormControl>
+                      <BuscadorOpciones
+                        opciones={(personal.data ?? []).map((p) => ({
+                          valor: String(p.id),
+                          etiqueta: `${p.nombres} ${p.apellidos}`.trim(),
+                        }))}
+                        valor={field.value}
+                        onCambiar={field.onChange}
+                        onBlur={field.onBlur}
+                        disabled={enviando}
+                        placeholder="Escribe un nombre"
+                      />
+                    </FormControl>
+                    <FormDescription>Quien recibirá el dinero, si ya se sabe.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </SeccionFormulario>
+          </div>
+
+          <ErrorRaiz enPantalla>{error}</ErrorRaiz>
+          <BarraAcciones enviando={enviando} textoConfirmar="Registrar gasto previsto" />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }

@@ -108,7 +108,7 @@ export function SelectorMultiple({
       <ul
         id={idLista}
         aria-label={etiqueta}
-        className="max-h-52 overflow-y-auto rounded-md border bg-background"
+        className="max-h-[min(26rem,55vh)] overflow-y-auto rounded-md border bg-background"
       >
         {visibles.length === 0 ? (
           <li className="px-3 py-3 text-sm text-muted-foreground">{vacio}</li>

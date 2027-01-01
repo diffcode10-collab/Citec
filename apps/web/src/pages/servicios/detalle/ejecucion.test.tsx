@@ -345,7 +345,7 @@ describe('Pestaña Ejecución', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar culminación' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar culminación' }));
     expect(dialogo.getByLabelText('Fecha y hora de culminación')).not.toHaveValue('');
     await usuario.type(dialogo.getByLabelText('Comentario'), 'Sin novedad');
     await usuario.click(dialogo.getByRole('button', { name: 'Registrar culminación' }));
@@ -375,7 +375,7 @@ describe('Pestaña Ejecución', () => {
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
-    const dialogo = await screen.findByRole('dialog');
+    const dialogo = await screen.findByRole('region', { name: 'Registrar culminación' });
     expect(await within(dialogo).findByText('Falta 1 evidencia obligatoria')).toBeInTheDocument();
     expect(within(dialogo).getByText('Fachada demo: falta 1 foto')).toBeInTheDocument();
 
@@ -419,7 +419,7 @@ describe('Pestaña Ejecución', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar culminación' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar culminación' }));
     const odometro = await dialogo.findByLabelText('Odómetro del vehículo ABC-123 (km)');
     await usuario.type(odometro, '19500');
     await usuario.click(dialogo.getByRole('button', { name: 'Registrar culminación' }));
@@ -443,7 +443,7 @@ describe('Pestaña Ejecución', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar culminación' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar culminación' }));
     await usuario.click(dialogo.getByRole('button', { name: 'Registrar culminación' }));
 
     expect(await dialogo.findByRole('alert')).toHaveTextContent('Regla R1');
@@ -553,7 +553,7 @@ describe('Pestaña Ejecución', () => {
     );
     await usuario.click(propuestas.getByRole('button', { name: 'Registrar' }));
     const dialogo = within(
-      await screen.findByRole('dialog', { name: 'Registrar adicional informado en campo' }),
+      await screen.findByRole('region', { name: 'Registrar adicional informado en campo' }),
     );
     expect(dialogo.getByLabelText('Descripción')).toHaveValue('Manguera ficticia');
     expect(dialogo.getByLabelText('Cantidad')).toHaveValue('3');
@@ -641,7 +641,7 @@ describe('Pestaña Ejecución', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Nuevo adicional' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Nuevo adicional' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Nuevo adicional' }));
     await usuario.type(dialogo.getByLabelText('Descripción'), 'Cambio de manguera');
     await usuario.type(dialogo.getByLabelText('Monto total USD'), '150.50');
     await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
@@ -712,7 +712,7 @@ describe('Pestaña Ejecución', () => {
     expect(await seccion.findByText('Sin gastos previstos.')).toBeInTheDocument();
 
     await usuario.click(seccion.getByRole('button', { name: 'Registrar gasto previsto' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto previsto' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar gasto previsto' }));
     // La fecha propuesta es la programada.
     expect(dialogo.getByLabelText('Fecha prevista')).toHaveValue('2026-03-15');
     await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto previsto' }));
@@ -886,7 +886,7 @@ describe('Pestaña Ejecución', () => {
       const usuario = userEvent.setup();
 
       await usuario.click(await screen.findByRole('button', { name: 'Cerrar último día' }));
-      const dialogo = within(await screen.findByRole('dialog', { name: /Cerrar último día/ }));
+      const dialogo = within(await screen.findByRole('region', { name: /Cerrar último día/ }));
       await usuario.click(dialogo.getByRole('button', { name: 'Cerrar último día' }));
       expect(await dialogo.findByText(/Describe lo realizado/)).toBeInTheDocument();
       expect(llamadas(simulacion, 'POST', '/servicios/10/culminar')).toHaveLength(0);
@@ -912,7 +912,7 @@ describe('Pestaña Ejecución', () => {
       const dias = within(await screen.findByRole('list', { name: 'Días de trabajo' }));
       const dia2 = within(dias.getByRole('listitem', { name: /Día 2 de 2/ }));
       await usuario.click(dia2.getByRole('button', { name: 'Registrar gasto' }));
-      const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+      const dialogo = within(await screen.findByRole('region', { name: 'Registrar gasto' }));
 
       await usuario.click(
         await dialogo.findByRole('combobox', { name: 'Traer de un gasto previsto' }),
@@ -951,7 +951,7 @@ describe('Pestaña Ejecución', () => {
       const dias = within(await screen.findByRole('list', { name: 'Días de trabajo' }));
       const dia2 = within(dias.getByRole('listitem', { name: /Día 2 de 2/ }));
       await usuario.click(dia2.getByRole('button', { name: 'Registrar gasto' }));
-      const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+      const dialogo = within(await screen.findByRole('region', { name: 'Registrar gasto' }));
       expect(dialogo.getByRole('radio', { name: 'Horas-hombre' })).toBeChecked();
       await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto' }));
       expect(await dialogo.findByText('Elige el perfil de mano de obra')).toBeInTheDocument();

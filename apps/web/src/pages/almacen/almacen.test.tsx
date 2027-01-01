@@ -145,7 +145,9 @@ describe('Almacén (REQ-116)', () => {
     expect(await sur.findByText('Falta 1 de 2 materiales')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: `Base ${BASE.nombre}` })).toBeInTheDocument();
     await user.click(sur.getByRole('button', { name: 'Registrar ingreso' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Sur');
+    expect(await screen.findByRole('region', { name: 'Registrar ingreso' })).toHaveTextContent(
+      'Sur',
+    );
     expect(enviados).toEqual([]);
   });
 
@@ -176,7 +178,7 @@ describe('Almacén (REQ-116)', () => {
     expect(await screen.findByText('Falta 1 de 2 materiales')).toBeInTheDocument();
     expect(screen.getByText('Por verificar: Cinta escrita a mano')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Entregar material a ACTA-0010' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Entregar material' }));
     // Requiere 5 y ya se llevó 3: propone 2.
     expect(await dialogo.findByLabelText('Válvula ficticia')).toHaveValue('2');
     await user.click(dialogo.getByRole('button', { name: 'Registrar salida' }));
@@ -193,7 +195,7 @@ describe('Almacén (REQ-116)', () => {
     const enviados = abrir('COORDINACION', '1');
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Entregar material a ACTA-0010' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Entregar material' }));
     const cantidad = await dialogo.findByLabelText('Válvula ficticia');
     // Propone solo lo que hay.
     expect(cantidad).toHaveValue('1');
@@ -213,7 +215,7 @@ describe('Almacén (REQ-116)', () => {
     const enviados = abrir();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Registrar ingreso' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar ingreso' }));
     await user.type(dialogo.getByLabelText('Agregar material'), 'manguera');
     await user.click(await dialogo.findByRole('option', { name: /Manguera ficticia/ }));
     await user.type(await dialogo.findByLabelText('Manguera ficticia'), '12.5');

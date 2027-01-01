@@ -7,8 +7,8 @@ import {
 } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleAlertIcon, CircleCheckIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { CircleAlertIcon, CircleCheckIcon, PlusIcon } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -16,16 +16,14 @@ import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   Form,
   FormControl,
@@ -175,20 +173,18 @@ const esquemaPersona = z.object({
 });
 type ValoresPersona = z.infer<typeof esquemaPersona>;
 
-function DialogoPersona({
+function FormularioPersona({
   persona,
   bases,
   cargos,
   baseSugerida,
-  abierto,
-  onAbiertoChange,
+  onCerrar,
 }: {
   persona: Persona | null;
   bases: Base[];
   cargos: RefCatalogo[];
   baseSugerida: number | null;
-  abierto: boolean;
-  onAbiertoChange: (abierto: boolean) => void;
+  onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
   const { usuario } = useAuth();
@@ -197,36 +193,19 @@ function DialogoPersona({
   const form = useForm<ValoresPersona>({
     resolver: zodResolver(esquemaPersona),
     defaultValues: {
-      nombres: '',
-      apellidos: '',
-      documento: '',
-      telefono: '',
-      cargoId: SIN_CARGO,
-      baseId: '',
-      sctrVence: '',
-      examenMedicoVence: '',
-      induccionVence: '',
-      perfilManoObraId: SIN_PERFIL,
+      nombres: persona?.nombres ?? '',
+      apellidos: persona?.apellidos ?? '',
+      documento: persona?.documento ?? '',
+      telefono: persona?.telefono ?? '',
+      cargoId: persona?.cargoId ? String(persona.cargoId) : SIN_CARGO,
+      baseId: persona ? String(persona.baseId) : baseSugerida ? String(baseSugerida) : '',
+      sctrVence: persona?.sctrVence ?? '',
+      examenMedicoVence: persona?.examenMedicoVence ?? '',
+      induccionVence: persona?.induccionVence ?? '',
+      perfilManoObraId: persona?.perfilManoObraId ? String(persona.perfilManoObraId) : SIN_PERFIL,
     },
   });
-  const perfiles = usePerfilesActivos(abierto && verMontos);
-
-  useEffect(() => {
-    if (abierto) {
-      form.reset({
-        nombres: persona?.nombres ?? '',
-        apellidos: persona?.apellidos ?? '',
-        documento: persona?.documento ?? '',
-        telefono: persona?.telefono ?? '',
-        cargoId: persona?.cargoId ? String(persona.cargoId) : SIN_CARGO,
-        baseId: persona ? String(persona.baseId) : baseSugerida ? String(baseSugerida) : '',
-        sctrVence: persona?.sctrVence ?? '',
-        examenMedicoVence: persona?.examenMedicoVence ?? '',
-        induccionVence: persona?.induccionVence ?? '',
-        perfilManoObraId: persona?.perfilManoObraId ? String(persona.perfilManoObraId) : SIN_PERFIL,
-      });
-    }
-  }, [abierto, persona, baseSugerida, form]);
+  const perfiles = usePerfilesActivos(verMontos);
 
   async function enviar(valores: ValoresPersona) {
     const cuerpo = {
@@ -254,7 +233,7 @@ function DialogoPersona({
         toast.success('Persona creada');
       }
       await queryClient.invalidateQueries({ queryKey: ['personas'] });
-      onAbiertoChange(false);
+      onCerrar();
     } catch (error) {
       toast.error(mensajeDeError(error));
     }
@@ -263,181 +242,192 @@ function DialogoPersona({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog
-      open={abierto}
-      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    <PantallaFormulario
+      titulo={editando ? 'Editar persona' : 'Nueva persona'}
+      descripcion="Las fechas de vencimiento definen si la persona está habilitada para ser programada."
+      onCerrar={onCerrar}
+      bloqueado={enviando}
     >
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{editando ? 'Editar persona' : 'Nueva persona'}</DialogTitle>
-          <DialogDescription>
-            Las fechas de vencimiento definen si la persona está habilitada para ser programada.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="nombres"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Nombres</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="apellidos"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Apellidos</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="documento"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>DNI o carné de extranjería</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        inputMode="numeric"
-                        maxLength={12}
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo="Datos personales">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="nombres"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Nombres</FormLabel>
+                      <FormControl>
+                        <Input autoComplete="off" disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="apellidos"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Apellidos</FormLabel>
+                      <FormControl>
+                        <Input autoComplete="off" disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="documento"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>DNI o carné de extranjería</FormLabel>
+                      <FormControl>
+                        <Input
+                          autoComplete="off"
+                          inputMode="numeric"
+                          maxLength={12}
+                          disabled={enviando}
+                          {...field}
+                          // Solo números: lo demás no llega a escribirse.
+                          onChange={(evento) =>
+                            field.onChange(evento.target.value.replace(/\D/g, ''))
+                          }
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="telefono"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Teléfono</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="tel"
+                          autoComplete="off"
+                          inputMode="tel"
+                          maxLength={20}
+                          disabled={enviando}
+                          {...field}
+                          onChange={(evento) =>
+                            field.onChange(evento.target.value.replace(/[^\d +]/g, ''))
+                          }
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </SeccionFormulario>
+            <SeccionFormulario titulo="Base y cargo">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="baseId"
+                  render={({ field }) => (
+                    <FormItem className="min-w-0 grid-cols-1">
+                      <FormLabel>Base</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
                         disabled={enviando}
-                        {...field}
-                        // Solo números: lo demás no llega a escribirse.
-                        onChange={(evento) =>
-                          field.onChange(evento.target.value.replace(/\D/g, ''))
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="telefono"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Teléfono</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="tel"
-                        autoComplete="off"
-                        inputMode="tel"
-                        maxLength={20}
+                      >
+                        <FormControl>
+                          <SelectTrigger ref={field.ref} className="w-full">
+                            <SelectValue placeholder="Elige la base" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {bases.map((base) => (
+                            <SelectItem key={base.id} value={String(base.id)}>
+                              {base.nombre}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="cargoId"
+                  render={({ field }) => (
+                    <FormItem className="min-w-0 grid-cols-1">
+                      <FormLabel>Cargo</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
                         disabled={enviando}
-                        {...field}
-                        onChange={(evento) =>
-                          field.onChange(evento.target.value.replace(/[^\d +]/g, ''))
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="baseId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Base</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Elige la base" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {bases.map((base) => (
-                          <SelectItem key={base.id} value={String(base.id)}>
-                            {base.nombre}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="cargoId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Cargo</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value={SIN_CARGO}>Sin cargo</SelectItem>
-                        {cargos.map((cargo) => (
-                          <SelectItem key={cargo.id} value={String(cargo.id)}>
-                            {cargo.nombre}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-
-            {verMontos ? (
-              <FormField
-                control={form.control}
-                name="perfilManoObraId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Perfil de mano de obra</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value={SIN_PERFIL}>Sin perfil</SelectItem>
-                        {(perfiles.data ?? []).map((perfil) => (
-                          <SelectItem key={perfil.id} value={String(perfil.id)}>
-                            {perfil.nombre}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormDescription>
-                      Se propone al registrar sus horas-hombre en el registro diario.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-
-            <fieldset className="grid gap-3">
-              <legend className="mb-3 text-sm font-medium">Fechas de vencimiento</legend>
-              <div className="grid items-start gap-4 sm:grid-cols-3">
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value={SIN_CARGO}>Sin cargo</SelectItem>
+                          {cargos.map((cargo) => (
+                            <SelectItem key={cargo.id} value={String(cargo.id)}>
+                              {cargo.nombre}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+              {verMontos ? (
+                <FormField
+                  control={form.control}
+                  name="perfilManoObraId"
+                  render={({ field }) => (
+                    <FormItem className="min-w-0 grid-cols-1">
+                      <FormLabel>Perfil de mano de obra</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value={SIN_PERFIL}>Sin perfil</SelectItem>
+                          {(perfiles.data ?? []).map((perfil) => (
+                            <SelectItem key={perfil.id} value={String(perfil.id)}>
+                              {perfil.nombre}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormDescription>
+                        Se propone al registrar sus horas-hombre en el registro diario.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ) : null}
+            </SeccionFormulario>
+            <SeccionFormulario titulo="Fechas de vencimiento" className="xl:col-span-2">
+              <div className="grid gap-4 sm:grid-cols-3">
                 <FormField
                   control={form.control}
                   name="sctrVence"
@@ -478,26 +468,15 @@ function DialogoPersona({
                   )}
                 />
               </div>
-            </fieldset>
-
-            <DialogFooter className="mt-1">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={enviando}
-                onClick={() => onAbiertoChange(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Crear persona'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+            </SeccionFormulario>
+          </div>
+          <BarraAcciones
+            enviando={enviando}
+            textoConfirmar={editando ? 'Guardar cambios' : 'Crear persona'}
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 
@@ -650,14 +629,15 @@ function SeccionPersonas({ operar, bases }: { operar: boolean; bases: Base[] }) 
         />
       )}
 
-      <DialogoPersona
-        persona={dialogo.persona}
-        bases={bases}
-        cargos={cargos.data ?? []}
-        baseSugerida={base === TODAS_BASES ? null : Number(base)}
-        abierto={dialogo.abierto}
-        onAbiertoChange={(abierto) => setDialogo((actual) => ({ ...actual, abierto }))}
-      />
+      {dialogo.abierto ? (
+        <FormularioPersona
+          persona={dialogo.persona}
+          bases={bases}
+          cargos={cargos.data ?? []}
+          baseSugerida={base === TODAS_BASES ? null : Number(base)}
+          onCerrar={() => setDialogo({ abierto: false, persona: null })}
+        />
+      ) : null}
 
       <MotivoDialog
         abierto={cambioEstado !== null}
@@ -701,50 +681,33 @@ const esquemaCuadrilla = z.object({
 });
 type ValoresCuadrilla = z.infer<typeof esquemaCuadrilla>;
 
-function DialogoCuadrilla({
+function FormularioCuadrilla({
   cuadrilla,
   bases,
   baseSugerida,
-  abierto,
-  onAbiertoChange,
+  onCerrar,
 }: {
   cuadrilla: Cuadrilla | null;
   bases: Base[];
   baseSugerida: number | null;
-  abierto: boolean;
-  onAbiertoChange: (abierto: boolean) => void;
+  onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
   const editando = cuadrilla !== null;
   const form = useForm<ValoresCuadrilla>({
     resolver: zodResolver(esquemaCuadrilla),
     defaultValues: {
-      codigo: '',
-      nombre: '',
-      baseId: '',
-      placaUnidad: '',
-      capacidadDia: '',
-      liderId: SIN_LIDER,
-      vehiculoId: SIN_VEHICULO,
-      personaIds: [],
+      codigo: cuadrilla?.codigo ?? '',
+      nombre: cuadrilla?.nombre ?? '',
+      baseId: cuadrilla ? String(cuadrilla.baseId) : baseSugerida ? String(baseSugerida) : '',
+      placaUnidad: cuadrilla?.placaUnidad ?? '',
+      capacidadDia: cuadrilla?.capacidadDia == null ? '' : String(cuadrilla.capacidadDia),
+      liderId: cuadrilla?.liderId ? String(cuadrilla.liderId) : SIN_LIDER,
+      vehiculoId: cuadrilla?.vehiculoId ? String(cuadrilla.vehiculoId) : SIN_VEHICULO,
+      personaIds: cuadrilla?.integrantes.map((i) => i.id) ?? [],
     },
   });
   const capacidadGeneral = useParametroNumero('CAPACIDAD_CUADRILLA_DIA');
-
-  useEffect(() => {
-    if (abierto) {
-      form.reset({
-        codigo: cuadrilla?.codigo ?? '',
-        nombre: cuadrilla?.nombre ?? '',
-        baseId: cuadrilla ? String(cuadrilla.baseId) : baseSugerida ? String(baseSugerida) : '',
-        placaUnidad: cuadrilla?.placaUnidad ?? '',
-        capacidadDia: cuadrilla?.capacidadDia == null ? '' : String(cuadrilla.capacidadDia),
-        liderId: cuadrilla?.liderId ? String(cuadrilla.liderId) : SIN_LIDER,
-        vehiculoId: cuadrilla?.vehiculoId ? String(cuadrilla.vehiculoId) : SIN_VEHICULO,
-        personaIds: cuadrilla?.integrantes.map((i) => i.id) ?? [],
-      });
-    }
-  }, [abierto, cuadrilla, baseSugerida, form]);
 
   const baseId = form.watch('baseId');
   const personaIds = form.watch('personaIds');
@@ -753,7 +716,7 @@ function DialogoCuadrilla({
     queryKey: ['personas', { base: baseId, estado: 'activos' }],
     queryFn: () =>
       api.get<Persona[]>('/personas', { query: { baseId: Number(baseId), activo: true } }),
-    enabled: abierto && baseId !== '',
+    enabled: baseId !== '',
   });
   const personasLista = personas.data ?? [];
   // REQ-083: vehículos activos de la base, para asignar uno a la cuadrilla.
@@ -763,10 +726,14 @@ function DialogoCuadrilla({
       api.get<{ id: number; placa: string; marca: string; modelo: string }[]>('/vehiculos', {
         query: { baseId: Number(baseId), activo: true },
       }),
-    enabled: abierto && baseId !== '',
+    enabled: baseId !== '',
   });
   const vehiculosLista = vehiculos.data ?? [];
-  const conVehiculo = form.watch('vehiculoId') !== SIN_VEHICULO;
+  const vehiculoId = form.watch('vehiculoId');
+  const liderId = form.watch('liderId');
+  const conVehiculo = vehiculoId !== SIN_VEHICULO;
+  const vehiculo = vehiculosLista.find((v) => String(v.id) === vehiculoId);
+  const lider = personasLista.find((p) => String(p.id) === liderId);
 
   async function enviar(valores: ValoresCuadrilla) {
     const liderId = valores.liderId === SIN_LIDER ? null : Number(valores.liderId);
@@ -798,7 +765,7 @@ function DialogoCuadrilla({
         toast.success('Cuadrilla creada');
       }
       await queryClient.invalidateQueries({ queryKey: ['cuadrillas'] });
-      onAbiertoChange(false);
+      onCerrar();
     } catch (error) {
       toast.error(mensajeDeError(error));
     }
@@ -807,94 +774,178 @@ function DialogoCuadrilla({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog
-      open={abierto}
-      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    <PantallaFormulario
+      titulo={editando ? 'Editar cuadrilla' : 'Nueva cuadrilla'}
+      descripcion="El líder y los integrantes deben ser personas activas de la base de la cuadrilla."
+      onCerrar={onCerrar}
+      bloqueado={enviando}
     >
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{editando ? 'Editar cuadrilla' : 'Nueva cuadrilla'}</DialogTitle>
-          <DialogDescription>
-            El líder y los integrantes deben ser personas activas de la base de la cuadrilla.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid items-start gap-5 xl:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-5">
+              <SeccionFormulario titulo="Datos de la cuadrilla">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="codigo"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Código</FormLabel>
+                        <FormControl>
+                          <Input
+                            autoComplete="off"
+                            autoCapitalize="characters"
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="baseId"
+                    render={({ field }) => (
+                      <FormItem className="min-w-0 grid-cols-1">
+                        <FormLabel>Base</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={(valor) => {
+                            field.onChange(valor);
+                            // Al cambiar de base, los integrantes y el líder ya no aplican.
+                            form.setValue('personaIds', []);
+                            form.setValue('liderId', SIN_LIDER);
+                          }}
+                          disabled={enviando || editando}
+                        >
+                          <FormControl>
+                            <SelectTrigger ref={field.ref} className="w-full">
+                              <SelectValue placeholder="Elige la base" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {bases.map((base) => (
+                              <SelectItem key={base.id} value={String(base.id)}>
+                                {base.nombre}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="nombre"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Nombre</FormLabel>
+                        <FormControl>
+                          <Input autoComplete="off" disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="capacidadDia"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Capacidad (servicios por día)</FormLabel>
+                        <FormControl>
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            min={CAPACIDAD_DIA_MIN}
+                            max={CAPACIDAD_DIA_MAX}
+                            step={1}
+                            autoComplete="off"
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {capacidadGeneral.data != null
+                            ? `Vacío: la general (${capacidadGeneral.data} por día).`
+                            : 'Vacío: la capacidad general.'}{' '}
+                          Pasarla se avisa al programar, no se bloquea.
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+              </SeccionFormulario>
+              <SeccionFormulario titulo="Vehículo de la cuadrilla">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="vehiculoId"
+                    render={({ field }) => (
+                      <FormItem className="min-w-0 grid-cols-1">
+                        <FormLabel>Vehículo</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          disabled={enviando || baseId === ''}
+                        >
+                          <FormControl>
+                            <SelectTrigger className="w-full">
+                              <SelectValue placeholder="Sin vehículo" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value={SIN_VEHICULO}>Sin vehículo</SelectItem>
+                            {vehiculosLista.map((vehiculo) => (
+                              <SelectItem key={vehiculo.id} value={String(vehiculo.id)}>
+                                {vehiculo.placa} · {vehiculo.marca} {vehiculo.modelo}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormDescription>
+                          {vehiculos.isSuccess && vehiculosLista.length === 0
+                            ? 'La base no tiene vehículos: regístralos en Maestros → Vehículos.'
+                            : 'Al culminar un servicio se registra su odómetro.'}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {conVehiculo ? null : (
+                    <FormField
+                      control={form.control}
+                      name="placaUnidad"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Placa de la unidad</FormLabel>
+                          <FormControl>
+                            <Input autoComplete="off" disabled={enviando} {...field} />
+                          </FormControl>
+                          <FormDescription>Solo si el vehículo no está registrado.</FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+                </div>
+              </SeccionFormulario>
+            </div>
+            <SeccionFormulario titulo="Líder e integrantes">
               <FormField
                 control={form.control}
-                name="codigo"
+                name="liderId"
                 render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Código</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        autoCapitalize="characters"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="baseId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Base</FormLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={(valor) => {
-                        field.onChange(valor);
-                        // Al cambiar de base, los integrantes y el líder ya no aplican.
-                        form.setValue('personaIds', []);
-                        form.setValue('liderId', SIN_LIDER);
-                      }}
-                      disabled={enviando || editando}
-                    >
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Elige la base" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {bases.map((base) => (
-                          <SelectItem key={base.id} value={String(base.id)}>
-                            {base.nombre}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="nombre"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Nombre</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="vehiculoId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Vehículo</FormLabel>
+                  <FormItem className="min-w-0 grid-cols-1">
+                    <FormLabel>Líder</FormLabel>
                     <Select
                       value={field.value}
                       onValueChange={field.onChange}
@@ -902,170 +953,87 @@ function DialogoCuadrilla({
                     >
                       <FormControl>
                         <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Sin vehículo" />
+                          <SelectValue placeholder="Sin líder" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        <SelectItem value={SIN_VEHICULO}>Sin vehículo</SelectItem>
-                        {vehiculosLista.map((vehiculo) => (
-                          <SelectItem key={vehiculo.id} value={String(vehiculo.id)}>
-                            {vehiculo.placa} · {vehiculo.marca} {vehiculo.modelo}
+                        <SelectItem value={SIN_LIDER}>Sin líder</SelectItem>
+                        {personasLista.map((persona) => (
+                          <SelectItem key={persona.id} value={String(persona.id)}>
+                            {nombreCompleto(persona)}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
-                    <FormDescription>
-                      {vehiculos.isSuccess && vehiculosLista.length === 0
-                        ? 'La base no tiene vehículos: regístralos en Maestros → Vehículos.'
-                        : 'Al culminar un servicio se registra su odómetro.'}
-                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
               />
-              {conVehiculo ? null : (
-                <FormField
-                  control={form.control}
-                  name="placaUnidad"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Placa de la unidad</FormLabel>
-                      <FormControl>
-                        <Input autoComplete="off" disabled={enviando} {...field} />
-                      </FormControl>
-                      <FormDescription>Solo si el vehículo no está registrado.</FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-              <FormField
+              <Controller
                 control={form.control}
-                name="capacidadDia"
+                name="personaIds"
                 render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Capacidad (servicios por día)</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        inputMode="numeric"
-                        min={CAPACIDAD_DIA_MIN}
-                        max={CAPACIDAD_DIA_MAX}
-                        step={1}
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {capacidadGeneral.data != null
-                        ? `Vacío: la general (${capacidadGeneral.data} por día).`
-                        : 'Vacío: la capacidad general.'}{' '}
-                      Pasarla se avisa al programar, no se bloquea.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
+                  <fieldset className="flex min-w-0 flex-col gap-2">
+                    <legend className="mb-2 text-sm leading-none font-medium">Integrantes</legend>
+                    {baseId === '' ? (
+                      <p className="text-sm text-muted-foreground">Elige una base primero.</p>
+                    ) : personas.isLoading ? (
+                      <p className="text-sm text-muted-foreground">Cargando personas…</p>
+                    ) : personasLista.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        Esta base no tiene personas activas.
+                      </p>
+                    ) : (
+                      <div className="grid gap-x-4 sm:grid-cols-2">
+                        {personasLista.map((persona) => (
+                          <label
+                            key={persona.id}
+                            className="flex min-h-10 min-w-0 items-center gap-2 text-sm sm:min-h-8"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={field.value.includes(persona.id)}
+                              onChange={(evento) =>
+                                field.onChange(
+                                  evento.target.checked
+                                    ? [...field.value, persona.id]
+                                    : field.value.filter((id) => id !== persona.id),
+                                )
+                              }
+                              disabled={enviando}
+                              className="size-4 shrink-0 accent-primary"
+                            />
+                            <span className="min-w-0 break-words">{nombreCompleto(persona)}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </fieldset>
                 )}
               />
-            </div>
-
-            <FormField
-              control={form.control}
-              name="liderId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Líder</FormLabel>
-                  <Select
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    disabled={enviando || baseId === ''}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Sin líder" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value={SIN_LIDER}>Sin líder</SelectItem>
-                      {personasLista.map((persona) => (
-                        <SelectItem key={persona.id} value={String(persona.id)}>
-                          {nombreCompleto(persona)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <Controller
-              control={form.control}
-              name="personaIds"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Integrantes</FormLabel>
-                  {baseId === '' ? (
-                    <p className="text-sm text-muted-foreground">Elige una base primero.</p>
-                  ) : personas.isLoading ? (
-                    <p className="text-sm text-muted-foreground">Cargando personas…</p>
-                  ) : personasLista.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      Esta base no tiene personas activas.
-                    </p>
-                  ) : (
-                    <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
-                      {personasLista.map((persona) => {
-                        const activa = field.value.includes(persona.id);
-                        return (
-                          <Button
-                            key={persona.id}
-                            type="button"
-                            size="sm"
-                            variant={activa ? 'default' : 'outline'}
-                            aria-pressed={activa}
-                            disabled={enviando}
-                            onClick={() =>
-                              field.onChange(
-                                activa
-                                  ? field.value.filter((id) => id !== persona.id)
-                                  : [...field.value, persona.id],
-                              )
-                            }
-                          >
-                            {nombreCompleto(persona)}
-                          </Button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </FormItem>
-              )}
-            />
-
-            <p className="text-xs text-muted-foreground">
-              {personaIds.length} integrante{personaIds.length === 1 ? '' : 's'} seleccionado
-              {personaIds.length === 1 ? '' : 's'}.
-            </p>
-
-            <DialogFooter className="mt-1">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={enviando}
-                onClick={() => onAbiertoChange(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Crear cuadrilla'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+              <p className="text-xs text-muted-foreground">
+                {personaIds.length} integrante{personaIds.length === 1 ? '' : 's'} seleccionado
+                {personaIds.length === 1 ? '' : 's'}.
+              </p>
+            </SeccionFormulario>
+          </div>
+          <BarraAcciones
+            enviando={enviando}
+            textoConfirmar={editando ? 'Guardar cambios' : 'Crear cuadrilla'}
+            resumen={
+              <>
+                <span className="cifras">
+                  <strong>{personaIds.length}</strong>{' '}
+                  {personaIds.length === 1 ? 'integrante' : 'integrantes'}
+                </span>
+                {lider ? <span>Líder: {nombreCompleto(lider)}</span> : null}
+                {vehiculo ? <span className="cifras">{vehiculo.placa}</span> : null}
+              </>
+            }
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 
@@ -1237,13 +1205,14 @@ function SeccionCuadrillas({ operar, bases }: { operar: boolean; bases: Base[] }
         />
       )}
 
-      <DialogoCuadrilla
-        cuadrilla={dialogo.cuadrilla}
-        bases={bases}
-        baseSugerida={base === TODAS_BASES ? null : Number(base)}
-        abierto={dialogo.abierto}
-        onAbiertoChange={(abierto) => setDialogo((actual) => ({ ...actual, abierto }))}
-      />
+      {dialogo.abierto ? (
+        <FormularioCuadrilla
+          cuadrilla={dialogo.cuadrilla}
+          bases={bases}
+          baseSugerida={base === TODAS_BASES ? null : Number(base)}
+          onCerrar={() => setDialogo({ abierto: false, cuadrilla: null })}
+        />
+      ) : null}
 
       <MotivoDialog
         abierto={cambioEstado !== null}
