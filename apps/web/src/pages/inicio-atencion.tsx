@@ -35,7 +35,7 @@ export function ServiciosPorAtender({ baseId }: { baseId?: number }) {
   return (
     <section
       aria-labelledby={tituloId}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground"
+      className="flex flex-col gap-3 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground"
     >
       <h2 id={tituloId} className="text-base font-semibold">
         Servicios por atender

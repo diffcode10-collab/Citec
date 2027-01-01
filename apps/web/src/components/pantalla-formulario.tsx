@@ -369,7 +369,7 @@ export function SeccionFormulario({
     <section
       aria-labelledby={id}
       className={cn(
-        'flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground md:p-5',
+        'flex min-w-0 flex-col gap-4 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground md:p-5',
         className,
       )}
     >

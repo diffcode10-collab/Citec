@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import {
   BarraAcciones,
@@ -77,7 +78,6 @@ import {
   ErrorRaiz,
   esquemaAdjunto,
   PieDialogo,
-  Seccion,
   useResolverAdjunto,
   validarAdjunto,
 } from './comun';
@@ -740,7 +740,7 @@ export function Adicionales({
         <>
           <Casilla etiqueta="Mostrar anulados" marcada={verAnulados} onCambiar={setVerAnulados} />
           {operar && !anulado ? (
-            <Button size="sm" variant="outline" onClick={() => setNuevo(true)}>
+            <Button size="sm" variant="sobre-azul" onClick={() => setNuevo(true)}>
               <PlusIcon aria-hidden="true" />
               Nuevo adicional
             </Button>

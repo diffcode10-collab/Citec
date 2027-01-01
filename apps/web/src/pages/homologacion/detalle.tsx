@@ -259,7 +259,10 @@ function BloqueEstado({
   const acciones = desde === 'CONCLUIDO' ? (reabrir ? siguientes : []) : siguientes;
 
   return (
-    <section aria-labelledby="titulo-estado" className="rounded-lg border bg-card p-4">
+    <section
+      aria-labelledby="titulo-estado"
+      className="sombra-tarjeta rounded-lg border bg-card p-4"
+    >
       <h2 id="titulo-estado" className="text-base font-semibold">
         Estado de la homologación
       </h2>
@@ -925,7 +928,7 @@ function BloqueRequisitos({
   return (
     <section
       aria-labelledby="titulo-requisitos"
-      className="rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+      className="sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground md:p-5"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="titulo-requisitos" className="text-base font-semibold">
@@ -1075,7 +1078,7 @@ function BloqueHistorial({ servicio }: { servicio: DetalleHomologacion }) {
   return (
     <section
       aria-labelledby="titulo-historial-homologacion"
-      className="rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+      className="sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground md:p-5"
     >
       <h2 id="titulo-historial-homologacion" className="mb-3 text-base font-semibold">
         Comentarios e historial

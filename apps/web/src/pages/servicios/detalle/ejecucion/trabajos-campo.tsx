@@ -1,8 +1,9 @@
 import { CheckIcon, MinusIcon } from 'lucide-react';
+import { Seccion } from '@/components/seccion';
 import { mensajeDeError } from '@/lib/api';
 import { formatearCantidad, useReportesCampo, type TrabajoCampo } from '@/lib/ejecucion';
 import { formatearFechaHora } from '@/lib/formato';
-import { ErrorRaiz, Seccion } from './comun';
+import { ErrorRaiz } from './comun';
 
 /**
  * Partidas cotizadas con lo que el líder marcó desde la app de campo (REQ-104). Solo informa: la

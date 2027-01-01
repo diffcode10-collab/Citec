@@ -29,12 +29,12 @@ export function VencimientosDeInstalaciones({ baseId }: { baseId?: number }) {
   return (
     <section
       aria-labelledby={tituloId}
-      className="flex flex-col gap-2 rounded-lg border bg-card p-4 text-card-foreground"
+      className="@container flex min-w-0 flex-col gap-2 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground"
     >
       <h2 id={tituloId} className="text-base font-semibold">
         Instalaciones por vencer ({vencimientos.length})
       </h2>
-      <ul className="grid gap-x-6 md:grid-cols-2">
+      <ul className="grid gap-x-6 @3xl:grid-cols-2">
         {visibles.map((v) => (
           <li key={v.id} className="flex flex-col gap-0.5 border-t py-2 text-sm">
             <p>

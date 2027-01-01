@@ -42,40 +42,6 @@ export const SIN_TIPO = 'sin-tipo';
 
 // ───────────── Piezas de presentación ─────────────
 
-/** Bloque de la pestaña con su título enlazado (región con nombre). */
-export function Seccion({
-  titulo,
-  descripcion,
-  acciones,
-  children,
-}: {
-  titulo: string;
-  descripcion?: ReactNode;
-  acciones?: ReactNode;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section
-      aria-labelledby={id}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground md:p-5"
-    >
-      <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div className="min-w-0">
-          <h2 id={id} className="text-base font-semibold">
-            {titulo}
-          </h2>
-          {descripcion ? (
-            <p className="mt-0.5 max-w-[70ch] text-sm text-muted-foreground">{descripcion}</p>
-          ) : null}
-        </div>
-        {acciones ? <div className="flex flex-wrap items-center gap-2">{acciones}</div> : null}
-      </header>
-      {children}
-    </section>
-  );
-}
-
 /** Fija, para que solo actúe cuando el aviso aparece y no en cada render. */
 const traerALaVista = (nodo: HTMLElement | null) => nodo?.scrollIntoView?.({ block: 'nearest' });
 

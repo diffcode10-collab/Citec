@@ -118,7 +118,10 @@ function Panel({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="rounded-lg border bg-card p-4 text-card-foreground">
+    <section
+      aria-labelledby={id}
+      className="sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground"
+    >
       <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2">
         <h2 id={id} className="text-base font-semibold">
           {titulo}
@@ -150,7 +153,7 @@ function Indicadores({ indicadores: i }: { indicadores: FichaInstalacion['indica
       : [['Monto acumulado', formatearDinero(i.montoTotal, 'USD')] as [string, string]]),
   ];
   return (
-    <dl className="mb-4 flex flex-wrap gap-x-10 gap-y-3 rounded-lg border bg-card px-4 py-3">
+    <dl className="mb-4 flex flex-wrap gap-x-10 gap-y-3 sombra-tarjeta rounded-lg border bg-card px-4 py-3">
       {datos.map(([etiqueta, valor]) => (
         <div key={etiqueta} className="flex flex-col-reverse">
           <dt className="text-xs text-muted-foreground">{etiqueta}</dt>

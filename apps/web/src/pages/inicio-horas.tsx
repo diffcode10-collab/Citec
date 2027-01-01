@@ -24,8 +24,7 @@ function textoDesviacion(desviacion: string | null): string {
   return `${signo}${desviacion} %`;
 }
 
-const CLASE_ENCABEZADO =
-  'border-b py-2 pr-3 text-right text-xs font-medium whitespace-nowrap text-muted-foreground';
+const CLASE_ENCABEZADO = 'py-2 pr-3 text-right text-xs font-semibold whitespace-nowrap';
 const CLASE_CELDA = 'cifras border-b py-2 pr-3 text-right align-top whitespace-nowrap tabular-nums';
 
 /** Barra del promedio real con una marca vertical en el estimado (escala común `maximo`). */
@@ -95,7 +94,7 @@ export function HorasTrabajadas({
   return (
     <section
       aria-labelledby={tituloId}
-      className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground"
+      className="flex min-w-0 flex-col gap-4 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 id={tituloId} className="text-base font-semibold">
@@ -182,7 +181,7 @@ export function HorasTrabajadas({
                   <th scope="col" className={CLASE_ENCABEZADO}>
                     Desviación
                   </th>
-                  <th scope="col" className="w-2/5 border-b py-2">
+                  <th scope="col" className="w-2/5 py-2">
                     <span className="sr-only">Real frente a estimado</span>
                   </th>
                 </tr>

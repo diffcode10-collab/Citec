@@ -8,9 +8,10 @@ import {
 } from '@citec/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileCheck2Icon, FileTextIcon, LoaderCircleIcon, PencilIcon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
+import { Seccion } from '@/components/seccion';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -89,7 +90,6 @@ export function LiquidacionSolgas({
   /** El rol registra los datos de Solgas (los mismos que registran montos). */
   operar: boolean;
 }) {
-  const tituloId = useId();
   const consulta = useControlSolgas(servicioId);
   const [editando, setEditando] = useState(false);
   const [descargando, setDescargando] = useState(false);
@@ -108,25 +108,12 @@ export function LiquidacionSolgas({
   }
 
   return (
-    <section
-      aria-labelledby={tituloId}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+    <Seccion
+      nivel="h3"
+      titulo="Liquidación con Solgas"
+      insignia={datos?.estado ? <EstadoLiquidacionBadge estado={datos.estado} /> : null}
+      descripcion="Acta de liquidación con la valorización FINAL y datos de cobro de Solgas."
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3
-            id={tituloId}
-            className="flex flex-wrap items-center gap-2 text-base font-semibold text-titulo-seccion"
-          >
-            Liquidación con Solgas
-            {datos?.estado ? <EstadoLiquidacionBadge estado={datos.estado} /> : null}
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            Acta de liquidación con la valorización FINAL y datos de cobro de Solgas.
-          </p>
-        </div>
-      </div>
-
       {consulta.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : consulta.isError || !datos ? (
@@ -203,7 +190,7 @@ export function LiquidacionSolgas({
           onCerrar={() => setEditando(false)}
         />
       ) : null}
-    </section>
+    </Seccion>
   );
 }
 

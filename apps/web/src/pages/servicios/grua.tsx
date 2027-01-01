@@ -6,6 +6,7 @@ import { type FormEvent, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -646,7 +647,6 @@ export function GruaDelServicioSeccion({
   /** Gerencia, Coordinación y Analista dejan contratada la grúa (REQ-147). */
   contratar?: boolean;
 }) {
-  const idTitulo = useId();
   const queryClient = useQueryClient();
   const puede = operar && servicio.anuladoEn === null;
   const puedeContratar = puedeMarcar && servicio.anuladoEn === null;
@@ -688,18 +688,15 @@ export function GruaDelServicioSeccion({
   );
 
   return (
-    <section aria-labelledby={idTitulo} className="rounded-lg border bg-card p-4">
-      <h2 id={idTitulo} className="text-base font-semibold">
-        Grúa
-      </h2>
+    <Seccion titulo="Grúa">
       {consulta.isError ? (
-        <p role="alert" className="mt-2 text-sm text-error">
+        <p role="alert" className="text-sm text-error">
           {mensajeDeError(consulta.error)}
         </p>
       ) : !grua ? (
-        <Skeleton className="mt-3 h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
       ) : (
-        <div className="mt-2 flex flex-col gap-4">
+        <div className="flex flex-col gap-4">
           <GruaPedida
             grua={grua}
             puede={puedeContratar}
@@ -822,6 +819,6 @@ export function GruaDelServicioSeccion({
           );
         }}
       />
-    </section>
+    </Seccion>
   );
 }

@@ -271,7 +271,7 @@ function Error({ children }: { children: ReactNode }) {
 
 function Vacio({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+    <p className="sombra-tarjeta rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
       {children}
     </p>
   );
@@ -294,7 +294,7 @@ function Cifras({ totales }: { totales: ReportePersonal['totales'] }) {
     ['Horas-hombre programadas', horas(totales.horasProgramadas), ''],
   ] as const;
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border bg-card p-4 sm:grid-cols-3 lg:grid-cols-5">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sombra-tarjeta rounded-lg border bg-card p-4 sm:grid-cols-3 lg:grid-cols-5">
       {cifras.map(([titulo, valor, color]) => (
         <div key={titulo} className="flex flex-col gap-0.5">
           <dt className="text-xs text-muted-foreground">{titulo}</dt>
@@ -342,7 +342,7 @@ function Personal({ reporte }: { reporte: ReportePersonal }) {
             : 'No hay personal para mostrar en este período.'}
         </Vacio>
       ) : (
-        <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="overflow-hidden sombra-tarjeta rounded-lg border bg-card">
           <div
             aria-hidden="true"
             className={cn(
@@ -568,7 +568,7 @@ function Actividades({ actividades }: { actividades: HorasPorActividad[] }) {
       tabIndex={0}
       role="region"
       aria-labelledby={tituloId}
-      className="overflow-x-auto rounded-lg border bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="overflow-x-auto sombra-tarjeta rounded-lg border bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <table className="w-full border-separate border-spacing-0 text-sm [&_tbody_tr:last-child>*]:border-b-0">
         <caption id={tituloId} className="sr-only">
@@ -619,7 +619,7 @@ function Usuarios({ usuarios }: { usuarios: UsuarioReporte[] }) {
   if (usuarios.length === 0) return <Vacio>No hay usuarios de esta base.</Vacio>;
   return (
     <div className="flex flex-col gap-3">
-      <ul className="divide-y overflow-hidden rounded-lg border bg-card">
+      <ul className="divide-y overflow-hidden sombra-tarjeta rounded-lg border bg-card">
         {usuarios.map((usuario) => (
           <FilaDesplegable
             key={usuario.id}

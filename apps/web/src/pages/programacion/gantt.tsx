@@ -1398,7 +1398,7 @@ function SeccionPorAsignar({
         ninguna cuadrilla.
       </p>
       {visibles.length === 0 ? (
-        <p className="mt-3 rounded-lg border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
+        <p className="mt-3 sombra-tarjeta rounded-lg border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
           No hay servicios por asignar en {rango}.
         </p>
       ) : (
@@ -1406,7 +1406,7 @@ function SeccionPorAsignar({
           role="region"
           aria-labelledby={tablaId}
           tabIndex={0}
-          className="mt-3 overflow-auto rounded-lg border bg-card"
+          className="mt-3 overflow-auto sombra-tarjeta rounded-lg border bg-card"
         >
           <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
             <caption id={tablaId} className="sr-only">
@@ -2076,7 +2076,7 @@ export function PaginaProgramacion() {
       ) : cargando ? (
         <Skeleton className="h-72 w-full" />
       ) : filas.length === 0 ? (
-        <div className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+        <div className="sombra-tarjeta rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           {texto !== ''
             ? 'Ninguna instalación coincide con el filtro en estas fechas y estados.'
             : todasLasBases
@@ -2092,7 +2092,7 @@ export function PaginaProgramacion() {
             role="region"
             aria-labelledby={tituloAgendaId}
             tabIndex={0}
-            className="overflow-auto rounded-lg border bg-card"
+            className="overflow-auto sombra-tarjeta rounded-lg border bg-card"
           >
             <table
               className="w-full table-fixed border-collapse text-left"

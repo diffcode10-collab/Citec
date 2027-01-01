@@ -299,7 +299,7 @@ export function BarraFiltros({
     <form
       role="search"
       aria-label="Filtros de servicios"
-      className="mb-3 flex flex-col gap-2 rounded-lg border bg-card p-3"
+      className="mb-3 flex flex-col gap-2 sombra-tarjeta rounded-lg border bg-card p-3"
       onSubmit={(evento) => {
         evento.preventDefault();
         onBuscar(q.trim());

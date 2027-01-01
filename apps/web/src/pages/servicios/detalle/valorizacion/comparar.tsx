@@ -6,6 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Seccion } from '@/components/seccion';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -242,21 +243,13 @@ export function CompararVersiones({
   const [desde, setDesde] = useState<number | null>(penultima);
   const [hasta, setHasta] = useState<number | null>(ultima);
   const consulta = useComparacion(servicioId, desde, hasta);
-  const titulo = useId();
 
   return (
-    <section
-      aria-labelledby={titulo}
-      className="flex flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+    <Seccion
+      nivel="h3"
+      titulo="Comparar versiones"
+      descripcion="Elige dos versiones para ver qué líneas se agregaron, quitaron o cambiaron."
     >
-      <div>
-        <h3 id={titulo} className="text-sm font-semibold">
-          Comparar versiones
-        </h3>
-        <p className="text-xs text-muted-foreground">
-          Elige dos versiones para ver qué líneas se agregaron, quitaron o cambiaron.
-        </p>
-      </div>
       <div className="flex flex-wrap items-end gap-3">
         <SelectorVersion
           etiqueta="Desde"
@@ -286,6 +279,6 @@ export function CompararVersiones({
       ) : consulta.data ? (
         <Resultado comparacion={consulta.data} />
       ) : null}
-    </section>
+    </Seccion>
   );
 }

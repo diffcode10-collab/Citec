@@ -21,6 +21,7 @@ import { HomologacionBadge, HomologacionListaBadge } from '@/components/homologa
 import { api } from '@/lib/api';
 import type { EstadoHomologacion } from '@/lib/datos';
 import { formatearFecha, hoyISO } from '@/lib/formato';
+import { cn } from '@/lib/utils';
 
 // ───────────── Tipos (reflejan el contrato de /api/servicios) ─────────────
 
@@ -347,14 +348,17 @@ export function Dato({
   etiqueta,
   children,
   ancho = false,
+  className,
 }: {
   etiqueta: string;
   children: ReactNode;
+  /** Toma la línea entera. Vacío no la necesita: queda en una columna como los demás. */
   ancho?: boolean;
+  className?: string;
 }) {
   const vacio = children === null || children === undefined || children === '';
   return (
-    <div className={ancho ? 'col-span-full min-w-0' : 'min-w-0'}>
+    <div className={cn('min-w-0', ancho && !vacio && 'col-span-full', className)}>
       <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
       <dd className="mt-0.5 text-sm break-words whitespace-pre-line">
         {vacio ? <span className="text-muted-foreground">—</span> : children}

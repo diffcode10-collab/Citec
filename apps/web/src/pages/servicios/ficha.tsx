@@ -26,7 +26,7 @@ import {
   TEXTO_SIN_FECHA_LIMITE,
   type CampoImportacion,
 } from '@citec/shared';
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import {
   BaseSinConfirmarBadge,
@@ -36,6 +36,7 @@ import {
   SinFechaLimiteBadge,
   VencidoBadge,
 } from '@/components/estado-badge';
+import { Datos, Seccion } from '@/components/seccion';
 import { AvisoUbicacion } from '@/components/aviso-ubicacion';
 import { PageHeader } from '@/components/page-header';
 import { PrioridadBadge } from '@/components/prioridad-badge';
@@ -116,7 +117,7 @@ function Ubicacion({
   instalacion: ServicioDetalle['instalacion'];
 }) {
   return (
-    <Dato etiqueta="Latitud y longitud" ancho>
+    <Dato etiqueta="Latitud y longitud" className={latitud && longitud ? 'col-span-2' : undefined}>
       {latitud && longitud ? (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="cifras">
@@ -150,7 +151,7 @@ function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalac
     return (
       <>
         <Ubicacion instalacion={instalacion} />
-        <Dato etiqueta="Datos de Solgas" ancho>
+        <Dato etiqueta="Datos de Solgas" className="col-span-2">
           <span className="text-muted-foreground">
             La base de Solgas no tiene datos de esta instalación.
           </span>
@@ -158,6 +159,13 @@ function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalac
       </>
     );
   }
+  const zona = [
+    solgas.distritoOsinergmin,
+    solgas.provinciaOsinergmin,
+    solgas.departamentoOsinergmin,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <>
       <Dato etiqueta="Nombre de la instalación">{solgas.nombreInstalacion}</Dato>
@@ -165,14 +173,7 @@ function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalac
       <Dato etiqueta="Ficha según SAP">
         {solgas.fichaSap ? <span className="cifras">{solgas.fichaSap}</span> : null}
       </Dato>
-      <Dato etiqueta="Dirección Osinergmin" ancho>
-        {solgas.direccionOsinergmin}
-      </Dato>
-      <Dato etiqueta="Distrito Osinergmin">{solgas.distritoOsinergmin}</Dato>
-      <Dato etiqueta="Provincia Osinergmin">{solgas.provinciaOsinergmin}</Dato>
-      <Dato etiqueta="Departamento Osinergmin">{solgas.departamentoOsinergmin}</Dato>
-      <Ubicacion instalacion={instalacion} />
-      <Dato etiqueta="Serie del tanque en el SAP" ancho>
+      <Dato etiqueta="Serie del tanque en el SAP">
         {solgas.tanquesSap.length > 0 ? (
           <ul className="flex flex-col gap-0.5">
             {solgas.tanquesSap.map((tanque, indice) => (
@@ -184,32 +185,40 @@ function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalac
           </ul>
         ) : null}
       </Dato>
+      <Dato
+        etiqueta="Dirección Osinergmin"
+        className={solgas.direccionOsinergmin || zona ? 'col-span-2' : undefined}
+      >
+        {solgas.direccionOsinergmin || zona ? (
+          <>
+            {solgas.direccionOsinergmin}
+            {zona ? <span className="block text-muted-foreground">{zona}</span> : null}
+          </>
+        ) : null}
+      </Dato>
+      <Ubicacion instalacion={instalacion} />
     </>
   );
 }
 
 function Bloque({
   titulo,
+  columnas,
   children,
   pie,
 }: {
   titulo: string;
+  /** Otra rejilla, para datos más largos que una columna normal. */
+  columnas?: string;
   children: ReactNode;
   /** Va debajo de los datos, en la misma sección. */
   pie?: ReactNode;
 }) {
-  const id = useId();
   return (
-    <section
-      aria-labelledby={id}
-      className="rounded-lg border bg-card p-4 text-card-foreground md:p-5"
-    >
-      <h2 id={id} className="mb-3 text-base font-semibold">
-        {titulo}
-      </h2>
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">{children}</dl>
+    <Seccion titulo={titulo}>
+      <Datos className={columnas}>{children}</Datos>
       {pie}
-    </section>
+    </Seccion>
   );
 }
 
@@ -318,13 +327,7 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
     cuadrillas.data?.find((c) => c.id === id)?.codigo ?? `Cuadrilla ${id}`;
 
   return (
-    <section
-      aria-labelledby="titulo-historial"
-      className="self-start rounded-lg border bg-card p-4 text-card-foreground md:p-5"
-    >
-      <h2 id="titulo-historial" className="mb-3 text-base font-semibold">
-        Historial
-      </h2>
+    <Seccion titulo="Historial" className="self-start">
       {servicio.historial.length === 0 ? (
         <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
       ) : (
@@ -387,7 +390,7 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
           })}
         </ol>
       )}
-    </section>
+    </Seccion>
   );
 }
 
@@ -420,173 +423,181 @@ function Resumen({
       ? MENSAJE_HOMOLOGACION_PENDIENTE
       : null;
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
-      <div className="flex min-w-0 flex-col gap-4">
-        <Bloque
-          titulo="Instalación"
-          pie={<ContactoConCliente servicio={servicio} operar={operar} />}
-        >
-          <Dato etiqueta="N.° de instalación">
-            <Link
-              to="/instalaciones/$instalacionId"
-              params={{ instalacionId: String(servicio.instalacion.id) }}
-              className="cifras font-medium text-primary underline-offset-2 hover:underline"
-            >
-              {servicio.instalacion.numero}
-            </Link>
-          </Dato>
-          <Dato etiqueta="Razón social">{servicio.instalacion.razonSocial}</Dato>
-          <Dato etiqueta="Base">{servicio.base.nombre}</Dato>
-          <Dato etiqueta="Tanque">
-            {servicio.tanque ? (
-              <span className="cifras">
-                {servicio.tanque.serie} · {servicio.tanque.capacidadGal} gal
-              </span>
-            ) : null}
-          </Dato>
-          <DatosDeSolgas instalacion={servicio.instalacion} />
-        </Bloque>
-
-        <Bloque titulo="Actividad">
-          <Dato etiqueta="Actividad principal">
-            {servicio.actividad.codigo} · {servicio.actividad.nombre}
-          </Dato>
-          <Dato etiqueta="Código de servicio">
-            {servicio.codigoServicio
-              ? `${servicio.codigoServicio.codigo} · ${servicio.codigoServicio.nombre}`
-              : null}
-          </Dato>
-          <Dato etiqueta="Activo del acta">
-            {servicio.activoActa
-              ? `${servicio.activoActa.codigo} · ${servicio.activoActa.nombre}`
-              : null}
-          </Dato>
-          <Dato etiqueta="Código de acta" ancho>
-            <span className="cifras">{servicio.codigoActa}</span>
-          </Dato>
-        </Bloque>
-
-        <Bloque titulo="Fechas">
-          <Dato etiqueta="Asignación">
-            <span className="cifras">{formatearFecha(servicio.fechaAsignacion)}</span>
-          </Dato>
-          <Dato etiqueta="Fecha límite">
-            {servicio.fechaLimite ? (
-              <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
-            ) : (
-              <SinFechaLimiteBadge />
-            )}
-          </Dato>
-          <Dato etiqueta="Registrado">
-            <span className="cifras">{formatearFechaHora(servicio.creadoEn)}</span>
-          </Dato>
-        </Bloque>
-
-        <Bloque titulo="Programación">
-          <Dato etiqueta="Cuadrilla">
-            {servicio.cuadrilla
-              ? `${servicio.cuadrilla.codigo}${servicio.cuadrilla.nombre ? ` · ${servicio.cuadrilla.nombre}` : ''}`
-              : servicio.cuadrillaArmada
-                ? 'Cuadrilla armada (el personal de cada día)'
-                : servicio.fechaProgramada
-                  ? 'Por asignar'
-                  : null}
-          </Dato>
-          <Dato etiqueta="Próximo día">
-            {servicio.fechaProgramada ? (
-              <span className="cifras">{formatearFecha(servicio.fechaProgramada)}</span>
-            ) : null}
-          </Dato>
-          <Dato etiqueta="Días y último día">
-            {servicio.diasRequeridos ? (
-              <span className="cifras">
-                {servicio.diasRequeridos} día(s)
-                {servicio.fechaFinProgramada
-                  ? ` · hasta el ${formatearFecha(servicio.fechaFinProgramada)}`
-                  : ''}
-              </span>
-            ) : null}
-          </Dato>
-          <Dato etiqueta="Hora">
-            {servicio.horaProgramada ? (
-              <span className="cifras">{servicio.horaProgramada}</span>
-            ) : null}
-            {servicio.coordinadoConCliente ? (
-              <span className="block text-xs text-muted-foreground">Coordinado con el cliente</span>
-            ) : null}
-          </Dato>
-          <Dato etiqueta="Horas estimadas y prioridad">
-            {servicio.duracionHoras || servicio.prioridad ? (
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                {servicio.duracionHoras ? (
-                  <span className="cifras">{porcentajeLegible(servicio.duracionHoras)} h</span>
-                ) : null}
-                {servicio.prioridad ? <PrioridadBadge prioridad={servicio.prioridad} /> : null}
-              </span>
-            ) : null}
-          </Dato>
-          <Dato etiqueta="Condición horaria">
-            {servicio.condicionHoraria
-              ? `${servicio.condicionHoraria.nombre} · +${porcentajeLegible(servicio.condicionHoraria.recargoPorcentaje)} %`
-              : null}
-          </Dato>
-          <Dato etiqueta="Reprogramaciones">
-            <span className="cifras">{servicio.reprogramaciones}</span>
-            {escalar ? (
-              <span className="ml-2 text-xs font-medium text-advertencia">{escalar}</span>
-            ) : null}
-          </Dato>
-        </Bloque>
-
-        <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
-
-        {verMontos ? (
-          <GruaDelServicioSeccion servicio={servicio} operar={operar} contratar={contratar} />
-        ) : null}
-
-        {servicio.lote || servicio.servicioSolgas || servicio.clasificacion || servicio.alcance ? (
-          <Bloque titulo="Datos de Solgas">
-            <Dato etiqueta="Servicio de Solgas">{servicio.servicioSolgas?.nombre}</Dato>
-            <Dato etiqueta="Clasificación">{servicio.clasificacion?.nombre}</Dato>
-            <Dato etiqueta="Lote de importación">
-              {servicio.lote ? <span className="cifras">{servicio.lote.codigo}</span> : null}
+    <div className="@container">
+      {/* El historial va al costado solo si al lado entra completa la tabla de los días. */}
+      <div className="grid grid-cols-1 gap-4 @5xl:grid-cols-[minmax(0,1fr)_18rem] @7xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Bloque
+            titulo="Instalación"
+            pie={<ContactoConCliente servicio={servicio} operar={operar} />}
+          >
+            <Dato etiqueta="N.° de instalación">
+              <Link
+                to="/instalaciones/$instalacionId"
+                params={{ instalacionId: String(servicio.instalacion.id) }}
+                className="cifras font-medium text-primary underline-offset-2 hover:underline"
+              >
+                {servicio.instalacion.numero}
+              </Link>
             </Dato>
-            <Dato etiqueta="Alcance" ancho>
-              {servicio.alcance?.nombre}
+            <Dato etiqueta="Razón social">{servicio.instalacion.razonSocial}</Dato>
+            <Dato etiqueta="Base">{servicio.base.nombre}</Dato>
+            <Dato etiqueta="Tanque">
+              {servicio.tanque ? (
+                <span className="cifras">
+                  {servicio.tanque.serie} · {servicio.tanque.capacidadGal} gal
+                </span>
+              ) : null}
+            </Dato>
+            <DatosDeSolgas instalacion={servicio.instalacion} />
+          </Bloque>
+
+          <Bloque titulo="Actividad" columnas="@lg:grid-cols-2 @2xl:grid-cols-2 @5xl:grid-cols-4">
+            <Dato etiqueta="Actividad principal">
+              {servicio.actividad.codigo} · {servicio.actividad.nombre}
+            </Dato>
+            <Dato etiqueta="Código de servicio">
+              {servicio.codigoServicio
+                ? `${servicio.codigoServicio.codigo} · ${servicio.codigoServicio.nombre}`
+                : null}
+            </Dato>
+            <Dato etiqueta="Activo del acta">
+              {servicio.activoActa
+                ? `${servicio.activoActa.codigo} · ${servicio.activoActa.nombre}`
+                : null}
+            </Dato>
+            <Dato etiqueta="Código de acta" className="col-span-full @lg:col-span-1">
+              <span className="cifras">{servicio.codigoActa}</span>
             </Dato>
           </Bloque>
-        ) : null}
 
-        <Bloque titulo="Cliente y homologación">
-          <Dato etiqueta="Ingeniero de Solgas">{servicio.ingenieroSolgas}</Dato>
-          <Dato etiqueta="Homologación">
-            {servicio.requiereHomologacion ? (
-              <span className="flex flex-wrap items-center gap-2">
-                <HomologacionCelda servicio={servicio} />
-                {verHomologacion ? (
-                  <Link
-                    to="/homologacion/$servicioId"
-                    params={{ servicioId: String(servicio.id) }}
-                    className="text-sm text-primary underline-offset-2 hover:underline focus-visible:underline"
-                  >
-                    Ver requisitos
-                  </Link>
-                ) : null}
-              </span>
-            ) : (
-              'No requiere'
-            )}
-          </Dato>
-          <Dato etiqueta="Indicaciones" ancho>
-            {servicio.indicaciones}
-          </Dato>
-          <Dato etiqueta="Observaciones" ancho>
-            {servicio.observaciones}
-          </Dato>
-        </Bloque>
+          <Bloque titulo="Fechas">
+            <Dato etiqueta="Asignación">
+              <span className="cifras">{formatearFecha(servicio.fechaAsignacion)}</span>
+            </Dato>
+            <Dato etiqueta="Fecha límite">
+              {servicio.fechaLimite ? (
+                <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
+              ) : (
+                <SinFechaLimiteBadge />
+              )}
+            </Dato>
+            <Dato etiqueta="Registrado">
+              <span className="cifras">{formatearFechaHora(servicio.creadoEn)}</span>
+            </Dato>
+          </Bloque>
+
+          <Bloque titulo="Programación">
+            <Dato etiqueta="Cuadrilla">
+              {servicio.cuadrilla
+                ? `${servicio.cuadrilla.codigo}${servicio.cuadrilla.nombre ? ` · ${servicio.cuadrilla.nombre}` : ''}`
+                : servicio.cuadrillaArmada
+                  ? 'Cuadrilla armada (el personal de cada día)'
+                  : servicio.fechaProgramada
+                    ? 'Por asignar'
+                    : null}
+            </Dato>
+            <Dato etiqueta="Próximo día">
+              {servicio.fechaProgramada ? (
+                <span className="cifras">{formatearFecha(servicio.fechaProgramada)}</span>
+              ) : null}
+            </Dato>
+            <Dato etiqueta="Días y último día">
+              {servicio.diasRequeridos ? (
+                <span className="cifras">
+                  {servicio.diasRequeridos} día(s)
+                  {servicio.fechaFinProgramada
+                    ? ` · hasta el ${formatearFecha(servicio.fechaFinProgramada)}`
+                    : ''}
+                </span>
+              ) : null}
+            </Dato>
+            <Dato etiqueta="Hora">
+              {servicio.horaProgramada ? (
+                <span className="cifras">{servicio.horaProgramada}</span>
+              ) : null}
+              {servicio.coordinadoConCliente ? (
+                <span className="block text-xs text-muted-foreground">
+                  Coordinado con el cliente
+                </span>
+              ) : null}
+            </Dato>
+            <Dato etiqueta="Horas estimadas y prioridad">
+              {servicio.duracionHoras || servicio.prioridad ? (
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {servicio.duracionHoras ? (
+                    <span className="cifras">{porcentajeLegible(servicio.duracionHoras)} h</span>
+                  ) : null}
+                  {servicio.prioridad ? <PrioridadBadge prioridad={servicio.prioridad} /> : null}
+                </span>
+              ) : null}
+            </Dato>
+            <Dato etiqueta="Condición horaria">
+              {servicio.condicionHoraria
+                ? `${servicio.condicionHoraria.nombre} · +${porcentajeLegible(servicio.condicionHoraria.recargoPorcentaje)} %`
+                : null}
+            </Dato>
+            <Dato etiqueta="Reprogramaciones">
+              <span className="cifras">{servicio.reprogramaciones}</span>
+              {escalar ? (
+                <span className="ml-2 text-xs font-medium text-advertencia">{escalar}</span>
+              ) : null}
+            </Dato>
+          </Bloque>
+
+          <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
+
+          {verMontos ? (
+            <GruaDelServicioSeccion servicio={servicio} operar={operar} contratar={contratar} />
+          ) : null}
+
+          {servicio.lote ||
+          servicio.servicioSolgas ||
+          servicio.clasificacion ||
+          servicio.alcance ? (
+            <Bloque titulo="Datos de Solgas">
+              <Dato etiqueta="Servicio de Solgas">{servicio.servicioSolgas?.nombre}</Dato>
+              <Dato etiqueta="Clasificación">{servicio.clasificacion?.nombre}</Dato>
+              <Dato etiqueta="Lote de importación">
+                {servicio.lote ? <span className="cifras">{servicio.lote.codigo}</span> : null}
+              </Dato>
+              <Dato etiqueta="Alcance" ancho>
+                {servicio.alcance?.nombre}
+              </Dato>
+            </Bloque>
+          ) : null}
+
+          <Bloque titulo="Cliente y homologación">
+            <Dato etiqueta="Ingeniero de Solgas">{servicio.ingenieroSolgas}</Dato>
+            <Dato etiqueta="Homologación">
+              {servicio.requiereHomologacion ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  <HomologacionCelda servicio={servicio} />
+                  {verHomologacion ? (
+                    <Link
+                      to="/homologacion/$servicioId"
+                      params={{ servicioId: String(servicio.id) }}
+                      className="text-sm text-primary underline-offset-2 hover:underline focus-visible:underline"
+                    >
+                      Ver requisitos
+                    </Link>
+                  ) : null}
+                </span>
+              ) : (
+                'No requiere'
+              )}
+            </Dato>
+            <Dato etiqueta="Indicaciones" ancho>
+              {servicio.indicaciones}
+            </Dato>
+            <Dato etiqueta="Observaciones" ancho>
+              {servicio.observaciones}
+            </Dato>
+          </Bloque>
+        </div>
+
+        <Historial servicio={servicio} />
       </div>
-
-      <Historial servicio={servicio} />
     </div>
   );
 }

@@ -13,6 +13,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Datos, Seccion } from '@/components/seccion';
 import { EstadoBadge } from '@/components/estado-badge';
 import {
   BarraAcciones,
@@ -56,7 +57,7 @@ import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { textoCambioValorizacion } from '@/lib/registro-diario';
 import { cn } from '@/lib/utils';
 import type { ServicioDetalle } from '../../servicio-comun';
-import { ErrorRaiz, PieDialogo, Seccion } from './comun';
+import { ErrorRaiz, PieDialogo } from './comun';
 
 export type ServicioConEjecucion = ServicioDetalle & CamposEjecucion;
 
@@ -647,12 +648,12 @@ export function InicioCulminacion({
     operar && ejecutable && !porDias ? (
       <>
         {puedeIniciar ? (
-          <Button size="sm" variant="outline" onClick={() => setDialogo('inicio')}>
+          <Button size="sm" variant="sobre-azul" onClick={() => setDialogo('inicio')}>
             <PlayIcon aria-hidden="true" />
             Registrar inicio
           </Button>
         ) : null}
-        <Button size="sm" onClick={() => setDialogo('culminacion')}>
+        <Button size="sm" variant="principal" onClick={() => setDialogo('culminacion')}>
           <FlagIcon aria-hidden="true" />
           {cierraDia && diaActual ? `Cerrar día ${diaActual.numero}` : 'Registrar culminación'}
         </Button>
@@ -665,7 +666,7 @@ export function InicioCulminacion({
       descripcion="Al culminar, el servicio pasa a «Ejecutado» y corre el plazo para cerrar la valorización final."
       acciones={acciones}
     >
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+      <Datos>
         <Dato etiqueta="Estado">
           <EstadoBadge estado={servicio.estado} />
         </Dato>
@@ -692,7 +693,7 @@ export function InicioCulminacion({
           ) : null}
         </Dato>
         <Dato etiqueta="Culminado por">{servicio.culminadoEn ? responsable : null}</Dato>
-      </dl>
+      </Datos>
 
       {servicio.culminadoEn ? <PlazoValorizacion servicio={servicio} /> : null}
 
