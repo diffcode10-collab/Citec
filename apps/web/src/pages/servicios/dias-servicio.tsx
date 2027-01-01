@@ -36,31 +36,22 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
-import { useCatalogoItems } from '@/lib/datos';
 import {
   agregarDia,
   anularDia,
   type DiaServicio,
   esVigente,
-  reprogramarDia,
   textoHorarioDia,
   useDiasServicio,
 } from '@/lib/dias';
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
 import { editarPersonalDia, type Integrante } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
-import { CampoAccionTomada, esquemaAccionTomada, PlanDelMotivo } from './accion-reprogramacion';
 import { nombreDia } from './calendario-dias';
+import { ReprogramarServicio } from './reprogramar-servicio';
 import { SelectorPersonal } from './selector-personal';
 import type { ServicioDetalle } from './servicio-comun';
 
@@ -234,10 +225,10 @@ export function DiasDeTrabajo({
       )}
 
       {reprogramar ? (
-        <DialogoReprogramarDia
+        <ReprogramarServicio
           key={reprogramar.id}
           servicio={servicio}
-          dia={reprogramar}
+          diaId={reprogramar.id}
           onCerrar={() => setReprogramar(null)}
         />
       ) : null}
@@ -520,159 +511,6 @@ function CamposHorario({ disabled }: { disabled: boolean }) {
 
 function avisar(advertencias: string[]) {
   for (const aviso of advertencias) toast.warning(aviso);
-}
-
-// ───────────── Reprogramar un día ─────────────
-
-const esquemaReprogramarDia = z
-  .object({
-    ...camposDia,
-    motivoId: z.string().min(1, 'Elige el motivo'),
-    accionTomada: esquemaAccionTomada,
-    comentario: z.string().trim().max(500, 'Máximo 500 caracteres'),
-  })
-  .refine(finPosterior, MENSAJE_FIN);
-type ValoresReprogramarDia = z.infer<typeof esquemaReprogramarDia>;
-
-function DialogoReprogramarDia({
-  servicio,
-  dia,
-  onCerrar,
-}: {
-  servicio: ServicioDetalle;
-  dia: DiaServicio;
-  onCerrar: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const motivos = useCatalogoItems('MOTIVO_REPROGRAMACION');
-  const form = useForm<ValoresReprogramarDia>({
-    resolver: zodResolver(esquemaReprogramarDia),
-    defaultValues: {
-      fecha: '',
-      horaInicio: dia.horaInicio ?? '08:00',
-      horaFin: dia.horaFin ?? '17:00',
-      motivoId: '',
-      accionTomada: '',
-      comentario: '',
-    },
-  });
-  const [error, setError] = useState<string | null>(null);
-  const enviando = form.formState.isSubmitting;
-  const fecha = form.watch('fecha');
-  const motivoId = form.watch('motivoId');
-  const motivoElegido = motivos.data?.find((motivo) => String(motivo.id) === motivoId);
-
-  async function enviar(valores: ValoresReprogramarDia) {
-    setError(null);
-    try {
-      const respuesta = await reprogramarDia(servicio.id, dia.id, {
-        fecha: valores.fecha,
-        horaInicio: valores.horaInicio,
-        horaFin: valores.horaFin,
-        motivoId: Number(valores.motivoId),
-        accionTomada: valores.accionTomada,
-        comentario: valores.comentario || undefined,
-      });
-      toast.success(`Día reprogramado al ${formatearFecha(valores.fecha)}`);
-      avisar(respuesta.advertencias);
-      await refrescar(queryClient, servicio.id);
-      onCerrar();
-    } catch (causa) {
-      setError(mensajeDeError(causa));
-    }
-  }
-
-  const minimo = [servicio.fechaAsignacion.slice(0, 10), hoyISO()].sort()[1];
-
-  return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Reprogramar día</DialogTitle>
-          <DialogDescription>
-            {nombreDia(diaTexto(dia.fecha))}. Cuenta como reprogramación del servicio (suma 1 y
-            queda en el historial con su motivo). El personal del día pasa a la nueva fecha; quien
-            ya esté ocupado esa fecha se omite con un aviso.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <FormField
-              control={form.control}
-              name="fecha"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Nueva fecha</FormLabel>
-                  <FormControl>
-                    <Input type="date" min={minimo} required disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <AvisoFechaLimite fecha={fecha} servicio={servicio} />
-            <CamposHorario disabled={enviando} />
-            <FormField
-              control={form.control}
-              name="motivoId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Motivo</FormLabel>
-                  <Select
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    disabled={enviando || motivos.isLoading}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue
-                          placeholder={motivos.isLoading ? 'Cargando motivos…' : 'Elige el motivo'}
-                        />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {(motivos.data ?? []).map((motivo) => (
-                        <SelectItem key={motivo.id} value={String(motivo.id)}>
-                          {motivo.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <PlanDelMotivo motivo={motivoElegido} />
-            <CampoAccionTomada disabled={enviando} />
-            <FormField
-              control={form.control}
-              name="comentario"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Comentario</FormLabel>
-                  <FormControl>
-                    <Textarea rows={2} maxLength={500} disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormDescription>Opcional. Por ejemplo, qué repuesto falta.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {error ? (
-              <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
-                {error}
-              </p>
-            ) : null}
-            <PieFormulario enviando={enviando} onCerrar={onCerrar} texto="Reprogramar día" />
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
 }
 
 // ───────────── Agregar un día ─────────────

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Isotipo } from '@/components/logo';
+import { ProveedorPantallas, usePantallasAbiertas } from '@/components/pantalla-formulario';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -291,11 +292,27 @@ function MenuUsuario({ usuario }: { usuario: Usuario }) {
   );
 }
 
+/**
+ * La página. Con un formulario en pantalla completa encima queda invisible pero montada: al volver
+ * conserva sus filtros y su desplazamiento.
+ */
+function Pagina() {
+  const tapada = usePantallasAbiertas().length > 0;
+  return (
+    <div className={cn('h-full overflow-y-auto', tapada && 'invisible')}>
+      <div className="mx-auto w-full max-w-[1600px] px-4 py-5 md:px-6 md:py-6">
+        <Outlet />
+      </div>
+    </div>
+  );
+}
+
 /** Estructura de las pantallas con sesión: menú lateral, cabecera y contenido. */
 export function AppShell() {
   const { usuario } = useAuth();
   const [colapsado, setColapsado] = useState(leerColapsado);
   const [menuMovil, setMenuMovil] = useState(false);
+  const [contenedor, setContenedor] = useState<HTMLElement | null>(null);
 
   function alternarColapsado() {
     setColapsado((actual) => {
@@ -308,72 +325,79 @@ export function AppShell() {
   if (!usuario) return null;
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-canvas">
-      <a
-        href="#contenido"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary focus:shadow-md"
-      >
-        Saltar al contenido
-      </a>
-
-      <aside
-        className={cn(
-          'hidden shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex',
-          colapsado ? 'w-14' : 'w-64',
-        )}
-      >
-        <Marca colapsado={colapsado} />
-        <Navegacion colapsado={colapsado} />
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-primary-200 bg-canvas-header px-2 md:px-3">
-          <Sheet open={menuMovil} onOpenChange={setMenuMovil}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="md:hidden" aria-label="Abrir el menú">
-                <MenuIcon aria-hidden="true" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent
-              side="left"
-              className="w-64 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground [&>button]:text-white"
-            >
-              <SheetHeader className="sr-only">
-                <SheetTitle>Menú</SheetTitle>
-                <SheetDescription>Navegación principal</SheetDescription>
-              </SheetHeader>
-              <Marca colapsado={false} />
-              <Navegacion colapsado={false} onNavegar={() => setMenuMovil(false)} />
-            </SheetContent>
-          </Sheet>
-
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hidden md:inline-flex"
-            aria-label={colapsado ? 'Expandir el menú' : 'Contraer el menú'}
-            aria-expanded={!colapsado}
-            onClick={alternarColapsado}
-          >
-            <PanelLeftIcon aria-hidden="true" />
-          </Button>
-
-          <div className="ml-auto flex items-center gap-1">
-            {debeCambiarClave(usuario) ? null : <Campana rol={usuario.rol} />}
-            <MenuUsuario usuario={usuario} />
-          </div>
-        </header>
-
-        <main
-          id="contenido"
-          tabIndex={-1}
-          className="flex-1 overflow-y-auto [--muted-foreground:var(--neutral-700)] outline-none"
+    <ProveedorPantallas contenedor={contenedor}>
+      <div className="flex h-dvh overflow-hidden bg-canvas">
+        <a
+          href="#contenido"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary focus:shadow-md"
         >
-          <div className="mx-auto w-full max-w-[1600px] px-4 py-5 md:px-6 md:py-6">
-            <Outlet />
-          </div>
-        </main>
+          Saltar al contenido
+        </a>
+
+        <aside
+          className={cn(
+            'hidden shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex',
+            colapsado ? 'w-14' : 'w-64',
+          )}
+        >
+          <Marca colapsado={colapsado} />
+          <Navegacion colapsado={colapsado} />
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-14 shrink-0 items-center gap-2 border-b border-primary-200 bg-canvas-header px-2 md:px-3">
+            <Sheet open={menuMovil} onOpenChange={setMenuMovil}>
+              <SheetTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="md:hidden"
+                  aria-label="Abrir el menú"
+                >
+                  <MenuIcon aria-hidden="true" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent
+                side="left"
+                className="w-64 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground [&>button]:text-white"
+              >
+                <SheetHeader className="sr-only">
+                  <SheetTitle>Menú</SheetTitle>
+                  <SheetDescription>Navegación principal</SheetDescription>
+                </SheetHeader>
+                <Marca colapsado={false} />
+                <Navegacion colapsado={false} onNavegar={() => setMenuMovil(false)} />
+              </SheetContent>
+            </Sheet>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              className="hidden md:inline-flex"
+              aria-label={colapsado ? 'Expandir el menú' : 'Contraer el menú'}
+              aria-expanded={!colapsado}
+              onClick={alternarColapsado}
+            >
+              <PanelLeftIcon aria-hidden="true" />
+            </Button>
+
+            <div className="ml-auto flex items-center gap-1">
+              {debeCambiarClave(usuario) ? null : <Campana rol={usuario.rol} />}
+              <MenuUsuario usuario={usuario} />
+            </div>
+          </header>
+
+          <main
+            id="contenido"
+            tabIndex={-1}
+            className="relative min-h-0 flex-1 [--muted-foreground:var(--neutral-700)] outline-none"
+          >
+            <Pagina />
+            {/* Formularios en pantalla completa: cubren la página; el último tapa a los anteriores. */}
+            <div ref={setContenedor} className="contents [&>*:not(:last-child)]:invisible" />
+          </main>
+        </div>
       </div>
-    </div>
+    </ProveedorPantallas>
   );
 }

@@ -65,6 +65,7 @@
 
   /* Acento de marca: solo identidad, nunca en datos */
   --brand-accent: #fcbb0f;
+  --brand-accent-hover: #f0ad00;
   --brand-accent-foreground: var(--primary-950);
 
   /* Mensajes y alertas */

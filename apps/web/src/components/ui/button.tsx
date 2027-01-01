@@ -9,6 +9,12 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: 'bg-primary text-primary-foreground hover:bg-primary-hover',
+        // Acción principal de la pantalla (una sola): ámbar de marca con texto azul marino.
+        principal:
+          'bg-brand-accent font-semibold text-brand-accent-foreground hover:bg-brand-accent-hover focus-visible:ring-primary-600/60',
+        // Acción secundaria sobre una barra azul marino.
+        'sobre-azul':
+          'border border-primary-300 bg-transparent text-white hover:bg-white/10 focus-visible:border-white focus-visible:ring-white/60',
         destructive:
           'bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40',
         outline:
