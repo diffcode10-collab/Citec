@@ -378,6 +378,7 @@ function Formulario({
                     {cambiados.length} de {dias.length}
                   </strong>{' '}
                   {dias.length === 1 ? 'día se mueve' : 'días se mueven'}
+                  {cambiados.length === dias.length ? ', junto con el rango tentativo' : null}
                 </>
               )}
             </span>

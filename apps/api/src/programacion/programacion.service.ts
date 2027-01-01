@@ -19,6 +19,8 @@ import {
   type ReprogramacionConCausa,
   type RiesgoReprogramacion,
   personalPorDia,
+  rangoAlReprogramar,
+  type RangoTentativo,
   resumenTurnos,
   type Turno,
   turnosDe,
@@ -172,6 +174,9 @@ const mayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice
 const aFechaDia = (texto: string) => new Date(`${texto}T00:00:00.000Z`);
 /** `AAAA-MM-DDTHH:mm` de Lima → instante. Lima no tiene horario de verano: UTC−5. */
 const aInstanteLima = (texto: string) => new Date(`${texto}:00-05:00`);
+/** Instante → `AAAA-MM-DDTHH:mm` de Lima. Inversa de `aInstanteLima`. */
+const aTextoLima = (instante: Date) =>
+  new Date(instante.getTime() - 5 * 3_600_000).toISOString().slice(0, 16);
 const diaCorto = (fecha: Date) => {
   const texto = aDia(fecha);
   return `${texto.slice(8, 10)}/${texto.slice(5, 7)}`;
@@ -867,6 +872,7 @@ export class ProgramacionService {
       );
     }
 
+    const rango = await this.rangoTrasReprogramar(tx, servicio, movidos);
     const { count } = await tx.servicioDia.updateMany({
       where: { id: { in: ids }, estado: 'PROGRAMADO' },
       data: { estado: 'REPROGRAMADO', motivoId: datos.motivoId },
@@ -913,7 +919,14 @@ export class ProgramacionService {
     );
     const { reprogramaciones } = await tx.servicio.update({
       where: { id: servicioId },
-      data: { estado: 'REPROGRAMADO', reprogramaciones: { increment: 1 } },
+      data: {
+        estado: 'REPROGRAMADO',
+        reprogramaciones: { increment: 1 },
+        ...(rango && {
+          inicioTentativo: aInstanteLima(rango.despues.inicio),
+          finTentativo: aInstanteLima(rango.despues.fin),
+        }),
+      },
       select: { reprogramaciones: true },
     });
     await sincronizarResumen(tx, servicioId);
@@ -943,6 +956,10 @@ export class ProgramacionService {
           horaFin: dia.horaFin,
         })),
       }),
+      ...(rango && {
+        inicioTentativo: rango.antes.inicio,
+        finTentativo: rango.antes.fin,
+      }),
     };
     const despues = {
       fechaProgramada: primero.fecha,
@@ -956,6 +973,10 @@ export class ProgramacionService {
           horaInicio: m.horaInicio,
           horaFin: m.horaFin,
         })),
+      }),
+      ...(rango && {
+        inicioTentativo: rango.despues.inicio,
+        finTentativo: rango.despues.fin,
       }),
       ...(escalamiento && { escalamiento }),
       ...(advertencias.length && { advertencias }),
@@ -994,6 +1015,66 @@ export class ProgramacionService {
       /** Nivel de escalamiento del servicio tras esta reprogramación (`null` si no escala). */
       escalamiento,
     };
+  }
+
+  /**
+   * REQ-161: al reprogramar todos los días que faltan, el inicio y fin tentativos van con ellos.
+   * `null` si queda algún día sin mover (el rango sigue siendo el acordado) o si no cambia. Se
+   * calcula antes de liberar los días que se mueven. No escribe nada.
+   */
+  private async rangoTrasReprogramar(
+    tx: Tx,
+    servicio: ServicioProgramable,
+    movidos: readonly {
+      dia: { id: number };
+      fecha: string;
+      horaInicio: string | null;
+      horaFin: string | null;
+      horario: { turnos: Turno[] } | null;
+    }[],
+  ): Promise<{ antes: RangoTentativo; despues: RangoTentativo } | null> {
+    if (!servicio.inicioTentativo || !servicio.finTentativo) return null;
+    const plan = await tx.servicioDia.findMany({
+      where: { servicioId: servicio.id, estado: { in: DIAS_VIGENTES } },
+      select: {
+        id: true,
+        estado: true,
+        fecha: true,
+        horaInicio: true,
+        horaFin: true,
+        turnos: true,
+      },
+    });
+    const cambios = new Map(movidos.map((m) => [m.dia.id, m]));
+    if (plan.some((dia) => dia.estado === 'PROGRAMADO' && !cambios.has(dia.id))) return null;
+    const actuales = plan.map((dia) => ({
+      id: dia.id,
+      fecha: aDia(dia.fecha),
+      horaInicio: dia.horaInicio,
+      horaFin: dia.horaFin,
+      turnos: leerTurnos(dia.turnos),
+    }));
+    const antes = {
+      inicio: aTextoLima(servicio.inicioTentativo),
+      fin: aTextoLima(servicio.finTentativo),
+    };
+    const despues = rangoAlReprogramar(
+      antes,
+      actuales,
+      actuales.map((dia) => {
+        const nuevo = cambios.get(dia.id);
+        return nuevo
+          ? {
+              fecha: nuevo.fecha,
+              horaInicio: nuevo.horaInicio,
+              horaFin: nuevo.horaFin,
+              turnos: nuevo.horario?.turnos,
+            }
+          : dia;
+      }),
+    );
+    if (!despues || (despues.inicio === antes.inicio && despues.fin === antes.fin)) return null;
+    return { antes, despues };
   }
 
   /** Horario, cuadrilla y personal con que queda un día pendiente al moverse. No escribe nada. */

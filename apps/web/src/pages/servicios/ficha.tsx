@@ -24,6 +24,7 @@ import {
   MENSAJE_HOMOLOGACION_PENDIENTE,
   TEXTO_ESCALAMIENTO,
   TEXTO_SIN_FECHA_LIMITE,
+  textoTurno,
   type CampoImportacion,
 } from '@citec/shared';
 import { useState, type ReactNode } from 'react';
@@ -259,6 +260,28 @@ function leerObjeto(valor: unknown): Record<string, unknown> {
     : {};
 }
 
+type DiaMovido = { dia: number; fecha: string; horaInicio: string | null; horaFin: string | null };
+
+/** REQ-161: de qué fecha a qué fecha pasó cada día; el horario, solo si también cambió. */
+function diasMovidos(antes: DiaMovido[], despues: DiaMovido[]): Cambio[] {
+  return antes.flatMap((previo, i) => {
+    const nuevo = despues[i];
+    if (!nuevo) return [];
+    const conHorario =
+      previo.horaInicio !== nuevo.horaInicio || previo.horaFin !== nuevo.horaFin
+        ? (d: DiaMovido) =>
+            d.horaInicio && d.horaFin
+              ? ` ${textoTurno({ horaInicio: d.horaInicio, horaFin: d.horaFin })}`
+              : ''
+        : () => '';
+    return {
+      campo: `Día ${previo.dia}`,
+      antes: formatearFecha(previo.fecha) + conHorario(previo),
+      despues: formatearFecha(nuevo.fecha) + conHorario(nuevo),
+    };
+  });
+}
+
 /** Traduce `antes` / `despues` del historial a filas legibles. La fecha anterior se conserva. */
 function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string): Cambio[] {
   // REQ-050: una actualización desde Solgas guarda la lista de cambios { campo, antes, despues }.
@@ -295,8 +318,11 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
       return ETIQUETA_HOMOLOGACION[valor as keyof typeof ETIQUETA_HOMOLOGACION] ?? String(valor);
     return String(valor);
   };
+  const porDia = Array.isArray(antes.dias) && Array.isArray(despues.dias);
+  if (porDia) cambios.push(...diasMovidos(antes.dias as DiaMovido[], despues.dias as DiaMovido[]));
   const campos: [string, string][] = [
-    ['fechaProgramada', 'Fecha programada'],
+    // Con varios días movidos, la fecha programada repite la del primero.
+    ...(porDia ? [] : ([['fechaProgramada', 'Fecha programada']] as [string, string][])),
     ['cuadrillaId', 'Cuadrilla'],
     ['estado', 'Estado'],
     ['codigoActa', 'Código de acta'],
@@ -317,6 +343,20 @@ function cambiosDe(entrada: HistorialEntrada, cuadrilla: (id: number) => string)
     const d = texto(clave, despues[clave]);
     if (clave in antes && a === d) continue;
     cambios.push({ campo: etiqueta, antes: clave in antes ? a : null, despues: d });
+  }
+  // Guardados como «AAAA-MM-DDTHH:mm» de Lima; la hora, solo si cambió. Al programar son parte del
+  // plan, no un cambio.
+  for (const [clave, campo] of [
+    ['inicioTentativo', 'Inicio tentativo'],
+    ['finTentativo', 'Fin tentativo'],
+  ] as const) {
+    const a = antes[clave];
+    const d = despues[clave];
+    if (typeof a !== 'string' || typeof d !== 'string' || a === d) continue;
+    const conHora = a.slice(11) !== d.slice(11);
+    const legible = (valor: string) =>
+      formatearFecha(valor.slice(0, 10)) + (conHora ? ` ${valor.slice(11)}` : '');
+    cambios.push({ campo, antes: legible(a), despues: legible(d) });
   }
   return cambios;
 }
