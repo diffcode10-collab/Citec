@@ -64,9 +64,15 @@ import type { ServicioDetalle } from './servicio-comun';
  */
 
 const PRESENTACION_DIA: Record<EstadoDia, { icono: LucideIcon; clases: string }> = {
-  PROGRAMADO: { icono: CalendarCheckIcon, clases: 'bg-estado-programado text-white' },
+  PROGRAMADO: {
+    icono: CalendarCheckIcon,
+    clases: 'bg-estado-programado-fondo text-estado-programado-texto',
+  },
   EN_CURSO: { icono: PlayIcon, clases: 'bg-advertencia-fondo text-advertencia' },
-  EJECUTADO: { icono: CircleCheckIcon, clases: 'bg-estado-ejecutado text-estado-tinta' },
+  EJECUTADO: {
+    icono: CircleCheckIcon,
+    clases: 'bg-estado-ejecutado-fondo text-estado-ejecutado-texto',
+  },
   REPROGRAMADO: { icono: CalendarClockIcon, clases: 'border bg-background text-muted-foreground' },
   ANULADO: { icono: BanIcon, clases: 'border bg-background text-muted-foreground' },
 };
@@ -76,7 +82,7 @@ function EstadoDiaBadge({ estado }: { estado: EstadoDia }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap',
         clases,
       )}
     >
@@ -159,10 +165,13 @@ export function DiasDeTrabajo({
   }
 
   return (
-    <section aria-labelledby={tituloId} className="border-t pt-4">
+    <section
+      aria-labelledby={tituloId}
+      className="rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 id={tituloId} className="text-sm font-semibold">
+          <h2 id={tituloId} className="text-base font-semibold">
             Días de trabajo
           </h2>
           <p className="text-xs text-muted-foreground">
@@ -279,10 +288,10 @@ function ListaDias({
   onPersonal: (dia: DiaServicio) => void;
 }) {
   return (
-    <div className="overflow-x-auto rounded-md border">
+    <div className="overflow-x-auto rounded-md border bg-card">
       <table className="w-full text-sm">
         <caption className="sr-only">{etiqueta}</caption>
-        <thead className="bg-muted/50 text-xs text-muted-foreground">
+        <thead className="text-xs">
           <tr>
             {total !== null ? (
               <th scope="col" className="px-2 py-1.5 text-left font-medium">

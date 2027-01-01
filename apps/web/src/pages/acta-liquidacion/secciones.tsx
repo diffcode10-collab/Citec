@@ -81,8 +81,8 @@ const CAMPOS_LARGOS: readonly string[] = ['notaCotizacion'];
 
 export function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <section className="grid min-w-0 gap-3 *:min-w-0">
-      <h2 className="text-sm font-semibold text-foreground">{titulo}</h2>
+    <section className="grid min-w-0 gap-3 rounded-lg border bg-card p-4 text-card-foreground md:p-5 *:min-w-0">
+      <h2 className="text-base font-semibold">{titulo}</h2>
       {children}
     </section>
   );
@@ -256,7 +256,7 @@ export function Cotizacion({
   const faltaNota = marcadas > 0 && !(borrador.campos.notaCotizacion ?? '').trim();
   if (!expediente.tieneFinal) {
     return (
-      <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+      <p className={cn('rounded-md border bg-card px-3 py-2 text-sm', CLASE_FALTA)}>
         La cotización se llena sola con la valorización FINAL del servicio. Mientras tanto puedes
         avanzar con el resto del expediente.
       </p>
@@ -273,10 +273,10 @@ export function Cotizacion({
         role="region"
         aria-label="Líneas de la cotización"
         tabIndex={0}
-        className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <table className="w-full min-w-[34rem] text-sm">
-          <thead className="bg-primary-50 text-xs">
+          <thead className="text-xs">
             <tr>
               <th scope="col" className="px-3 py-2 text-left font-semibold">
                 Descripción
@@ -325,7 +325,6 @@ export function Cotizacion({
                         }
                       >
                         <SelectTrigger
-                          size="sm"
                           className="w-52"
                           aria-label={`Grupo de ${linea.descripcion}`}
                         >
@@ -447,7 +446,7 @@ export function Tanques({
 
   if (tanques.length === 0) {
     return (
-      <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+      <p className={cn('rounded-md border bg-card px-3 py-2 text-sm', CLASE_FALTA)}>
         La instalación no tiene tanques registrados. Regístralos en Maestros → Instalaciones.
       </p>
     );
@@ -456,7 +455,7 @@ export function Tanques({
   return (
     <div className="grid gap-5">
       {rotacion && !tanques.some((t) => t.rol === 'RETIRADO') ? (
-        <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+        <p className={cn('rounded-md border bg-card px-3 py-2 text-sm', CLASE_FALTA)}>
           Falta el tanque retirado: elígelo en la ficha del servicio, en el campo «Tanque».
         </p>
       ) : null}
@@ -501,7 +500,7 @@ export function Tanques({
         }
 
         return (
-          <div key={tanque.id} className="grid gap-3 rounded-md border p-3">
+          <div key={tanque.id} className="grid gap-3 rounded-md border bg-card p-3">
             <h3 className="text-sm font-semibold">
               {nombre}
               {tanque.automatico.serie ? (
@@ -552,10 +551,10 @@ export function Tanques({
                 role="region"
                 aria-label={`Accesorios del ${nombre.toLowerCase()}`}
                 tabIndex={0}
-                className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <table className="w-full min-w-[56rem] text-xs">
-                  <thead className="bg-primary-50">
+                  <thead>
                     <tr>
                       <th scope="col" className="w-24 px-2 py-1.5 text-left font-semibold">
                         Accesorio
@@ -884,7 +883,12 @@ function GrupoDeFotos({
   const esCasillero = grupo.modo !== 'LIBRE';
   const esVideo = grupo.modo === 'VIDEO';
   return (
-    <div className={cn('grid gap-3 rounded-md border p-3', grupo.falta && 'border-advertencia')}>
+    <div
+      className={cn(
+        'grid gap-3 rounded-md border bg-card p-3',
+        grupo.falta && 'border-advertencia',
+      )}
+    >
       {esCasillero ? (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-muted-foreground">
@@ -951,7 +955,7 @@ function GrupoDeFotos({
                   nombre={foto.descripcion || `Foto ${i + 1} del grupo ${numero}`}
                 />
                 {foto.momento ? (
-                  <span className="absolute bottom-1 left-1 rounded-sm bg-background/90 px-1.5 py-0.5 text-xs font-medium">
+                  <span className="absolute bottom-1 left-1 rounded-sm bg-background/90 px-2 py-1 text-xs leading-none font-semibold">
                     {foto.momento}
                   </span>
                 ) : null}
@@ -1200,13 +1204,13 @@ export function Fotos({
         <ElementosSinFoto expediente={expediente} alCambiar={alCambiar} />
       ) : null}
       {expediente.grupos.length === 0 ? (
-        <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+        <p className={cn('rounded-md border bg-card px-3 py-2 text-sm', CLASE_FALTA)}>
           {plantilla
             ? 'Todavía no hay fotos. Aplica la plantilla o crea un grupo a mano.'
             : 'Todavía no hay fotos. Crea el primer grupo y agrégalas.'}
         </p>
       ) : visibles.length === 0 ? (
-        <p className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
+        <p className="rounded-md border bg-card px-3 py-2 text-sm text-muted-foreground">
           No falta ninguna foto obligatoria.
         </p>
       ) : (
@@ -1321,7 +1325,7 @@ export function Anexos({
         después de la cotización. Cada uno marca su casilla en la carátula.
       </p>
       {expediente.anexos.length > 0 ? (
-        <ol className="divide-y rounded-md border" aria-label="Anexos subidos">
+        <ol className="divide-y rounded-md border bg-card" aria-label="Anexos subidos">
           {expediente.anexos.map((anexo, i) => (
             <li key={anexo.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="cifras text-muted-foreground">{i + 1}.</span>
@@ -1456,7 +1460,7 @@ export function Firmas({
   return (
     <div className="grid gap-4">
       {firmantes.length === 0 ? (
-        <p className={cn('rounded-md border px-3 py-2 text-sm', CLASE_FALTA)}>
+        <p className={cn('rounded-md border bg-card px-3 py-2 text-sm', CLASE_FALTA)}>
           Todavía no hay firmantes registrados.{' '}
           <Link to="/acta-liquidacion/firmantes" className="font-medium text-primary underline">
             Registra el primero

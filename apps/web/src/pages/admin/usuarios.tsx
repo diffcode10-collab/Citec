@@ -538,10 +538,10 @@ export function SeccionPermisosModulos() {
           {mensajeDeError(consulta.error)}
         </div>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-md border">
+        <div className="mt-3 overflow-x-auto rounded-md border bg-card">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
-              <tr className="border-b bg-muted/50 text-left">
+              <tr className="text-left">
                 <th scope="col" className="px-3 py-2 font-medium">
                   Módulo
                 </th>
@@ -733,7 +733,7 @@ export function PaginaUsuarios() {
         titulo="Usuarios"
         descripcion="Acceso al sistema: altas, roles, bases y restablecimiento de contraseñas."
         acciones={
-          <Button onClick={() => setDialogo({ abierto: true, usuario: null })}>
+          <Button variant="principal" onClick={() => setDialogo({ abierto: true, usuario: null })}>
             <PlusIcon aria-hidden="true" />
             Nuevo usuario
           </Button>

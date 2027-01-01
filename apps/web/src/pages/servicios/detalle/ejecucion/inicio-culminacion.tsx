@@ -464,7 +464,7 @@ export function DialogoRegistro({
               />
             ) : null}
             {culminar && faltan.length > 0 ? (
-              <div className="flex flex-col gap-3 rounded-md border border-advertencia p-3">
+              <div className="flex flex-col gap-3 rounded-md border bg-card border-advertencia p-3">
                 <div className="text-sm">
                   <p className="flex items-start gap-2 font-medium text-advertencia">
                     <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

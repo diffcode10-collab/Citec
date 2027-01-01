@@ -91,7 +91,7 @@ export function NovedadesDeCampo({
       titulo="Novedades de campo"
       descripcion="Lo que la cuadrilla informó desde la app. Un día sin ejecutar se resuelve al reprogramarlo o anularlo."
     >
-      <ul className="flex flex-col divide-y rounded-md border">
+      <ul className="flex flex-col divide-y rounded-md border bg-card">
         {novedades.map((novedad) => (
           <FilaNovedad
             key={novedad.id}

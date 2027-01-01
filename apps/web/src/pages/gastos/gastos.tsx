@@ -1157,7 +1157,7 @@ function Totales({ totales, cargando }: { totales: TotalGastos[]; cargando: bool
           <section
             key={total.moneda}
             aria-label={`Totales en ${total.moneda}`}
-            className="rounded-md border px-4 py-3"
+            className="rounded-md border bg-card px-4 py-3"
           >
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 xl:grid-cols-6">
               {cifras.map(([etiqueta, valor, nota]) => (
@@ -1270,7 +1270,7 @@ export function PaginaGastos() {
               )}
               Descargar Excel
             </Button>
-            <Button onClick={() => setNuevo(true)}>
+            <Button variant="principal" onClick={() => setNuevo(true)}>
               <PlusIcon aria-hidden="true" />
               Registrar gasto
             </Button>
@@ -1278,7 +1278,7 @@ export function PaginaGastos() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="mb-4 panel-filtros">
         <div className="grid gap-1.5">
           <Label htmlFor={idBuscar}>Buscar</Label>
           <Input
@@ -1377,26 +1377,26 @@ export function PaginaGastos() {
       ) : (
         <div className="flex flex-col gap-3">
           <Totales totales={consulta.data?.totales ?? []} cargando={consulta.isLoading} />
-          <div className="overflow-x-auto rounded-md border">
+          <div className="overflow-x-auto rounded-md border bg-card">
             <Table className="min-w-[1120px]">
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {['Fecha', 'Concepto', 'Responsable', 'Servicio'].map((titulo) => (
-                    <TableHead key={titulo} className="h-9 px-3 text-xs font-semibold">
+                    <TableHead key={titulo} className="px-3">
                       {titulo}
                     </TableHead>
                   ))}
                   {['Estimado', 'Depositado', 'Gastado', 'Diferencia'].map((titulo) => (
-                    <TableHead key={titulo} className="h-9 px-3 text-right text-xs font-semibold">
+                    <TableHead key={titulo} className="px-3 text-right">
                       {titulo}
                     </TableHead>
                   ))}
                   {['A favor de', 'Estado'].map((titulo) => (
-                    <TableHead key={titulo} className="h-9 px-3 text-xs font-semibold">
+                    <TableHead key={titulo} className="px-3">
                       {titulo}
                     </TableHead>
                   ))}
-                  <TableHead className="h-9 w-12 px-3">
+                  <TableHead className="w-12 px-3">
                     <span className="sr-only">Acciones</span>
                   </TableHead>
                 </TableRow>
@@ -1425,7 +1425,7 @@ export function PaginaGastos() {
                   </TableRow>
                 ) : (
                   datos.map((fila) => (
-                    <TableRow key={fila.id} className="hover:bg-accent/60">
+                    <TableRow key={fila.id}>
                       <TableCell className="cifras px-3 whitespace-nowrap">
                         {formatearFecha(fila.fecha)}
                       </TableCell>

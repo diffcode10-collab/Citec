@@ -480,21 +480,17 @@ function SheetHistorial({
               role="region"
               aria-label="Conteos"
               tabIndex={0}
-              className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               <Table>
                 <caption className="sr-only">Historial de conteos</caption>
-                <TableHeader className="bg-primary-50">
+                <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="h-9 px-3 text-xs font-semibold">
-                      Fecha de conteo
-                    </TableHead>
-                    <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                      Stock
-                    </TableHead>
-                    <TableHead className="h-9 px-3 text-xs font-semibold">Registrado</TableHead>
-                    <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
-                    {operar ? <TableHead className="h-9 px-3" /> : null}
+                    <TableHead className="px-3">Fecha de conteo</TableHead>
+                    <TableHead className="px-3 text-right">Stock</TableHead>
+                    <TableHead className="px-3">Registrado</TableHead>
+                    <TableHead className="px-3">Estado</TableHead>
+                    {operar ? <TableHead className="px-3" /> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -765,7 +761,7 @@ export function PaginaStock() {
                 <UploadIcon aria-hidden="true" />
                 Importar stock
               </Button>
-              <Button onClick={() => setConteo({ abierto: true, fijo: null })}>
+              <Button variant="principal" onClick={() => setConteo({ abierto: true, fijo: null })}>
                 <PlusIcon aria-hidden="true" />
                 Registrar conteo
               </Button>
@@ -814,7 +810,7 @@ export function PaginaStock() {
                 Base
               </Label>
               <Select value={base} onValueChange={setBase}>
-                <SelectTrigger id="stock-base" size="sm" className="w-44">
+                <SelectTrigger id="stock-base" className="w-44">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -825,7 +821,7 @@ export function PaginaStock() {
                 value={soloBajo ? 'bajo' : 'todos'}
                 onValueChange={(valor) => setSoloBajo(valor === 'bajo')}
               >
-                <SelectTrigger size="sm" className="w-48" aria-label="Estado del stock">
+                <SelectTrigger className="w-48" aria-label="Estado del stock">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

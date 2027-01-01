@@ -182,7 +182,7 @@ export function Documentos({
       ) : consulta.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : archivos.length === 0 ? (
-        <div className="flex flex-col items-center gap-1 rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+        <div className="flex flex-col items-center gap-1 rounded-md border bg-card border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
           <FileTextIcon aria-hidden="true" className="size-5" />
           {verAnulados ? 'El servicio no tiene documentos.' : 'Aún no hay documentos de sustento.'}
         </div>

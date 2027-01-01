@@ -305,7 +305,7 @@ function VistaPrevia({ detalle }: { detalle: Partial<DetalleLote> }) {
     <Tabs value={pestana} onValueChange={(valor) => setPestana(valor as Pestana)}>
       {/* Las pestañas no se parten en dos líneas: en pantallas angostas se desplazan. */}
       <div className="overflow-x-auto pb-1.5">
-        <TabsList variant="line" className="w-max min-w-full justify-start border-b">
+        <TabsList variant="line">
           <TabsTrigger value="nuevos" className="flex-none">
             <PestanaConteo valor={nuevos.length}>Nuevos</PestanaConteo>
           </TabsTrigger>
@@ -646,7 +646,7 @@ export function PaginaImportarAsignados() {
         descripcion="Cada carga del Excel de asignados de Solgas es un lote. Los servicios nuevos entran pendientes y sin ficha, con la base por confirmar; los que cambian quedan marcados «Por revisar» en la bolsa."
         acciones={
           admin ? (
-            <Button onClick={() => setImportar(true)}>
+            <Button variant="principal" onClick={() => setImportar(true)}>
               <FileUpIcon aria-hidden="true" />
               Importar archivo
             </Button>

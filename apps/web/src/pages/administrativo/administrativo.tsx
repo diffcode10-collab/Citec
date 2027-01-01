@@ -701,7 +701,7 @@ export function PaginaAdministrativo() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="mb-4 panel-filtros">
         <div className="grid gap-1.5">
           <Label htmlFor={idBuscar}>Buscar</Label>
           <Input
@@ -788,9 +788,9 @@ export function PaginaAdministrativo() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="overflow-x-auto rounded-md border">
+          <div className="overflow-x-auto rounded-md border bg-card">
             <Table className="min-w-[1180px]">
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {[
                     'N.° instalación',
@@ -800,15 +800,13 @@ export function PaginaAdministrativo() {
                     'Base',
                     'Estado',
                   ].map((titulo) => (
-                    <TableHead key={titulo} className="h-9 px-3 text-xs font-semibold">
+                    <TableHead key={titulo} className="px-3">
                       {titulo}
                     </TableHead>
                   ))}
-                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                    Monto sin IGV
-                  </TableHead>
+                  <TableHead className="px-3 text-right">Monto sin IGV</TableHead>
                   {['Status acta', 'OC', 'HES', 'Facturación', 'Pago'].map((titulo) => (
-                    <TableHead key={titulo} className="h-9 px-3 text-xs font-semibold">
+                    <TableHead key={titulo} className="px-3">
                       {titulo}
                     </TableHead>
                   ))}
@@ -838,7 +836,7 @@ export function PaginaAdministrativo() {
                   </TableRow>
                 ) : (
                   datos.map((fila) => (
-                    <TableRow key={fila.servicioId} className="hover:bg-accent/60">
+                    <TableRow key={fila.servicioId}>
                       <TableCell className="px-3">
                         <Button
                           variant="link"

@@ -178,7 +178,11 @@ export function PaginaReportePersonal() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <SelectorBase bases={bases.lista} elegida={elegida} onElegir={setBaseId} />
-          <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="Período">
+          <div
+            className="inline-flex rounded-md border bg-card p-0.5"
+            role="group"
+            aria-label="Período"
+          >
             {PERIODOS.map(([valor, etiqueta]) => (
               <Button
                 key={valor}
@@ -343,7 +347,7 @@ function Personal({ reporte }: { reporte: ReportePersonal }) {
             aria-hidden="true"
             className={cn(
               REJILLA,
-              'hidden border-b bg-muted/50 py-2 pr-3 pl-9 text-xs font-medium text-muted-foreground md:grid',
+              'hidden bg-tabla-cabecera py-2.5 pr-3 pl-9 text-[0.8125rem] font-semibold text-tabla-cabecera-foreground md:grid',
             )}
           >
             <span>Persona</span>
@@ -385,7 +389,7 @@ function Opciones<T extends string>({
 }) {
   return (
     <Select value={valor} onValueChange={(nuevo) => onElegir(nuevo as T)}>
-      <SelectTrigger size="sm" className="w-56" aria-label={etiqueta}>
+      <SelectTrigger className="w-56" aria-label={etiqueta}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -558,8 +562,7 @@ function Actividades({ actividades }: { actividades: HorasPorActividad[] }) {
   const tituloId = useId();
   if (actividades.length === 0) return <Vacio>No hay servicios en este período.</Vacio>;
   const celda = 'cifras border-b px-3 py-2 text-right whitespace-nowrap';
-  const cabecera =
-    'border-b bg-muted/50 px-3 py-2 text-right text-xs font-medium whitespace-nowrap text-muted-foreground';
+  const cabecera = 'px-3 py-2 text-right text-xs font-semibold whitespace-nowrap';
   return (
     <div
       tabIndex={0}
@@ -573,7 +576,7 @@ function Actividades({ actividades }: { actividades: HorasPorActividad[] }) {
         </caption>
         <thead>
           <tr>
-            <th scope="col" className={cn(cabecera, 'sticky left-0 bg-muted text-left')}>
+            <th scope="col" className={cn(cabecera, 'sticky left-0 bg-tabla-cabecera text-left')}>
               Actividad
             </th>
             <th scope="col" className={cabecera}>

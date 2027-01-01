@@ -296,7 +296,7 @@ function EditorPlantilla({
               <li
                 key={item.clave}
                 className={cn(
-                  'grid gap-2 rounded-md border p-2 @max-4xl:grid-cols-2',
+                  'grid gap-2 rounded-md border bg-card p-2 @max-4xl:grid-cols-2',
                   COLUMNAS[formato],
                 )}
               >
@@ -526,7 +526,7 @@ export function PaginaPlantillasInforme() {
         }
         acciones={
           edicion ? undefined : (
-            <Button onClick={() => setEdicion({ plantilla: null })}>
+            <Button variant="principal" onClick={() => setEdicion({ plantilla: null })}>
               <PlusIcon aria-hidden="true" />
               Nueva plantilla
             </Button>
@@ -554,7 +554,7 @@ export function PaginaPlantillasInforme() {
       ) : (
         <div className="grid gap-4">
           {plantillas.length === 0 ? (
-            <div className="rounded-md border border-dashed px-4 py-10 text-center">
+            <div className="rounded-md border bg-card border-dashed px-4 py-10 text-center">
               <p className="font-medium">Todavía no hay plantillas</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Crea una por tipo de informe y asígnale sus actividades.
@@ -565,7 +565,7 @@ export function PaginaPlantillasInforme() {
               {plantillas.map((plantilla) => (
                 <li
                   key={plantilla.id}
-                  className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-4"
+                  className="flex flex-wrap items-start justify-between gap-3 rounded-md border bg-card p-4"
                 >
                   <div className="min-w-0">
                     <p className="font-medium">

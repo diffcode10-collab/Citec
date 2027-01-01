@@ -143,7 +143,10 @@ function Alertas({ alertas }: { alertas: AlertaVehiculo[] }) {
       {alertas.map((alerta) => (
         <li
           key={alerta.tipo}
-          className={cn('rounded-sm px-1.5 py-0.5 text-xs font-medium', ESTILO_NIVEL[alerta.nivel])}
+          className={cn(
+            'rounded-sm px-2 py-1 text-xs leading-none font-semibold',
+            ESTILO_NIVEL[alerta.nivel],
+          )}
         >
           {alerta.mensaje}
         </li>
@@ -942,7 +945,7 @@ function DialogoHistorial({ vehiculo, onCerrar }: { vehiculo: Vehiculo; onCerrar
               {mensajeDeError(consulta.error)}
             </p>
           ) : detalle && detalle.lecturas.length > 0 ? (
-            <ul className="divide-y rounded-md border">
+            <ul className="divide-y rounded-md border bg-card">
               {detalle.lecturas.map((lectura) => (
                 <li
                   key={lectura.id}
@@ -1165,7 +1168,10 @@ export function PaginaVehiculos() {
         descripcion="Unidades de las cuadrillas: documentos, odómetro y mantenimiento por kilometraje. El sistema avisa cuando se acerca el mantenimiento o vence el SOAT o la revisión técnica."
         acciones={
           operar ? (
-            <Button onClick={() => setDialogo({ abierto: true, vehiculo: null })}>
+            <Button
+              variant="principal"
+              onClick={() => setDialogo({ abierto: true, vehiculo: null })}
+            >
               <PlusIcon aria-hidden="true" />
               Nuevo vehículo
             </Button>
@@ -1203,7 +1209,7 @@ export function PaginaVehiculos() {
           barra={
             <div className="flex flex-wrap items-center gap-2">
               <Select value={base} onValueChange={setBase}>
-                <SelectTrigger size="sm" className="w-40" aria-label="Base">
+                <SelectTrigger className="w-40" aria-label="Base">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1211,7 +1217,7 @@ export function PaginaVehiculos() {
                 </SelectContent>
               </Select>
               <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
-                <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+                <SelectTrigger className="w-36" aria-label="Estado">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

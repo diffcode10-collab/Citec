@@ -134,7 +134,7 @@ export function ImportarDialog<T extends ResultadoImportacion>({
                 >
                   <table className="w-full text-xs">
                     <caption className="sr-only">Errores por fila</caption>
-                    <thead>
+                    <thead className="bg-transparent">
                       <tr className="text-left text-error">
                         <th scope="col" className="pr-2">
                           Fila

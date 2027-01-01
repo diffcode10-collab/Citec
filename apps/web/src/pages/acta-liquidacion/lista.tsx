@@ -86,7 +86,7 @@ export function PaginaActasLiquidacion() {
       />
 
       <form
-        className="mb-4 flex flex-wrap items-end gap-3"
+        className="mb-4 panel-filtros"
         onSubmit={(evento) => {
           evento.preventDefault();
           setBusqueda(q.trim());
@@ -184,23 +184,21 @@ export function PaginaActasLiquidacion() {
             role="region"
             aria-label="Servicios y su expediente"
             tabIndex={0}
-            className="rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <Table aria-busy={consulta.isFetching}>
               <caption className="sr-only">
                 Servicios en ejecución y ejecutados, con el estado de su expediente
               </caption>
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Código de acta</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Instalación</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Actividad</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Ejecutado</TableHead>
-                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                    Monto final
-                  </TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Expediente</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Plazo</TableHead>
+                  <TableHead className="px-3">Código de acta</TableHead>
+                  <TableHead className="px-3">Instalación</TableHead>
+                  <TableHead className="px-3">Actividad</TableHead>
+                  <TableHead className="px-3">Ejecutado</TableHead>
+                  <TableHead className="px-3 text-right">Monto final</TableHead>
+                  <TableHead className="px-3">Expediente</TableHead>
+                  <TableHead className="px-3">Plazo</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -227,7 +225,7 @@ export function PaginaActasLiquidacion() {
                   </TableRow>
                 ) : (
                   datos.map((fila) => (
-                    <TableRow key={fila.servicioId} className="hover:bg-accent/60">
+                    <TableRow key={fila.servicioId}>
                       <TableCell className="max-w-64 min-w-44 px-3 align-top whitespace-normal">
                         <Link
                           to="/acta-liquidacion/$servicioId"

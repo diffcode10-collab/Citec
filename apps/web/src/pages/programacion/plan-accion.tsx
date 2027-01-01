@@ -115,7 +115,7 @@ function InsigniaSituacion({
   return (
     <span
       className={cn(
-        'inline-flex w-fit shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
+        'inline-flex w-fit shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap',
         clases,
       )}
     >
@@ -199,7 +199,7 @@ const COLUMNAS: ColumnaTabla<ServicioPlanAccion>[] = [
     cell: (ctx) => {
       const s = ctx.row.original;
       return (
-        <div className="flex max-w-64 flex-col gap-0.5 whitespace-normal">
+        <div className="flex w-60 flex-col gap-0.5 whitespace-normal">
           <Link
             to="/servicios/$servicioId"
             params={{ servicioId: String(s.id) }}
@@ -312,8 +312,8 @@ function Totales({
             aria-pressed={activo}
             onClick={() => onFiltro(activo && opcion !== 'TODOS' ? 'TODOS' : opcion)}
             className={cn(
-              'flex min-w-32 flex-col items-start rounded-md border px-3 py-2 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none',
-              activo && 'border-primary bg-primary/5 hover:bg-primary/10',
+              'flex min-w-32 flex-col items-start rounded-md border bg-card px-3 py-2 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none',
+              activo && 'border-primary bg-primary-100 hover:bg-primary-100',
             )}
           >
             <span className="text-xs text-muted-foreground">{titulo}</span>
@@ -445,7 +445,7 @@ export function PaginaPlanAccion() {
               value={baseId === null ? TODAS : String(baseId)}
               onValueChange={(valor) => setBaseId(valor === TODAS ? null : Number(valor))}
             >
-              <SelectTrigger size="sm" className="w-48" aria-label="Base">
+              <SelectTrigger className="w-48" aria-label="Base">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

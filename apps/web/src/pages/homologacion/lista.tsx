@@ -80,7 +80,7 @@ export function PaginaHomologacion() {
       {usuario?.rol === 'SOMA' ? <IncidentesPorAtender /> : null}
 
       <form
-        className="mb-4 flex flex-wrap items-end gap-3"
+        className="mb-4 panel-filtros"
         onSubmit={(evento) => {
           evento.preventDefault();
           aplicarFiltro(() => setBusqueda(q.trim()));
@@ -156,20 +156,18 @@ export function PaginaHomologacion() {
             role="region"
             aria-label="Servicios que requieren homologación"
             tabIndex={0}
-            className="rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <Table aria-busy={consulta.isFetching}>
               <caption className="sr-only">Servicios que requieren homologación</caption>
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Código de acta</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Instalación</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Actividad</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Homologación</TableHead>
-                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                    Requisitos concluidos
-                  </TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Fecha límite</TableHead>
+                  <TableHead className="px-3">Código de acta</TableHead>
+                  <TableHead className="px-3">Instalación</TableHead>
+                  <TableHead className="px-3">Actividad</TableHead>
+                  <TableHead className="px-3">Homologación</TableHead>
+                  <TableHead className="px-3 text-right">Requisitos concluidos</TableHead>
+                  <TableHead className="px-3">Fecha límite</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -198,7 +196,7 @@ export function PaginaHomologacion() {
                   datos.map((servicio) => {
                     const { total: totalReq, subsanados } = servicio.requisitos;
                     return (
-                      <TableRow key={servicio.id} className="hover:bg-accent/60">
+                      <TableRow key={servicio.id}>
                         <TableCell className="max-w-44 px-3 align-top whitespace-normal">
                           <Link
                             to="/homologacion/$servicioId"

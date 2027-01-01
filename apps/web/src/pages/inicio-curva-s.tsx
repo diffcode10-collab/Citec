@@ -197,7 +197,7 @@ export function CurvaS({
         <div
           role="group"
           aria-label="Periodo de la curva"
-          className="flex rounded-md border p-0.5 text-xs"
+          className="flex rounded-md border bg-card p-0.5 text-xs"
         >
           {VISTAS.map((opcion) => (
             <button

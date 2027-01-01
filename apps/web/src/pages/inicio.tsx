@@ -125,7 +125,7 @@ const TARJETAS: DefinicionTarjeta[] = [
   },
   {
     tarjeta: 'PROGRAMADOS_HOY',
-    tono: 'border-primary-300 bg-primary-200 [--muted-foreground:var(--neutral-700)] hover:bg-primary-300',
+    tono: 'bg-card hover:bg-accent',
     titulo: 'Programados para hoy',
     icono: CalendarCheckIcon,
     nota: () => 'Aún por ejecutar hoy',
@@ -155,7 +155,7 @@ const TARJETAS: DefinicionTarjeta[] = [
   },
   {
     tarjeta: 'EJECUTADOS_HOY',
-    tono: 'border-exito/30 bg-exito-fondo [--muted-foreground:var(--neutral-700)] hover:brightness-95',
+    tono: 'bg-card hover:bg-accent',
     titulo: 'Ejecutados hoy',
     icono: CircleCheckIcon,
     acento: 'text-exito',
@@ -188,7 +188,7 @@ function TarjetasDelDia({
           onClick={() => onAbrir(tarjeta)}
           data-tarjeta={tarjeta}
           className={cn(
-            'group flex flex-col gap-1.5 rounded-xl border px-4 py-4 text-left shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-5',
+            'group flex flex-col gap-1.5 rounded-lg border px-4 py-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-5',
             tono,
           )}
         >
@@ -269,13 +269,13 @@ function ListaDeTarjeta({
               tabIndex={0}
               role="region"
               aria-labelledby={tablaId}
-              className="relative min-h-0 overflow-auto overscroll-contain rounded-md border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="relative min-h-0 overflow-auto overscroll-contain rounded-md border bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <table className="w-full border-separate border-spacing-0 text-sm">
                 <caption id={tablaId} className="sr-only">
                   Servicios de la tarjeta {definicion?.titulo}
                 </caption>
-                <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
+                <thead className="sticky top-0 z-10 text-xs">
                   <tr>
                     <th scope="col" className={CLASE_ENCABEZADO}>
                       Código de acta
@@ -392,7 +392,7 @@ function PanelAlertas({
       aria-labelledby={tituloId}
       className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground"
     >
-      <h2 id={tituloId} className="text-sm font-semibold">
+      <h2 id={tituloId} className="text-base font-semibold">
         Alertas más urgentes
       </h2>
       {error ? (
@@ -472,7 +472,7 @@ export function PaginaInicio() {
               value={loteId === null ? TODOS_LOS_LOTES : String(loteId)}
               onValueChange={(valor) => setLoteId(valor === TODOS_LOS_LOTES ? null : Number(valor))}
             >
-              <SelectTrigger size="sm" className="w-44" aria-label="Lote">
+              <SelectTrigger className="w-44" aria-label="Lote">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -488,7 +488,7 @@ export function PaginaInicio() {
               value={mes ?? TODOS_LOS_MESES}
               onValueChange={(valor) => setMes(valor === TODOS_LOS_MESES ? null : valor)}
             >
-              <SelectTrigger size="sm" className="w-44" aria-label="Mes">
+              <SelectTrigger className="w-44" aria-label="Mes">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -506,7 +506,7 @@ export function PaginaInicio() {
                 onValueChange={(valor) => setBaseId(valor === TODAS ? null : Number(valor))}
                 disabled={bases.length === 0}
               >
-                <SelectTrigger size="sm" className="w-40" aria-label="Base">
+                <SelectTrigger className="w-40" aria-label="Base">
                   <SelectValue placeholder="Elige la base" />
                 </SelectTrigger>
                 <SelectContent>

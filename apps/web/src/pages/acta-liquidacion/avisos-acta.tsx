@@ -7,7 +7,7 @@ export function AvisosDelActa({ avisos }: { avisos: AvisoActa[] }) {
   return (
     <section
       aria-label="Avisos del acta"
-      className="mb-4 flex items-start gap-3 rounded-md border border-advertencia px-4 py-3 text-sm"
+      className="mb-4 flex items-start gap-3 rounded-md border bg-card border-advertencia px-4 py-3 text-sm"
     >
       <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-advertencia" />
       <div className="grid min-w-0 gap-2">

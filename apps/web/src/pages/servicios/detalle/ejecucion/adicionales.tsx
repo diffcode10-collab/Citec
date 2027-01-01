@@ -101,7 +101,7 @@ function EstadoAdicionalBadge({ adicional }: { adicional: Adicional }) {
   return (
     <span
       className={cn(
-        'inline-flex w-fit items-center rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
+        'inline-flex w-fit items-center rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap',
         clases,
       )}
     >
@@ -745,7 +745,7 @@ export function Adicionales({
       ) : consulta.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : adicionales.length === 0 ? (
-        <div className="flex flex-col items-center gap-1 rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+        <div className="flex flex-col items-center gap-1 rounded-md border bg-card border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
           <ReceiptTextIcon aria-hidden="true" className="size-5" />
           {verAnulados ? 'El servicio no tiene adicionales.' : 'Sin adicionales registrados.'}
         </div>

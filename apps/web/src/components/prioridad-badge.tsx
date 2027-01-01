@@ -24,7 +24,7 @@ export function PrioridadBadge({
   return (
     <span
       className={cn(
-        'inline-flex w-fit shrink-0 items-center gap-1 rounded-sm border border-border bg-background px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-foreground [&>svg]:size-3 [&>svg]:shrink-0',
+        'inline-flex w-fit shrink-0 items-center gap-1 rounded-sm border border-border bg-background px-2 py-[3px] text-xs leading-none font-semibold whitespace-nowrap text-foreground [&>svg]:size-3.5 [&>svg]:shrink-0',
         className,
       )}
     >

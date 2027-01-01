@@ -29,7 +29,7 @@ const PRESENTACION: Record<EstadoHomologacion, { icono: LucideIcon; clases: stri
 };
 
 const BASE_INSIGNIA =
-  'inline-flex w-fit shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap [&>svg]:size-3 [&>svg]:shrink-0';
+  'inline-flex w-fit shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap [&>svg]:size-3 [&>svg]:shrink-0';
 
 export function HomologacionBadge({
   estado,

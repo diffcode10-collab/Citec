@@ -24,7 +24,10 @@ import { cn } from '@/lib/utils';
 interface PresentacionEstado {
   etiqueta: string;
   icono: LucideIcon;
+  /** Color pleno, para barras y gráficos. */
   clases: string;
+  /** Fondo del mismo tono con texto oscuro, para las insignias. */
+  insignia: string;
 }
 
 /**
@@ -36,31 +39,37 @@ export const PRESENTACION_ESTADO: Record<EstadoServicio, PresentacionEstado> = {
     etiqueta: 'Ejecutado',
     icono: CircleCheckIcon,
     clases: 'bg-estado-ejecutado text-estado-tinta',
+    insignia: 'bg-estado-ejecutado-fondo text-estado-ejecutado-texto',
   },
   PROGRAMADO: {
     etiqueta: 'Programado',
     icono: CalendarCheckIcon,
     clases: 'bg-estado-programado text-white',
+    insignia: 'bg-estado-programado-fondo text-estado-programado-texto',
   },
   PENDIENTE: {
     etiqueta: 'Pendiente',
     icono: ClockIcon,
     clases: 'bg-estado-pendiente text-estado-tinta',
+    insignia: 'bg-estado-pendiente-fondo text-estado-pendiente-texto',
   },
   REPROGRAMADO: {
     etiqueta: 'Reprogramado',
     icono: CalendarClockIcon,
     clases: 'bg-estado-reprogramado text-white',
+    insignia: 'bg-estado-reprogramado-fondo text-estado-reprogramado-texto',
   },
   OBSERVADO: {
     etiqueta: 'Observado',
     icono: EyeIcon,
     clases: 'bg-estado-observado text-estado-tinta',
+    insignia: 'bg-estado-observado-fondo text-estado-observado-texto',
   },
   CANCELADO: {
     etiqueta: 'Cancelado',
     icono: BanIcon,
     clases: 'bg-estado-cancelado text-estado-tinta estado-rayado',
+    insignia: 'bg-estado-cancelado-fondo text-estado-cancelado-texto',
   },
 };
 
@@ -75,12 +84,12 @@ export const ORDEN_ESTADOS: readonly EstadoServicio[] = [
 ];
 
 const BASE_INSIGNIA =
-  'inline-flex w-fit shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap [&>svg]:size-3 [&>svg]:shrink-0';
+  'inline-flex w-fit shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap [&>svg]:size-3.5 [&>svg]:shrink-0';
 
 export function EstadoBadge({ estado, className }: { estado: EstadoServicio; className?: string }) {
-  const { etiqueta, icono: Icono, clases } = PRESENTACION_ESTADO[estado];
+  const { etiqueta, icono: Icono, insignia } = PRESENTACION_ESTADO[estado];
   return (
-    <span data-estado={estado} className={cn(BASE_INSIGNIA, clases, className)}>
+    <span data-estado={estado} className={cn(BASE_INSIGNIA, insignia, className)}>
       <Icono aria-hidden="true" />
       {etiqueta}
     </span>

@@ -10,6 +10,7 @@ import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-t
 import { EliminarDialog, type ObjetivoEliminar } from '@/components/eliminar-dialog';
 import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import { MenuDeFila } from '@/components/menu-de-fila';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -671,7 +672,7 @@ function FilaVinculo({
   onQuitar: () => void;
 }) {
   return (
-    <li className="flex items-start justify-between gap-3 rounded-md border p-3">
+    <li className="flex items-start justify-between gap-3 rounded-md border bg-card p-3">
       <div className="min-w-0">
         <p className="font-medium">
           <span className="cifras">{vinculo.partida.codigo}</span> · {vinculo.partida.descripcion}
@@ -803,7 +804,7 @@ function SheetAyudaMemoria({
                 ) : null}
               </div>
 
-              <div className="rounded-md border p-3">
+              <div className="rounded-md border bg-card p-3">
                 <Label htmlFor="sugerencia-capacidad" className="text-sm font-medium">
                   Probar por capacidad de tanque
                 </Label>
@@ -1040,14 +1041,19 @@ export function PaginaActividades() {
       col.display({
         id: 'ayuda',
         header: '',
-        meta: { alineacion: 'derecha', className: 'w-60' },
+        meta: { alineacion: 'derecha', className: 'w-44' },
         cell: (ctx) => (
           <div className="flex justify-end gap-1">
             <Button variant="ghost" size="sm" onClick={() => setAyudaMemoria(ctx.row.original.id)}>
               Ayuda memoria
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setKit(ctx.row.original)}>
-              Kit de materiales
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Kit de materiales"
+              onClick={() => setKit(ctx.row.original)}
+            >
+              Kit
             </Button>
           </div>
         ),
@@ -1059,49 +1065,41 @@ export function PaginaActividades() {
       col.display({
         id: 'acciones',
         header: '',
-        meta: { alineacion: 'derecha', className: admin ? 'w-64' : 'w-24' },
+        meta: { alineacion: 'derecha', className: 'w-14' },
         cell: (ctx) => {
           const actividad = ctx.row.original;
           return (
-            <div className="flex justify-end gap-1">
-              {admin ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDialogo({ abierto: true, actividad })}
-                  >
-                    Editar
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={
-                      actividad.activo ? 'text-destructive hover:text-destructive' : undefined
-                    }
-                    onClick={() => setCambioEstado({ actividad, activar: !actividad.activo })}
-                  >
-                    {actividad.activo ? 'Inactivar' : 'Activar'}
-                  </Button>
-                </>
-              ) : null}
-              {eliminable ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  aria-label={`Eliminar la actividad ${actividad.codigo}`}
-                  onClick={() =>
-                    setEliminar({
-                      ruta: `/actividades/${actividad.id}/eliminar`,
-                      nombre: `la actividad ${actividad.codigo}`,
-                    })
-                  }
-                >
-                  Eliminar
-                </Button>
-              ) : null}
-            </div>
+            <MenuDeFila
+              etiqueta={`Más acciones de la actividad ${actividad.codigo}`}
+              acciones={[
+                ...(admin
+                  ? [
+                      {
+                        texto: 'Editar',
+                        onElegir: () => setDialogo({ abierto: true, actividad }),
+                      },
+                      {
+                        texto: actividad.activo ? 'Inactivar' : 'Activar',
+                        destructiva: actividad.activo,
+                        onElegir: () => setCambioEstado({ actividad, activar: !actividad.activo }),
+                      },
+                    ]
+                  : []),
+                ...(eliminable
+                  ? [
+                      {
+                        texto: 'Eliminar',
+                        destructiva: true,
+                        onElegir: () =>
+                          setEliminar({
+                            ruta: `/actividades/${actividad.id}/eliminar`,
+                            nombre: `la actividad ${actividad.codigo}`,
+                          }),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           );
         },
       }),
@@ -1146,7 +1144,10 @@ export function PaginaActividades() {
                   <UploadIcon aria-hidden="true" />
                   Importar kit
                 </Button>
-                <Button onClick={() => setDialogo({ abierto: true, actividad: null })}>
+                <Button
+                  variant="principal"
+                  onClick={() => setDialogo({ abierto: true, actividad: null })}
+                >
                   <PlusIcon aria-hidden="true" />
                   Nueva actividad
                 </Button>
@@ -1168,7 +1169,7 @@ export function PaginaActividades() {
               obtenerIdFila={(fila) => String(fila.id)}
               barra={
                 <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
-                  <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+                  <SelectTrigger className="w-36" aria-label="Estado">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
