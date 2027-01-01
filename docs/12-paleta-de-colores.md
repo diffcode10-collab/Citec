@@ -191,5 +191,7 @@ Sobre el marco, el texto secundario usa neutral-700 (`#51565C`) para mantener un
 
 ### Ventana o pantalla completa (REQ-163)
 
-- **Ventana** (`Dialog`): confirmar, pedir un motivo o llenar pocos campos, sin perder de vista la pantalla.
-- **Pantalla completa** (`PantallaFormulario`): formularios con varios grupos de datos. Ocupa el área de trabajo, conserva el menú y termina en la barra azul marino con el resumen y el botón ámbar. «Atrás» la cierra y, si hay cambios sin guardar, pregunta antes de salir.
+- **Ventana** (`Dialog`): confirmar, pedir un motivo o llenar **hasta 5 datos** (6 si son cortos: un número, un sí o no), sin perder de vista la pantalla. También los visores (vista previa del PDF, historial).
+- **Pantalla completa** (`PantallaFormulario`): formularios con **6 datos o más**, o con una lista o tabla dentro para elegir o llenar. Ocupa el área de trabajo, conserva el menú y termina en la barra azul marino con el resumen y el botón ámbar. «Atrás» la cierra y, si hay cambios sin guardar, pregunta antes de salir.
+- **Dentro de la pantalla completa:** los datos van en secciones (`SeccionFormulario`), en dos columnas desde 1280 px y en una sola en celular. El foco empieza en el título. Si el formulario sigue abierto después de guardar (gastos, cobro), se le indica con `hayCambios` cuándo queda algo pendiente.
+

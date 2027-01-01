@@ -44,6 +44,8 @@ function Pagina() {
 
 function Lista() {
   const [abierta, setAbierta] = useState(false);
+  const [segunda, setSegunda] = useState(false);
+  const [cantidad, setCantidad] = useState(1);
   const [filtro, setFiltro] = useState('');
   return (
     <>
@@ -61,8 +63,26 @@ function Lista() {
             }}
           >
             <input aria-label="Nombre" />
+            <input aria-label="Cantidad" value={cantidad} readOnly />
+            <button type="button" onClick={() => setCantidad((n) => n + 1)}>
+              Sumar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAbierta(false);
+                setSegunda(true);
+              }}
+            >
+              Seguir con otra
+            </button>
             <BarraAcciones textoConfirmar="Guardar" />
           </form>
+        </PantallaFormulario>
+      ) : null}
+      {segunda ? (
+        <PantallaFormulario titulo="Segunda pantalla" onCerrar={() => setSegunda(false)}>
+          <p>Otra</p>
         </PantallaFormulario>
       ) : null}
     </>
@@ -144,5 +164,63 @@ describe('PantallaFormulario (REQ-163)', () => {
     await usuario.click(await screen.findByRole('button', { name: 'Salir sin guardar' }));
     expect(await screen.findByRole('heading', { name: 'Otra' })).toBeInTheDocument();
     expect(screen.queryByRole('region')).not.toBeInTheDocument();
+  });
+
+  it('un botón que cambia un dato también cuenta como cambio sin guardar', async () => {
+    const { usuario } = abrir();
+    await usuario.click(await screen.findByRole('button', { name: 'Abrir' }));
+    await usuario.click(within(await pantalla()).getByRole('button', { name: 'Sumar' }));
+    await act(async () => new Promise<void>((listo) => requestAnimationFrame(() => listo())));
+    await usuario.click(screen.getByRole('button', { name: 'Volver' }));
+    await usuario.click(await screen.findByRole('button', { name: 'Salir sin guardar' }));
+    await waitFor(() => expect(screen.queryByRole('region')).not.toBeInTheDocument());
+    await waitFor(() => expect(historial!.location.state).not.toHaveProperty('pantallas'));
+  });
+
+  it('al pasar de una pantalla a otra usa la misma entrada: un solo «Atrás» vuelve a la lista', async () => {
+    const { history, usuario } = abrir();
+    const abridor = await screen.findByRole('button', { name: 'Abrir' });
+    const entradas = history.length;
+    await usuario.click(abridor);
+    await usuario.click(within(await pantalla()).getByRole('button', { name: 'Seguir con otra' }));
+    await screen.findByRole('region', { name: 'Segunda pantalla' });
+    // Da tiempo a que se cumpla el retiro de la primera: no debe cerrar la segunda.
+    await act(async () => new Promise((listo) => setTimeout(listo, 20)));
+    expect(screen.getByRole('region', { name: 'Segunda pantalla' })).toBeInTheDocument();
+    expect(history.length).toBe(entradas + 1);
+
+    await atras(history);
+    await waitFor(() => expect(screen.queryByRole('region')).not.toBeInTheDocument());
+    expect(history.location.state).not.toHaveProperty('pantallas');
+    await waitFor(() => expect(abridor).toHaveFocus());
+  });
+
+  it('si sigue abierta después de guardar, pregunta solo cuando quedan cambios', async () => {
+    const usuario = userEvent.setup();
+    function QueSigueAbierta() {
+      const [abierta, setAbierta] = useState(true);
+      const [texto, setTexto] = useState('');
+      const [guardado, setGuardado] = useState('');
+      if (!abierta) return <p>Cerrada</p>;
+      return (
+        <PantallaFormulario
+          titulo="Registro"
+          hayCambios={texto !== guardado}
+          onCerrar={() => setAbierta(false)}
+        >
+          <input aria-label="Nota" value={texto} onChange={(e) => setTexto(e.target.value)} />
+          <button type="button" onClick={() => setGuardado(texto)}>
+            Guardar
+          </button>
+        </PantallaFormulario>
+      );
+    }
+    render(<QueSigueAbierta />);
+    await usuario.type(screen.getByLabelText('Nota'), 'Pagado');
+    await usuario.click(screen.getByRole('button', { name: 'Volver' }));
+    await usuario.click(await screen.findByRole('button', { name: 'Seguir editando' }));
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }));
+    await usuario.click(screen.getByRole('button', { name: 'Volver' }));
+    expect(await screen.findByText('Cerrada')).toBeInTheDocument();
   });
 });

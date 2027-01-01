@@ -7,20 +7,17 @@ import {
   type MotivoOmision,
 } from '@citec/shared';
 import { CircleAlertIcon, FileUpIcon, LoaderCircleIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { PageHeader } from '@/components/page-header';
+import {
+  BarraAcciones,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -407,9 +404,10 @@ function Altas({ detalle }: { detalle: Partial<DetalleLote> }) {
   );
 }
 
-// ───────────── Diálogo de importación ─────────────
+// ───────────── Pantalla de importación ─────────────
 
-function DialogoImportar({ onCerrar }: { onCerrar: () => void }) {
+function PantallaImportar({ onCerrar }: { onCerrar: () => void }) {
+  const id = useId();
   const queryClient = useQueryClient();
   const [archivo, setArchivo] = useState<File | null>(null);
   const [resultado, setResultado] = useState<ResultadoImportacion | null>(null);
@@ -439,23 +437,29 @@ function DialogoImportar({ onCerrar }: { onCerrar: () => void }) {
     onError: (error) => toast.error(mensajeDeError(error)),
   });
 
+  // La barra desaparece al cargar: se vuelve al inicio del resultado, donde está «Cerrar».
+  const tituloResultado = useRef<HTMLHeadingElement>(null);
+  const cargado = resultado?.cargado === true;
+  useEffect(() => {
+    if (cargado) tituloResultado.current?.focus();
+  }, [cargado]);
+
   const ocupado = mutacion.isPending;
   const simulando = ocupado && mutacion.variables?.simular;
   const cargando = ocupado && !mutacion.variables?.simular;
   const validado = resultado !== null && !resultado.cargado;
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || ocupado ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
-        <DialogHeader>
-          <DialogTitle>Importar asignados de Solgas</DialogTitle>
-          <DialogDescription>
-            Sube el Excel que descargas de la plataforma de Solgas. Primero se valida y ves qué
-            entra; nada se guarda hasta que pulses «Cargar».
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-4">
+    <PantallaFormulario
+      titulo="Importar asignados de Solgas"
+      descripcion="Sube el Excel que descargas de la plataforma de Solgas. Primero se valida y ves qué entra; nada se guarda hasta que pulses «Cargar»."
+      onCerrar={onCerrar}
+      bloqueado={ocupado}
+      // Una vez cargado el lote no queda nada por guardar; buscar en la vista previa no cuenta.
+      hayCambios={archivo !== null && !resultado?.cargado}
+    >
+      <div className="flex flex-1 flex-col gap-5 pb-5">
+        <SeccionFormulario titulo="Archivo">
           <div className="grid max-w-md gap-1.5">
             <Label htmlFor="importar-asignados-archivo">Archivo Excel (.xlsx)</Label>
             <Input
@@ -469,116 +473,149 @@ function DialogoImportar({ onCerrar }: { onCerrar: () => void }) {
               }}
             />
           </div>
+        </SeccionFormulario>
 
-          {resultado ? (
-            <section aria-label="Resultado" className="flex flex-col gap-3">
-              <p role="status" className="text-sm">
-                {resultado.cargado && resultado.lote ? (
-                  <>
-                    Lote <span className="cifras font-semibold">{resultado.lote.codigo}</span>{' '}
-                    cargado.{' '}
-                  </>
-                ) : (
-                  'Vista previa: aún no se guardó nada. '
-                )}
-                <span className="text-muted-foreground">
-                  {formatoNumero.format(resultado.resumen.filas)} filas ·{' '}
-                  {formatoNumero.format(resultado.resumen.nuevos)} nuevos ·{' '}
-                  {formatoNumero.format(resultado.resumen.actualizados)} actualizados ·{' '}
-                  {formatoNumero.format(resultado.resumen.omitidos)} omitidos ·{' '}
-                  {formatoNumero.format(resultado.resumen.conError)} con error
+        {resultado ? (
+          <section aria-labelledby={`${id}-resultado`} className="flex min-w-0 flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2
+                ref={tituloResultado}
+                id={`${id}-resultado`}
+                tabIndex={-1}
+                className="text-base font-semibold outline-none"
+              >
+                {resultado.cargado ? 'Resultado' : 'Vista previa'}
+              </h2>
+              {resultado.cargado ? (
+                <Button variant="principal" onClick={onCerrar}>
+                  Cerrar
+                </Button>
+              ) : null}
+            </div>
+            <p role="status" className="text-sm">
+              {resultado.cargado && resultado.lote ? (
+                <>
+                  Lote <span className="cifras font-semibold">{resultado.lote.codigo}</span>{' '}
+                  cargado.{' '}
+                </>
+              ) : (
+                'Aún no se guardó nada. '
+              )}
+              <span className="text-muted-foreground">
+                {formatoNumero.format(resultado.resumen.filas)} filas ·{' '}
+                {formatoNumero.format(resultado.resumen.nuevos)} nuevos ·{' '}
+                {formatoNumero.format(resultado.resumen.actualizados)} actualizados ·{' '}
+                {formatoNumero.format(resultado.resumen.omitidos)} omitidos ·{' '}
+                {formatoNumero.format(resultado.resumen.conError)} con error
+              </span>
+            </p>
+            {resultado.yaImportado && !resultado.cargado ? (
+              <p
+                role="alert"
+                className="flex items-start gap-2 rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia"
+              >
+                <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  Este archivo ya se importó en el lote{' '}
+                  <span className="cifras font-semibold">{resultado.yaImportado.codigo}</span> (
+                  {formatearFechaHora(resultado.yaImportado.creadoEn)}). Puedes cargarlo de nuevo:
+                  lo que ya existe sin cambios se omite.
                 </span>
               </p>
-              {resultado.yaImportado && !resultado.cargado ? (
-                <p
-                  role="alert"
-                  className="flex items-start gap-2 rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia"
-                >
-                  <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  <span>
-                    Este archivo ya se importó en el lote{' '}
-                    <span className="cifras font-semibold">{resultado.yaImportado.codigo}</span> (
-                    {formatearFechaHora(resultado.yaImportado.creadoEn)}). Puedes cargarlo de nuevo:
-                    lo que ya existe sin cambios se omite.
-                  </span>
-                </p>
-              ) : null}
-              {resultado.resumen.conError > 0 && !resultado.cargado ? (
-                <p className="text-sm text-muted-foreground">
-                  Las filas con error no se cargan; el resto del lote sí. Quedan en el detalle del
-                  lote para corregirlas.
-                </p>
-              ) : null}
-              <Altas detalle={resultado} />
-              <VistaPrevia key={resultado.cargado ? 'cargado' : 'previa'} detalle={resultado} />
-            </section>
-          ) : null}
-        </div>
+            ) : null}
+            {resultado.resumen.conError > 0 && !resultado.cargado ? (
+              <p className="text-sm text-muted-foreground">
+                Las filas con error no se cargan; el resto del lote sí. Quedan en el detalle del
+                lote para corregirlas.
+              </p>
+            ) : null}
+            <Altas detalle={resultado} />
+            <VistaPrevia key={resultado.cargado ? 'cargado' : 'previa'} detalle={resultado} />
+          </section>
+        ) : null}
+      </div>
 
-        <DialogFooter className="mt-1">
-          <Button variant="outline" disabled={ocupado} onClick={onCerrar}>
-            {resultado?.cargado ? 'Cerrar' : 'Cancelar'}
-          </Button>
-          {resultado?.cargado ? null : (
-            <>
-              <Button
-                variant={validado ? 'outline' : 'default'}
-                disabled={!archivo || ocupado}
-                onClick={() => archivo && mutacion.mutate({ archivo, simular: true })}
-              >
-                {simulando ? (
-                  <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-                ) : null}
-                {validado ? 'Validar de nuevo' : 'Validar'}
-              </Button>
-              <Button
-                disabled={!archivo || !validado || ocupado}
-                onClick={() => archivo && mutacion.mutate({ archivo, simular: false })}
-              >
-                {cargando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                Cargar
-              </Button>
-            </>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      {resultado?.cargado ? null : (
+        // Aparte de la vista previa: Enter en su buscador no debe cargar el lote.
+        <form
+          noValidate
+          className="sticky bottom-0 z-10 mt-auto"
+          onSubmit={(evento) => {
+            evento.preventDefault();
+            if (archivo && validado && !ocupado) mutacion.mutate({ archivo, simular: false });
+          }}
+        >
+          <BarraAcciones
+            textoConfirmar="Cargar"
+            enviando={cargando}
+            deshabilitado={!archivo || !validado || ocupado}
+            resumen={
+              resultado ? (
+                <span>
+                  Por cargar:{' '}
+                  <strong className="cifras">
+                    {formatoNumero.format(resultado.resumen.nuevos)} nuevos
+                  </strong>{' '}
+                  y{' '}
+                  <strong className="cifras">
+                    {formatoNumero.format(resultado.resumen.actualizados)} actualizados
+                  </strong>
+                </span>
+              ) : null
+            }
+          >
+            <Button
+              type="button"
+              // Hasta validar, esta es la acción que sigue.
+              variant={validado ? 'sobre-azul' : 'principal'}
+              disabled={!archivo || ocupado}
+              onClick={() => archivo && mutacion.mutate({ archivo, simular: true })}
+            >
+              {simulando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
+              {validado ? 'Validar de nuevo' : 'Validar'}
+            </Button>
+          </BarraAcciones>
+        </form>
+      )}
+    </PantallaFormulario>
   );
 }
 
 // ───────────── Detalle de un lote ─────────────
 
-function DialogoLote({ loteId, onCerrar }: { loteId: number; onCerrar: () => void }) {
+function PantallaLote({ loteId, onCerrar }: { loteId: number; onCerrar: () => void }) {
   const consulta = useQuery({
     queryKey: ['lote-importacion', loteId],
     queryFn: () => api.get<LoteDetalle>(`/importaciones/lotes/${loteId}`),
   });
   const lote = consulta.data;
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
-        <DialogHeader>
-          <DialogTitle>Lote {lote?.codigo ?? ''}</DialogTitle>
-          <DialogDescription>
-            {lote
-              ? `${lote.archivoNombre} · ${formatearFechaHora(lote.creadoEn)} · ${lote.usuario.nombre}`
-              : 'Cargando el detalle del lote…'}
-          </DialogDescription>
-        </DialogHeader>
+    <PantallaFormulario
+      titulo={lote ? `Lote ${lote.codigo}` : 'Lote'}
+      descripcion={
+        lote
+          ? `${lote.archivoNombre} · ${formatearFechaHora(lote.creadoEn)} · ${lote.usuario.nombre}`
+          : 'Cargando el detalle del lote…'
+      }
+      onCerrar={onCerrar}
+      // Solo se consulta: buscar en las tablas no es un cambio.
+      hayCambios={false}
+    >
+      <div className="flex flex-col gap-3 pb-5">
         {consulta.isError ? (
           <p role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
             {mensajeDeError(consulta.error)}
           </p>
         ) : lote ? (
-          <div className="flex flex-col gap-3">
+          <>
             <Altas detalle={lote.detalle} />
             <VistaPrevia detalle={lote.detalle} />
-          </div>
+          </>
         ) : (
           <Skeleton className="h-64 w-full" />
         )}
-      </DialogContent>
-    </Dialog>
+      </div>
+    </PantallaFormulario>
   );
 }
 
@@ -675,8 +712,10 @@ export function PaginaImportarAsignados() {
         />
       )}
 
-      {importar ? <DialogoImportar onCerrar={() => setImportar(false)} /> : null}
-      {loteVer !== null ? <DialogoLote loteId={loteVer} onCerrar={() => setLoteVer(null)} /> : null}
+      {importar ? <PantallaImportar onCerrar={() => setImportar(false)} /> : null}
+      {loteVer !== null ? (
+        <PantallaLote loteId={loteVer} onCerrar={() => setLoteVer(null)} />
+      ) : null}
     </>
   );
 }

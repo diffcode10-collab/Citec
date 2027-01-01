@@ -22,6 +22,12 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -588,181 +594,155 @@ function DialogoLinea({
   const muestraCosto = !esActividad && !conMaterial;
   const seleccionadas = form.watch('seleccion');
   const varias = !editando && seleccionadas.length > 1;
+  const deHistorial = seccion === 'OTRO' && !editando && (historialOtros.data?.length ?? 0) > 0;
+  /** Al agregar, lo que se puede elegir va a la izquierda y los datos de la línea a la derecha. */
+  const conCatalogo =
+    deHistorial ||
+    (!editando && (esActividad || seccion === 'SUMINISTRO' || seccion === 'MANO_OBRA'));
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            {editando ? 'Editar línea' : 'Agregar línea'} · {tituloBloque(bloqueDeSeccion(seccion))}
-          </DialogTitle>
-          <DialogDescription>
-            {DESCRIPCION_BLOQUE[bloqueDeSeccion(seccion).codigo]}
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            {!editando && (esActividad || seccion === 'SUMINISTRO' || seccion === 'MANO_OBRA') ? (
-              <FormField
-                control={form.control}
-                name="seleccion"
-                render={() => (
-                  <FormItem>
-                    <FormLabel>
-                      {esActividad
-                        ? 'Partidas del contrato'
-                        : seccion === 'SUMINISTRO'
-                          ? 'Materiales del catálogo'
-                          : seccion === 'MANO_OBRA'
-                            ? 'Perfiles de mano de obra'
-                            : ''}
-                    </FormLabel>
-                    <SelectorMultiple
-                      etiqueta={
-                        esActividad
-                          ? 'Partidas'
-                          : seccion === 'SUMINISTRO'
-                            ? 'Materiales'
-                            : 'Perfiles'
-                      }
-                      placeholder={
-                        esActividad
-                          ? 'Buscar por código o descripción'
-                          : seccion === 'SUMINISTRO'
-                            ? 'Buscar por código, descripción o marca'
-                            : 'Buscar perfil'
-                      }
-                      opciones={opcionesSelector}
-                      seleccion={seleccionadas}
-                      onCambiar={cambiarSeleccion}
-                      disabled={enviando}
-                      onCrear={tipoNuevo ? setNuevoItem : undefined}
-                      textoCrear={
-                        tipoNuevo === 'perfil'
-                          ? 'Agregar nuevo perfil'
-                          : tipoNuevo === 'partida'
-                            ? 'Agregar nueva actividad'
-                            : 'Agregar nuevo material'
-                      }
-                    />
-                    {hayRecomendadas && tanqueRecomendado ? (
-                      <p className="text-xs text-muted-foreground">
-                        «Recomendado» es lo que aplica al tanque {tanqueRecomendado}. Puedes agregar
-                        cualquier otro.
-                      </p>
-                    ) : null}
-                    <FormDescription>
-                      {varias
-                        ? 'Se agrega una línea por cada elemento, con su precio vigente y la misma cantidad.'
-                        : esActividad
-                          ? 'El precio toma la tarifa vigente del contrato. Puedes marcar varias.'
-                          : seccion === 'SUMINISTRO'
-                            ? 'Marca uno o varios; con uno se toma su precio vigente como costo. Sin marcar, el costo es manual.'
-                            : 'Marca uno o varios; con uno propone la unidad y el costo del perfil. Sin marcar, el costo es manual.'}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-
-            {seccion === 'OTRO' && !editando && (historialOtros.data?.length ?? 0) > 0 ? (
-              <section aria-labelledby="otros-historial" className="flex flex-col gap-2">
-                <h3 id="otros-historial" className="text-sm font-medium">
-                  Usados en servicios de esta actividad
-                </h3>
-                <ul className="max-h-44 overflow-y-auto rounded-md border bg-background">
-                  {historialOtros.data?.map((adicional) => (
-                    <li key={adicional.descripcion} className="border-b last:border-b-0">
-                      <button
-                        type="button"
-                        disabled={enviando}
-                        onClick={() => {
-                          form.setValue('descripcion', adicional.descripcion, {
-                            shouldValidate: form.formState.isSubmitted,
-                          });
-                          form.setValue('unidad', adicional.unidad ?? '');
-                        }}
-                        className="flex w-full items-start gap-2.5 px-3 py-2 text-left text-sm hover:bg-primary-50 focus-visible:bg-primary-50 focus-visible:outline-none"
-                      >
-                        <span className="min-w-0 flex-1 break-words">
-                          {adicional.descripcion}
-                          {adicional.unidad ? (
-                            <span className="text-muted-foreground"> · {adicional.unidad}</span>
-                          ) : null}
-                        </span>
-                        <span className="cifras shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground">
-                          {adicional.veces === 1 ? '1 vez' : `${adicional.veces} veces`}
-                          <br />
-                          Último: {formatearDinero(adicional.ultimoCosto, adicional.moneda)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <p className="text-xs text-muted-foreground">
-                  Elegir uno llena la descripción y la unidad. El costo es solo referencia:
-                  regístralo de nuevo.
-                </p>
-              </section>
-            ) : null}
-
-            {varias ? null : (
-              <FormField
-                control={form.control}
-                name="descripcion"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Descripción</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        rows={2}
-                        maxLength={400}
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+    <PantallaFormulario
+      titulo={`${editando ? 'Editar línea' : 'Agregar línea'} · ${tituloBloque(bloqueDeSeccion(seccion))}`}
+      descripcion={DESCRIPCION_BLOQUE[bloqueDeSeccion(seccion).codigo]}
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div
+            className={cn(
+              'grid items-start gap-5',
+              conCatalogo ? 'xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]' : 'max-w-4xl',
             )}
+          >
+            {conCatalogo ? (
+              <SeccionFormulario
+                titulo={deHistorial ? 'Lo que se usó antes' : 'Elige del catálogo'}
+              >
+                {!editando &&
+                (esActividad || seccion === 'SUMINISTRO' || seccion === 'MANO_OBRA') ? (
+                  <FormField
+                    control={form.control}
+                    name="seleccion"
+                    render={() => (
+                      <FormItem>
+                        <FormLabel>
+                          {esActividad
+                            ? 'Partidas del contrato'
+                            : seccion === 'SUMINISTRO'
+                              ? 'Materiales del catálogo'
+                              : seccion === 'MANO_OBRA'
+                                ? 'Perfiles de mano de obra'
+                                : ''}
+                        </FormLabel>
+                        <SelectorMultiple
+                          etiqueta={
+                            esActividad
+                              ? 'Partidas'
+                              : seccion === 'SUMINISTRO'
+                                ? 'Materiales'
+                                : 'Perfiles'
+                          }
+                          placeholder={
+                            esActividad
+                              ? 'Buscar por código o descripción'
+                              : seccion === 'SUMINISTRO'
+                                ? 'Buscar por código, descripción o marca'
+                                : 'Buscar perfil'
+                          }
+                          opciones={opcionesSelector}
+                          seleccion={seleccionadas}
+                          onCambiar={cambiarSeleccion}
+                          disabled={enviando}
+                          onCrear={tipoNuevo ? setNuevoItem : undefined}
+                          textoCrear={
+                            tipoNuevo === 'perfil'
+                              ? 'Agregar nuevo perfil'
+                              : tipoNuevo === 'partida'
+                                ? 'Agregar nueva actividad'
+                                : 'Agregar nuevo material'
+                          }
+                        />
+                        {hayRecomendadas && tanqueRecomendado ? (
+                          <p className="text-xs text-muted-foreground">
+                            «Recomendado» es lo que aplica al tanque {tanqueRecomendado}. Puedes
+                            agregar cualquier otro.
+                          </p>
+                        ) : null}
+                        <FormDescription>
+                          {varias
+                            ? 'Se agrega una línea por cada elemento, con su precio vigente y la misma cantidad.'
+                            : esActividad
+                              ? 'El precio toma la tarifa vigente del contrato. Puedes marcar varias.'
+                              : seccion === 'SUMINISTRO'
+                                ? 'Marca uno o varios; con uno se toma su precio vigente como costo. Sin marcar, el costo es manual.'
+                                : 'Marca uno o varios; con uno propone la unidad y el costo del perfil. Sin marcar, el costo es manual.'}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ) : null}
 
-            <div className="grid items-start gap-4 sm:grid-cols-3">
-              <FormField
-                control={form.control}
-                name="cantidad"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Cantidad</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+                {deHistorial ? (
+                  <section aria-labelledby="otros-historial" className="flex flex-col gap-2">
+                    <h3 id="otros-historial" className="text-sm font-medium">
+                      Usados en servicios de esta actividad
+                    </h3>
+                    <ul className="max-h-[28rem] overflow-y-auto rounded-md border bg-background">
+                      {historialOtros.data?.map((adicional) => (
+                        <li key={adicional.descripcion} className="border-b last:border-b-0">
+                          <button
+                            type="button"
+                            disabled={enviando}
+                            onClick={() => {
+                              form.setValue('descripcion', adicional.descripcion, {
+                                shouldValidate: form.formState.isSubmitted,
+                              });
+                              form.setValue('unidad', adicional.unidad ?? '');
+                            }}
+                            className="flex w-full items-start gap-2.5 px-3 py-2 text-left text-sm hover:bg-primary-50 focus-visible:bg-primary-50 focus-visible:outline-none"
+                          >
+                            <span className="min-w-0 flex-1 break-words">
+                              {adicional.descripcion}
+                              {adicional.unidad ? (
+                                <span className="text-muted-foreground"> · {adicional.unidad}</span>
+                              ) : null}
+                            </span>
+                            <span className="cifras shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground">
+                              {adicional.veces === 1 ? '1 vez' : `${adicional.veces} veces`}
+                              <br />
+                              Último: {formatearDinero(adicional.ultimoCosto, adicional.moneda)}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-xs text-muted-foreground">
+                      Elegir uno llena la descripción y la unidad. El costo es solo referencia:
+                      regístralo de nuevo.
+                    </p>
+                  </section>
+                ) : null}
+              </SeccionFormulario>
+            ) : null}
+            <SeccionFormulario titulo="Datos de la línea">
               {varias ? null : (
                 <FormField
                   control={form.control}
-                  name="unidad"
+                  name="descripcion"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Unidad</FormLabel>
+                      <FormLabel>Descripción</FormLabel>
                       <FormControl>
-                        <Input
+                        <Textarea
+                          rows={2}
+                          maxLength={400}
                           autoComplete="off"
-                          placeholder="UND, HH…"
                           disabled={enviando}
                           {...field}
                         />
@@ -772,133 +752,151 @@ function DialogoLinea({
                   )}
                 />
               )}
-              {varias ? null : (
+
+              <div className="grid items-start gap-4 sm:grid-cols-3">
                 <FormField
                   control={form.control}
-                  name="moneda"
+                  name="cantidad"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Moneda</FormLabel>
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                        disabled={enviando || (esActividad && !editando)}
-                      >
+                      <FormLabel>Cantidad</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                {varias ? null : (
+                  <FormField
+                    control={form.control}
+                    name="unidad"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Unidad</FormLabel>
                         <FormControl>
-                          <SelectTrigger className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
+                          <Input
+                            autoComplete="off"
+                            placeholder="UND, HH…"
+                            disabled={enviando}
+                            {...field}
+                          />
                         </FormControl>
-                        <SelectContent>
-                          <SelectItem value="USD">USD</SelectItem>
-                          <SelectItem value="PEN">PEN</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-            </div>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+                {varias ? null : (
+                  <FormField
+                    control={form.control}
+                    name="moneda"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Moneda</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          disabled={enviando || (esActividad && !editando)}
+                        >
+                          <FormControl>
+                            <SelectTrigger className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="USD">USD</SelectItem>
+                            <SelectItem value="PEN">PEN</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+              </div>
 
-            {(muestraCosto || editando) && !varias ? (
-              <div className="grid items-start gap-4 sm:grid-cols-2">
+              {(muestraCosto || editando) && !varias ? (
+                <div className="grid items-start gap-4 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="costoUnitario"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Costo unitario</FormLabel>
+                        <FormControl>
+                          <Input
+                            inputMode="decimal"
+                            autoComplete="off"
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="precioUnitario"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Precio unitario</FormLabel>
+                        <FormControl>
+                          <Input
+                            inputMode="decimal"
+                            autoComplete="off"
+                            placeholder={esActividad ? 'Tarifa del contrato' : 'Costo × factor'}
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          Opcional. Si lo dejas vacío, lo calcula el servidor.
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+              ) : null}
+
+              {seccion === 'GRUA' ? (
                 <FormField
                   control={form.control}
-                  name="costoUnitario"
+                  name="montoPropuesto"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Costo unitario</FormLabel>
+                      <FormLabel>Monto propuesto</FormLabel>
                       <FormControl>
                         <Input
                           inputMode="decimal"
                           autoComplete="off"
-                          disabled={enviando}
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="precioUnitario"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Precio unitario</FormLabel>
-                      <FormControl>
-                        <Input
-                          inputMode="decimal"
-                          autoComplete="off"
-                          placeholder={esActividad ? 'Tarifa del contrato' : 'Costo × factor'}
                           disabled={enviando}
                           {...field}
                         />
                       </FormControl>
                       <FormDescription>
-                        Opcional. Si lo dejas vacío, lo calcula el servidor.
+                        Opcional. Monto que propone el supervisor del cliente.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-              </div>
-            ) : null}
+              ) : null}
 
-            {seccion === 'GRUA' ? (
-              <FormField
-                control={form.control}
-                name="montoPropuesto"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Monto propuesto</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      Opcional. Monto que propone el supervisor del cliente.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-
-            <div className="grid items-start gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="cobrable"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>¿Cobrable al cliente?</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="true">Sí</SelectItem>
-                        <SelectItem value="false">No</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              {seccion === 'MANO_OBRA' ? (
+              <div className="grid items-start gap-4 sm:grid-cols-2">
                 <FormField
                   control={form.control}
-                  name="aplicaRecargo"
+                  name="cobrable"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>¿Aplica recargo horario?</FormLabel>
+                      <FormLabel>¿Cobrable al cliente?</FormLabel>
                       <Select
                         value={field.value}
                         onValueChange={field.onChange}
@@ -918,36 +916,66 @@ function DialogoLinea({
                     </FormItem>
                   )}
                 />
+                {seccion === 'MANO_OBRA' ? (
+                  <FormField
+                    control={form.control}
+                    name="aplicaRecargo"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>¿Aplica recargo horario?</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          disabled={enviando}
+                        >
+                          <FormControl>
+                            <SelectTrigger className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="true">Sí</SelectItem>
+                            <SelectItem value="false">No</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ) : null}
+              </div>
+
+              {onContratar ? (
+                <p className="text-sm text-muted-foreground">
+                  ¿Lo hace un tercero?{' '}
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto p-0"
+                    disabled={enviando}
+                    onClick={onContratar}
+                  >
+                    Registrarlo como servicio contratado
+                  </Button>
+                </p>
               ) : null}
-            </div>
+            </SeccionFormulario>
+          </div>
 
-            {onContratar ? (
-              <p className="text-sm text-muted-foreground">
-                ¿Lo hace un tercero?{' '}
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto p-0"
-                  disabled={enviando}
-                  onClick={onContratar}
-                >
-                  Registrarlo como servicio contratado
-                </Button>
-              </p>
-            ) : null}
-
-            <DialogFooter className="mt-1">
-              <Button type="button" variant="outline" disabled={enviando} onClick={onCerrar}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Agregar línea'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
+          <BarraAcciones
+            textoConfirmar={editando ? 'Guardar cambios' : 'Agregar línea'}
+            enviando={enviando}
+            resumen={
+              seleccionadas.length > 0 ? (
+                <span>
+                  <strong className="cifras">{seleccionadas.length}</strong>{' '}
+                  {seleccionadas.length === 1 ? 'elegido' : 'elegidos'}
+                </span>
+              ) : null
+            }
+          />
+        </form>
+      </Form>
       {nuevoItem !== null && tipoNuevo ? (
         <DialogoNuevoItem
           tipo={tipoNuevo}
@@ -956,7 +984,7 @@ function DialogoLinea({
           onCerrar={() => setNuevoItem(null)}
         />
       ) : null}
-    </Dialog>
+    </PantallaFormulario>
   );
 }
 
@@ -1165,7 +1193,7 @@ function PanelSugerencias({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border bg-card border-dashed p-3">
+    <div className="flex flex-col gap-3 p-1">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium">Sugerencia de partidas</p>
@@ -1403,7 +1431,7 @@ function PanelKit({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border bg-card border-dashed p-3">
+    <div className="flex flex-col gap-3 p-1">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium">Materiales del kit</p>
@@ -2294,6 +2322,7 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
                 </p>
                 {operar ? (
                   <Button
+                    variant="principal"
                     onClick={() => void iniciar()}
                     disabled={iniciando || datos.anuladoEn !== null}
                   >

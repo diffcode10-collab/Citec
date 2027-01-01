@@ -344,7 +344,9 @@ describe('Actividades y partidas: tarifario y perfiles', () => {
     expect(screen.getByText('PEN 25.50')).toBeInTheDocument();
 
     await usuario.click(screen.getByRole('button', { name: /Nuevo perfil/ }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(
+      await screen.findByRole('region', { name: 'Nuevo perfil de mano de obra' }),
+    );
     await usuario.type(dialogo.getByLabelText('Código'), 'ayu');
     await usuario.type(dialogo.getByLabelText('Nombre'), 'Ayudante ficticio');
     await usuario.type(dialogo.getByLabelText('Costo unitario'), '18.5');

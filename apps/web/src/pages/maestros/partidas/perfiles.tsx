@@ -1,23 +1,21 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon, PlusIcon } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { PlusIcon } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   Form,
   FormControl,
@@ -82,41 +80,26 @@ const esquemaPerfil = z.object({
 });
 type ValoresPerfil = z.infer<typeof esquemaPerfil>;
 
-function DialogoPerfil({
+function FormularioPerfil({
   perfil,
-  abierto,
-  onAbiertoChange,
+  onCerrar,
 }: {
   perfil: PerfilManoObra | null;
-  abierto: boolean;
-  onAbiertoChange: (abierto: boolean) => void;
+  onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
   const editando = perfil !== null;
   const form = useForm<ValoresPerfil>({
     resolver: zodResolver(esquemaPerfil),
     defaultValues: {
-      codigo: '',
-      nombre: '',
-      tipo: 'DIRECTA',
-      unidad: 'H-H',
-      costo: '',
-      moneda: 'PEN',
+      codigo: perfil?.codigo ?? '',
+      nombre: perfil?.nombre ?? '',
+      tipo: perfil?.tipo ?? 'DIRECTA',
+      unidad: perfil?.unidad ?? 'H-H',
+      costo: perfil?.costo ?? '',
+      moneda: perfil?.moneda ?? 'PEN',
     },
   });
-
-  useEffect(() => {
-    if (abierto) {
-      form.reset({
-        codigo: perfil?.codigo ?? '',
-        nombre: perfil?.nombre ?? '',
-        tipo: perfil?.tipo ?? 'DIRECTA',
-        unidad: perfil?.unidad ?? 'H-H',
-        costo: perfil?.costo ?? '',
-        moneda: perfil?.moneda ?? 'PEN',
-      });
-    }
-  }, [abierto, perfil, form]);
 
   async function enviar(v: ValoresPerfil) {
     const cuerpo = { ...v, codigo: v.codigo.toUpperCase() };
@@ -129,7 +112,7 @@ function DialogoPerfil({
         toast.success('Perfil creado');
       }
       await queryClient.invalidateQueries({ queryKey: ['perfiles-mano-obra'] });
-      onAbiertoChange(false);
+      onCerrar();
     } catch (error) {
       toast.error(mensajeDeError(error));
     }
@@ -138,99 +121,77 @@ function DialogoPerfil({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog
-      open={abierto}
-      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    <PantallaFormulario
+      titulo={editando ? 'Editar perfil de mano de obra' : 'Nuevo perfil de mano de obra'}
+      descripcion="El costo se propone al agregar mano de obra en la prevalorización. Cambiarlo no altera las líneas ya registradas."
+      onCerrar={onCerrar}
+      bloqueado={enviando}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            {editando ? 'Editar perfil de mano de obra' : 'Nuevo perfil de mano de obra'}
-          </DialogTitle>
-          <DialogDescription>
-            El costo se propone al agregar mano de obra en la prevalorización. Cambiarlo no altera
-            las líneas ya registradas.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="codigo"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Código</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        autoCapitalize="characters"
-                        maxLength={30}
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="tipo"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Tipo</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid max-w-6xl gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo="Datos del perfil">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="codigo"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Código</FormLabel>
                       <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
+                        <Input
+                          autoComplete="off"
+                          autoCapitalize="characters"
+                          maxLength={30}
+                          disabled={enviando}
+                          {...field}
+                        />
                       </FormControl>
-                      <SelectContent>
-                        <SelectItem value="DIRECTA">Directa</SelectItem>
-                        <SelectItem value="INDIRECTA">Indirecta</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <FormField
-              control={form.control}
-              name="nombre"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Nombre</FormLabel>
-                  <FormControl>
-                    <Input
-                      autoComplete="off"
-                      placeholder="Técnico, ayudante, ingeniero de seguridad…"
-                      maxLength={120}
-                      disabled={enviando}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <div className="grid gap-4 sm:grid-cols-3">
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="tipo"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Tipo</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="DIRECTA">Directa</SelectItem>
+                          <SelectItem value="INDIRECTA">Indirecta</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
               <FormField
                 control={form.control}
-                name="unidad"
+                name="nombre"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Unidad</FormLabel>
+                    <FormLabel>Nombre</FormLabel>
                     <FormControl>
                       <Input
                         autoComplete="off"
-                        placeholder="H-H, DÍA…"
-                        maxLength={20}
+                        placeholder="Técnico, ayudante, ingeniero de seguridad…"
+                        maxLength={120}
                         disabled={enviando}
                         {...field}
                       />
@@ -239,66 +200,83 @@ function DialogoPerfil({
                   </FormItem>
                 )}
               />
-              <FormField
-                control={form.control}
-                name="costo"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Costo unitario</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        placeholder="0.00"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="moneda"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Moneda</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+            </SeccionFormulario>
+            <SeccionFormulario titulo="Costo">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <FormField
+                  control={form.control}
+                  name="unidad"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Unidad</FormLabel>
                       <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
+                        <Input
+                          autoComplete="off"
+                          placeholder="H-H, DÍA…"
+                          maxLength={20}
+                          disabled={enviando}
+                          {...field}
+                        />
                       </FormControl>
-                      <SelectContent>
-                        <SelectItem value="PEN">PEN</SelectItem>
-                        <SelectItem value="USD">USD</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <p className="-mt-2 text-xs text-muted-foreground">Costo por unidad, sin IGV.</p>
-            <DialogFooter className="mt-1">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={enviando}
-                onClick={() => onAbiertoChange(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Crear perfil'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="costo"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Costo unitario</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          placeholder="0.00"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="moneda"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Moneda</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="PEN">PEN</SelectItem>
+                          <SelectItem value="USD">USD</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+              <p className="-mt-2 text-xs text-muted-foreground">Costo por unidad, sin IGV.</p>
+            </SeccionFormulario>
+          </div>
+          <BarraAcciones
+            enviando={enviando}
+            textoConfirmar={editando ? 'Guardar cambios' : 'Crear perfil'}
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 
@@ -452,11 +430,12 @@ export function SeccionPerfiles({ admin }: { admin: boolean }) {
         />
       )}
 
-      <DialogoPerfil
-        perfil={dialogo.perfil}
-        abierto={dialogo.abierto}
-        onAbiertoChange={(abierto) => setDialogo((actual) => ({ ...actual, abierto }))}
-      />
+      {dialogo.abierto ? (
+        <FormularioPerfil
+          perfil={dialogo.perfil}
+          onCerrar={() => setDialogo({ abierto: false, perfil: null })}
+        />
+      ) : null}
 
       <MotivoDialog
         abierto={cambioEstado !== null}

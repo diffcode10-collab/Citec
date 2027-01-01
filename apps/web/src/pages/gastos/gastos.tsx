@@ -24,16 +24,14 @@ import { BuscadorOpciones } from '@/components/buscador-opciones';
 import { BuscadorServicio, type ServicioElegido } from '@/components/buscador-servicio';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -43,13 +41,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -248,15 +239,6 @@ function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode })
   );
 }
 
-function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
-  return (
-    <section className="border-t pt-4 first:border-t-0 first:pt-0">
-      <h3 className="mb-3 text-sm font-semibold">{titulo}</h3>
-      {children}
-    </section>
-  );
-}
-
 function Campo({
   etiqueta,
   ayuda,
@@ -419,14 +401,17 @@ function CampoComprobante({
   );
 }
 
-function FormularioGasto({
+/** Rendición de un gasto. Sigue abierta después de guardar, con los datos ya guardados. */
+function PantallaRendicion({
   gasto,
   onGuardado,
   onEliminar,
+  onCerrar,
 }: {
   gasto: Gasto;
   onGuardado: (gasto: Gasto) => void;
   onEliminar: () => void;
+  onCerrar: () => void;
 }) {
   const id = useId();
   const queryClient = useQueryClient();
@@ -435,6 +420,20 @@ function FormularioGasto({
   const [error, setError] = useState<string | null>(null);
   const [servicio, setServicio] = useState<ServicioElegido | null>(gasto.servicio);
   const personal = useOpcionesPersonal(gasto.responsable);
+
+  const restablecer = () => {
+    setValores(iniciales);
+    setServicio(gasto.servicio);
+    setError(null);
+  };
+  // Al guardar, los campos parten de lo guardado; adjuntar un archivo no toca lo que se escribe.
+  const guardados = JSON.stringify(iniciales);
+  const [partida, setPartida] = useState(guardados);
+  if (partida !== guardados) {
+    setPartida(guardados);
+    restablecer();
+  }
+
   const cambiar = (campo: Campo) => (valor: string) =>
     setValores((v) => ({ ...v, [campo]: valor }));
   const entrada = (campo: Campo) => ({
@@ -452,6 +451,8 @@ function FormularioGasto({
       toast.success('Gasto guardado');
       await queryClient.invalidateQueries({ queryKey: ['gastos'] });
       onGuardado(guardado);
+      // «60» se guarda como «60.00»: se muestra lo guardado y no queda como un cambio pendiente.
+      setValores(valoresDe(guardado));
     },
     onError: (fallo) => setError(mensajeDeError(fallo)),
   });
@@ -507,281 +508,319 @@ function FormularioGasto({
   });
   const hoy = hoyISO();
 
+  const enviando = mutacion.isPending;
+
   return (
-    <form onSubmit={enviar} noValidate className="flex flex-col gap-5">
-      <Bloque titulo="Gasto">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Dato etiqueta={gasto.previsto ? 'Fecha prevista' : 'Fecha'}>
-            {formatearFecha(gasto.fecha)}
-            {gasto.previsto ? <MarcaPrevisto className="ml-2" /> : null}
-          </Dato>
-          <Dato etiqueta="Base">{gasto.base.nombre}</Dato>
-          <Dato etiqueta="Tipo">{gasto.tipo}</Dato>
-          {gasto.servicio ? (
-            <>
-              <Dato etiqueta="N.° de instalación">{gasto.servicio.instalacion}</Dato>
-              <Dato etiqueta="Código de acta">
-                <Link
-                  to="/servicios/$servicioId"
-                  params={{ servicioId: String(gasto.servicio.id) }}
-                  className="text-primary underline-offset-4 hover:underline"
-                >
-                  {gasto.servicio.codigoActa}
-                </Link>
-              </Dato>
-              <Dato etiqueta="Cliente">{gasto.servicio.cliente}</Dato>
-            </>
-          ) : null}
-          {gasto.deServicio ? (
-            <>
-              <Dato etiqueta="Día del servicio">Día {gasto.servicio?.dia}</Dato>
-              <Dato etiqueta="Placa">{gasto.placa}</Dato>
-              <Dato etiqueta="Concepto">{gasto.concepto}</Dato>
-              <Dato etiqueta="Cantidad">{gasto.cantidad}</Dato>
-              <Dato etiqueta="Monto estimado">
-                <span className="cifras">{formatearDinero(gasto.montoEstimado, gasto.moneda)}</span>
-              </Dato>
-              {gasto.montoPrevisto ? (
-                <Dato etiqueta="Monto previsto">
-                  <span className="cifras">
-                    {formatearDinero(gasto.montoPrevisto, gasto.moneda)}
-                  </span>
+    <PantallaFormulario
+      titulo={gasto.concepto}
+      descripcion={`${formatearFecha(gasto.fecha)} · ${gasto.responsable?.nombre ?? 'Sin responsable'}`}
+      datos={
+        <>
+          <EstadoGasto estado={gasto.estado} />
+          <Button
+            type="button"
+            variant="outline"
+            className="text-error hover:border-error hover:bg-error-fondo hover:text-error"
+            disabled={enviando}
+            onClick={onEliminar}
+          >
+            <Trash2Icon aria-hidden="true" />
+            Eliminar gasto
+          </Button>
+        </>
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+      hayCambios={hayCambios}
+    >
+      <form onSubmit={enviar} noValidate className={FORMULARIO_PANTALLA}>
+        <div className="grid items-start gap-5 xl:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-5">
+            <SeccionFormulario titulo="Gasto">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+                <Dato etiqueta={gasto.previsto ? 'Fecha prevista' : 'Fecha'}>
+                  {formatearFecha(gasto.fecha)}
+                  {gasto.previsto ? <MarcaPrevisto className="ml-2" /> : null}
                 </Dato>
-              ) : null}
-            </>
-          ) : null}
-          <Dato etiqueta="Registrado por">
-            {gasto.registradoPor}
-            {gasto.desdeCampo ? (
-              <Badge variant="secondary" className="ml-2">
-                Desde campo
-              </Badge>
-            ) : null}
-          </Dato>
-        </dl>
-        {gasto.deServicio ? (
-          <p className="mt-3 text-xs text-muted-foreground">
-            El concepto y el monto estimado se corrigen en el registro diario del servicio. La
-            valorización conserva ese monto.
-          </p>
-        ) : (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
+                <Dato etiqueta="Base">{gasto.base.nombre}</Dato>
+                <Dato etiqueta="Tipo">{gasto.tipo}</Dato>
+                {gasto.servicio ? (
+                  <>
+                    <Dato etiqueta="N.° de instalación">{gasto.servicio.instalacion}</Dato>
+                    <Dato etiqueta="Código de acta">
+                      <Link
+                        to="/servicios/$servicioId"
+                        params={{ servicioId: String(gasto.servicio.id) }}
+                        className="text-primary underline-offset-4 hover:underline"
+                      >
+                        {gasto.servicio.codigoActa}
+                      </Link>
+                    </Dato>
+                    <Dato etiqueta="Cliente">{gasto.servicio.cliente}</Dato>
+                  </>
+                ) : null}
+                {gasto.deServicio ? (
+                  <>
+                    <Dato etiqueta="Día del servicio">Día {gasto.servicio?.dia}</Dato>
+                    <Dato etiqueta="Placa">{gasto.placa}</Dato>
+                    <Dato etiqueta="Concepto">{gasto.concepto}</Dato>
+                    <Dato etiqueta="Cantidad">{gasto.cantidad}</Dato>
+                    <Dato etiqueta="Monto estimado">
+                      <span className="cifras">
+                        {formatearDinero(gasto.montoEstimado, gasto.moneda)}
+                      </span>
+                    </Dato>
+                    {gasto.montoPrevisto ? (
+                      <Dato etiqueta="Monto previsto">
+                        <span className="cifras">
+                          {formatearDinero(gasto.montoPrevisto, gasto.moneda)}
+                        </span>
+                      </Dato>
+                    ) : null}
+                  </>
+                ) : null}
+                <Dato etiqueta="Registrado por">
+                  {gasto.registradoPor}
+                  {gasto.desdeCampo ? (
+                    <Badge variant="secondary" className="ml-2">
+                      Desde campo
+                    </Badge>
+                  ) : null}
+                </Dato>
+              </dl>
+              {gasto.deServicio ? (
+                <p className="text-xs text-muted-foreground">
+                  El concepto y el monto estimado se corrigen en el registro diario del servicio. La
+                  valorización conserva ese monto.
+                </p>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <Campo
+                      etiqueta={gasto.previsto ? 'Servicio' : 'Servicio (opcional)'}
+                      id={`${id}-servicioId`}
+                      ayuda={
+                        gasto.previsto
+                          ? 'Al ejecutarlo, tráelo desde «Registrar gasto» en el día del servicio.'
+                          : 'Asocia el gasto a un servicio, abierto o ya ejecutado. No entra a su valorización.'
+                      }
+                    >
+                      <BuscadorServicio
+                        id={`${id}-servicioId`}
+                        valor={servicio}
+                        onCambiar={(elegido) => {
+                          setServicio(elegido);
+                          cambiar('servicioId')(elegido ? String(elegido.id) : '');
+                        }}
+                      />
+                    </Campo>
+                  </div>
+                  <Campo etiqueta="Concepto" id={`${id}-concepto`}>
+                    <Input
+                      list={LISTA_CONCEPTOS}
+                      maxLength={LARGO_RENDICION_GASTO.concepto}
+                      {...entrada('concepto')}
+                    />
+                  </Campo>
+                  <Campo etiqueta={`Monto estimado (${gasto.moneda})`} id={`${id}-montoEstimado`}>
+                    <Input inputMode="decimal" className="cifras" {...entrada('montoEstimado')} />
+                  </Campo>
+                  <div className="sm:col-span-2">
+                    <Campo etiqueta="Detalle" id={`${id}-detalle`}>
+                      <Input maxLength={LARGO_RENDICION_GASTO.detalle} {...entrada('detalle')} />
+                    </Campo>
+                  </div>
+                </div>
+              )}
               <Campo
-                etiqueta={gasto.previsto ? 'Servicio' : 'Servicio (opcional)'}
-                id={`${id}-servicioId`}
-                ayuda={
-                  gasto.previsto
-                    ? 'Al ejecutarlo, tráelo desde «Registrar gasto» en el día del servicio.'
-                    : 'Asocia el gasto a un servicio, abierto o ya ejecutado. No entra a su valorización.'
-                }
+                etiqueta="Responsable"
+                id={`${id}-responsableId`}
+                ayuda="Quien recibe el dinero y sustenta el gasto."
               >
-                <BuscadorServicio
-                  id={`${id}-servicioId`}
-                  valor={servicio}
-                  onCambiar={(elegido) => {
-                    setServicio(elegido);
-                    cambiar('servicioId')(elegido ? String(elegido.id) : '');
-                  }}
+                <BuscadorOpciones
+                  id={`${id}-responsableId`}
+                  opciones={personal}
+                  valor={valores.responsableId || null}
+                  onCambiar={(valor) => cambiar('responsableId')(valor ?? '')}
+                  placeholder="Escribe un nombre"
                 />
               </Campo>
-            </div>
-            <Campo etiqueta="Concepto" id={`${id}-concepto`}>
-              <Input
-                list={LISTA_CONCEPTOS}
-                maxLength={LARGO_RENDICION_GASTO.concepto}
-                {...entrada('concepto')}
+            </SeccionFormulario>
+
+            <SeccionFormulario titulo="Depósito">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Campo
+                  etiqueta="Modalidad"
+                  id={`${id}-modalidad`}
+                  ayuda={
+                    valores.modalidad
+                      ? DESCRIPCION_MODALIDAD_GASTO[valores.modalidad as ModalidadGasto]
+                      : 'Adelanto o reembolso.'
+                  }
+                >
+                  <SelectorModalidad
+                    id={`${id}-modalidad`}
+                    valor={valores.modalidad}
+                    onCambio={cambiar('modalidad')}
+                  />
+                </Campo>
+                <Campo
+                  etiqueta={`Monto depositado (${gasto.moneda})`}
+                  id={`${id}-montoDepositado`}
+                  ayuda="Lo entregado al trabajador. Vacío si aún no se le depositó."
+                >
+                  <Input inputMode="decimal" className="cifras" {...entrada('montoDepositado')} />
+                </Campo>
+                <Campo etiqueta="Fecha de depósito" id={`${id}-fechaDeposito`}>
+                  <Input type="date" max={hoy} {...entrada('fechaDeposito')} />
+                </Campo>
+                <Campo etiqueta="Nombre abonado" id={`${id}-nombreAbonado`}>
+                  <Input
+                    maxLength={LARGO_RENDICION_GASTO.nombreAbonado}
+                    {...entrada('nombreAbonado')}
+                  />
+                </Campo>
+                <CampoComprobante
+                  gasto={gasto}
+                  tipo="abono"
+                  etiqueta="Comprobante del depósito"
+                  actual={gasto.abono}
+                  onSubido={onGuardado}
+                />
+              </div>
+            </SeccionFormulario>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-5">
+            <SeccionFormulario titulo="Rendición">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Campo
+                  etiqueta={`Monto gastado (${gasto.moneda})`}
+                  id={`${id}-montoReal`}
+                  ayuda="Lo que realmente se gastó, según el sustento."
+                >
+                  <Input inputMode="decimal" className="cifras" {...entrada('montoReal')} />
+                </Campo>
+                <div className="grid content-start gap-1.5" aria-live="polite">
+                  <p className="text-sm leading-none font-medium">Diferencia</p>
+                  {rendicion.saldo === null ? (
+                    <p className="text-sm text-muted-foreground">
+                      Se calcula al registrar el monto gastado.
+                    </p>
+                  ) : rendicion.aFavorDe === null ? (
+                    <p className="text-sm">Sin diferencia: el gasto queda saldado.</p>
+                  ) : (
+                    <p className="text-sm">
+                      <span className="cifras font-semibold">
+                        {formatearDinero(rendicion.saldo.toFixed(2), gasto.moneda)}
+                      </span>{' '}
+                      a favor {rendicion.aFavorDe === 'CITEC' ? 'de CITEC' : 'del trabajador'}.
+                      <span className="block text-xs text-muted-foreground">
+                        {ACCION_A_FAVOR_DE[rendicion.aFavorDe]}.
+                      </span>
+                    </p>
+                  )}
+                </div>
+                <CampoComprobante
+                  gasto={gasto}
+                  tipo="sustento"
+                  etiqueta="Sustento del gasto"
+                  actual={gasto.sustento}
+                  onSubido={onGuardado}
+                />
+                {gasto.sustentoDelServicio ? (
+                  <p className="text-xs text-muted-foreground sm:col-span-2">
+                    En el servicio ya se adjuntó:{' '}
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto p-0 text-xs"
+                      onClick={() =>
+                        descargarArchivoServicio(gasto.sustentoDelServicio!).catch((fallo) =>
+                          toast.error(mensajeDeError(fallo)),
+                        )
+                      }
+                    >
+                      {gasto.sustentoDelServicio.nombreOriginal}
+                    </Button>
+                  </p>
+                ) : null}
+              </div>
+            </SeccionFormulario>
+
+            <SeccionFormulario titulo="Saldo de la diferencia">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Campo
+                  etiqueta="Fecha de saldo"
+                  id={`${id}-saldadoEn`}
+                  ayuda="El día en que se devolvió o se repuso la diferencia. Con fecha, el gasto queda saldado."
+                >
+                  <Input type="date" max={hoy} {...entrada('saldadoEn')} />
+                </Campo>
+                <CampoComprobante
+                  gasto={gasto}
+                  tipo="saldo"
+                  etiqueta="Comprobante del saldo"
+                  actual={gasto.saldoArchivo}
+                  onSubido={onGuardado}
+                />
+              </div>
+            </SeccionFormulario>
+
+            <SeccionFormulario titulo="Observaciones">
+              <Label htmlFor={`${id}-observaciones`} className="sr-only">
+                Observaciones
+              </Label>
+              <Textarea
+                rows={3}
+                maxLength={LARGO_RENDICION_GASTO.observaciones}
+                {...entrada('observaciones')}
               />
-            </Campo>
-            <Campo etiqueta={`Monto estimado (${gasto.moneda})`} id={`${id}-montoEstimado`}>
-              <Input inputMode="decimal" className="cifras" {...entrada('montoEstimado')} />
-            </Campo>
-            <div className="sm:col-span-2">
-              <Campo etiqueta="Detalle" id={`${id}-detalle`}>
-                <Input maxLength={LARGO_RENDICION_GASTO.detalle} {...entrada('detalle')} />
-              </Campo>
-            </div>
+            </SeccionFormulario>
           </div>
-        )}
-        <div className="mt-4">
-          <Campo
-            etiqueta="Responsable"
-            id={`${id}-responsableId`}
-            ayuda="Quien recibe el dinero y sustenta el gasto."
-          >
-            <BuscadorOpciones
-              id={`${id}-responsableId`}
-              opciones={personal}
-              valor={valores.responsableId || null}
-              onCambiar={(valor) => cambiar('responsableId')(valor ?? '')}
-              placeholder="Escribe un nombre"
-            />
-          </Campo>
         </div>
-      </Bloque>
 
-      <Bloque titulo="Depósito">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Campo
-            etiqueta="Modalidad"
-            id={`${id}-modalidad`}
-            ayuda={
-              valores.modalidad
-                ? DESCRIPCION_MODALIDAD_GASTO[valores.modalidad as ModalidadGasto]
-                : 'Adelanto o reembolso.'
-            }
-          >
-            <SelectorModalidad
-              id={`${id}-modalidad`}
-              valor={valores.modalidad}
-              onCambio={cambiar('modalidad')}
-            />
-          </Campo>
-          <Campo
-            etiqueta={`Monto depositado (${gasto.moneda})`}
-            id={`${id}-montoDepositado`}
-            ayuda="Lo entregado al trabajador. Vacío si aún no se le depositó."
-          >
-            <Input inputMode="decimal" className="cifras" {...entrada('montoDepositado')} />
-          </Campo>
-          <Campo etiqueta="Fecha de depósito" id={`${id}-fechaDeposito`}>
-            <Input type="date" max={hoy} {...entrada('fechaDeposito')} />
-          </Campo>
-          <Campo etiqueta="Nombre abonado" id={`${id}-nombreAbonado`}>
-            <Input maxLength={LARGO_RENDICION_GASTO.nombreAbonado} {...entrada('nombreAbonado')} />
-          </Campo>
-          <CampoComprobante
-            gasto={gasto}
-            tipo="abono"
-            etiqueta="Comprobante del depósito"
-            actual={gasto.abono}
-            onSubido={onGuardado}
-          />
-        </div>
-      </Bloque>
-
-      <Bloque titulo="Rendición">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Campo
-            etiqueta={`Monto gastado (${gasto.moneda})`}
-            id={`${id}-montoReal`}
-            ayuda="Lo que realmente se gastó, según el sustento."
-          >
-            <Input inputMode="decimal" className="cifras" {...entrada('montoReal')} />
-          </Campo>
-          <div className="grid content-start gap-1.5" aria-live="polite">
-            <p className="text-sm font-medium">Diferencia</p>
-            {rendicion.saldo === null ? (
-              <p className="text-sm text-muted-foreground">
-                Se calcula al registrar el monto gastado.
-              </p>
-            ) : rendicion.aFavorDe === null ? (
-              <p className="text-sm">Sin diferencia: el gasto queda saldado.</p>
-            ) : (
-              <p className="text-sm">
-                <span className="cifras font-semibold">
-                  {formatearDinero(rendicion.saldo.toFixed(2), gasto.moneda)}
-                </span>{' '}
-                a favor {rendicion.aFavorDe === 'CITEC' ? 'de CITEC' : 'del trabajador'}.
-                <span className="block text-xs text-muted-foreground">
-                  {ACCION_A_FAVOR_DE[rendicion.aFavorDe]}.
-                </span>
-              </p>
-            )}
-          </div>
-          <CampoComprobante
-            gasto={gasto}
-            tipo="sustento"
-            etiqueta="Sustento del gasto"
-            actual={gasto.sustento}
-            onSubido={onGuardado}
-          />
-          {gasto.sustentoDelServicio ? (
-            <p className="text-xs text-muted-foreground sm:col-span-2">
-              En el servicio ya se adjuntó:{' '}
-              <Button
-                type="button"
-                variant="link"
-                className="h-auto p-0 text-xs"
-                onClick={() =>
-                  descargarArchivoServicio(gasto.sustentoDelServicio!).catch((fallo) =>
-                    toast.error(mensajeDeError(fallo)),
-                  )
-                }
-              >
-                {gasto.sustentoDelServicio.nombreOriginal}
-              </Button>
+        {/* Pegado a la barra: el formulario es largo y el aviso se ve desde cualquier parte. */}
+        <div className="sticky bottom-0 z-10 mt-auto">
+          {error ? (
+            <p role="alert" className="mb-2 rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+              {error}
             </p>
           ) : null}
-        </div>
-      </Bloque>
-
-      <Bloque titulo="Saldo de la diferencia">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Campo
-            etiqueta="Fecha de saldo"
-            id={`${id}-saldadoEn`}
-            ayuda="El día en que se devolvió o se repuso la diferencia. Con fecha, el gasto queda saldado."
+          <BarraAcciones
+            textoConfirmar="Guardar"
+            textoCancelar="Cerrar"
+            enviando={enviando}
+            deshabilitado={!hayCambios}
+            resumen={
+              <>
+                {(
+                  [
+                    ['Depositado', montoValido(valores.montoDepositado)],
+                    ['Gastado', montoValido(valores.montoReal)],
+                    ['Diferencia', rendicion.saldo?.toFixed(2) ?? null],
+                  ] as const
+                ).map(([etiqueta, monto]) => (
+                  <span key={etiqueta}>
+                    {etiqueta}{' '}
+                    <strong className="cifras">{formatearDinero(monto, gasto.moneda)}</strong>
+                  </span>
+                ))}
+              </>
+            }
           >
-            <Input type="date" max={hoy} {...entrada('saldadoEn')} />
-          </Campo>
-          <CampoComprobante
-            gasto={gasto}
-            tipo="saldo"
-            etiqueta="Comprobante del saldo"
-            actual={gasto.saldoArchivo}
-            onSubido={onGuardado}
-          />
+            <Button
+              type="button"
+              variant="sobre-azul"
+              disabled={!hayCambios || enviando}
+              onClick={restablecer}
+            >
+              Descartar cambios
+            </Button>
+          </BarraAcciones>
         </div>
-      </Bloque>
-
-      <Bloque titulo="Observaciones">
-        <Label htmlFor={`${id}-observaciones`} className="sr-only">
-          Observaciones
-        </Label>
-        <Textarea
-          rows={3}
-          maxLength={LARGO_RENDICION_GASTO.observaciones}
-          {...entrada('observaciones')}
-        />
-      </Bloque>
-
-      {error ? (
-        <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
-          {error}
-        </p>
-      ) : null}
-
-      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t bg-background px-4 py-3">
-        <Button
-          type="button"
-          variant="ghost"
-          className="mr-auto text-error hover:text-error"
-          onClick={onEliminar}
-        >
-          <Trash2Icon aria-hidden="true" />
-          Eliminar gasto
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!hayCambios || mutacion.isPending}
-          onClick={() => {
-            setValores(iniciales);
-            setServicio(gasto.servicio);
-            setError(null);
-          }}
-        >
-          Descartar cambios
-        </Button>
-        <Button type="submit" disabled={!hayCambios || mutacion.isPending}>
-          {mutacion.isPending ? (
-            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-          ) : null}
-          Guardar
-        </Button>
-      </div>
-    </form>
+      </form>
+    </PantallaFormulario>
   );
 }
 
@@ -852,13 +891,11 @@ const NUEVO_INICIAL = {
 };
 
 /** Gasto registrado en el módulo, a cargo de un responsable y con un servicio opcional. */
-function DialogoNuevoGasto({
-  abierto,
-  onAbiertoChange,
+function PantallaNuevoGasto({
+  onCerrar,
   onCreado,
 }: {
-  abierto: boolean;
-  onAbiertoChange: (abierto: boolean) => void;
+  onCerrar: () => void;
   onCreado: (gasto: Gasto) => void;
 }) {
   const id = useId();
@@ -893,10 +930,7 @@ function DialogoNuevoGasto({
     onSuccess: async (creado) => {
       toast.success(previsto ? 'Gasto previsto registrado' : 'Gasto registrado');
       await queryClient.invalidateQueries({ queryKey: ['gastos'] });
-      setValores({ ...NUEVO_INICIAL, fecha: hoyISO() });
-      setServicio(null);
-      setMarcado(false);
-      onAbiertoChange(false);
+      onCerrar();
       onCreado(creado);
     },
     onError: (fallo) => setError(mensajeDeError(fallo)),
@@ -926,179 +960,169 @@ function DialogoNuevoGasto({
   }
 
   return (
-    <Dialog
-      open={abierto}
-      onOpenChange={(estado) => {
-        if (!estado) setError(null);
-        onAbiertoChange(estado);
-      }}
+    <PantallaFormulario
+      titulo="Registrar gasto"
+      descripcion="Puedes asociarlo a un servicio o dejarlo sin servicio. Lo que registras aquí se rinde en este módulo y no entra a la valorización: para eso se registra en el día del servicio."
+      onCerrar={onCerrar}
+      bloqueado={mutacion.isPending}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Registrar gasto</DialogTitle>
-          <DialogDescription>
-            Puedes asociarlo a un servicio o dejarlo sin servicio. Lo que registras aquí se rinde en
-            este módulo y no entra a la valorización: para eso se registra en el día del servicio.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={enviar} noValidate className="grid gap-4">
-          <Campo
-            etiqueta="Servicio (opcional)"
-            id={`${id}-servicioId`}
-            ayuda="Abierto o ya ejecutado. Déjalo vacío si el gasto no es de un servicio."
-          >
-            <BuscadorServicio id={`${id}-servicioId`} valor={servicio} onCambiar={setServicio} />
-          </Campo>
-          {servicio?.admitePrevisto ? (
-            <div className="grid gap-3">
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={marcado}
-                  onChange={(evento) => setMarcado(evento.target.checked)}
-                  className="mt-0.5 size-4 accent-primary"
-                />
-                <span>
-                  Es un gasto previsto
-                  <span className="block text-xs text-muted-foreground">
-                    El servicio aún no se inicia: la fecha puede ser futura y el responsable, quedar
-                    pendiente.
-                  </span>
-                </span>
-              </label>
-              {previsto ? (
-                <Campo etiqueta="Tipo de gasto" id={`${id}-tipo`}>
-                  <Select value={valores.tipo} onValueChange={cambiar('tipo')}>
-                    <SelectTrigger id={`${id}-tipo`} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {TIPOS_GASTO_PREVISTO.map((tipo) => (
-                        <SelectItem key={tipo} value={tipo}>
-                          {NOMBRE_TIPO_GASTO[tipo]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Campo>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Campo etiqueta={previsto ? 'Fecha prevista' : 'Fecha'} id={`${id}-fecha`}>
-              <Input
-                id={`${id}-fecha`}
-                type="date"
-                max={previsto ? undefined : hoyISO()}
-                value={valores.fecha}
-                onChange={(evento) => cambiar('fecha')(evento.target.value)}
-              />
-            </Campo>
+      <form onSubmit={enviar} noValidate className={FORMULARIO_PANTALLA}>
+        <div className="grid items-start gap-5 xl:grid-cols-2">
+          <SeccionFormulario titulo="Servicio y responsable">
             <Campo
-              etiqueta="Base"
-              id={`${id}-baseId`}
-              ayuda={servicio ? 'La del servicio elegido.' : undefined}
+              etiqueta="Servicio (opcional)"
+              id={`${id}-servicioId`}
+              ayuda="Abierto o ya ejecutado. Déjalo vacío si el gasto no es de un servicio."
             >
-              <Select
-                value={servicio?.base ? String(servicio.base.id) : valores.baseId}
-                onValueChange={cambiar('baseId')}
-                disabled={servicio !== null}
+              <BuscadorServicio id={`${id}-servicioId`} valor={servicio} onCambiar={setServicio} />
+            </Campo>
+            {servicio?.admitePrevisto ? (
+              <div className="grid gap-3">
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={marcado}
+                    onChange={(evento) => setMarcado(evento.target.checked)}
+                    className="mt-0.5 size-4 accent-primary"
+                  />
+                  <span>
+                    Es un gasto previsto
+                    <span className="block text-xs text-muted-foreground">
+                      El servicio aún no se inicia: la fecha puede ser futura y el responsable,
+                      quedar pendiente.
+                    </span>
+                  </span>
+                </label>
+                {previsto ? (
+                  <Campo etiqueta="Tipo de gasto" id={`${id}-tipo`}>
+                    <Select value={valores.tipo} onValueChange={cambiar('tipo')}>
+                      <SelectTrigger id={`${id}-tipo`} className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TIPOS_GASTO_PREVISTO.map((tipo) => (
+                          <SelectItem key={tipo} value={tipo}>
+                            {NOMBRE_TIPO_GASTO[tipo]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Campo>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Campo etiqueta={previsto ? 'Fecha prevista' : 'Fecha'} id={`${id}-fecha`}>
+                <Input
+                  id={`${id}-fecha`}
+                  type="date"
+                  max={previsto ? undefined : hoyISO()}
+                  value={valores.fecha}
+                  onChange={(evento) => cambiar('fecha')(evento.target.value)}
+                />
+              </Campo>
+              <Campo
+                etiqueta="Base"
+                id={`${id}-baseId`}
+                ayuda={servicio ? 'La del servicio elegido.' : undefined}
               >
-                <SelectTrigger id={`${id}-baseId`} className="w-full">
-                  <SelectValue placeholder="Elige la base" />
-                </SelectTrigger>
-                <SelectContent>
-                  {bases.lista.map((base) => (
-                    <SelectItem key={base.id} value={String(base.id)}>
-                      {base.nombre}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Campo>
-          </div>
-          <Campo
-            etiqueta={previsto ? 'Responsable (opcional)' : 'Responsable'}
-            id={`${id}-responsableId`}
-            ayuda="Quien recibe el dinero y sustenta el gasto."
-          >
-            <BuscadorOpciones
+                <Select
+                  value={servicio?.base ? String(servicio.base.id) : valores.baseId}
+                  onValueChange={cambiar('baseId')}
+                  disabled={servicio !== null}
+                >
+                  <SelectTrigger id={`${id}-baseId`} className="w-full">
+                    <SelectValue placeholder="Elige la base" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {bases.lista.map((base) => (
+                      <SelectItem key={base.id} value={String(base.id)}>
+                        {base.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Campo>
+            </div>
+            <Campo
+              etiqueta={previsto ? 'Responsable (opcional)' : 'Responsable'}
               id={`${id}-responsableId`}
-              opciones={personal}
-              valor={valores.responsableId || null}
-              onCambiar={(valor) => cambiar('responsableId')(valor ?? '')}
-              placeholder="Escribe un nombre"
-            />
-          </Campo>
-          <Campo
-            etiqueta="Concepto"
-            id={`${id}-concepto`}
-            ayuda="Elige uno de la lista o escribe otro."
-          >
-            <Input
+              ayuda="Quien recibe el dinero y sustenta el gasto."
+            >
+              <BuscadorOpciones
+                id={`${id}-responsableId`}
+                opciones={personal}
+                valor={valores.responsableId || null}
+                onCambiar={(valor) => cambiar('responsableId')(valor ?? '')}
+                placeholder="Escribe un nombre"
+              />
+            </Campo>
+          </SeccionFormulario>
+
+          <SeccionFormulario titulo="Concepto y monto">
+            <Campo
+              etiqueta="Concepto"
               id={`${id}-concepto`}
-              list={LISTA_CONCEPTOS}
-              maxLength={LARGO_RENDICION_GASTO.concepto}
-              value={valores.concepto}
-              onChange={(evento) => cambiar('concepto')(evento.target.value)}
-            />
-          </Campo>
-          <Campo etiqueta="Detalle (opcional)" id={`${id}-detalle`}>
-            <Input
-              id={`${id}-detalle`}
-              maxLength={LARGO_RENDICION_GASTO.detalle}
-              value={valores.detalle}
-              onChange={(evento) => cambiar('detalle')(evento.target.value)}
-            />
-          </Campo>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Campo etiqueta="Monto estimado" id={`${id}-montoEstimado`}>
+              ayuda="Elige uno de la lista o escribe otro."
+            >
               <Input
-                id={`${id}-montoEstimado`}
-                inputMode="decimal"
-                className="cifras"
-                value={valores.montoEstimado}
-                onChange={(evento) => cambiar('montoEstimado')(evento.target.value)}
+                id={`${id}-concepto`}
+                list={LISTA_CONCEPTOS}
+                maxLength={LARGO_RENDICION_GASTO.concepto}
+                value={valores.concepto}
+                onChange={(evento) => cambiar('concepto')(evento.target.value)}
               />
             </Campo>
-            <Campo etiqueta="Moneda" id={`${id}-moneda`}>
-              <Select value={valores.moneda} onValueChange={cambiar('moneda')}>
-                <SelectTrigger id={`${id}-moneda`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="PEN">Soles (PEN)</SelectItem>
-                  <SelectItem value="USD">Dólares (USD)</SelectItem>
-                </SelectContent>
-              </Select>
-            </Campo>
-            <Campo etiqueta="Modalidad" id={`${id}-modalidad`}>
-              <SelectorModalidad
-                id={`${id}-modalidad`}
-                valor={valores.modalidad}
-                onCambio={cambiar('modalidad')}
+            <Campo etiqueta="Detalle (opcional)" id={`${id}-detalle`}>
+              <Input
+                id={`${id}-detalle`}
+                maxLength={LARGO_RENDICION_GASTO.detalle}
+                value={valores.detalle}
+                onChange={(evento) => cambiar('detalle')(evento.target.value)}
               />
             </Campo>
-          </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Campo etiqueta="Monto estimado" id={`${id}-montoEstimado`}>
+                <Input
+                  id={`${id}-montoEstimado`}
+                  inputMode="decimal"
+                  className="cifras"
+                  value={valores.montoEstimado}
+                  onChange={(evento) => cambiar('montoEstimado')(evento.target.value)}
+                />
+              </Campo>
+              <Campo etiqueta="Moneda" id={`${id}-moneda`}>
+                <Select value={valores.moneda} onValueChange={cambiar('moneda')}>
+                  <SelectTrigger id={`${id}-moneda`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="PEN">Soles (PEN)</SelectItem>
+                    <SelectItem value="USD">Dólares (USD)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Campo>
+              <Campo etiqueta="Modalidad" id={`${id}-modalidad`}>
+                <SelectorModalidad
+                  id={`${id}-modalidad`}
+                  valor={valores.modalidad}
+                  onCambio={cambiar('modalidad')}
+                />
+              </Campo>
+            </div>
+          </SeccionFormulario>
+        </div>
+
+        <div className="sticky bottom-0 z-10 mt-auto">
           {error ? (
-            <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+            <p role="alert" className="mb-2 rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
               {error}
             </p>
           ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onAbiertoChange(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={mutacion.isPending}>
-              {mutacion.isPending ? (
-                <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-              ) : null}
-              Registrar gasto
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          <BarraAcciones textoConfirmar="Registrar gasto" enviando={mutacion.isPending} />
+        </div>
+      </form>
+    </PantallaFormulario>
   );
 }
 
@@ -1528,31 +1552,17 @@ export function PaginaGastos() {
         </div>
       )}
 
-      <Sheet
-        open={abierto !== null}
-        onOpenChange={(estado) => (estado ? undefined : setAbierto(null))}
-      >
-        <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
-          <SheetHeader>
-            <SheetTitle>{abierto?.concepto ?? 'Gasto'}</SheetTitle>
-            <SheetDescription>
-              {abierto
-                ? `${formatearFecha(abierto.fecha)} · ${abierto.responsable?.nombre ?? 'Sin responsable'}`
-                : ''}
-            </SheetDescription>
-          </SheetHeader>
-          <div className="px-4 pb-0">
-            {abierto ? (
-              <FormularioGasto
-                key={`${abierto.id}-${JSON.stringify(valoresDe(abierto))}`}
-                gasto={abierto}
-                onGuardado={setAbierto}
-                onEliminar={() => setEliminando(abierto)}
-              />
-            ) : null}
-          </div>
-        </SheetContent>
-      </Sheet>
+      {nuevo ? <PantallaNuevoGasto onCerrar={() => setNuevo(false)} onCreado={setAbierto} /> : null}
+
+      {abierto ? (
+        <PantallaRendicion
+          key={abierto.id}
+          gasto={abierto}
+          onGuardado={setAbierto}
+          onEliminar={() => setEliminando(abierto)}
+          onCerrar={() => setAbierto(null)}
+        />
+      ) : null}
 
       <DialogoEliminarGasto
         gasto={eliminando}
@@ -1562,8 +1572,6 @@ export function PaginaGastos() {
           setAbierto(null);
         }}
       />
-
-      <DialogoNuevoGasto abierto={nuevo} onAbiertoChange={setNuevo} onCreado={setAbierto} />
     </>
   );
 }

@@ -1,18 +1,16 @@
 import { ETIQUETA_MOVIMIENTO_STOCK, type TipoMovimientoStock } from '@citec/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleAlertIcon, LoaderCircleIcon, Trash2Icon } from 'lucide-react';
+import { CircleAlertIcon, Trash2Icon } from 'lucide-react';
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { BuscadorOpciones } from '@/components/buscador-opciones';
-import { Button } from '@/components/ui/button';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -101,11 +99,15 @@ function Formulario({
   tipo,
   baseId,
   datos,
+  enviando,
+  onEnviando,
   onCerrar,
 }: {
   tipo: TipoMovimientoStock;
   baseId: number;
   datos: MaterialDelServicio | null;
+  enviando: boolean;
+  onEnviando: (enviando: boolean) => void;
   onCerrar: () => void;
 }) {
   const id = useId();
@@ -115,7 +117,6 @@ function Formulario({
   const [fecha, setFecha] = useState(hoyISO());
   const [referencia, setReferencia] = useState('');
   const [motivo, setMotivo] = useState('');
-  const [enviando, setEnviando] = useState(false);
   const [validado, setValidado] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -164,7 +165,7 @@ function Formulario({
       setError('Indica la cantidad de al menos un material');
       return;
     }
-    setEnviando(true);
+    onEnviando(true);
     try {
       const { advertencias } = await api.post<{
         movimientos: MovimientoStock[];
@@ -186,7 +187,7 @@ function Formulario({
       onCerrar();
     } catch (causa) {
       setError(mensajeDeError(causa));
-      setEnviando(false);
+      onEnviando(false);
     }
   }
 
@@ -197,183 +198,209 @@ function Formulario({
       ref={formulario}
       onSubmit={(evento) => void enviar(evento)}
       noValidate
-      className="flex flex-col gap-4"
+      className={FORMULARIO_PANTALLA}
     >
-      {datos && datos.porVerificar.length > 0 ? (
-        <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-          Escritos a mano en la ficha, no se descuentan del stock: {datos.porVerificar.join(', ')}.
-        </p>
-      ) : null}
-      {lineas.length > 0 ? (
-        <ul className="flex flex-col divide-y rounded-lg border bg-card">
-          {lineas.map((linea, indice) => {
-            const campo = `${id}-linea-${linea.materialId}`;
-            const problema = errorDe(linea);
-            const pasa = excedidas.includes(linea);
-            return (
-              <li key={linea.materialId} className="flex flex-wrap items-start gap-3 px-3 py-2.5">
-                <div className="min-w-48 flex-1">
-                  <Label htmlFor={campo} className="text-sm leading-snug font-medium">
-                    {linea.descripcion}
-                  </Label>
-                  <p id={`${campo}-ayuda`} className="mt-0.5 text-xs text-muted-foreground">
-                    {[
-                      linea.detalle,
-                      existencias.isSuccess
-                        ? `hay ${formatearCantidad(stock.get(linea.materialId) ?? 0)} en almacén`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                  {problema || pasa ? (
-                    <p
-                      id={`${campo}-error`}
-                      className={
-                        problema ? 'mt-0.5 text-xs text-error' : 'mt-0.5 text-xs text-advertencia'
-                      }
-                    >
-                      {problema ?? 'Sale más de lo que hay: indica el motivo abajo'}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id={campo}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    disabled={enviando}
-                    value={linea.cantidad}
-                    aria-invalid={problema !== null || undefined}
-                    aria-describedby={`${campo}-ayuda${problema || pasa ? ` ${campo}-error` : ''}`}
-                    onChange={(evento) => {
-                      const cantidad = evento.target.value;
-                      setLineas((actual) =>
-                        actual.map((l, i) => (i === indice ? { ...l, cantidad } : l)),
-                      );
-                    }}
-                    className="cifras h-8 w-24 text-right"
-                  />
-                  <span className="w-12 text-xs text-muted-foreground">{linea.unidad}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    disabled={enviando}
-                    aria-label={`Quitar ${linea.descripcion}`}
-                    onClick={() => setLineas((actual) => actual.filter((_, i) => i !== indice))}
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <SeccionFormulario titulo="Materiales">
+          {datos && datos.porVerificar.length > 0 ? (
+            <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+              Escritos a mano en la ficha, no se descuentan del stock:{' '}
+              {datos.porVerificar.join(', ')}.
+            </p>
+          ) : null}
+          {lineas.length > 0 ? (
+            <ul className="flex flex-col divide-y">
+              {lineas.map((linea, indice) => {
+                const campo = `${id}-linea-${linea.materialId}`;
+                const problema = errorDe(linea);
+                const pasa = excedidas.includes(linea);
+                return (
+                  <li
+                    key={linea.materialId}
+                    className="flex flex-wrap items-start gap-3 py-3 first:pt-0 last:pb-0"
                   >
-                    <Trash2Icon aria-hidden="true" />
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {tipo === 'DEVOLUCION'
-            ? 'El servicio no tiene material por devolver.'
-            : tipo === 'SALIDA'
-              ? 'El servicio no tiene material pendiente en su lista. Puedes agregar otro.'
-              : 'Agrega los materiales que ingresan.'}
-        </p>
-      )}
-      {tipo === 'DEVOLUCION' ? null : (
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-agregar`}>Agregar material</Label>
-          <BuscadorOpciones
-            // Al agregar uno, el campo vuelve a quedar vacío para buscar el siguiente.
-            key={lineas.length}
-            id={`${id}-agregar`}
-            opciones={opciones}
-            valor={null}
-            disabled={enviando}
-            placeholder={materiales.isLoading ? 'Cargando…' : 'Código o nombre'}
-            onCambiar={(valor) => {
-              const material = materiales.data?.find((m) => String(m.id) === valor);
-              if (!material) return;
-              setLineas((actual) => [
-                ...actual,
-                {
-                  materialId: material.id,
-                  descripcion: material.descripcion,
-                  unidad: material.unidad,
-                  detalle: tipo === 'SALIDA' ? 'Fuera de su lista' : null,
-                  maximo: null,
-                  cantidad: '',
-                },
-              ]);
-            }}
-          />
-        </div>
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="grid content-start gap-1.5">
-          <Label htmlFor={`${id}-fecha`}>Fecha</Label>
-          <Input
-            id={`${id}-fecha`}
-            type="date"
-            max={hoyISO()}
-            disabled={enviando}
-            value={fecha}
-            aria-invalid={fechaMala || undefined}
-            aria-describedby={fechaMala ? `${id}-fecha-error` : undefined}
-            onChange={(evento) => setFecha(evento.target.value)}
-          />
-          {fechaMala ? (
-            <p id={`${id}-fecha-error`} className="text-xs text-error">
-              Indica una fecha que no sea posterior a hoy
+                    <div className="min-w-48 flex-1">
+                      <Label htmlFor={campo} className="text-sm leading-snug font-medium">
+                        {linea.descripcion}
+                      </Label>
+                      <p id={`${campo}-ayuda`} className="mt-0.5 text-xs text-muted-foreground">
+                        {[
+                          linea.detalle,
+                          existencias.isSuccess
+                            ? `hay ${formatearCantidad(stock.get(linea.materialId) ?? 0)} en almacén`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                      {problema || pasa ? (
+                        <p
+                          id={`${campo}-error`}
+                          className={
+                            problema
+                              ? 'mt-0.5 text-xs text-error'
+                              : 'mt-0.5 text-xs text-advertencia'
+                          }
+                        >
+                          {problema ?? 'Sale más de lo que hay: indica el motivo'}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id={campo}
+                        inputMode="decimal"
+                        autoComplete="off"
+                        disabled={enviando}
+                        value={linea.cantidad}
+                        aria-invalid={problema !== null || undefined}
+                        aria-describedby={`${campo}-ayuda${problema || pasa ? ` ${campo}-error` : ''}`}
+                        onChange={(evento) => {
+                          const cantidad = evento.target.value;
+                          setLineas((actual) =>
+                            actual.map((l, i) => (i === indice ? { ...l, cantidad } : l)),
+                          );
+                        }}
+                        className="cifras h-8 w-24 text-right"
+                      />
+                      <span className="w-12 text-xs text-muted-foreground">{linea.unidad}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={enviando}
+                        aria-label={`Quitar ${linea.descripcion}`}
+                        onClick={() => setLineas((actual) => actual.filter((_, i) => i !== indice))}
+                      >
+                        <Trash2Icon aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {tipo === 'DEVOLUCION'
+                ? 'El servicio no tiene material por devolver.'
+                : tipo === 'SALIDA'
+                  ? 'El servicio no tiene material pendiente en su lista. Puedes agregar otro.'
+                  : 'Agrega los materiales que ingresan.'}
             </p>
+          )}
+          {tipo === 'DEVOLUCION' ? null : (
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${id}-agregar`}>Agregar material</Label>
+              <BuscadorOpciones
+                // Al agregar uno, el campo vuelve a quedar vacío para buscar el siguiente.
+                key={lineas.length}
+                id={`${id}-agregar`}
+                opciones={opciones}
+                valor={null}
+                disabled={enviando}
+                placeholder={materiales.isLoading ? 'Cargando…' : 'Código o nombre'}
+                onCambiar={(valor) => {
+                  const material = materiales.data?.find((m) => String(m.id) === valor);
+                  if (!material) return;
+                  setLineas((actual) => [
+                    ...actual,
+                    {
+                      materialId: material.id,
+                      descripcion: material.descripcion,
+                      unidad: material.unidad,
+                      detalle: tipo === 'SALIDA' ? 'Fuera de su lista' : null,
+                      maximo: null,
+                      cantidad: '',
+                    },
+                  ]);
+                }}
+              />
+            </div>
+          )}
+        </SeccionFormulario>
+
+        <SeccionFormulario titulo="Datos del movimiento">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+            <div className="grid content-start gap-1.5">
+              <Label htmlFor={`${id}-fecha`}>Fecha</Label>
+              <Input
+                id={`${id}-fecha`}
+                type="date"
+                max={hoyISO()}
+                disabled={enviando}
+                value={fecha}
+                aria-invalid={fechaMala || undefined}
+                aria-describedby={fechaMala ? `${id}-fecha-error` : undefined}
+                onChange={(evento) => setFecha(evento.target.value)}
+              />
+              {fechaMala ? (
+                <p id={`${id}-fecha-error`} className="text-xs text-error">
+                  Indica una fecha que no sea posterior a hoy
+                </p>
+              ) : null}
+            </div>
+            <div className="grid content-start gap-1.5">
+              <Label htmlFor={`${id}-referencia`}>Guía o factura (opcional)</Label>
+              <Input
+                id={`${id}-referencia`}
+                autoComplete="off"
+                maxLength={120}
+                disabled={enviando}
+                value={referencia}
+                onChange={(evento) => setReferencia(evento.target.value)}
+              />
+            </div>
+          </div>
+          {pideMotivo ? (
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${id}-motivo`}>Por qué sale más de lo que hay</Label>
+              <Input
+                id={`${id}-motivo`}
+                autoComplete="off"
+                maxLength={300}
+                disabled={enviando}
+                value={motivo}
+                aria-invalid={motivoMalo || undefined}
+                aria-describedby={motivoMalo ? `${id}-motivo-error` : undefined}
+                onChange={(evento) => setMotivo(evento.target.value)}
+              />
+              {motivoMalo ? (
+                <p id={`${id}-motivo-error`} className="text-xs text-error">
+                  Indica el motivo (al menos 3 caracteres)
+                </p>
+              ) : null}
+            </div>
           ) : null}
-        </div>
-        <div className="grid content-start gap-1.5">
-          <Label htmlFor={`${id}-referencia`}>Guía o factura (opcional)</Label>
-          <Input
-            id={`${id}-referencia`}
-            autoComplete="off"
-            maxLength={120}
-            disabled={enviando}
-            value={referencia}
-            onChange={(evento) => setReferencia(evento.target.value)}
-          />
-        </div>
+        </SeccionFormulario>
       </div>
-      {pideMotivo ? (
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-motivo`}>Por qué sale más de lo que hay</Label>
-          <Input
-            id={`${id}-motivo`}
-            autoComplete="off"
-            maxLength={300}
-            disabled={enviando}
-            value={motivo}
-            aria-invalid={motivoMalo || undefined}
-            aria-describedby={motivoMalo ? `${id}-motivo-error` : undefined}
-            onChange={(evento) => setMotivo(evento.target.value)}
-          />
-          {motivoMalo ? (
-            <p id={`${id}-motivo-error`} className="text-xs text-error">
-              Indica el motivo (al menos 3 caracteres)
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      {error ? (
-        <p role="alert" className="flex items-start gap-2 text-sm text-error">
-          <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {error}
-        </p>
-      ) : null}
-      <DialogFooter>
-        <Button type="button" variant="outline" disabled={enviando} onClick={onCerrar}>
-          Cancelar
-        </Button>
-        <Button type="submit" disabled={enviando}>
-          {enviando ? <LoaderCircleIcon aria-hidden="true" className="animate-spin" /> : null}
-          {TEXTOS[tipo].boton}
-        </Button>
-      </DialogFooter>
+      {/* Pegado a la barra: con muchas líneas, el aviso se ve desde cualquier parte. */}
+      <div className="sticky bottom-0 z-10 mt-auto">
+        {error ? (
+          <p
+            role="alert"
+            className="mb-2 flex items-start gap-2 rounded-md bg-error-fondo px-3 py-2 text-sm text-error"
+          >
+            <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {error}
+          </p>
+        ) : null}
+        <BarraAcciones
+          textoConfirmar={TEXTOS[tipo].boton}
+          enviando={enviando}
+          resumen={
+            <span aria-live="polite">
+              {conCantidad.length === 0 ? (
+                'Aún no hay materiales con cantidad'
+              ) : (
+                <>
+                  <strong className="cifras">{conCantidad.length}</strong>{' '}
+                  {conCantidad.length === 1 ? 'material' : 'materiales'} con cantidad
+                </>
+              )}
+            </span>
+          }
+        />
+      </div>
     </form>
   );
 }
@@ -395,33 +422,35 @@ export function DialogoMovimiento({
 }) {
   const { tipo, servicio } = abierto;
   const consulta = useMaterialDelServicio(servicio?.id ?? null);
+  const [enviando, setEnviando] = useState(false);
   // Datos del momento en que se abrió: si llega una actualización, no pisa lo que se escribe.
   return (
-    <Dialog open onOpenChange={(sigue) => (sigue ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{TEXTOS[tipo].titulo}</DialogTitle>
-          <DialogDescription>
-            {servicio
-              ? `${ETIQUETA_MOVIMIENTO_STOCK[tipo]} del servicio ${servicio.codigoActa}, base ${base.nombre}.`
-              : `Material que llega a la base ${base.nombre}.`}
-          </DialogDescription>
-        </DialogHeader>
-        {servicio && consulta.isError ? (
-          <p role="alert" className="text-sm text-error">
-            {mensajeDeError(consulta.error)}
-          </p>
-        ) : servicio && (!consulta.data || consulta.isFetching) ? (
-          <Skeleton className="h-40 w-full" />
-        ) : (
-          <Formulario
-            tipo={tipo}
-            baseId={consulta.data?.servicio.base.id ?? base.id}
-            datos={servicio ? consulta.data! : null}
-            onCerrar={onCerrar}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <PantallaFormulario
+      titulo={TEXTOS[tipo].titulo}
+      descripcion={
+        servicio
+          ? `${ETIQUETA_MOVIMIENTO_STOCK[tipo]} del servicio ${servicio.codigoActa}, base ${base.nombre}.`
+          : `Material que llega a la base ${base.nombre}.`
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      {servicio && consulta.isError ? (
+        <p role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
+          {mensajeDeError(consulta.error)}
+        </p>
+      ) : servicio && (!consulta.data || (consulta.isFetching && !enviando)) ? (
+        <Skeleton className="h-40 w-full" />
+      ) : (
+        <Formulario
+          tipo={tipo}
+          baseId={consulta.data?.servicio.base.id ?? base.id}
+          datos={servicio ? consulta.data! : null}
+          enviando={enviando}
+          onEnviando={setEnviando}
+          onCerrar={onCerrar}
+        />
+      )}
+    </PantallaFormulario>
   );
 }

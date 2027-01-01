@@ -128,7 +128,7 @@ describe('Maestro de vehículos (REQ-083)', () => {
     const usuario = userEvent.setup();
     abrir();
     await usuario.click(await screen.findByRole('button', { name: 'Nuevo vehículo' }));
-    const dialogo = await screen.findByRole('dialog');
+    const dialogo = await screen.findByRole('region', { name: 'Nuevo vehículo' });
     const campo = (nombre: string | RegExp) => within(dialogo).getByLabelText(nombre);
     await usuario.type(campo('Placa'), 'ab-1');
     await usuario.type(campo('Marca'), 'Marca ficticia');

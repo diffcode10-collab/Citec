@@ -189,7 +189,7 @@ function FilaDelPlan({
               disabled={!incluida}
               value={fila.horaInicio}
               onChange={(evento) => onAjustar({ horaInicio: evento.target.value })}
-              className="cifras h-8 w-28 text-sm"
+              className="cifras h-8 w-32 text-sm"
             />
             <span aria-hidden="true">–</span>
             <Input
@@ -199,7 +199,7 @@ function FilaDelPlan({
               disabled={!incluida}
               value={fila.horaFin}
               onChange={(evento) => onAjustar({ horaFin: evento.target.value })}
-              className="cifras h-8 w-28 text-sm"
+              className="cifras h-8 w-32 text-sm"
             />
           </span>
         </div>

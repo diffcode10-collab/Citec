@@ -130,7 +130,9 @@ describe('Importar de Solgas', () => {
     });
 
     await usuario.click(await screen.findByRole('button', { name: 'Importar archivo' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(
+      await screen.findByRole('region', { name: 'Importar asignados de Solgas' }),
+    );
     expect(dialogo.getByRole('button', { name: 'Cargar' })).toBeDisabled();
     const archivo = new File(['x'], 'asignados.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

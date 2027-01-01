@@ -12,6 +12,12 @@ import { AvisoUbicacion } from '@/components/aviso-ubicacion';
 import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
@@ -165,74 +171,63 @@ const esquemaInstalacion = z.object({
 });
 type ValoresInstalacion = z.infer<typeof esquemaInstalacion>;
 
-export function DialogoInstalacion({
-  instalacion,
-  bases,
-  tipos,
-  baseSugerida,
-  abierto,
-  onAbiertoChange,
-  onGuardada,
-}: {
+interface PropsInstalacion {
   instalacion: InstalacionBase | null;
   bases: Base[];
   tipos: RefCatalogo[];
   baseSugerida: number | null;
-  abierto: boolean;
-  onAbiertoChange: (abierto: boolean) => void;
   /** Recibe la instalación guardada (p. ej. para elegirla en el alta guiada de Operaciones). */
   onGuardada?: (instalacion: InstalacionBase) => void;
+}
+
+/** Alta o edición en pantalla completa (REQ-163). Se monta al abrirla, con los datos del momento. */
+export function DialogoInstalacion({
+  abierto,
+  onAbiertoChange,
+  ...props
+}: PropsInstalacion & {
+  abierto: boolean;
+  onAbiertoChange: (abierto: boolean) => void;
 }) {
+  return abierto ? (
+    <FormularioInstalacion {...props} onCerrar={() => onAbiertoChange(false)} />
+  ) : null;
+}
+
+function FormularioInstalacion({
+  instalacion,
+  bases,
+  tipos,
+  baseSugerida,
+  onGuardada,
+  onCerrar,
+}: PropsInstalacion & { onCerrar: () => void }) {
   const queryClient = useQueryClient();
   const editando = instalacion !== null;
   const form = useForm<ValoresInstalacion>({
     resolver: zodResolver(esquemaInstalacion),
     defaultValues: {
-      numero: '',
-      razonSocial: '',
-      baseId: '',
-      tipoId: SIN_TIPO,
-      direccion: '',
-      distrito: '',
-      provincia: '',
-      departamento: '',
-      ubigeo: '',
-      latitud: '',
-      longitud: '',
-      contactoNombre: '',
-      contactoTelefono: '',
-      contactoCorreo: '',
-      requisitosAcceso: '',
-      observaciones: '',
+      numero: instalacion?.numero ?? '',
+      razonSocial: instalacion?.razonSocial ?? '',
+      baseId: instalacion ? String(instalacion.baseId) : baseSugerida ? String(baseSugerida) : '',
+      tipoId: instalacion?.tipoId ? String(instalacion.tipoId) : SIN_TIPO,
+      direccion: instalacion?.direccion ?? '',
+      distrito: instalacion?.distrito ?? '',
+      provincia: instalacion?.provincia ?? '',
+      departamento: instalacion?.departamento ?? '',
+      ubigeo: instalacion?.ubigeo ?? '',
+      latitud: instalacion?.latitud ?? '',
+      longitud: instalacion?.longitud ?? '',
+      contactoNombre: instalacion?.contactoNombre ?? '',
+      contactoTelefono: instalacion?.contactoTelefono ?? '',
+      contactoCorreo: instalacion?.contactoCorreo ?? '',
+      requisitosAcceso: instalacion?.requisitosAcceso ?? '',
+      observaciones: instalacion?.observaciones ?? '',
     },
   });
 
-  useEffect(() => {
-    if (abierto) {
-      setUbicacion(instalacion);
-      form.reset({
-        numero: instalacion?.numero ?? '',
-        razonSocial: instalacion?.razonSocial ?? '',
-        baseId: instalacion ? String(instalacion.baseId) : baseSugerida ? String(baseSugerida) : '',
-        tipoId: instalacion?.tipoId ? String(instalacion.tipoId) : SIN_TIPO,
-        direccion: instalacion?.direccion ?? '',
-        distrito: instalacion?.distrito ?? '',
-        provincia: instalacion?.provincia ?? '',
-        departamento: instalacion?.departamento ?? '',
-        ubigeo: instalacion?.ubigeo ?? '',
-        latitud: instalacion?.latitud ?? '',
-        longitud: instalacion?.longitud ?? '',
-        contactoNombre: instalacion?.contactoNombre ?? '',
-        contactoTelefono: instalacion?.contactoTelefono ?? '',
-        contactoCorreo: instalacion?.contactoCorreo ?? '',
-        requisitosAcceso: instalacion?.requisitosAcceso ?? '',
-        observaciones: instalacion?.observaciones ?? '',
-      });
-    }
-  }, [abierto, instalacion, baseSugerida, form]);
-
   // Se revisa al salir del campo: mientras se escribe, una coordenada a medias siempre cae lejos.
-  const [ubicacion, setUbicacion] = useState<UbicacionRegistrada | null>(null);
+  const [ubicacion, setUbicacion] = useState<UbicacionRegistrada | null>(instalacion);
   const revisarUbicacion = () => setUbicacion(form.getValues());
 
   async function enviar(valores: ValoresInstalacion) {
@@ -264,7 +259,7 @@ export function DialogoInstalacion({
         toast.success('Instalación creada');
       }
       await queryClient.invalidateQueries({ queryKey: ['instalaciones'] });
-      onAbiertoChange(false);
+      onCerrar();
       onGuardada?.(guardada);
     } catch (error) {
       toast.error(mensajeDeError(error));
@@ -274,325 +269,322 @@ export function DialogoInstalacion({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog
-      open={abierto}
-      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    <PantallaFormulario
+      titulo={editando ? 'Editar instalación' : 'Nueva instalación'}
+      descripcion="Datos del cliente de Solgas. Los tanques se gestionan desde el detalle."
+      onCerrar={onCerrar}
+      bloqueado={enviando}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{editando ? 'Editar instalación' : 'Nueva instalación'}</DialogTitle>
-          <DialogDescription>
-            Datos del cliente de Solgas. Los tanques se gestionan desde el detalle.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="numero"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Número de instalación</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="razonSocial"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Razón social</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="baseId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Base</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid items-start gap-5 xl:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-5">
+              <SeccionFormulario titulo="Datos de la instalación">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="numero"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Número de instalación</FormLabel>
+                        <FormControl>
+                          <Input autoComplete="off" disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="razonSocial"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Razón social</FormLabel>
+                        <FormControl>
+                          <Input autoComplete="off" disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="baseId"
+                    render={({ field }) => (
+                      <FormItem className="min-w-0 grid-cols-1">
+                        <FormLabel>Base</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          disabled={enviando}
+                        >
+                          <FormControl>
+                            <SelectTrigger ref={field.ref} className="w-full">
+                              <SelectValue placeholder="Elige la base" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {bases.map((base) => (
+                              <SelectItem key={base.id} value={String(base.id)}>
+                                {base.nombre}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="tipoId"
+                    render={({ field }) => (
+                      <FormItem className="min-w-0 grid-cols-1">
+                        <FormLabel>Tipo</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          disabled={enviando}
+                        >
+                          <FormControl>
+                            <SelectTrigger className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value={SIN_TIPO}>Sin tipo</SelectItem>
+                            {tipos.map((tipo) => (
+                              <SelectItem key={tipo.id} value={String(tipo.id)}>
+                                {tipo.nombre}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+              </SeccionFormulario>
+              <SeccionFormulario titulo="Ubicación">
+                <FormField
+                  control={form.control}
+                  name="direccion"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Dirección</FormLabel>
                       <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Elige la base" />
-                        </SelectTrigger>
+                        <Input autoComplete="off" disabled={enviando} {...field} />
                       </FormControl>
-                      <SelectContent>
-                        {bases.map((base) => (
-                          <SelectItem key={base.id} value={String(base.id)}>
-                            {base.nombre}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="tipoId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Tipo</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <FormField
+                    control={form.control}
+                    name="distrito"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Distrito</FormLabel>
+                        <FormControl>
+                          <Input autoComplete="off" disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="provincia"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Provincia</FormLabel>
+                        <FormControl>
+                          <Input autoComplete="off" disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="departamento"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Departamento</FormLabel>
+                        <FormControl>
+                          <Input autoComplete="off" disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="ubigeo"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Ubigeo</FormLabel>
+                        <FormControl>
+                          <Input
+                            inputMode="numeric"
+                            autoComplete="off"
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="latitud"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Latitud</FormLabel>
+                        <FormControl>
+                          <Input
+                            inputMode="decimal"
+                            autoComplete="off"
+                            disabled={enviando}
+                            {...field}
+                            onBlur={() => {
+                              field.onBlur();
+                              revisarUbicacion();
+                            }}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="longitud"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Longitud</FormLabel>
+                        <FormControl>
+                          <Input
+                            inputMode="decimal"
+                            autoComplete="off"
+                            disabled={enviando}
+                            {...field}
+                            onBlur={() => {
+                              field.onBlur();
+                              revisarUbicacion();
+                            }}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                <div role="status" className="empty:hidden">
+                  <AvisoUbicacion
+                    registrada={ubicacion}
+                    solgas={instalacion?.ubicacionSolgas ?? null}
+                  />
+                </div>
+              </SeccionFormulario>
+            </div>
+            <div className="flex min-w-0 flex-col gap-5">
+              <SeccionFormulario titulo="Contacto">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="contactoNombre"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Contacto</FormLabel>
+                        <FormControl>
+                          <Input autoComplete="off" disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="contactoTelefono"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Teléfono del contacto</FormLabel>
+                        <FormControl>
+                          <Input autoComplete="off" disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="contactoCorreo"
+                    render={({ field }) => (
+                      <FormItem className="sm:col-span-2">
+                        <FormLabel>Correo del contacto</FormLabel>
+                        <FormControl>
+                          <Input
+                            type="email"
+                            inputMode="email"
+                            autoComplete="off"
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+              </SeccionFormulario>
+              <SeccionFormulario titulo="Acceso y observaciones">
+                <FormField
+                  control={form.control}
+                  name="requisitosAcceso"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Requisitos de acceso</FormLabel>
                       <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
+                        <Textarea rows={2} maxLength={1000} disabled={enviando} {...field} />
                       </FormControl>
-                      <SelectContent>
-                        <SelectItem value={SIN_TIPO}>Sin tipo</SelectItem>
-                        {tipos.map((tipo) => (
-                          <SelectItem key={tipo.id} value={String(tipo.id)}>
-                            {tipo.nombre}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+                      <FormDescription>
+                        SCTR, inducción, EPP, horario de ingreso… Se ven al programar el servicio.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="observaciones"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Observaciones</FormLabel>
+                      <FormControl>
+                        <Textarea rows={2} maxLength={2000} disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </SeccionFormulario>
             </div>
-
-            <FormField
-              control={form.control}
-              name="direccion"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Dirección</FormLabel>
-                  <FormControl>
-                    <Input autoComplete="off" disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <div className="grid gap-4 sm:grid-cols-3">
-              <FormField
-                control={form.control}
-                name="distrito"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Distrito</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="provincia"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Provincia</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="departamento"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Departamento</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-3">
-              <FormField
-                control={form.control}
-                name="ubigeo"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Ubigeo</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="numeric"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="latitud"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Latitud</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                        onBlur={() => {
-                          field.onBlur();
-                          revisarUbicacion();
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="longitud"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Longitud</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                        onBlur={() => {
-                          field.onBlur();
-                          revisarUbicacion();
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <div role="status" className="empty:hidden">
-              <AvisoUbicacion
-                registrada={ubicacion}
-                solgas={instalacion?.ubicacionSolgas ?? null}
-              />
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="contactoNombre"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Contacto</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="contactoTelefono"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Teléfono del contacto</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="contactoCorreo"
-                render={({ field }) => (
-                  <FormItem className="sm:col-span-2">
-                    <FormLabel>Correo del contacto</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="email"
-                        inputMode="email"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-
-            <FormField
-              control={form.control}
-              name="requisitosAcceso"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Requisitos de acceso</FormLabel>
-                  <FormControl>
-                    <Textarea rows={2} maxLength={1000} disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormDescription>
-                    SCTR, inducción, EPP, horario de ingreso… Se ven al programar el servicio.
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="observaciones"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Observaciones</FormLabel>
-                  <FormControl>
-                    <Textarea rows={2} maxLength={2000} disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <DialogFooter className="mt-1">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={enviando}
-                onClick={() => onAbiertoChange(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Crear instalación'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+          </div>
+          <BarraAcciones
+            enviando={enviando}
+            textoConfirmar={editando ? 'Guardar cambios' : 'Crear instalación'}
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 

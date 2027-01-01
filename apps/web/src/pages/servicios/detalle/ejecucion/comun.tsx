@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { SeccionFormulario } from '@/components/pantalla-formulario';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import {
@@ -75,10 +76,24 @@ export function Seccion({
   );
 }
 
-export function ErrorRaiz({ children }: { children: ReactNode }) {
+/** Fija, para que solo actúe cuando el aviso aparece y no en cada render. */
+const traerALaVista = (nodo: HTMLElement | null) => nodo?.scrollIntoView?.({ block: 'nearest' });
+
+export function ErrorRaiz({
+  children,
+  enPantalla = false,
+}: {
+  children: ReactNode;
+  /** En una pantalla completa se envía desde la barra fija: el aviso se desplaza hasta verse. */
+  enPantalla?: boolean;
+}) {
   if (!children) return null;
   return (
-    <div role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+    <div
+      ref={enPantalla ? traerALaVista : undefined}
+      role="alert"
+      className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error"
+    >
       {children}
     </div>
   );
@@ -333,7 +348,8 @@ export function archivosDisponibles(archivos: ArchivoServicio[] | undefined): Ar
 
 /**
  * Campos del adjunto dentro de un `<fieldset>`: dos radios (subir o elegir) y, según el modo,
- * el input de archivo con su tipo o la lista de archivos ya subidos del servicio.
+ * el input de archivo con su tipo o la lista de archivos ya subidos del servicio. En una pantalla
+ * completa es una sección más, con la leyenda por título, y no un recuadro dentro de otro.
  */
 export function CamposAdjunto({
   prefijo,
@@ -341,12 +357,14 @@ export function CamposAdjunto({
   ayuda,
   disponibles,
   disabled,
+  enPantalla = false,
 }: {
   prefijo: string;
   leyenda: string;
   ayuda?: string;
   disponibles: ArchivoServicio[];
   disabled?: boolean;
+  enPantalla?: boolean;
 }) {
   const form = useFormContext();
   const modo = useWatch({
@@ -356,17 +374,8 @@ export function CamposAdjunto({
   const nombreRadios = useId();
   const ayudaId = useId();
 
-  return (
-    <fieldset
-      className="flex flex-col gap-3 rounded-md border bg-card p-3"
-      aria-describedby={ayuda ? ayudaId : undefined}
-    >
-      <legend className="px-1 text-sm font-medium">{leyenda}</legend>
-      {ayuda ? (
-        <p id={ayudaId} className="-mt-1 text-sm text-muted-foreground">
-          {ayuda}
-        </p>
-      ) : null}
+  const campos = (
+    <>
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         {(
           [
@@ -425,7 +434,7 @@ export function CamposAdjunto({
                 disabled={disabled || disponibles.length === 0}
               >
                 <FormControl>
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger ref={field.ref} className="w-full">
                     <SelectValue
                       placeholder={
                         disponibles.length === 0 ? 'No hay archivos libres' : 'Elige el archivo'
@@ -450,6 +459,38 @@ export function CamposAdjunto({
           )}
         />
       )}
+    </>
+  );
+
+  if (enPantalla) {
+    return (
+      <SeccionFormulario
+        titulo={leyenda}
+        descripcion={ayuda ? <span id={ayudaId}>{ayuda}</span> : undefined}
+      >
+        <fieldset
+          className="flex min-w-0 flex-col gap-4"
+          aria-describedby={ayuda ? ayudaId : undefined}
+        >
+          <legend className="sr-only">{leyenda}</legend>
+          {campos}
+        </fieldset>
+      </SeccionFormulario>
+    );
+  }
+
+  return (
+    <fieldset
+      className="flex flex-col gap-3 rounded-md border bg-card p-3"
+      aria-describedby={ayuda ? ayudaId : undefined}
+    >
+      <legend className="px-1 text-sm font-medium">{leyenda}</legend>
+      {ayuda ? (
+        <p id={ayudaId} className="-mt-1 text-sm text-muted-foreground">
+          {ayuda}
+        </p>
+      ) : null}
+      {campos}
     </fieldset>
   );
 }

@@ -129,9 +129,9 @@ export function ReprogramarServicio({
       descripcion={`Acta ${servicio.codigoActa}. Cambia la fecha de los días que se mueven; los demás quedan igual.`}
       datos={
         servicio.fechaLimite ? (
-          <span className="cifras rounded-md bg-card px-2.5 py-1.5 text-sm">
-            Fecha límite: <strong>{formatearFecha(servicio.fechaLimite)}</strong>
-          </span>
+          <p className="text-sm">
+            Fecha límite <strong className="cifras">{formatearFecha(servicio.fechaLimite)}</strong>
+          </p>
         ) : null
       }
       onCerrar={onCerrar}
@@ -459,73 +459,90 @@ function FilaDia({
   const { conHorario } = valoresDe(dia);
   const nombre = nombreDia(actual);
   return (
-    <li className="grid items-start gap-x-4 gap-y-3 border-t py-3.5 first:border-t-0 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="min-w-0 sm:pt-6">
-        <p className="text-sm font-semibold first-letter:uppercase">{nombre}</p>
-        <p className="cifras text-sm text-muted-foreground">
-          Día {numero} · {textoHorarioDia(dia)}
-        </p>
-        <p
-          className={cn('text-sm', seMueve ? 'font-medium text-primary' : 'text-muted-foreground')}
+    <li className="@container border-t py-3.5 first:border-t-0 first:pt-0 last:pb-0">
+      <div className="grid items-start gap-x-4 gap-y-3 @xl:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0 @xl:pt-6">
+          <p className="text-sm font-semibold first-letter:uppercase">{nombre}</p>
+          <p className="cifras text-sm text-muted-foreground">
+            Día {numero} · {textoHorarioDia(dia)}
+          </p>
+          <p
+            className={cn(
+              'text-sm',
+              seMueve ? 'font-medium text-primary' : 'text-muted-foreground',
+            )}
+          >
+            {seMueve ? 'Se mueve' : 'Queda igual'}
+          </p>
+        </div>
+        <div
+          role="group"
+          aria-label={`Nueva fecha del día ${numero} (${nombre})`}
+          className="grid grid-cols-2 items-start gap-3 @md:flex"
         >
-          {seMueve ? 'Se mueve' : 'Queda igual'}
-        </p>
-      </div>
-      <div
-        role="group"
-        aria-label={`Nueva fecha del día ${numero} (${nombre})`}
-        className="flex flex-wrap items-start gap-3"
-      >
-        <FormField
-          name={`dias.${indice}.fecha`}
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Nueva fecha</FormLabel>
-              <FormControl>
-                <Input
-                  type="date"
-                  min={minimo}
-                  required
-                  disabled={disabled}
-                  className="w-40"
-                  {...field}
-                />
-              </FormControl>
-              {repetida ? (
-                <p className="text-sm text-error">Otro día tiene esta fecha</p>
-              ) : (
-                <FormMessage />
-              )}
-            </FormItem>
-          )}
-        />
-        {conHorario ? (
-          <>
-            <FormField
-              name={`dias.${indice}.horaInicio`}
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Inicio</FormLabel>
-                  <FormControl>
-                    <Input type="time" required disabled={disabled} className="w-28" {...field} />
-                  </FormControl>
+          <FormField
+            name={`dias.${indice}.fecha`}
+            render={({ field }) => (
+              <FormItem className="col-span-2">
+                <FormLabel>Nueva fecha</FormLabel>
+                <FormControl>
+                  <Input
+                    type="date"
+                    min={minimo}
+                    required
+                    disabled={disabled}
+                    className="w-full @md:w-40"
+                    {...field}
+                  />
+                </FormControl>
+                {repetida ? (
+                  <p className="text-sm text-error">Otro día tiene esta fecha</p>
+                ) : (
                   <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              name={`dias.${indice}.horaFin`}
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Fin</FormLabel>
-                  <FormControl>
-                    <Input type="time" required disabled={disabled} className="w-28" {...field} />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-          </>
-        ) : null}
+                )}
+              </FormItem>
+            )}
+          />
+          {conHorario ? (
+            <>
+              <FormField
+                name={`dias.${indice}.horaInicio`}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Inicio</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="time"
+                        required
+                        disabled={disabled}
+                        className="w-full @md:w-32"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                name={`dias.${indice}.horaFin`}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Fin</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="time"
+                        required
+                        disabled={disabled}
+                        className="w-full @md:w-32"
+                        {...field}
+                      />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+            </>
+          ) : null}
+        </div>
       </div>
     </li>
   );

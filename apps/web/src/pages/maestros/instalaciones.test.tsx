@@ -69,7 +69,7 @@ describe('Ubicación por revisar en Instalaciones (REQ-132)', () => {
     expect(screen.queryByText('Ubicación por revisar')).not.toBeInTheDocument();
 
     await persona.click(screen.getAllByRole('button', { name: 'Editar' })[0]!);
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar instalación' }));
     const latitud = dialogo.getByLabelText('Latitud');
     await persona.clear(latitud);
     await persona.type(latitud, '12.05');

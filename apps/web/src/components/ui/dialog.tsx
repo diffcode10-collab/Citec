@@ -51,7 +51,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          'fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-5 rounded-xl bg-background p-6 shadow-xl duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
+          'fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-5 rounded-xl bg-background p-6 has-[>[data-slot=dialog-header]]:pt-0 shadow-xl duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
           className,
         )}
         {...props}
@@ -75,9 +75,10 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-header"
-      // Banda azul de lado a lado: compensa el relleno del contenido y queda fija al desplazarse.
+      // Banda azul de lado a lado, fija al desplazarse. El contenido quita su relleno superior: si no,
+      // `sticky` la detiene debajo de él y tapa el primer campo.
       className={cn(
-        'sticky top-0 z-10 -mx-6 -mt-6 flex flex-col gap-1 bg-primary-700 py-4 pr-14 pl-6 text-white',
+        'sticky top-0 z-10 -mx-6 flex flex-col gap-1 bg-primary-700 py-4 pr-14 pl-6 text-white',
         className,
       )}
       {...props}

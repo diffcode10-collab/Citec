@@ -12,16 +12,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   Form,
   FormControl,
@@ -204,15 +202,6 @@ function aFecha(valor: string | null | undefined): string {
 }
 
 // ───────────── Piezas de presentación ─────────────
-
-function Grupo({ titulo, children }: { titulo: string; children: ReactNode }) {
-  return (
-    <fieldset className="flex min-w-0 flex-col gap-4">
-      <legend className="mb-3 text-sm font-semibold text-foreground">{titulo}</legend>
-      {children}
-    </fieldset>
-  );
-}
 
 function DatoFijo({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
   return (
@@ -519,427 +508,431 @@ export function DialogoServicio(props: PropsDialogoServicio) {
   const listaCondiciones = condiciones.data ?? [];
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent
-        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
-        // Un clic fuera no descarta lo ya escrito: para salir, «Cancelar» o Esc.
-        onInteractOutside={(evento) => {
-          if (form.formState.isDirty) evento.preventDefault();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{servicio ? 'Editar servicio' : 'Nuevo servicio'}</DialogTitle>
-          <DialogDescription>
-            {creando
-              ? 'Busca la instalación, elige la actividad principal y copia el código de acta de Solgas: la base y el tanque se sugieren solos.'
-              : 'Puedes corregir la instalación, la base, la actividad, el tanque y los plazos. Cada cambio queda en el historial del servicio.'}
-          </DialogDescription>
-        </DialogHeader>
+    <PantallaFormulario
+      titulo={servicio ? 'Editar servicio' : 'Nuevo servicio'}
+      descripcion={
+        creando
+          ? 'Busca la instalación, elige la actividad principal y copia el código de acta de Solgas: la base y el tanque se sugieren solos.'
+          : 'Puedes corregir la instalación, la base, la actividad, el tanque y los plazos. Cada cambio queda en el historial del servicio.'
+      }
+      datos={
+        servicio ? (
+          <p className="text-sm">
+            Acta <strong className="cifras break-all">{servicio.codigoActa}</strong>
+          </p>
+        ) : null
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid items-start gap-5 xl:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-5">
+              <SeccionFormulario titulo="Instalación y actividad">
+                <>
+                  <FormField
+                    control={form.control}
+                    name="numeroInstalacion"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>N.° de instalación</FormLabel>
+                        <div className="flex gap-2">
+                          <FormControl>
+                            <Input
+                              autoComplete="off"
+                              autoCorrect="off"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              enterKeyHint="search"
+                              placeholder="Ej.: 60012345"
+                              required
+                              disabled={enviando}
+                              className="cifras"
+                              {...field}
+                              onChange={(evento) => {
+                                field.onChange(evento);
+                                // Si cambia el número, la instalación encontrada deja de valer.
+                                if (numeroBuscado !== null) {
+                                  setNumeroBuscado(null);
+                                  form.setValue('instalacionId', '');
+                                }
+                              }}
+                              onBlur={() => {
+                                // Con número, se busca; el resultado decide el error.
+                                if (field.value.trim()) buscarInstalacion();
+                                else field.onBlur();
+                              }}
+                              onKeyDown={(evento) => {
+                                if (evento.key === 'Enter' && !evento.nativeEvent.isComposing) {
+                                  evento.preventDefault();
+                                  buscarInstalacion();
+                                }
+                              }}
+                            />
+                          </FormControl>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={enviando || busqueda.isFetching}
+                            onClick={buscarInstalacion}
+                          >
+                            {busqueda.isFetching ? (
+                              <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                            ) : (
+                              <SearchIcon aria-hidden="true" />
+                            )}
+                            Buscar
+                          </Button>
+                        </div>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {instalacion ? <FichaInstalacion instalacion={instalacion} /> : null}
+                </>
 
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            aria-label={creando ? 'Nuevo servicio' : 'Editar servicio'}
-            className="flex flex-col gap-6"
-          >
-            <Grupo titulo="Instalación y actividad">
-              <>
                 <FormField
                   control={form.control}
-                  name="numeroInstalacion"
+                  name="actividadId"
                   render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>N.° de instalación</FormLabel>
-                      <div className="flex gap-2">
-                        <FormControl>
-                          <Input
-                            autoComplete="off"
-                            autoCorrect="off"
-                            autoCapitalize="none"
-                            spellCheck={false}
-                            enterKeyHint="search"
-                            placeholder="Ej.: 60012345"
-                            autoFocus={creando}
-                            required
-                            disabled={enviando}
-                            className="cifras"
-                            {...field}
-                            onChange={(evento) => {
-                              field.onChange(evento);
-                              // Si cambia el número, la instalación encontrada deja de valer.
-                              if (numeroBuscado !== null) {
-                                setNumeroBuscado(null);
-                                form.setValue('instalacionId', '');
-                              }
-                            }}
-                            onBlur={() => {
-                              // Con número, se busca; el resultado decide el error.
-                              if (field.value.trim()) buscarInstalacion();
-                              else field.onBlur();
-                            }}
-                            onKeyDown={(evento) => {
-                              if (evento.key === 'Enter' && !evento.nativeEvent.isComposing) {
-                                evento.preventDefault();
-                                buscarInstalacion();
-                              }
-                            }}
-                          />
-                        </FormControl>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={enviando || busqueda.isFetching}
-                          onClick={buscarInstalacion}
-                        >
-                          {busqueda.isFetching ? (
-                            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-                          ) : (
-                            <SearchIcon aria-hidden="true" />
-                          )}
-                          Buscar
-                        </Button>
-                      </div>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                {instalacion ? <FichaInstalacion instalacion={instalacion} /> : null}
-              </>
-
-              <FormField
-                control={form.control}
-                name="actividadId"
-                render={({ field }) => (
-                  <FormItem className="sm:max-w-[calc(50%-0.5rem)]">
-                    <FormLabel>Actividad principal</FormLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={(valor) => {
-                        field.onChange(valor);
-                        field.onBlur();
-                      }}
-                      disabled={enviando || actividades.isLoading}
-                    >
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue
-                            placeholder={actividades.isLoading ? 'Cargando…' : 'Elige la actividad'}
-                          />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {listaActividades.map((a) => (
-                          <SelectItem key={a.id} value={String(a.id)}>
-                            {a.codigo} · {a.nombre}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="codigoActa"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Código de acta</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        autoCorrect="off"
-                        autoCapitalize="characters"
-                        spellCheck={false}
-                        enterKeyHint="next"
-                        maxLength={80}
-                        required
-                        placeholder={creando ? 'Cópialo del acta o del Excel de Solgas' : ''}
-                        disabled={enviando}
-                        className="cifras"
-                        {...field}
-                        onChange={(evento) => field.onChange(evento.target.value.toUpperCase())}
-                      />
-                    </FormControl>
-                    <FormDescription aria-live="polite">
-                      {lectura ? (
-                        <>
-                          Se lee: identificador{' '}
-                          <span className="cifras">{lectura.identificador}</span> · servicio{' '}
-                          <span className="cifras">{lectura.codigoServicio}</span> · activo{' '}
-                          <span className="cifras">{lectura.activo}</span> · base{' '}
-                          <span className="cifras">{lectura.base}</span>.
-                        </>
-                      ) : codigoActa.trim() ? (
-                        'No se reconoce la forma del código: se guarda tal cual. Elige la base y el tanque a mano.'
-                      ) : (
-                        'Lo asigna Solgas: cópialo tal cual. Identifica al servicio y no se repite.'
-                      )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <div className="grid items-start gap-4 sm:grid-cols-2">
-                <FormField
-                  control={form.control}
-                  name="baseId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <Radios
-                        leyenda="Base del servicio"
-                        name="baseId"
-                        valor={field.value}
-                        onCambiar={(valor) => {
-                          setBaseManual(true);
-                          field.onChange(valor);
-                        }}
-                        disabled={enviando || bases.isLoading}
-                        opciones={listaBases.map((base) => ({
-                          valor: String(base.id),
-                          etiqueta: base.nombre,
-                        }))}
-                      />
-                      <FormDescription aria-live="polite">
-                        {baseManual
-                          ? 'Elegida a mano.'
-                          : baseDelActa
-                            ? `Sugerida por el código de acta (${baseDelActa.codigo}). Confírmala.`
-                            : instalacion
-                              ? 'La de la instalación: el código de acta no indica otra. Confírmala.'
-                              : 'Se sugiere con el código de acta o la instalación.'}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="tanqueId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>
-                        Tanque
-                        {usaSerieTanque ? (
-                          <span className="font-normal text-muted-foreground"> (obligatorio)</span>
-                        ) : null}
-                      </FormLabel>
+                    <FormItem className="">
+                      <FormLabel>Actividad principal</FormLabel>
                       <Select
                         value={field.value}
                         onValueChange={(valor) => {
-                          setTanqueManual(true);
                           field.onChange(valor);
                           field.onBlur();
                         }}
-                        disabled={enviando || instalacion === null}
+                        disabled={enviando || actividades.isLoading}
                       >
                         <FormControl>
                           <SelectTrigger className="w-full">
-                            <SelectValue placeholder="Elige el tanque" />
+                            <SelectValue
+                              placeholder={
+                                actividades.isLoading ? 'Cargando…' : 'Elige la actividad'
+                              }
+                            />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value={SIN}>Sin tanque</SelectItem>
-                          {tanquesActivos.map((t) => (
-                            <SelectItem key={t.id} value={String(t.id)}>
-                              {t.serie} · {t.capacidadGal} gal
+                          {listaActividades.map((a) => (
+                            <SelectItem key={a.id} value={String(a.id)}>
+                              {a.codigo} · {a.nombre}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="codigoActa"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Código de acta</FormLabel>
+                      <FormControl>
+                        <Input
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="characters"
+                          spellCheck={false}
+                          enterKeyHint="next"
+                          maxLength={80}
+                          required
+                          placeholder={creando ? 'Cópialo del acta o del Excel de Solgas' : ''}
+                          disabled={enviando}
+                          className="cifras"
+                          {...field}
+                          onChange={(evento) => field.onChange(evento.target.value.toUpperCase())}
+                        />
+                      </FormControl>
                       <FormDescription aria-live="polite">
-                        {instalacion === null
-                          ? 'Primero busca la instalación.'
-                          : tanqueDelActa && !tanqueManual
-                            ? `Según el código de acta: ${tanqueDelActa.serie} · ${tanqueDelActa.capacidadGal} gal.`
-                            : usaSerieTanque
-                              ? 'Esta actividad se hace sobre un tanque.'
-                              : 'Opcional.'}
+                        {lectura ? (
+                          <>
+                            Se lee: identificador{' '}
+                            <span className="cifras">{lectura.identificador}</span> · servicio{' '}
+                            <span className="cifras">{lectura.codigoServicio}</span> · activo{' '}
+                            <span className="cifras">{lectura.activo}</span> · base{' '}
+                            <span className="cifras">{lectura.base}</span>.
+                          </>
+                        ) : codigoActa.trim() ? (
+                          'No se reconoce la forma del código: se guarda tal cual. Elige la base y el tanque a mano.'
+                        ) : (
+                          'Lo asigna Solgas: cópialo tal cual. Identifica al servicio y no se repite.'
+                        )}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-              </div>
-            </Grupo>
 
-            <Grupo titulo="Plazos y condición">
-              <div className="grid items-start gap-4 sm:grid-cols-3">
+                <div className="grid items-start gap-4 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="baseId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <Radios
+                          leyenda="Base del servicio"
+                          name="baseId"
+                          valor={field.value}
+                          onCambiar={(valor) => {
+                            setBaseManual(true);
+                            field.onChange(valor);
+                          }}
+                          disabled={enviando || bases.isLoading}
+                          opciones={listaBases.map((base) => ({
+                            valor: String(base.id),
+                            etiqueta: base.nombre,
+                          }))}
+                        />
+                        <FormDescription aria-live="polite">
+                          {baseManual
+                            ? 'Elegida a mano.'
+                            : baseDelActa
+                              ? `Sugerida por el código de acta (${baseDelActa.codigo}). Confírmala.`
+                              : instalacion
+                                ? 'La de la instalación: el código de acta no indica otra. Confírmala.'
+                                : 'Se sugiere con el código de acta o la instalación.'}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="tanqueId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          Tanque
+                          {usaSerieTanque ? (
+                            <span className="font-normal text-muted-foreground">
+                              {' '}
+                              (obligatorio)
+                            </span>
+                          ) : null}
+                        </FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={(valor) => {
+                            setTanqueManual(true);
+                            field.onChange(valor);
+                            field.onBlur();
+                          }}
+                          disabled={enviando || instalacion === null}
+                        >
+                          <FormControl>
+                            <SelectTrigger className="w-full">
+                              <SelectValue placeholder="Elige el tanque" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value={SIN}>Sin tanque</SelectItem>
+                            {tanquesActivos.map((t) => (
+                              <SelectItem key={t.id} value={String(t.id)}>
+                                {t.serie} · {t.capacidadGal} gal
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormDescription aria-live="polite">
+                          {instalacion === null
+                            ? 'Primero busca la instalación.'
+                            : tanqueDelActa && !tanqueManual
+                              ? `Según el código de acta: ${tanqueDelActa.serie} · ${tanqueDelActa.capacidadGal} gal.`
+                              : usaSerieTanque
+                                ? 'Esta actividad se hace sobre un tanque.'
+                                : 'Opcional.'}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+              </SeccionFormulario>
+              <SeccionFormulario titulo="Homologación">
+                <div className="grid gap-3">
+                  <FormField
+                    control={form.control}
+                    name="requiereHomologacion"
+                    render={({ field }) => (
+                      <Radios
+                        leyenda="¿Requiere documentación de homologación?"
+                        name="requiereHomologacion"
+                        valor={field.value}
+                        onCambiar={field.onChange}
+                        disabled={enviando}
+                        opciones={[
+                          { valor: 'false', etiqueta: 'No' },
+                          { valor: 'true', etiqueta: 'Sí' },
+                        ]}
+                      />
+                    )}
+                  />
+                  {requiereHomologacion === 'true' ? (
+                    // REQ-056: el estado lo lleva el módulo de Homologación, no este formulario.
+                    <p className="text-sm text-muted-foreground">
+                      {servicio?.requiereHomologacion && servicio.estadoHomologacion
+                        ? `Estado: ${ETIQUETA_HOMOLOGACION[servicio.estadoHomologacion]}. `
+                        : 'Queda en «Elaborado». '}
+                      El analista registra los requisitos y el SOMA los subsana en el módulo
+                      Homologación. No se programa hasta que esté concluida.
+                    </p>
+                  ) : null}
+                </div>
+              </SeccionFormulario>
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-5">
+              <SeccionFormulario titulo="Plazos y condición">
+                <div className="grid items-start gap-4 sm:grid-cols-3">
+                  <FormField
+                    control={form.control}
+                    name="fechaAsignacion"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Fecha de asignación</FormLabel>
+                        <FormControl>
+                          <Input type="date" required disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="fechaLimite"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Fecha límite</FormLabel>
+                        <FormControl>
+                          <Input
+                            type="date"
+                            required={fechaLimiteRegistrada}
+                            min={fechaAsignacion || undefined}
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        {fechaLimiteRegistrada ? null : (
+                          <FormDescription>
+                            Opcional. Complétala cuando Solgas la confirme.
+                          </FormDescription>
+                        )}
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="condicionHorariaId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Condición horaria</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          disabled={enviando || condiciones.isLoading}
+                        >
+                          <FormControl>
+                            <SelectTrigger className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value={SIN}>Sin indicar</SelectItem>
+                            {listaCondiciones.map((c) => (
+                              <SelectItem key={c.id} value={String(c.id)}>
+                                {c.nombre}
+                                {c.recargoPorcentaje && !/^0*(\.0*)?$/.test(c.recargoPorcentaje)
+                                  ? ` · +${porcentajeLegible(c.recargoPorcentaje)} %`
+                                  : ''}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
                 <FormField
                   control={form.control}
-                  name="fechaAsignacion"
+                  name="ingenieroSolgas"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Fecha de asignación</FormLabel>
-                      <FormControl>
-                        <Input type="date" required disabled={enviando} {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="fechaLimite"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Fecha límite</FormLabel>
+                      <FormLabel>Ingeniero de Solgas</FormLabel>
                       <FormControl>
                         <Input
-                          type="date"
-                          required={fechaLimiteRegistrada}
-                          min={fechaAsignacion || undefined}
+                          autoComplete="off"
+                          maxLength={120}
                           disabled={enviando}
+                          className="sm:max-w-sm"
                           {...field}
                         />
                       </FormControl>
-                      {fechaLimiteRegistrada ? null : (
-                        <FormDescription>
-                          Opcional. Complétala cuando Solgas la confirme.
-                        </FormDescription>
-                      )}
+                      <FormDescription>
+                        Opcional. Quien asignó el servicio en Solgas.
+                      </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
+              </SeccionFormulario>
+
+              <SeccionFormulario titulo="Notas">
                 <FormField
                   control={form.control}
-                  name="condicionHorariaId"
+                  name="indicaciones"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Condición horaria</FormLabel>
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                        disabled={enviando || condiciones.isLoading}
-                      >
-                        <FormControl>
-                          <SelectTrigger className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value={SIN}>Sin indicar</SelectItem>
-                          {listaCondiciones.map((c) => (
-                            <SelectItem key={c.id} value={String(c.id)}>
-                              {c.nombre}
-                              {c.recargoPorcentaje && !/^0*(\.0*)?$/.test(c.recargoPorcentaje)
-                                ? ` · +${porcentajeLegible(c.recargoPorcentaje)} %`
-                                : ''}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <FormLabel>Indicaciones</FormLabel>
+                      <FormControl>
+                        <Textarea rows={2} maxLength={2000} disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormDescription>Salen en la nota diaria de programación.</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-              </div>
-              <FormField
-                control={form.control}
-                name="ingenieroSolgas"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Ingeniero de Solgas</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        maxLength={120}
-                        disabled={enviando}
-                        className="sm:max-w-sm"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormDescription>Opcional. Quien asignó el servicio en Solgas.</FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </Grupo>
-
-            <Grupo titulo="Homologación">
-              <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
                   control={form.control}
-                  name="requiereHomologacion"
+                  name="observaciones"
                   render={({ field }) => (
-                    <Radios
-                      leyenda="¿Requiere documentación de homologación?"
-                      name="requiereHomologacion"
-                      valor={field.value}
-                      onCambiar={field.onChange}
-                      disabled={enviando}
-                      opciones={[
-                        { valor: 'false', etiqueta: 'No' },
-                        { valor: 'true', etiqueta: 'Sí' },
-                      ]}
-                    />
+                    <FormItem>
+                      <FormLabel>Observaciones</FormLabel>
+                      <FormControl>
+                        <Textarea rows={2} maxLength={2000} disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
                   )}
                 />
-                {requiereHomologacion === 'true' ? (
-                  // REQ-056: el estado lo lleva el módulo de Homologación, no este formulario.
-                  <p className="text-sm text-muted-foreground">
-                    {servicio?.requiereHomologacion && servicio.estadoHomologacion
-                      ? `Estado: ${ETIQUETA_HOMOLOGACION[servicio.estadoHomologacion]}. `
-                      : 'Queda en «Elaborado». '}
-                    El analista registra los requisitos y el SOMA los subsana en el módulo
-                    Homologación. No se programa hasta que esté concluida.
-                  </p>
-                ) : null}
-              </div>
-            </Grupo>
+              </SeccionFormulario>
+            </div>
+          </div>
 
-            <Grupo titulo="Notas">
-              <FormField
-                control={form.control}
-                name="indicaciones"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Indicaciones</FormLabel>
-                    <FormControl>
-                      <Textarea rows={2} maxLength={2000} disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormDescription>Salen en la nota diaria de programación.</FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="observaciones"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Observaciones</FormLabel>
-                    <FormControl>
-                      <Textarea rows={2} maxLength={2000} disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </Grupo>
+          {errorGeneral ? (
+            <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+              {errorGeneral}
+            </p>
+          ) : null}
 
-            {errorGeneral ? (
-              <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
-                {errorGeneral}
-              </p>
-            ) : null}
-
-            <DialogFooter>
-              <Button type="button" variant="outline" disabled={enviando} onClick={onCerrar}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {creando ? 'Registrar servicio' : 'Guardar cambios'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+          <BarraAcciones
+            textoConfirmar={creando ? 'Registrar servicio' : 'Guardar cambios'}
+            enviando={enviando}
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }

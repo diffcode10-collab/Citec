@@ -26,15 +26,14 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { BuscadorOpciones } from '@/components/buscador-opciones';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   Form,
   FormControl,
@@ -95,7 +94,6 @@ import {
   Casilla,
   ErrorRaiz,
   esquemaAdjunto,
-  PieDialogo,
   Seccion,
   useResolverAdjunto,
   validarAdjunto,
@@ -302,7 +300,7 @@ export function RegistroDiario({
         />
       ) : null}
       {dialogo?.tipo === 'gasto' ? (
-        <DialogoGasto
+        <FormularioGasto
           key={dialogo.dia.id}
           servicioId={servicio.id}
           dia={dialogo.dia}
@@ -671,7 +669,7 @@ const UNIDAD_SUGERIDA: Partial<Record<TipoGastoDia, string>> = {
   OTRO: 'GLB',
 };
 
-function DialogoGasto({
+function FormularioGasto({
   servicioId,
   dia,
   onCerrar,
@@ -785,355 +783,383 @@ function DialogoGasto({
   }
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Registrar gasto</DialogTitle>
-          <DialogDescription>
-            Día {dia.numero} · {textoFecha(dia.fecha)}.{' '}
-            {dia.estado === 'EJECUTADO'
-              ? 'El día ya está cerrado: el gasto entra de inmediato a la valorización abierta.'
-              : 'Entra a la valorización al cerrar el día.'}
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            {previstos.length > 0 ? (
-              <div className="grid gap-2">
-                <Label htmlFor="gasto-previsto">Traer de un gasto previsto</Label>
-                <Select value={previstoId} onValueChange={traerPrevisto} disabled={enviando}>
-                  <SelectTrigger
-                    id="gasto-previsto"
-                    aria-describedby="gasto-previsto-ayuda"
-                    className="w-full"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NINGUNO}>Ninguno: es un gasto nuevo</SelectItem>
-                    {previstos.map((g) => (
-                      <SelectItem key={g.id} value={String(g.id)}>
-                        {g.concepto} · {simbolo(g.moneda)} {formatearMonto(g.montoEstimado)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p id="gasto-previsto-ayuda" className="text-sm text-muted-foreground">
-                  Corrige lo que haya cambiado. El previsto pasa a ser este gasto y conserva su
-                  depósito.
-                </p>
-              </div>
-            ) : null}
-
-            <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 text-sm font-medium">Tipo de gasto</legend>
-              <div className="flex flex-wrap gap-x-5 gap-y-2">
-                {TIPOS_GASTO_DIA.map((t) => (
-                  <label key={t} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name="tipo"
-                      value={t}
-                      checked={tipo === t}
-                      disabled={enviando}
-                      onChange={() => cambiarTipo(t)}
-                      className="size-4 accent-primary"
-                    />
-                    {NOMBRE_TIPO_GASTO[t]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            {tipo === 'HORAS_HOMBRE' ? (
-              <>
-                <FormField
-                  control={form.control}
-                  name="personaId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Persona</FormLabel>
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                        disabled={enviando}
+    <PantallaFormulario
+      titulo="Registrar gasto"
+      descripcion={
+        dia.estado === 'EJECUTADO'
+          ? 'El día ya está cerrado: el gasto entra de inmediato a la valorización abierta.'
+          : 'Entra a la valorización al cerrar el día.'
+      }
+      datos={
+        <p className="text-sm">
+          Día {dia.numero} · <strong className="cifras">{textoFecha(dia.fecha)}</strong>
+        </p>
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid w-full max-w-6xl items-start gap-5 xl:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-5">
+              <SeccionFormulario titulo="Qué se gastó">
+                {previstos.length > 0 ? (
+                  <div className="grid gap-2">
+                    <Label htmlFor="gasto-previsto">Traer de un gasto previsto</Label>
+                    <Select value={previstoId} onValueChange={traerPrevisto} disabled={enviando}>
+                      <SelectTrigger
+                        id="gasto-previsto"
+                        aria-describedby="gasto-previsto-ayuda"
+                        className="w-full"
                       >
-                        <FormControl>
-                          <SelectTrigger className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value={NINGUNO}>Sin indicar</SelectItem>
-                          {(personas.data ?? []).map((p) => (
-                            <SelectItem key={p.id} value={String(p.id)}>
-                              {p.nombres} {p.apellidos}
-                              {p.base ? ` · ${p.base.codigo}` : ''}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormDescription>Opcional. Si tiene perfil, se propone.</FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="perfilId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Perfil de mano de obra</FormLabel>
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                        disabled={enviando}
-                      >
-                        <FormControl>
-                          <SelectTrigger className="w-full">
-                            <SelectValue placeholder="Elige el perfil" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value={NINGUNO} disabled>
-                            Elige el perfil
-                          </SelectItem>
-                          {(perfiles.data ?? []).map((p) => (
-                            <SelectItem key={p.id} value={String(p.id)}>
-                              {p.nombre} · {simbolo(p.moneda)} {formatearMonto(p.costo)} por{' '}
-                              {p.unidad}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormDescription>
-                        El costo del perfil queda congelado en el gasto.
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </>
-            ) : null}
-
-            {tipo === 'REPUESTO' ? (
-              <FormField
-                control={form.control}
-                name="materialId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Material</FormLabel>
-                    {/* REQ-095: se escribe y la lista se acota al código o la descripción. */}
-                    <FormControl>
-                      <BuscadorOpciones
-                        opciones={opcionesMaterial}
-                        valor={field.value === NINGUNO ? null : field.value}
-                        onCambiar={(valor) => field.onChange(valor ?? NINGUNO)}
-                        onBlur={field.onBlur}
-                        disabled={enviando}
-                        placeholder={
-                          materiales.isLoading
-                            ? 'Cargando materiales…'
-                            : 'Busca por código o descripción'
-                        }
-                        textoVacio="Ningún material coincide con lo escrito."
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-
-            {manual ? (
-              <FormField
-                control={form.control}
-                name="descripcion"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Descripción</FormLabel>
-                    <FormControl>
-                      <Input
-                        maxLength={300}
-                        required
-                        disabled={enviando}
-                        list={tipo === 'OTRO' ? 'gasto-conceptos-sugeridos' : undefined}
-                        {...field}
-                      />
-                    </FormControl>
-                    {tipo === 'OTRO' ? (
-                      <>
-                        <datalist id="gasto-conceptos-sugeridos">
-                          {CONCEPTOS_GASTO_SUGERIDOS.map((concepto) => (
-                            <option key={concepto} value={concepto} />
-                          ))}
-                        </datalist>
-                        <FormDescription>Elige uno de la lista o escribe otro.</FormDescription>
-                      </>
-                    ) : null}
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-
-            {tipo === 'GRUA' || tipo === 'OTRO' ? (
-              <FormField
-                control={form.control}
-                name="tipoOtroId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Tipo de «otro»</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
+                        <SelectValue />
+                      </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value={NINGUNO}>Sin indicar</SelectItem>
-                        {(tiposOtro.data ?? []).map((t) => (
-                          <SelectItem key={t.id} value={String(t.id)}>
-                            {t.nombre}
+                        <SelectItem value={NINGUNO}>Ninguno: es un gasto nuevo</SelectItem>
+                        {previstos.map((g) => (
+                          <SelectItem key={g.id} value={String(g.id)}>
+                            {g.concepto} · {simbolo(g.moneda)} {formatearMonto(g.montoEstimado)}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
+                    <p id="gasto-previsto-ayuda" className="text-sm text-muted-foreground">
+                      Corrige lo que haya cambiado. El previsto pasa a ser este gasto y conserva su
+                      depósito.
+                    </p>
+                  </div>
+                ) : null}
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <FormField
-                control={form.control}
-                name="cantidad"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{tipo === 'HORAS_HOMBRE' ? 'Horas' : 'Cantidad'}</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        required
-                        className="cifras"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              {manual ? (
-                <FormField
-                  control={form.control}
-                  name="unidad"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Unidad</FormLabel>
-                      <FormControl>
-                        <Input maxLength={20} autoComplete="off" disabled={enviando} {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              ) : null}
-              {tipo !== 'HORAS_HOMBRE' ? (
-                <FormField
-                  control={form.control}
-                  name="moneda"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Moneda</FormLabel>
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                        disabled={enviando || previstoId !== NINGUNO}
-                      >
+                <fieldset className="flex min-w-0 flex-col gap-2">
+                  <legend className="mb-1 text-sm font-medium">Tipo de gasto</legend>
+                  <div className="flex flex-wrap gap-x-5 gap-y-2">
+                    {TIPOS_GASTO_DIA.map((t) => (
+                      <label key={t} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="radio"
+                          name="tipo"
+                          value={t}
+                          checked={tipo === t}
+                          disabled={enviando}
+                          onChange={() => cambiarTipo(t)}
+                          className="size-4 accent-primary"
+                        />
+                        {NOMBRE_TIPO_GASTO[t]}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
+                {tipo === 'HORAS_HOMBRE' ? (
+                  <>
+                    <FormField
+                      control={form.control}
+                      name="personaId"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Persona</FormLabel>
+                          <Select
+                            value={field.value}
+                            onValueChange={field.onChange}
+                            disabled={enviando}
+                          >
+                            <FormControl>
+                              <SelectTrigger className="w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value={NINGUNO}>Sin indicar</SelectItem>
+                              {(personas.data ?? []).map((p) => (
+                                <SelectItem key={p.id} value={String(p.id)}>
+                                  {p.nombres} {p.apellidos}
+                                  {p.base ? ` · ${p.base.codigo}` : ''}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormDescription>Opcional. Si tiene perfil, se propone.</FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="perfilId"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Perfil de mano de obra</FormLabel>
+                          <Select
+                            value={field.value}
+                            onValueChange={field.onChange}
+                            disabled={enviando}
+                          >
+                            <FormControl>
+                              <SelectTrigger ref={field.ref} className="w-full">
+                                <SelectValue placeholder="Elige el perfil" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value={NINGUNO} disabled>
+                                Elige el perfil
+                              </SelectItem>
+                              {(perfiles.data ?? []).map((p) => (
+                                <SelectItem key={p.id} value={String(p.id)}>
+                                  {p.nombre} · {simbolo(p.moneda)} {formatearMonto(p.costo)} por{' '}
+                                  {p.unidad}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormDescription>
+                            El costo del perfil queda congelado en el gasto.
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </>
+                ) : null}
+
+                {tipo === 'REPUESTO' ? (
+                  <FormField
+                    control={form.control}
+                    name="materialId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Material</FormLabel>
+                        {/* REQ-095: se escribe y la lista se acota al código o la descripción. */}
                         <FormControl>
-                          <SelectTrigger className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
+                          <BuscadorOpciones
+                            ref={field.ref}
+                            opciones={opcionesMaterial}
+                            valor={field.value === NINGUNO ? null : field.value}
+                            onCambiar={(valor) => field.onChange(valor ?? NINGUNO)}
+                            onBlur={field.onBlur}
+                            disabled={enviando}
+                            placeholder={
+                              materiales.isLoading
+                                ? 'Cargando materiales…'
+                                : 'Busca por código o descripción'
+                            }
+                            textoVacio="Ningún material coincide con lo escrito."
+                          />
                         </FormControl>
-                        <SelectContent>
-                          <SelectItem value="PEN">Soles (S/)</SelectItem>
-                          <SelectItem value="USD">Dólares (USD)</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              ) : null}
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ) : null}
+
+                {manual ? (
+                  <FormField
+                    control={form.control}
+                    name="descripcion"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Descripción</FormLabel>
+                        <FormControl>
+                          <Input
+                            maxLength={300}
+                            required
+                            disabled={enviando}
+                            list={tipo === 'OTRO' ? 'gasto-conceptos-sugeridos' : undefined}
+                            {...field}
+                          />
+                        </FormControl>
+                        {tipo === 'OTRO' ? (
+                          <>
+                            <datalist id="gasto-conceptos-sugeridos">
+                              {CONCEPTOS_GASTO_SUGERIDOS.map((concepto) => (
+                                <option key={concepto} value={concepto} />
+                              ))}
+                            </datalist>
+                            <FormDescription>Elige uno de la lista o escribe otro.</FormDescription>
+                          </>
+                        ) : null}
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ) : null}
+
+                {tipo === 'GRUA' || tipo === 'OTRO' ? (
+                  <FormField
+                    control={form.control}
+                    name="tipoOtroId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Tipo de «otro»</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          disabled={enviando}
+                        >
+                          <FormControl>
+                            <SelectTrigger className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value={NINGUNO}>Sin indicar</SelectItem>
+                            {(tiposOtro.data ?? []).map((t) => (
+                              <SelectItem key={t.id} value={String(t.id)}>
+                                {t.nombre}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ) : null}
+              </SeccionFormulario>
+
+              <SeccionFormulario
+                titulo={tipo === 'HORAS_HOMBRE' ? 'Tiempo trabajado' : 'Cantidad y costo'}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="cantidad"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{tipo === 'HORAS_HOMBRE' ? 'Horas' : 'Cantidad'}</FormLabel>
+                        <FormControl>
+                          <Input
+                            inputMode="decimal"
+                            autoComplete="off"
+                            required
+                            className="cifras"
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {manual ? (
+                    <FormField
+                      control={form.control}
+                      name="unidad"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Unidad</FormLabel>
+                          <FormControl>
+                            <Input
+                              maxLength={20}
+                              autoComplete="off"
+                              disabled={enviando}
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  ) : null}
+                  {tipo !== 'HORAS_HOMBRE' ? (
+                    <FormField
+                      control={form.control}
+                      name="moneda"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Moneda</FormLabel>
+                          <Select
+                            value={field.value}
+                            onValueChange={field.onChange}
+                            disabled={enviando || previstoId !== NINGUNO}
+                          >
+                            <FormControl>
+                              <SelectTrigger className="w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="PEN">Soles (S/)</SelectItem>
+                              <SelectItem value="USD">Dólares (USD)</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  ) : null}
+
+                  {tipo !== 'HORAS_HOMBRE' ? (
+                    <FormField
+                      control={form.control}
+                      name="costoUnitario"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Costo unitario</FormLabel>
+                          <FormControl>
+                            <Input
+                              inputMode="decimal"
+                              autoComplete="off"
+                              className="cifras"
+                              required={manual}
+                              disabled={enviando}
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            {tipo === 'REPUESTO'
+                              ? 'Opcional. Vacío: el precio vigente del material en la fecha del día.'
+                              : 'Costo para CITEC. El precio al cliente es costo × factor de la versión.'}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  ) : null}
+                </div>
+              </SeccionFormulario>
             </div>
 
-            {tipo !== 'HORAS_HOMBRE' ? (
-              <FormField
-                control={form.control}
-                name="costoUnitario"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Costo unitario</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        className="cifras w-40"
-                        required={manual}
+            <div className="flex min-w-0 flex-col gap-5">
+              <SeccionFormulario titulo="Cobro">
+                <FormField
+                  control={form.control}
+                  name="cobrable"
+                  render={({ field }) => (
+                    <FormItem>
+                      <Casilla
+                        etiqueta="Se cobra a Solgas"
+                        marcada={field.value}
+                        onCambiar={field.onChange}
                         disabled={enviando}
-                        {...field}
                       />
-                    </FormControl>
-                    <FormDescription>
-                      {tipo === 'REPUESTO'
-                        ? 'Opcional. Vacío: el precio vigente del material en la fecha del día.'
-                        : 'Costo para CITEC. El precio al cliente es costo × factor de la versión.'}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                      <FormDescription>
+                        Horas-hombre y movilización se cobran; la grúa y los otros requieren la
+                        aprobación de Solgas.
+                      </FormDescription>
+                    </FormItem>
+                  )}
+                />
+              </SeccionFormulario>
+
+              <CamposAdjunto
+                enPantalla
+                prefijo="sustento"
+                leyenda="Sustento (opcional)"
+                ayuda="Boleta, guía o foto. Queda en los documentos del servicio."
+                disponibles={archivosDisponibles(archivos.data)}
+                disabled={enviando}
               />
-            ) : null}
+            </div>
+          </div>
 
-            <FormField
-              control={form.control}
-              name="cobrable"
-              render={({ field }) => (
-                <FormItem>
-                  <Casilla
-                    etiqueta="Se cobra a Solgas"
-                    marcada={field.value}
-                    onCambiar={field.onChange}
-                    disabled={enviando}
-                  />
-                  <FormDescription>
-                    Horas-hombre y movilización se cobran; la grúa y los otros requieren la
-                    aprobación de Solgas.
-                  </FormDescription>
-                </FormItem>
-              )}
-            />
-
-            <CamposAdjunto
-              prefijo="sustento"
-              leyenda="Sustento (opcional)"
-              ayuda="Boleta, guía o foto. Queda en los documentos del servicio."
-              disponibles={archivosDisponibles(archivos.data)}
-              disabled={enviando}
-            />
-
-            {error ? <ErrorRaiz>{error}</ErrorRaiz> : null}
-            <PieDialogo enviando={enviando} onCerrar={onCerrar} textoConfirmar="Registrar gasto" />
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+          <ErrorRaiz enPantalla>{error}</ErrorRaiz>
+          <BarraAcciones enviando={enviando} textoConfirmar="Registrar gasto" />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }

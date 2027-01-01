@@ -11,6 +11,12 @@ import { BuscadorOpciones } from '@/components/buscador-opciones';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -144,14 +150,13 @@ function SelectorBases({
   );
 }
 
-function DialogoUsuario({
+/** Alta o edición de un usuario; sin `usuario`, es nuevo. */
+function PantallaUsuario({
   usuario,
-  abierto,
-  onAbiertoChange,
+  onCerrar,
 }: {
   usuario: UsuarioAdmin | null;
-  abierto: boolean;
-  onAbiertoChange: (abierto: boolean) => void;
+  onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
   const bases = useBases();
@@ -161,17 +166,17 @@ function DialogoUsuario({
   const form = useForm<ValoresUsuario>({
     resolver: zodResolver(esquemaUsuario(modo)),
     defaultValues: {
-      usuario: '',
-      nombre: '',
-      correo: '',
-      rol: 'ANALISTA',
+      usuario: usuario?.usuario ?? '',
+      nombre: usuario?.nombre ?? '',
+      correo: usuario?.correo ?? '',
+      rol: usuario?.rol ?? 'ANALISTA',
       clave: '',
-      baseIds: [],
-      personaId: '',
+      baseIds: usuario?.bases.map((b) => b.id) ?? [],
+      personaId: usuario?.persona ? String(usuario.persona.id) : '',
     },
   });
   const deCampo = form.watch('rol') === 'CAMPO';
-  const personal = usePersonalActivo(abierto && deCampo);
+  const personal = usePersonalActivo(deCampo);
   const opcionesPersonal = useMemo(
     () =>
       (personal.data ?? []).map((p) => ({
@@ -180,20 +185,6 @@ function DialogoUsuario({
       })),
     [personal.data],
   );
-
-  useEffect(() => {
-    if (abierto) {
-      form.reset({
-        usuario: usuario?.usuario ?? '',
-        nombre: usuario?.nombre ?? '',
-        correo: usuario?.correo ?? '',
-        rol: usuario?.rol ?? 'ANALISTA',
-        clave: '',
-        baseIds: usuario?.bases.map((b) => b.id) ?? [],
-        personaId: usuario?.persona ? String(usuario.persona.id) : '',
-      });
-    }
-  }, [abierto, usuario, form]);
 
   async function enviar(valores: ValoresUsuario) {
     const personaId = valores.rol === 'CAMPO' ? Number(valores.personaId) : null;
@@ -220,7 +211,7 @@ function DialogoUsuario({
         toast.success('Usuario creado. Deberá cambiar su contraseña al ingresar.');
       }
       await queryClient.invalidateQueries({ queryKey: ['usuarios'] });
-      onAbiertoChange(false);
+      onCerrar();
     } catch (error) {
       toast.error(mensajeDeError(error));
     }
@@ -229,73 +220,94 @@ function DialogoUsuario({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog
-      open={abierto}
-      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    <PantallaFormulario
+      titulo={editando ? 'Editar usuario' : 'Nuevo usuario'}
+      descripcion={
+        editando
+          ? 'El nombre de acceso no se cambia. Usa «Restablecer contraseña» para una clave nueva.'
+          : 'El usuario deberá cambiar su contraseña la primera vez que ingrese.'
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+      // Las bases son botones: la pantalla no detecta ese cambio por su cuenta.
+      hayCambios={form.formState.isDirty}
     >
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{editando ? 'Editar usuario' : 'Nuevo usuario'}</DialogTitle>
-          <DialogDescription>
-            {editando
-              ? 'El nombre de acceso no se cambia. Usa «Restablecer contraseña» para una clave nueva.'
-              : 'El usuario deberá cambiar su contraseña la primera vez que ingrese.'}
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="usuario"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Usuario</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        autoCapitalize="none"
-                        disabled={enviando || editando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid max-w-[1200px] items-start gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo="Datos del usuario">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="usuario"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Usuario</FormLabel>
+                      <FormControl>
+                        <Input
+                          autoComplete="off"
+                          autoCapitalize="none"
+                          disabled={enviando || editando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="nombre"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Nombre completo</FormLabel>
+                      <FormControl>
+                        <Input autoComplete="off" disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="correo"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Correo</FormLabel>
+                      <FormControl>
+                        <Input type="email" autoComplete="off" disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormDescription>
+                        Aquí recibe su contraseña temporal si la olvida.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                {editando ? null : (
+                  <FormField
+                    control={form.control}
+                    name="clave"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Contraseña temporal</FormLabel>
+                        <FormControl>
+                          <Input type="text" autoComplete="off" disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormDescription>Al menos 10 caracteres.</FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                 )}
-              />
-              <FormField
-                control={form.control}
-                name="nombre"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Nombre completo</FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="correo"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Correo</FormLabel>
-                    <FormControl>
-                      <Input type="email" autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormDescription>
-                      Aquí recibe su contraseña temporal si la olvida.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              </div>
+            </SeccionFormulario>
+
+            <SeccionFormulario titulo="Rol y alcance">
               <FormField
                 control={form.control}
                 name="rol"
@@ -320,89 +332,61 @@ function DialogoUsuario({
                   </FormItem>
                 )}
               />
-            </div>
-
-            {editando ? null : (
-              <FormField
-                control={form.control}
-                name="clave"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Contraseña temporal</FormLabel>
-                    <FormControl>
-                      <Input type="text" autoComplete="off" disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormDescription>Al menos 10 caracteres.</FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            )}
-
-            {deCampo ? (
-              <FormField
-                control={form.control}
-                name="personaId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Persona del maestro de personal</FormLabel>
-                    <FormControl>
-                      <BuscadorOpciones
-                        opciones={opcionesPersonal}
-                        valor={field.value || null}
-                        onCambiar={(valor) => field.onChange(valor ?? '')}
-                        onBlur={field.onBlur}
-                        disabled={enviando}
-                        placeholder="Escribe un nombre"
+              {deCampo ? (
+                <FormField
+                  control={form.control}
+                  name="personaId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Persona del maestro de personal</FormLabel>
+                      <FormControl>
+                        <BuscadorOpciones
+                          ref={field.ref}
+                          opciones={opcionesPersonal}
+                          valor={field.value || null}
+                          onCambiar={(valor) => field.onChange(valor ?? '')}
+                          onBlur={field.onBlur}
+                          disabled={enviando}
+                          placeholder="Escribe un nombre"
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        Este usuario solo entra por la app de campo y ve los servicios donde esa
+                        persona está asignada.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ) : (
+                <Controller
+                  control={form.control}
+                  name="baseIds"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Bases asignadas</FormLabel>
+                      <SelectorBases
+                        bases={bases.data ?? []}
+                        valor={field.value}
+                        onChange={field.onChange}
+                        deshabilitado={enviando}
                       />
-                    </FormControl>
-                    <FormDescription>
-                      Este usuario solo entra por la app de campo y ve los servicios donde esa
-                      persona está asignada.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : (
-              <Controller
-                control={form.control}
-                name="baseIds"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Bases asignadas</FormLabel>
-                    <SelectorBases
-                      bases={bases.data ?? []}
-                      valor={field.value}
-                      onChange={field.onChange}
-                      deshabilitado={enviando}
-                    />
-                    <FormDescription>
-                      Gerencia, Coordinación y Administración ven las tres bases igualmente.
-                    </FormDescription>
-                  </FormItem>
-                )}
-              />
-            )}
-
-            <DialogFooter className="mt-1">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={enviando}
-                onClick={() => onAbiertoChange(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Crear usuario'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+                      <FormDescription>
+                        Gerencia, Coordinación y Administración ven las tres bases igualmente.
+                      </FormDescription>
+                    </FormItem>
+                  )}
+                />
+              )}
+            </SeccionFormulario>
+          </div>
+          <BarraAcciones
+            textoConfirmar={editando ? 'Guardar cambios' : 'Crear usuario'}
+            enviando={enviando}
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 
@@ -608,10 +592,8 @@ export function PaginaUsuarios() {
   const { usuario: actual } = useAuth();
   const queryClient = useQueryClient();
 
-  const [dialogo, setDialogo] = useState<{ abierto: boolean; usuario: UsuarioAdmin | null }>({
-    abierto: false,
-    usuario: null,
-  });
+  /** Usuario que se edita; `usuario: null` es uno nuevo. */
+  const [edicion, setEdicion] = useState<{ usuario: UsuarioAdmin | null } | null>(null);
   const [accesos, setAccesos] = useState<UsuarioAdmin | null>(null);
   const [clave, setClave] = useState<UsuarioAdmin | null>(null);
   const [cambioEstado, setCambioEstado] = useState<{
@@ -687,11 +669,7 @@ export function PaginaUsuarios() {
           const esYoMismo = String(fila.id) === actual?.id;
           return (
             <div className="flex justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setDialogo({ abierto: true, usuario: fila })}
-              >
+              <Button variant="ghost" size="sm" onClick={() => setEdicion({ usuario: fila })}>
                 Editar
               </Button>
               <Button
@@ -733,7 +711,7 @@ export function PaginaUsuarios() {
         titulo="Usuarios"
         descripcion="Acceso al sistema: altas, roles, bases y restablecimiento de contraseñas."
         acciones={
-          <Button variant="principal" onClick={() => setDialogo({ abierto: true, usuario: null })}>
+          <Button variant="principal" onClick={() => setEdicion({ usuario: null })}>
             <PlusIcon aria-hidden="true" />
             Nuevo usuario
           </Button>
@@ -758,13 +736,9 @@ export function PaginaUsuarios() {
 
       <SeccionPermisosModulos />
 
-      <DialogoUsuario
-        usuario={dialogo.usuario}
-        abierto={dialogo.abierto}
-        onAbiertoChange={(abierto) =>
-          setDialogo((actualDialogo) => ({ ...actualDialogo, abierto }))
-        }
-      />
+      {edicion ? (
+        <PantallaUsuario usuario={edicion.usuario} onCerrar={() => setEdicion(null)} />
+      ) : null}
 
       <DialogoAccesos usuario={accesos} onCerrar={() => setAccesos(null)} />
 
