@@ -46,7 +46,8 @@ export function formatearFechaHora(valor: string | Date | null | undefined): str
   if (!valor) return '—';
   const fecha = valor instanceof Date ? valor : new Date(valor);
   if (Number.isNaN(fecha.getTime())) return '—';
-  return fechaHora.format(fecha);
+  // «p. m.» no se parte en dos líneas.
+  return fechaHora.format(fecha).replace(/([ap]\.)\s(m\.)/, '$1\u00a0$2');
 }
 
 /** Día de hoy en Lima como `AAAA-MM-DD` (para inputs de tipo date). */

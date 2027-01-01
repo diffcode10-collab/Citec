@@ -81,7 +81,7 @@ const CAMPOS_LARGOS: readonly string[] = ['notaCotizacion'];
 
 export function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <section className="grid min-w-0 gap-3 rounded-lg border bg-card p-4 text-card-foreground md:p-5 *:min-w-0">
+    <section className="grid min-w-0 gap-3 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground md:p-5 *:min-w-0">
       <h2 className="text-base font-semibold">{titulo}</h2>
       {children}
     </section>

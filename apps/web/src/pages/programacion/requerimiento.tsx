@@ -301,7 +301,7 @@ function TablaActividades({ actividades }: { actividades: ActividadRequerida[] }
           material, regístralo en «A. Suministros».
         </p>
       </div>
-      <div className="overflow-x-auto rounded-lg border bg-card">
+      <div className="overflow-x-auto sombra-tarjeta rounded-lg border bg-card">
         <Table>
           <caption className="sr-only">Actividades y facilidades por atender</caption>
           <TableHeader>
@@ -537,7 +537,7 @@ export function PaginaRequerimientoMateriales() {
           {mensajeDeError(consulta.error)}
         </div>
       ) : sinBases ? (
-        <div className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+        <div className="sombra-tarjeta rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           Tu usuario no tiene bases asignadas.
         </div>
       ) : rangoInvalido ? null : !datos ? (
@@ -633,7 +633,10 @@ export function PaginaRequerimientoMateriales() {
               role="region"
               aria-labelledby={tituloTabla}
               tabIndex={0}
-              className={cn('rounded-lg border bg-card', consulta.isFetching && 'opacity-70')}
+              className={cn(
+                'sombra-tarjeta rounded-lg border bg-card',
+                consulta.isFetching && 'opacity-70',
+              )}
             >
               <Table>
                 <caption id={tituloTabla} className="sr-only">

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,7 +35,7 @@ import {
 } from '@/lib/ejecucion';
 import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
-import { ErrorRaiz, Seccion } from './comun';
+import { ErrorRaiz } from './comun';
 
 const NOMBRE_MOMENTO = { ANTES: 'Antes', DESPUES: 'Después' } as const;
 

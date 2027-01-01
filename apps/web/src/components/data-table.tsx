@@ -173,7 +173,7 @@ export function DataTable<TFila extends RowData>({
         role="region"
         aria-label={titulo}
         tabIndex={0}
-        className="rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="sombra-tarjeta rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <Table aria-busy={cargando}>
           <caption className="sr-only">{titulo}</caption>

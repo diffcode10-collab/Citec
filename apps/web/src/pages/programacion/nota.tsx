@@ -345,7 +345,7 @@ function NotasDeBase({
                 return (
                   <li
                     key={clave}
-                    className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3"
+                    className="flex min-w-0 flex-col gap-2 sombra-tarjeta rounded-lg border bg-card p-3"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -460,7 +460,7 @@ export function PaginaNotaDiaria() {
       ) : bases.isLoading ? (
         <Skeleton className="h-72 w-full" />
       ) : mostradas.length === 0 ? (
-        <div className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+        <div className="sombra-tarjeta rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           Tu usuario no tiene bases asignadas para ver la programación.
         </div>
       ) : (

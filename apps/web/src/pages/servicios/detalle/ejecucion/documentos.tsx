@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -43,7 +44,6 @@ import {
   ErrorRaiz,
   NombreArchivo,
   PieDialogo,
-  Seccion,
   SelectTipoDocumento,
 } from './comun';
 
@@ -169,7 +169,7 @@ export function Documentos({
         <>
           <Casilla etiqueta="Mostrar anulados" marcada={verAnulados} onCambiar={setVerAnulados} />
           {operar && !anulado ? (
-            <Button size="sm" variant="outline" onClick={() => setSubir(true)}>
+            <Button size="sm" variant="sobre-azul" onClick={() => setSubir(true)}>
               <UploadIcon aria-hidden="true" />
               Subir documento
             </Button>

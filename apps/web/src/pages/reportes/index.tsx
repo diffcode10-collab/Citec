@@ -126,7 +126,7 @@ export function PaginaReportes() {
           ))}
         </div>
       ) : lista.length === 0 ? (
-        <div className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+        <div className="sombra-tarjeta rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           No hay reportes disponibles para tu usuario.
         </div>
       ) : (

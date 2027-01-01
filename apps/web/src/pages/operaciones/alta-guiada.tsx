@@ -286,7 +286,7 @@ function Seccion({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-lg border bg-card">
+    <section className="sombra-tarjeta rounded-lg border bg-card">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold">{titulo}</h3>
@@ -1447,7 +1447,7 @@ export function PaginaAltaGuiada() {
         ref={refContenido}
         tabIndex={-1}
         aria-labelledby="titulo-paso"
-        className="flex flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground md:p-5 outline-none"
+        className="flex flex-col gap-4 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground md:p-5 outline-none"
       >
         <h2 id="titulo-paso" className="text-base font-semibold">
           Paso {paso + 1} de {PASOS.length}: {PASOS[paso]}

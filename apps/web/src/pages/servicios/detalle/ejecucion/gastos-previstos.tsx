@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Seccion } from '@/components/seccion';
 import { BuscadorOpciones } from '@/components/buscador-opciones';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import {
@@ -56,7 +57,7 @@ import {
   usePersonalActivo,
   type GastoAsociado,
 } from '@/lib/registro-diario';
-import { ErrorRaiz, Seccion } from './comun';
+import { ErrorRaiz } from './comun';
 import type { ServicioConEjecucion } from './inicio-culminacion';
 
 /**
@@ -98,7 +99,7 @@ export function GastosPrevistos({
       }
       acciones={
         operar && admite ? (
-          <Button size="sm" variant="outline" onClick={() => setNuevo(true)}>
+          <Button size="sm" variant="sobre-azul" onClick={() => setNuevo(true)}>
             <PlusIcon aria-hidden="true" />
             Registrar gasto previsto
           </Button>

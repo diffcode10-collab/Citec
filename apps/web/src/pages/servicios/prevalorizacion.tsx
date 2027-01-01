@@ -1613,7 +1613,7 @@ function SeccionPanel({
   // REQ-147: en B.3 interesa cuánto queda de lo que se contrata.
   const conMargen = bloque.codigo === 'B.3';
   return (
-    <section className="overflow-hidden rounded-lg border bg-card">
+    <section className="overflow-hidden sombra-tarjeta rounded-lg border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-primary-900 px-4 py-2.5 text-white">
         <div className="min-w-0">
           <h3 className="font-semibold">{titulo}</h3>

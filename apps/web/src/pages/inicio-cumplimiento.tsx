@@ -1,6 +1,21 @@
 import { Link } from '@tanstack/react-router';
-import { NOMBRE_CATEGORIA_MOTIVO } from '@citec/shared';
-import { ChevronRightIcon } from 'lucide-react';
+import {
+  avanceALaFecha,
+  nivelDePorcentaje,
+  NOMBRE_CATEGORIA_MOTIVO,
+  type NivelCumplimiento,
+} from '@citec/shared';
+import {
+  CalendarCheckIcon,
+  CalendarSyncIcon,
+  ChevronRightIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  HourglassIcon,
+  MinusIcon,
+  TriangleAlertIcon,
+  type LucideIcon,
+} from 'lucide-react';
 import { useId, useState } from 'react';
 import { EstadoBadge, SinFechaLimiteBadge } from '@/components/estado-badge';
 import {
@@ -34,6 +49,57 @@ import { nombreMes } from './inicio-produccion';
 
 const formatoNumero = new Intl.NumberFormat('es-PE');
 
+/**
+ * Semáforo de los indicadores: verde va bien, ámbar hay que mirarlo, rojo hay que atenderlo. El
+ * azul solo informa. El color siempre va con un ícono y con el número o una palabra que lo dice.
+ */
+type Tono = 'AZUL' | 'VERDE' | 'AMBAR' | 'ROJO' | 'NEUTRO';
+
+const CLASES_TONO: Record<Tono, { caja: string; icono: string }> = {
+  AZUL: {
+    caja: 'border-estado-programado/25 bg-estado-programado-fondo',
+    icono: 'text-estado-programado-texto',
+  },
+  VERDE: { caja: 'border-exito/25 bg-exito-fondo', icono: 'text-exito' },
+  AMBAR: { caja: 'border-advertencia/30 bg-advertencia-fondo', icono: 'text-advertencia' },
+  ROJO: { caja: 'border-error/30 bg-error-fondo', icono: 'text-error' },
+  NEUTRO: { caja: 'bg-background', icono: 'text-muted-foreground' },
+};
+
+interface Senal {
+  tono: Tono;
+  icono: LucideIcon;
+  /** Lo que dice el color, en palabras, cuando el número solo no basta. */
+  lectura?: string;
+}
+
+const SENAL_DE_NIVEL: Record<NivelCumplimiento, Senal> = {
+  BUENO: { tono: 'VERDE', icono: CircleCheckIcon, lectura: 'Va bien' },
+  REGULAR: { tono: 'AMBAR', icono: CircleAlertIcon, lectura: 'Regular' },
+  BAJO: { tono: 'ROJO', icono: TriangleAlertIcon, lectura: 'Bajo' },
+};
+
+const SIN_SENAL: Senal = { tono: 'NEUTRO', icono: MinusIcon };
+
+/** Semáforo de un porcentaje (los límites están en `@citec/shared`). */
+function senalDePorcentaje(porcentaje: number | null): Senal {
+  const nivel = nivelDePorcentaje(porcentaje);
+  return nivel ? SENAL_DE_NIVEL[nivel] : SIN_SENAL;
+}
+
+/** El mes en curso se mide contra lo que ya debía estar ejecutado, no contra todo el mes. */
+function senalDeCumplimiento(r: ResumenCumplimiento, c: Cumplimiento): Senal {
+  const avance = avanceALaFecha(c.curva.dias);
+  const senal = senalDePorcentaje(avance);
+  return avance === null || avance === r.cumplimiento
+    ? senal
+    : { ...senal, lectura: `${senal.lectura}: ${formatearPorcentaje(avance)} a la fecha` };
+}
+
+/** Lo que conviene que esté en cero: verde si lo está; si no, el tono que le toca. */
+const senalDeConteo = (cantidad: number, tono: Tono, icono: LucideIcon): Senal =>
+  cantidad > 0 ? { tono, icono } : { tono: 'VERDE', icono: CircleCheckIcon };
+
 interface DefinicionIndicador {
   clave: string;
   titulo: string;
@@ -41,8 +107,8 @@ interface DefinicionIndicador {
   lista: IndicadorCumplimiento;
   valor: (r: ResumenCumplimiento) => string;
   nota: (r: ResumenCumplimiento, c: Cumplimiento) => string;
-  /** Color del número para los indicadores de alerta. */
-  acento?: (r: ResumenCumplimiento) => string | undefined;
+  /** Color e ícono según el valor. */
+  senal: (r: ResumenCumplimiento, c: Cumplimiento) => Senal;
   /** Para los porcentajes: cómo se lee la lista que abren. */
   ayudaLista?: string;
 }
@@ -54,6 +120,7 @@ const INDICADORES: DefinicionIndicador[] = [
     lista: 'PROGRAMADOS',
     valor: (r) => formatoNumero.format(r.programados),
     nota: () => 'Con algún día del plan en el mes',
+    senal: () => ({ tono: 'AZUL', icono: CalendarCheckIcon }),
   },
   {
     clave: 'ejecutados',
@@ -61,6 +128,7 @@ const INDICADORES: DefinicionIndicador[] = [
     lista: 'EJECUTADOS',
     valor: (r) => formatoNumero.format(r.ejecutados),
     nota: () => 'De los programados, culminados en el mes',
+    senal: (r) => (r.ejecutados > 0 ? { tono: 'VERDE', icono: CircleCheckIcon } : SIN_SENAL),
   },
   {
     clave: 'cumplimiento',
@@ -71,6 +139,7 @@ const INDICADORES: DefinicionIndicador[] = [
       'El % de cumplimiento se calcula con estos servicios: los que tienen «Ejecutado en el mes» cuentan como cumplidos.',
     nota: (r) =>
       `${formatoNumero.format(r.ejecutados)} de ${formatoNumero.format(r.programados)} programados`,
+    senal: senalDeCumplimiento,
   },
   {
     clave: 'aTiempo',
@@ -81,6 +150,7 @@ const INDICADORES: DefinicionIndicador[] = [
       'El % a tiempo se calcula con estos servicios: «A tiempo» indica si culminaron hasta su fecha límite.',
     nota: (r) =>
       `${formatoNumero.format(r.aTiempo)} de ${formatoNumero.format(r.ejecutados)}, hasta su fecha límite`,
+    senal: (r) => senalDePorcentaje(r.porcentajeATiempo),
   },
   {
     clave: 'pendientes',
@@ -88,6 +158,7 @@ const INDICADORES: DefinicionIndicador[] = [
     lista: 'PENDIENTES',
     valor: (r) => formatoNumero.format(r.pendientes),
     nota: () => 'Programados sin ejecutar en el mes',
+    senal: (r) => senalDeConteo(r.pendientes, 'AMBAR', HourglassIcon),
   },
   {
     clave: 'reprogramaciones',
@@ -95,6 +166,7 @@ const INDICADORES: DefinicionIndicador[] = [
     lista: 'REPROGRAMADOS',
     valor: (r) => formatoNumero.format(r.reprogramaciones),
     nota: () => 'De días programados en el mes',
+    senal: (r) => senalDeConteo(r.reprogramaciones, 'AMBAR', CalendarSyncIcon),
   },
   {
     clave: 'vencidos',
@@ -105,7 +177,7 @@ const INDICADORES: DefinicionIndicador[] = [
       c.corte === c.fecha
         ? 'Abiertos con la fecha límite pasada, hoy'
         : `Al cierre del mes (${formatearFecha(c.corte)})`,
-    acento: (r) => (r.vencidos > 0 ? 'text-alerta-vencido' : undefined),
+    senal: (r) => senalDeConteo(r.vencidos, 'ROJO', TriangleAlertIcon),
   },
 ];
 
@@ -140,31 +212,51 @@ function Indicadores({
   onAbrir: (indicador: IndicadorCumplimiento, ayuda: string | undefined) => void;
 }) {
   const r = cumplimiento.total;
+  // Las columnas salen del ancho de la sección: con siete, el título más largo todavía entra. Al
+  // pasar a cuatro o a dos, el último toma el lugar que sobra.
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
-      {INDICADORES.map((indicador) => (
-        <button
-          key={indicador.clave}
-          type="button"
-          aria-haspopup="dialog"
-          data-indicador={indicador.clave}
-          onClick={() => onAbrir(indicador.lista, indicador.ayudaLista)}
-          className="group flex flex-col gap-1 rounded-lg border bg-background px-3 py-3 text-left transition-colors hover:border-ring/60 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <span className="flex items-center gap-1 text-sm text-muted-foreground">
-            {indicador.titulo}
-            <ChevronRightIcon
-              aria-hidden="true"
-              className="ml-auto size-4 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
-            />
-          </span>
-          <span className={cn('cifras text-2xl font-semibold tabular-nums', indicador.acento?.(r))}>
-            {indicador.valor(r)}
-          </span>
-          <span className="text-xs text-muted-foreground">{indicador.nota(r, cumplimiento)}</span>
-          <span className="sr-only">. Ver la lista de servicios.</span>
-        </button>
-      ))}
+    <div className="@container">
+      <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4 @5xl:grid-cols-7 @5xl:gap-2">
+        {INDICADORES.map((indicador) => {
+          const { tono, icono: Icono, lectura } = indicador.senal(r, cumplimiento);
+          const clases = CLASES_TONO[tono];
+          return (
+            <button
+              key={indicador.clave}
+              type="button"
+              aria-haspopup="dialog"
+              data-indicador={indicador.clave}
+              data-tono={tono}
+              onClick={() => onAbrir(indicador.lista, indicador.ayudaLista)}
+              className={cn(
+                'group flex min-w-0 flex-col gap-1 rounded-lg border px-2.5 py-3 text-left @5xl:px-2 transition-[filter,border-color] [--muted-foreground:var(--neutral-700)] last:col-span-2 hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @5xl:last:col-span-1',
+                clases.caja,
+              )}
+            >
+              <span className="text-sm wrap-anywhere text-muted-foreground @5xl:text-[0.8125rem] @6xl:text-sm">
+                {indicador.titulo}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Icono aria-hidden="true" className={cn('size-5 shrink-0', clases.icono)} />
+                <span className="cifras text-2xl font-semibold whitespace-nowrap tabular-nums">
+                  {indicador.valor(r)}
+                </span>
+                <ChevronRightIcon
+                  aria-hidden="true"
+                  className="ml-auto hidden size-4 shrink-0 text-muted-foreground transition-transform @xs:block group-hover:translate-x-0.5 motion-reduce:transition-none"
+                />
+              </span>
+              {lectura ? (
+                <span className={cn('text-xs font-medium', clases.icono)}>{lectura}</span>
+              ) : null}
+              <span className="text-xs text-muted-foreground">
+                {indicador.nota(r, cumplimiento)}
+              </span>
+              <span className="sr-only">. Ver la lista de servicios.</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -509,7 +601,7 @@ export function CumplimientoDelMes({
   return (
     <section
       aria-labelledby={tituloId}
-      className="flex flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground"
+      className="@container flex flex-col gap-4 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 id={tituloId} className="text-base font-semibold">
@@ -535,7 +627,7 @@ export function CumplimientoDelMes({
             cumplimiento={datos}
             onAbrir={(indicador, ayuda) => setAbierta({ indicador, ayuda })}
           />
-          <div className={cn('grid gap-4', datos.porBase.length > 1 && 'lg:grid-cols-2')}>
+          <div className={cn('grid gap-4', datos.porBase.length > 1 && '@3xl:grid-cols-2')}>
             {datos.porBase.length > 1 ? <CumplimientoPorBase cumplimiento={datos} /> : null}
             <CausasDelMes cumplimiento={datos} />
           </div>

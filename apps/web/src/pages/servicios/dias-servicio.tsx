@@ -16,6 +16,7 @@ import { useCallback, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import {
   BarraAcciones,
@@ -106,6 +107,8 @@ const fmtDia = new Intl.DateTimeFormat('es-PE', {
   timeZone: 'UTC',
 });
 const diaTexto = (fecha: string) => fecha.slice(0, 10);
+/** Día de Lima de un instante, `AAAA-MM-DD`. */
+const diaEnLima = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' });
 
 const horario = (dia: DiaServicio) => textoHorarioDia(dia);
 
@@ -118,6 +121,15 @@ function detalleDia(dia: DiaServicio): string | null {
   if (dia.estado === 'ANULADO')
     return dia.motivoAnulacion ? `Motivo: ${dia.motivoAnulacion}` : null;
   if (dia.inicioReal || dia.finReal) {
+    const delDia = [dia.inicioReal, dia.finReal].every(
+      (hora) => !hora || diaEnLima.format(new Date(hora)) === diaTexto(dia.fecha),
+    );
+    // La fecha ya está en su columna: solo se repite si se trabajó en otro día.
+    if (delDia && dia.inicioReal) {
+      return dia.finReal
+        ? `Real: ${horaLima(dia.inicioReal)}–${horaLima(dia.finReal)}`
+        : `En curso desde las ${horaLima(dia.inicioReal)}`;
+    }
     const desde = formatearFechaHora(dia.inicioReal);
     return dia.finReal
       ? `Real: ${desde} → ${formatearFechaHora(dia.finReal)}`
@@ -144,7 +156,6 @@ export function DiasDeTrabajo({
   const [personal, setPersonal] = useState<DiaServicio | null>(null);
   const [agregar, setAgregar] = useState(false);
   const queryClient = useQueryClient();
-  const tituloId = useId();
 
   const dias = consulta.data ?? [];
   const vigentes = dias.filter(esVigente);
@@ -171,33 +182,28 @@ export function DiasDeTrabajo({
   }
 
   return (
-    <section
-      aria-labelledby={tituloId}
-      className="rounded-lg border bg-card p-4 text-card-foreground md:p-5"
-    >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 id={tituloId} className="text-base font-semibold">
-            Días de trabajo
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            {total} día(s) en el plan
-            {tentativos ? (
-              <>
-                {' '}
-                · Tentativo: <span className="cifras">{tentativos}</span>
-              </>
-            ) : null}
-          </p>
-        </div>
-        {acciones && total > 0 ? (
-          <Button size="sm" variant="outline" onClick={() => setAgregar(true)}>
+    <Seccion
+      titulo="Días de trabajo"
+      descripcion={
+        <>
+          {total} día(s) en el plan
+          {tentativos ? (
+            <>
+              {' '}
+              · Tentativo: <span className="cifras">{tentativos}</span>
+            </>
+          ) : null}
+        </>
+      }
+      acciones={
+        acciones && total > 0 ? (
+          <Button size="sm" variant="sobre-azul" onClick={() => setAgregar(true)}>
             <CalendarPlusIcon aria-hidden="true" />
             Agregar día
           </Button>
-        ) : null}
-      </div>
-
+        ) : null
+      }
+    >
       {consulta.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : consulta.isError ? (
@@ -271,7 +277,7 @@ export function DiasDeTrabajo({
         textoConfirmar="Anular día"
         onConfirmar={confirmarAnulacion}
       />
-    </section>
+    </Seccion>
   );
 }
 
@@ -316,9 +322,6 @@ function ListaDias({
             <th scope="col" className="px-2 py-1.5 text-left font-medium">
               Personal
             </th>
-            <th scope="col" className="px-2 py-1.5 text-left font-medium">
-              Detalle
-            </th>
             {acciones ? (
               <th scope="col" className="px-2 py-1.5 text-right font-medium">
                 <span className="sr-only">Acciones</span>
@@ -331,6 +334,7 @@ function ListaDias({
             const fecha = diaTexto(dia.fecha);
             const pendiente = dia.estado === 'PROGRAMADO';
             const editable = pendiente || dia.estado === 'EN_CURSO';
+            const detalle = detalleDia(dia);
             return (
               <tr key={dia.id} className="border-t align-top">
                 {total !== null ? (
@@ -364,44 +368,51 @@ function ListaDias({
                 </td>
                 <td className="px-2 py-1.5">
                   <EstadoDiaBadge estado={dia.estado} />
+                  {detalle ? (
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{detalle}</span>
+                  ) : null}
                 </td>
                 <td className="px-2 py-1.5">
                   <ListaPersonal personal={dia.personal} />
                 </td>
-                <td className="px-2 py-1.5 text-muted-foreground">{detalleDia(dia) ?? '—'}</td>
                 {acciones ? (
-                  <td className="px-2 py-1 text-right whitespace-nowrap">
-                    {editable ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => onPersonal(dia)}
-                        aria-label={`Cambiar el personal del ${nombreDia(fecha)}`}
-                      >
-                        Personal
-                      </Button>
-                    ) : null}
-                    {pendiente ? (
-                      <>
+                  <td className="px-2 py-1">
+                    {/* Una bajo otra si el bloque es angosto: así no quedan tras el desplazamiento. */}
+                    <div className="flex flex-col items-end @4xl:flex-row @4xl:justify-end">
+                      {editable ? (
                         <Button
                           size="sm"
+                          className="h-7"
                           variant="ghost"
-                          onClick={() => onReprogramar(dia)}
-                          aria-label={`Reprogramar el ${nombreDia(fecha)}`}
+                          onClick={() => onPersonal(dia)}
+                          aria-label={`Cambiar el personal del ${nombreDia(fecha)}`}
                         >
-                          Reprogramar
+                          Personal
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive hover:text-destructive"
-                          onClick={() => onAnular(dia)}
-                          aria-label={`Anular el ${nombreDia(fecha)}`}
-                        >
-                          Anular
-                        </Button>
-                      </>
-                    ) : null}
+                      ) : null}
+                      {pendiente ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7"
+                            onClick={() => onReprogramar(dia)}
+                            aria-label={`Reprogramar el ${nombreDia(fecha)}`}
+                          >
+                            Reprogramar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 text-destructive hover:text-destructive"
+                            onClick={() => onAnular(dia)}
+                            aria-label={`Anular el ${nombreDia(fecha)}`}
+                          >
+                            Anular
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
                   </td>
                 ) : null}
               </tr>

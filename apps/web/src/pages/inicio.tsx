@@ -164,6 +164,9 @@ const TARJETAS: DefinicionTarjeta[] = [
   },
 ];
 
+/** Columnas según el ancho del panel, no de la ventana; la última toma el lugar que sobra. */
+const CLASE_TARJETAS = 'grid grid-cols-2 gap-3 @xl:grid-cols-3 @4xl:grid-cols-5';
+
 /**
  * Cada tarjeta es un botón que abre la lista de los servicios que cuenta. Todo su contenido es
  * texto, sin otros controles adentro, así que el botón puede envolver la tarjeta completa.
@@ -176,40 +179,39 @@ function TarjetasDelDia({
   onAbrir: (tarjeta: TarjetaPanel) => void;
 }) {
   return (
-    <section
-      aria-label="Tarjetas del día"
-      className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
-    >
-      {TARJETAS.map(({ tarjeta, titulo, icono: Icono, acento, nota, tono }) => (
-        <button
-          key={tarjeta}
-          type="button"
-          aria-haspopup="dialog"
-          onClick={() => onAbrir(tarjeta)}
-          data-tarjeta={tarjeta}
-          className={cn(
-            'group flex flex-col gap-1.5 rounded-lg border px-4 py-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-5',
-            tono,
-          )}
-        >
-          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <Icono
-              aria-hidden="true"
-              className={cn('size-4 shrink-0', acento ?? 'text-muted-foreground')}
-            />
-            {titulo}
-            <ChevronRightIcon
-              aria-hidden="true"
-              className="ml-auto size-4 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
-            />
-          </span>
-          <span className="cifras text-3xl font-semibold tabular-nums">
-            {tablero.tarjetas[tarjeta]}
-          </span>
-          <span className="text-xs text-muted-foreground">{nota(tablero)}</span>
-          <span className="sr-only">. Ver la lista de servicios.</span>
-        </button>
-      ))}
+    <section aria-label="Tarjetas del día" className="@container">
+      <div className={CLASE_TARJETAS}>
+        {TARJETAS.map(({ tarjeta, titulo, icono: Icono, acento, nota, tono }) => (
+          <button
+            key={tarjeta}
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => onAbrir(tarjeta)}
+            data-tarjeta={tarjeta}
+            className={cn(
+              'group sombra-tarjeta flex min-w-0 flex-col gap-1.5 rounded-lg border px-3 py-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none last:col-span-2 @xs:px-4 @md:px-5 @4xl:last:col-span-1',
+              tono,
+            )}
+          >
+            <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Icono
+                aria-hidden="true"
+                className={cn('size-4 shrink-0', acento ?? 'text-muted-foreground')}
+              />
+              {titulo}
+              <ChevronRightIcon
+                aria-hidden="true"
+                className="ml-auto hidden size-4 shrink-0 transition-transform @xs:block group-hover:translate-x-0.5 motion-reduce:transition-none"
+              />
+            </span>
+            <span className="cifras text-3xl font-semibold tabular-nums">
+              {tablero.tarjetas[tarjeta]}
+            </span>
+            <span className="text-xs text-muted-foreground">{nota(tablero)}</span>
+            <span className="sr-only">. Ver la lista de servicios.</span>
+          </button>
+        ))}
+      </div>
     </section>
   );
 }
@@ -390,7 +392,7 @@ function PanelAlertas({
   return (
     <section
       aria-labelledby={tituloId}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground"
+      className="@container flex min-w-0 flex-col gap-2 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground"
     >
       <h2 id={tituloId} className="text-base font-semibold">
         Alertas más urgentes
@@ -402,9 +404,9 @@ function PanelAlertas({
       ) : lista.length === 0 ? (
         <p className="text-sm text-muted-foreground">No hay servicios abiertos con alerta.</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-border">
+        <ul className="grid gap-x-6 @3xl:grid-cols-2">
           {lista.map((alerta) => (
-            <li key={alerta.id} className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
+            <li key={alerta.id} className="flex flex-col gap-1 border-t py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="cifras text-sm font-medium break-all">{alerta.codigoActa}</span>
                 <EstadoBadge estado={alerta.estado} />
@@ -533,10 +535,15 @@ export function PaginaInicio() {
         </div>
       ) : tablero.isLoading || !tablero.data ? (
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {TARJETAS.map((t) => (
-              <Skeleton key={t.tarjeta} className="h-28 w-full" />
-            ))}
+          <div className="@container">
+            <div className={CLASE_TARJETAS}>
+              {TARJETAS.map((t) => (
+                <Skeleton
+                  key={t.tarjeta}
+                  className="h-28 w-full last:col-span-2 @4xl:last:col-span-1"
+                />
+              ))}
+            </div>
           </div>
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-64 w-full" />
@@ -566,12 +573,15 @@ export function PaginaInicio() {
           </div>
           <HorasTrabajadas horas={tablero.data.horas} periodo={textoFiltro} />
           <DocumentosPorVencer baseId={filtro.baseId} />
-          <VencimientosDeInstalaciones baseId={filtro.baseId} />
-          <PanelAlertas
-            alertas={alertas.data ?? []}
-            cargando={alertas.isLoading}
-            error={alertas.isError ? alertas.error : null}
-          />
+          {/* En paralelo cuando entran; sin instalaciones por vencer, las alertas toman el ancho. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))] gap-5">
+            <VencimientosDeInstalaciones baseId={filtro.baseId} />
+            <PanelAlertas
+              alertas={alertas.data ?? []}
+              cargando={alertas.isLoading}
+              error={alertas.isError ? alertas.error : null}
+            />
+          </div>
         </div>
       )}
 

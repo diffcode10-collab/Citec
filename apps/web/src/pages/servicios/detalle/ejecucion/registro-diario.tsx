@@ -24,6 +24,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { BuscadorOpciones } from '@/components/buscador-opciones';
 import {
@@ -94,7 +95,6 @@ import {
   Casilla,
   ErrorRaiz,
   esquemaAdjunto,
-  Seccion,
   useResolverAdjunto,
   validarAdjunto,
 } from './comun';

@@ -180,12 +180,30 @@ CITEC aprobó esta opción el 31/12/2026 porque los colores anteriores le parec�
 | Título de la pantalla / de la sección                 | `--titulo` / `--titulo-seccion`  | `#091F3C` / `#063B78`               |
 | Cabecera de las tablas                                | `--tabla-cabecera` = primary-900 | `#103059` con texto blanco (13 : 1) |
 | Cabecera de una tabla dentro de un bloque azul marino | utilidad `cabecera-clara`        | primary-100 con texto primary-950   |
+| Título de las secciones de la ficha del servicio      | componente `Seccion`             | `#103059` con texto blanco          |
+| Sombra de los recuadros                               | `--sombra-tarjeta`               | ligera, solo en el recuadro externo |
 | Totales de las tablas                                 | `--tabla-total` = primary-100    | `#E2EEFE`                           |
 | Banda del título de las ventanas                      | primary-700                      | `#084D9B` con texto blanco          |
 | Pie de las ventanas (botones)                         | `--pie-ventana`                  | `#EDF2F9`                           |
 | Barra final de los formularios en pantalla completa   | primary-900                      | `#103059`, con la acción en ámbar   |
 
-La cabecera de las tablas sale del estilo base de `thead` en `globals.css`: una tabla nueva no necesita clases de color.
+La cabecera de las tablas sale del estilo base de `thead` en `globals.css`: una tabla nueva no necesita clases de color. En un `th` no va `text-muted-foreground`: el gris no se lee sobre el azul marino.
+
+- **Secciones de una ficha** (`components/seccion.tsx`): el título va en la franja azul marino, con las acciones a la derecha en `variant="sobre-azul"`. Las tablas de adentro toman solas la cabecera clara. Los datos van en `Datos`, una rejilla que ajusta sus columnas al ancho del bloque; un dato vacío ocupa una sola columna.
+- **Sombra** (`sombra-tarjeta`): la lleva cada recuadro sobre el fondo del marco. Un recuadro dentro de otro no la lleva; la utilidad la apaga sola.
+
+### Semáforo de los indicadores de cumplimiento (REQ-162)
+
+| Color         | Cuándo                                                                              |
+| ------------- | ----------------------------------------------------------------------------------- |
+| Verde         | Porcentaje de 90 o más; ejecutados; pendientes, reprogramaciones o vencidos en cero |
+| Ámbar         | Porcentaje de 70 a menos de 90; pendientes o reprogramaciones mayores que cero      |
+| Rojo          | Porcentaje menor de 70; vencido acumulado mayor que cero                            |
+| Azul / blanco | Azul: solo informa (programados). Blanco: aún no hay con qué medir                  |
+
+- Los límites (90 y 70) están en `UMBRALES_CUMPLIMIENTO`, en `packages/shared`. CITEC no los definió: son una propuesta por confirmar.
+- El color de «Cumplimiento» compara lo ejecutado con lo que **ya debía estar ejecutado a la fecha**. Si midiera contra todo el mes, empezaría cada mes en rojo. Cuando ese número difiere del total, se muestra al lado.
+- El color va siempre con un ícono y, en los porcentajes, con una palabra: «Va bien», «Regular» o «Bajo».
 
 Sobre el marco, el texto secundario usa neutral-700 (`#51565C`) para mantener un contraste mayor a 4.5 : 1.
 
@@ -194,4 +212,3 @@ Sobre el marco, el texto secundario usa neutral-700 (`#51565C`) para mantener un
 - **Ventana** (`Dialog`): confirmar, pedir un motivo o llenar **hasta 5 datos** (6 si son cortos: un número, un sí o no), sin perder de vista la pantalla. También los visores (vista previa del PDF, historial).
 - **Pantalla completa** (`PantallaFormulario`): formularios con **6 datos o más**, o con una lista o tabla dentro para elegir o llenar. Ocupa el área de trabajo, conserva el menú y termina en la barra azul marino con el resumen y el botón ámbar. «Atrás» la cierra y, si hay cambios sin guardar, pregunta antes de salir.
 - **Dentro de la pantalla completa:** los datos van en secciones (`SeccionFormulario`), en dos columnas desde 1280 px y en una sola en celular. El foco empieza en el título. Si el formulario sigue abierto después de guardar (gastos, cobro), se le indica con `hayCambios` cuándo queda algo pendiente.
-

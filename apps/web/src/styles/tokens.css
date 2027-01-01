@@ -31,6 +31,8 @@
 
   /* Tokens de interfaz (shadcn/ui) */
   --radius: 0.5rem;
+  /* Sombra ligera de los recuadros (ver `sombra-tarjeta` en globals.css). */
+  --sombra-tarjeta: 0 1px 2px rgb(11 22 38 / 0.08), 0 3px 8px -2px rgb(11 22 38 / 0.12);
   --background: #ffffff;
   /* Marco de la aplicación (REQ-162): paneles, tarjetas y tablas van en blanco encima. */
   --canvas: #e9eff7;

@@ -2456,7 +2456,11 @@
         "La acción principal de cada pantalla va en ámbar; las demás, en azul o con borde",
         "Los colores de estado solo se usan en los datos, siempre con ícono y texto",
         "Los textos cumplen el contraste AA",
-        "Todas las pantallas usan el mismo estilo, también el ingreso y las vistas en celular"
+        "Todas las pantallas usan el mismo estilo, también el ingreso y las vistas en celular",
+        "En Inicio, las instalaciones por vencer y las alertas urgentes van en paralelo",
+        "Los indicadores de cumplimiento llevan color de semáforo y su texto no se sale del recuadro al angostar la página",
+        "Los recuadros tienen una sombra ligera",
+        "En la ficha del servicio, cada sección lleva su título en una franja azul y los datos no dejan líneas vacías"
       ],
       "modulo": "Rediseño visual"
     },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  avanceALaFecha,
   avanceSemanal,
   causasDelMes,
   clasificarCumplimiento,
@@ -13,6 +14,7 @@ import {
   enIndicadorCumplimiento,
   estadoDelMes,
   mesDeReprogramacion,
+  nivelDePorcentaje,
   pendientesSinProgramar,
   porcentaje,
   programadoEnMes,
@@ -355,5 +357,40 @@ describe('indicadores de cumplimiento (REQ-066)', () => {
       { motivoId: 2, nombre: 'Cliente no disponible', categoria: 'CLIENTE_FINAL', cantidad: 1 },
       { motivoId: null, nombre: 'Sin motivo', categoria: null, cantidad: 1 },
     ]);
+  });
+});
+
+describe('semáforo de los porcentajes (REQ-162)', () => {
+  it.each([
+    [100, 'BUENO'],
+    [90, 'BUENO'],
+    [89.9, 'REGULAR'],
+    [70, 'REGULAR'],
+    [69.9, 'BAJO'],
+    [0, 'BAJO'],
+    [null, null],
+  ])('%s %% es %s', (valor, nivel) => {
+    expect(nivelDePorcentaje(valor)).toBe(nivel);
+  });
+
+  const punto = (programadoAcumulado: number, ejecutadoAcumulado: number | null) => ({
+    programadoAcumulado,
+    ejecutadoAcumulado,
+  });
+
+  it('a mitad de mes compara con lo que ya debía estar ejecutado, no con todo el mes', () => {
+    // De 20 programados en el mes, 10 ya tocaban y los 10 están hechos: 50 % del mes, 100 % al día.
+    expect(avanceALaFecha([punto(5, 4), punto(10, 10), punto(20, null)])).toBe(100);
+    expect(avanceALaFecha([punto(5, 4), punto(10, 7), punto(20, null)])).toBe(70);
+  });
+
+  it('en un mes cerrado es el mismo % de cumplimiento', () => {
+    expect(avanceALaFecha([punto(5, 2), punto(8, 6)])).toBe(75);
+  });
+
+  it('sin nada que ejecutar todavía no hay avance que medir', () => {
+    expect(avanceALaFecha([punto(0, 0), punto(4, null)])).toBeNull();
+    expect(avanceALaFecha([punto(4, null)])).toBeNull();
+    expect(avanceALaFecha([])).toBeNull();
   });
 });

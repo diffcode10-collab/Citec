@@ -331,9 +331,7 @@ describe('Ficha del servicio', () => {
       'DC',
       '00000-400-2020',
       'AV. FICTICIA 123',
-      'DISTRITO DEMO',
-      'PROVINCIA DEMO',
-      'DEPARTAMENTO DEMO',
+      'DISTRITO DEMO · PROVINCIA DEMO · DEPARTAMENTO DEMO',
       'TQ-0001 · 1000 gal',
       'Sin serie · 500 gal',
     ]) {

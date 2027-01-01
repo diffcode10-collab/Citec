@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatearFechaHora,
   formatearCantidad,
   formatearDinero,
   formatearMonto,
@@ -57,5 +58,11 @@ describe('Formato de montos (texto Decimal, sin float)', () => {
   it('deja sin tocar lo que no es un decimal simple', () => {
     expect(redondearDecimal('1e-7', 2)).toBeNull();
     expect(formatearMonto('abc')).toBe('abc');
+  });
+});
+
+describe('formatearFechaHora', () => {
+  it('no deja que «p. m.» se parta en dos líneas', () => {
+    expect(formatearFechaHora('2026-12-31T20:38:00.000-05:00')).toMatch(/\d:38\s[ap]\.\u00a0m\.$/);
   });
 });

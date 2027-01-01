@@ -211,6 +211,19 @@
   border-radius: var(--radius);
   background-color: var(--card);
   padding: 0.875rem 1rem;
+  box-shadow: var(--sombra-tarjeta);
+}
+
+@utility sombra-tarjeta {
+  /*
+   * Sombra ligera de los recuadros, para que se despeguen del fondo. Un recuadro dentro de otro no
+   * la lleva: la propiedad se apaga para todo lo de adentro.
+   */
+  box-shadow: var(--sombra-tarjeta);
+
+  & > * {
+    --sombra-tarjeta: none;
+  }
 }
 
 @utility cabecera-clara {

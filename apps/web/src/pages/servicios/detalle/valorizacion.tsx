@@ -10,7 +10,8 @@ import {
   SendIcon,
   ShieldCheckIcon,
 } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useState } from 'react';
+import { Seccion } from '@/components/seccion';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { mensajeDeError } from '@/lib/api';
@@ -74,32 +75,6 @@ function resumenDe(v: ValorizacionActual): ResumenVersion[] {
 }
 
 // ───────────── Piezas ─────────────
-
-function Bloque({
-  titulo,
-  descripcion,
-  children,
-}: {
-  titulo: string;
-  descripcion?: string;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section
-      aria-labelledby={id}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground md:p-5"
-    >
-      <div>
-        <h3 id={id} className="text-base font-semibold text-titulo-seccion">
-          {titulo}
-        </h3>
-        {descripcion ? <p className="text-xs text-muted-foreground">{descripcion}</p> : null}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 /** Líneas del registro diario con su distintivo «Registro diario · Día n» (REQ-058). */
 function LineasRegistroDiario({ lineas }: { lineas: LineaValorizacion[] }) {
@@ -445,7 +420,8 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]">
         <div className="flex min-w-0 flex-col gap-4">
-          <Bloque
+          <Seccion
+            nivel="h3"
             titulo="Resumen de control"
             descripcion="Montos en USD sin IGV. Los calcula y guarda el servidor."
           >
@@ -489,12 +465,13 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
                 </Button>
               </div>
             ) : null}
-          </Bloque>
+          </Seccion>
 
           {/* REQ-068: acta de liquidación y datos de cobro de Solgas. */}
           <LiquidacionSolgas servicioId={servicioId} operar={operar} />
 
-          <Bloque
+          <Seccion
+            nivel="h3"
             titulo="Diferencias"
             descripcion="Toda diferencia distinta de cero lleva motivo y comentario (regla R5)."
           >
@@ -507,23 +484,25 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
                 />
               ))}
             </ul>
-          </Bloque>
+          </Seccion>
 
           {lineasRegistro.length > 0 ? (
-            <Bloque
+            <Seccion
+              nivel="h3"
               titulo={`Registro diario en la versión ${v.numero}`}
               descripcion="Lo gastado en los días trabajados (pestaña Ejecución). Precio = costo × factor de la versión."
             >
               <LineasRegistroDiario lineas={lineasRegistro} />
-            </Bloque>
+            </Seccion>
           ) : null}
 
-          <Bloque titulo="Plazo de valorización (12 h)">
+          <Seccion nivel="h3" titulo="Plazo de valorización (12 h)">
             <Plazo montos={montos} />
-          </Bloque>
+          </Seccion>
         </div>
 
-        <Bloque
+        <Seccion
+          nivel="h3"
           titulo="Versiones"
           descripcion="Cada cambio después de la preliminar crea una versión nueva."
         >
@@ -534,7 +513,7 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
             servicioId={servicioId}
             operar={operar && !anulado}
           />
-        </Bloque>
+        </Seccion>
       </div>
 
       {versiones.length >= 2 ? (

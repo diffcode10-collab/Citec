@@ -234,7 +234,7 @@ function FueraDelPlan({ plan }: { plan: PlanSemanal }) {
       <h2 id={tituloId} className="mb-2 text-base font-semibold">
         Fuera de la propuesta ({plan.fuera.length})
       </h2>
-      <div className="flex flex-col divide-y rounded-lg border bg-card">
+      <div className="flex flex-col divide-y sombra-tarjeta rounded-lg border bg-card">
         {MOTIVOS_FUERA_DEL_PLAN.map((motivo) => {
           const lista = plan.fuera.filter((f) => f.motivo === motivo);
           if (lista.length === 0) return null;
@@ -348,7 +348,7 @@ function EditorDelPlan({
 
   if (filas.length === 0) {
     return (
-      <div className="rounded-lg border bg-card px-4 py-10 text-center">
+      <div className="sombra-tarjeta rounded-lg border bg-card px-4 py-10 text-center">
         <p className="text-sm font-medium">No hay servicios para proponer esta semana</p>
         <p className="mt-1 text-sm text-muted-foreground">
           {plan.cuadrillas.length === 0
@@ -391,7 +391,7 @@ function EditorDelPlan({
         role="region"
         aria-label="Plan propuesto"
         tabIndex={0}
-        className="overflow-x-auto rounded-lg border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="overflow-x-auto sombra-tarjeta rounded-lg border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <table className="w-full border-collapse text-sm">
           <caption className="sr-only">

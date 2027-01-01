@@ -340,7 +340,7 @@ function ReprogramacionesPorCausa({ plan }: { plan: PlanAccion }) {
   return (
     <figure
       aria-labelledby={tituloId}
-      className="flex max-w-3xl flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground"
+      className="flex max-w-3xl flex-col gap-3 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground"
     >
       <figcaption id={tituloId} className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="text-sm font-semibold">Reprogramaciones por causa</span>
