@@ -2440,7 +2440,8 @@
         "La operación cuenta como una sola reprogramación, con un motivo y una acción tomada",
         "El historial dice de qué fecha a qué fecha pasó cada día",
         "Si una fecha no es válida no se mueve ningún día",
-        "Cada día conserva su personal, cuadrilla y vehículo; quien ya está ocupado se omite con un aviso"
+        "Cada día conserva su personal, cuadrilla y vehículo; quien ya está ocupado se omite con un aviso",
+        "Al mover todos los días que faltan, el inicio y fin tentativos del servicio se mueven con ellos"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
     },

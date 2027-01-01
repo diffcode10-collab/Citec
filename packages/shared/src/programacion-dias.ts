@@ -367,6 +367,64 @@ export function validarCambioDeDias(datos: {
   return { errores, advertencias };
 }
 
+/** Inicio y fin tentativos del servicio, en hora de Lima (`AAAA-MM-DDTHH:mm`). */
+export interface RangoTentativo {
+  inicio: string;
+  fin: string;
+}
+
+/** Un día del plan con lo necesario para saber cuándo empieza y cuándo termina. */
+type DiaConHorario = { fecha: string } & Parameters<typeof turnosDe>[0];
+
+const MINUTO_MS = 60_000;
+const aMs = (fechaHora: string) => Date.parse(`${fechaHora}:00.000Z`);
+const aFechaHora = (ms: number) => new Date(ms).toISOString().slice(0, 16);
+
+/** Inicio del primer día y fin del último; `null` sin días o si alguno no tiene horario. */
+function extremosDelPlan(dias: readonly DiaConHorario[]): { inicio: number; fin: number } | null {
+  let inicio = Infinity;
+  let fin = -Infinity;
+  for (const dia of dias) {
+    const turnos = turnosDe(dia);
+    if (turnos.length === 0) return null;
+    const medianoche = aMs(`${dia.fecha}T00:00`);
+    for (const turno of turnos) {
+      inicio = Math.min(inicio, medianoche + minutos(turno.horaInicio) * MINUTO_MS);
+      fin = Math.max(fin, medianoche + finAbsoluto(turno) * MINUTO_MS);
+    }
+  }
+  return dias.length === 0 ? null : { inicio, fin };
+}
+
+/**
+ * Rango tentativo que le queda al servicio cuando se reprograman todos los días que faltan
+ * (REQ-161). Recibe los días vigentes del plan, también los ya trabajados, antes y después:
+ *
+ * - Si los días estaban dentro del rango, se corre con ellos y conserva la holgura que tenía: el
+ *   inicio, lo que se movió el primer día; el fin, lo que se movió el último. Con días ya
+ *   trabajados el primero no cambia, así que el inicio queda donde está.
+ * - Si alguno ya estaba fuera (una reprogramación anterior que no movió el rango), no hay holgura
+ *   que conservar: va del inicio del primer día al fin del último.
+ *
+ * `null` si no se puede calcular (sin días, o días sin horario): el rango se deja como está.
+ */
+export function rangoAlReprogramar(
+  rango: RangoTentativo,
+  antes: readonly DiaConHorario[],
+  despues: readonly DiaConHorario[],
+): RangoTentativo | null {
+  const previo = extremosDelPlan(antes);
+  const nuevo = extremosDelPlan(despues);
+  if (!previo || !nuevo) return null;
+  const holguraInicio = previo.inicio - aMs(rango.inicio);
+  const holguraFin = aMs(rango.fin) - previo.fin;
+  const dentro = holguraInicio >= 0 && holguraFin >= 0;
+  return {
+    inicio: aFechaHora(nuevo.inicio - (dentro ? holguraInicio : 0)),
+    fin: aFechaHora(nuevo.fin + (dentro ? holguraFin : 0)),
+  };
+}
+
 /** Texto «2/4» del día dentro del plan del servicio. */
 export function textoNumeroDia(numero: number, total: number): string {
   return `${numero}/${total}`;

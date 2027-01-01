@@ -591,6 +591,102 @@ describe('Programación por días (REQ-057)', () => {
     ]);
   });
 
+  /** Inicio y fin tentativos guardados, en UTC (Lima son 5 horas menos). */
+  const rangoDe = async (id: number) => {
+    const { inicioTentativo, finTentativo } = await prisma.servicio.findUniqueOrThrow({
+      where: { id },
+    });
+    return [inicioTentativo?.toISOString(), finTentativo?.toISOString()];
+  };
+
+  it('REQ-161: al reprogramar todos los días, el rango tentativo va con ellos', async () => {
+    const servicioId = await crearServicio();
+    const cuadrillaId = await crearCuadrilla();
+    await post(`/servicios/${servicioId}/programar`, {
+      ...plan(cuadrillaId, ['2026-12-07', '2026-12-08', '2026-12-09']),
+      inicioTentativo: '2026-12-07T08:00',
+      finTentativo: '2026-12-09T17:00',
+    }).expect(201);
+    const original = ['2026-12-07T13:00:00.000Z', '2026-12-09T22:00:00.000Z'];
+    expect(await rangoDe(servicioId)).toEqual(original);
+
+    // Con un solo día movido, el rango sigue siendo el acordado.
+    const dias = await diasDe(servicioId);
+    await post(`/servicios/${servicioId}/reprogramar`, {
+      dias: [{ diaId: dias[2]!.id, fecha: '2026-12-10' }],
+      ...acuerdo(),
+    }).expect(201);
+    expect(await rangoDe(servicioId)).toEqual(original);
+
+    // El 10/12 ya quedó fuera del rango: al mover todos, va del primer al último día.
+    const pendientes = vigentes(await diasDe(servicioId));
+    await post(`/servicios/${servicioId}/reprogramar`, {
+      dias: pendientes.map((d, i) => ({ diaId: d.id, fecha: `2026-12-1${4 + i}` })),
+      ...acuerdo(),
+    }).expect(201);
+    expect(await rangoDe(servicioId)).toEqual([
+      '2026-12-14T13:00:00.000Z',
+      '2026-12-16T17:00:00.000Z',
+    ]);
+
+    // El cambio del rango queda en el historial solo cuando ocurrió.
+    const [parcial, completa] = await prisma.historialServicio.findMany({
+      where: { servicioId, tipo: 'REPROGRAMACION' },
+      orderBy: { id: 'asc' },
+    });
+    expect(parcial!.despues).not.toHaveProperty('inicioTentativo');
+    expect(completa!.antes).toMatchObject({
+      inicioTentativo: '2026-12-07T08:00',
+      finTentativo: '2026-12-09T17:00',
+    });
+    expect(completa!.despues).toMatchObject({
+      inicioTentativo: '2026-12-14T08:00',
+      finTentativo: '2026-12-16T12:00',
+    });
+  });
+
+  it('REQ-161: con días ya ejecutados, al mover los que faltan solo cambia el fin', async () => {
+    const servicioId = await crearServicio();
+    const cuadrillaId = await crearCuadrilla();
+    await post(`/servicios/${servicioId}/programar`, {
+      ...plan(cuadrillaId, ['2026-12-07', '2026-12-08', '2026-12-09']),
+      inicioTentativo: '2026-12-07T08:00',
+      finTentativo: '2026-12-09T17:00',
+    }).expect(201);
+    const [hecho, segundo, tercero] = await diasDe(servicioId);
+    await prisma.servicioDia.update({ where: { id: hecho!.id }, data: { estado: 'EJECUTADO' } });
+    await post(`/servicios/${servicioId}/reprogramar`, {
+      dias: [
+        { diaId: segundo!.id, fecha: '2026-12-11' },
+        { diaId: tercero!.id, fecha: '2026-12-12' },
+      ],
+      ...acuerdo(),
+    }).expect(201);
+    expect(await rangoDe(servicioId)).toEqual([
+      '2026-12-07T13:00:00.000Z',
+      '2026-12-12T22:00:00.000Z',
+    ]);
+  });
+
+  it('REQ-161: reprogramar el único día del servicio también mueve su rango', async () => {
+    const servicioId = await crearServicio();
+    const cuadrillaId = await crearCuadrilla();
+    await post(`/servicios/${servicioId}/programar`, {
+      ...plan(cuadrillaId, ['2026-12-07']),
+      inicioTentativo: '2026-12-07T08:00',
+      finTentativo: '2026-12-07T17:00',
+    }).expect(201);
+    const [unico] = await diasDe(servicioId);
+    await post(`/servicios/${servicioId}/dias/${unico!.id}/reprogramar`, {
+      fecha: '2026-12-11',
+      ...acuerdo(),
+    }).expect(201);
+    expect(await rangoDe(servicioId)).toEqual([
+      '2026-12-11T13:00:00.000Z',
+      '2026-12-11T22:00:00.000Z',
+    ]);
+  });
+
   it('REQ-161: si una fecha no es válida no se mueve ningún día', async () => {
     const servicioId = await crearServicio();
     const cuadrillaId = await crearCuadrilla();
