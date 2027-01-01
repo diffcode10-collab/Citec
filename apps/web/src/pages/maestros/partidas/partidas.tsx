@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircleIcon, PencilIcon, PlusIcon, TagIcon, UploadIcon } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm, useFormContext } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -14,16 +14,14 @@ import {
 import { ImportarDialog } from '@/components/importar-dialog';
 import { EliminarDialog, type ObjetivoEliminar } from '@/components/eliminar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   Form,
   FormControl,
@@ -61,6 +59,7 @@ import {
 import { api, mensajeDeError } from '@/lib/api';
 import type { ResultadoImportacion } from '@/lib/archivos';
 import { formatearCantidad, formatearFecha, formatearTarifa, hoyISO } from '@/lib/formato';
+import { cn } from '@/lib/utils';
 
 /**
  * Partidas del tarifario (actividades secundarias del contrato) y sus tarifas con vigencia.
@@ -187,91 +186,89 @@ function validarTarifa(
 function CamposTarifa({
   enviando,
   descripcionVigencia,
+  className,
 }: {
   enviando: boolean;
   descripcionVigencia: string;
+  className?: string;
 }) {
   const { control } = useFormContext<ValoresTarifa>();
   return (
-    <>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <FormField
-          control={control}
-          name="monto"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Monto</FormLabel>
+    <div className={cn('grid gap-4 sm:grid-cols-2', className)}>
+      <FormField
+        control={control}
+        name="monto"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Monto</FormLabel>
+            <FormControl>
+              <Input
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0.00"
+                disabled={enviando}
+                {...field}
+              />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={control}
+        name="moneda"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Moneda</FormLabel>
+            <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
               <FormControl>
-                <Input
-                  inputMode="decimal"
-                  autoComplete="off"
-                  placeholder="0.00"
-                  disabled={enviando}
-                  {...field}
-                />
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
               </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={control}
-          name="moneda"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Moneda</FormLabel>
-              <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                <FormControl>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value="USD">USD</SelectItem>
-                  <SelectItem value="PEN">PEN</SelectItem>
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <FormField
-          control={control}
-          name="vigenteDesde"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Vigente desde</FormLabel>
-              <FormControl>
-                <Input type="date" disabled={enviando} {...field} />
-              </FormControl>
-              <FormDescription>{descripcionVigencia}</FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={control}
-          name="referencia"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Referencia (opcional)</FormLabel>
-              <FormControl>
-                <Input
-                  autoComplete="off"
-                  placeholder="Contrato o adenda"
-                  maxLength={160}
-                  disabled={enviando}
-                  {...field}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </div>
-    </>
+              <SelectContent>
+                <SelectItem value="USD">USD</SelectItem>
+                <SelectItem value="PEN">PEN</SelectItem>
+              </SelectContent>
+            </Select>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={control}
+        name="vigenteDesde"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Vigente desde</FormLabel>
+            <FormControl>
+              <Input type="date" disabled={enviando} {...field} />
+            </FormControl>
+            <FormDescription>{descripcionVigencia}</FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={control}
+        name="referencia"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Referencia (opcional)</FormLabel>
+            <FormControl>
+              <Input
+                autoComplete="off"
+                placeholder="Contrato o adenda"
+                maxLength={160}
+                disabled={enviando}
+                {...field}
+              />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    </div>
   );
 }
 
@@ -320,51 +317,31 @@ const esquemaPartida = z
   });
 type ValoresPartida = z.infer<typeof esquemaPartida>;
 
-function DialogoPartida({
+function FormularioPartida({
   partida,
-  abierto,
-  onAbiertoChange,
+  onCerrar,
 }: {
   partida: Partida | null;
-  abierto: boolean;
-  onAbiertoChange: (abierto: boolean) => void;
+  onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
   const editando = partida !== null;
   const form = useForm<ValoresPartida>({
     resolver: zodResolver(esquemaPartida),
     defaultValues: {
-      codigo: '',
-      descripcion: '',
-      unidad: '',
-      capacidadMinGal: '',
-      capacidadMaxGal: '',
-      contractual: 'true',
-      fraseConclusion: '',
+      codigo: partida?.codigo ?? '',
+      descripcion: partida?.descripcion ?? '',
+      unidad: partida?.unidad ?? '',
+      capacidadMinGal: partida?.capacidadMinGal ?? '',
+      capacidadMaxGal: partida?.capacidadMaxGal ?? '',
+      contractual: partida ? (partida.contractual ? 'true' : 'false') : 'true',
+      fraseConclusion: partida?.fraseConclusion ?? '',
       monto: '',
       moneda: 'USD',
       vigenteDesde: '',
       referencia: '',
     },
   });
-
-  useEffect(() => {
-    if (abierto) {
-      form.reset({
-        codigo: partida?.codigo ?? '',
-        descripcion: partida?.descripcion ?? '',
-        unidad: partida?.unidad ?? '',
-        capacidadMinGal: partida?.capacidadMinGal ?? '',
-        capacidadMaxGal: partida?.capacidadMaxGal ?? '',
-        contractual: partida ? (partida.contractual ? 'true' : 'false') : 'true',
-        fraseConclusion: partida?.fraseConclusion ?? '',
-        monto: '',
-        moneda: 'USD',
-        vigenteDesde: '',
-        referencia: '',
-      });
-    }
-  }, [abierto, partida, form]);
 
   async function enviar(v: ValoresPartida) {
     const cuerpo: Record<string, unknown> = {
@@ -394,7 +371,7 @@ function DialogoPartida({
         toast.success('Partida creada');
       }
       await refrescarPartidas(queryClient);
-      onAbiertoChange(false);
+      onCerrar();
     } catch (error) {
       toast.error(mensajeDeError(error));
     }
@@ -403,192 +380,186 @@ function DialogoPartida({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog
-      open={abierto}
-      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    <PantallaFormulario
+      titulo={editando ? 'Editar partida' : 'Nueva partida'}
+      descripcion={
+        editando
+          ? 'La tarifa no se cambia aquí: usa «Tarifas» para registrar una vigencia nueva.'
+          : 'Puedes registrar la tarifa inicial ahora o después, desde «Tarifas».'
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{editando ? 'Editar partida' : 'Nueva partida'}</DialogTitle>
-          <DialogDescription>
-            {editando
-              ? 'La tarifa no se cambia aquí: usa «Tarifas» para registrar una vigencia nueva.'
-              : 'Puedes registrar la tarifa inicial ahora o después, desde «Tarifas».'}
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="codigo"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Código</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        autoCapitalize="characters"
-                        maxLength={30}
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="unidad"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Unidad</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        placeholder="UND, GLB, M…"
-                        maxLength={20}
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <FormField
-              control={form.control}
-              name="descripcion"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Descripción</FormLabel>
-                  <FormControl>
-                    <Input autoComplete="off" maxLength={400} disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="fraseConclusion"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Frase para la conclusión (opcional)</FormLabel>
-                  <FormControl>
-                    <Input
-                      autoComplete="off"
-                      maxLength={300}
-                      placeholder="Se realizó…"
-                      disabled={enviando}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    Con esta frase la actividad entra en las conclusiones del informe del acta de
-                    liquidación.
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <div className="grid gap-4 sm:grid-cols-3">
-              <FormField
-                control={form.control}
-                name="capacidadMinGal"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Capacidad mín. (gal)</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="capacidadMaxGal"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Capacidad máx. (gal)</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="contractual"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>¿Contractual?</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid max-w-6xl gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo="Datos de la partida">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="codigo"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Código</FormLabel>
                       <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
+                        <Input
+                          autoComplete="off"
+                          autoCapitalize="characters"
+                          maxLength={30}
+                          disabled={enviando}
+                          {...field}
+                        />
                       </FormControl>
-                      <SelectContent>
-                        <SelectItem value="true">Sí</SelectItem>
-                        <SelectItem value="false">No</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="unidad"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Unidad</FormLabel>
+                      <FormControl>
+                        <Input
+                          autoComplete="off"
+                          placeholder="UND, GLB, M…"
+                          maxLength={20}
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+              <FormField
+                control={form.control}
+                name="descripcion"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Descripción</FormLabel>
+                    <FormControl>
+                      <Input autoComplete="off" maxLength={400} disabled={enviando} {...field} />
+                    </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
               />
-            </div>
-            <p className="-mt-2 text-xs text-muted-foreground">
-              Deja las capacidades vacías si la partida aplica a cualquier tanque.
-            </p>
-
-            {!editando ? (
-              <fieldset className="flex flex-col gap-4 rounded-md border p-3">
-                <legend className="px-1 text-sm font-medium">Tarifa inicial (opcional)</legend>
+              <FormField
+                control={form.control}
+                name="fraseConclusion"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Frase para la conclusión (opcional)</FormLabel>
+                    <FormControl>
+                      <Input
+                        autoComplete="off"
+                        maxLength={300}
+                        placeholder="Se realizó…"
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Con esta frase la actividad entra en las conclusiones del informe del acta de
+                      liquidación.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </SeccionFormulario>
+            <SeccionFormulario titulo="Capacidad y contrato">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="capacidadMinGal"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Capacidad mín. (gal)</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="capacidadMaxGal"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Capacidad máx. (gal)</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <p className="-mt-2 text-xs text-muted-foreground sm:col-span-2">
+                  Deja las capacidades vacías si la partida aplica a cualquier tanque.
+                </p>
+                <FormField
+                  control={form.control}
+                  name="contractual"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>¿Contractual?</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="true">Sí</SelectItem>
+                          <SelectItem value="false">No</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </SeccionFormulario>
+            {editando ? null : (
+              <SeccionFormulario titulo="Tarifa inicial (opcional)" className="xl:col-span-2">
                 <CamposTarifa
                   enviando={enviando}
                   descripcionVigencia="Día desde el que se cobra esta tarifa."
+                  className="lg:grid-cols-4"
                 />
-              </fieldset>
-            ) : null}
-
-            <DialogFooter className="mt-1">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={enviando}
-                onClick={() => onAbiertoChange(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Crear partida'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+              </SeccionFormulario>
+            )}
+          </div>
+          <BarraAcciones
+            enviando={enviando}
+            textoConfirmar={editando ? 'Guardar cambios' : 'Crear partida'}
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 
@@ -636,7 +607,7 @@ function FormularioNuevaTarifa({
       <form
         onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
         noValidate
-        className="flex flex-col gap-4 rounded-md border p-3"
+        className="flex flex-col gap-4 rounded-md border bg-card p-3"
         aria-label="Nueva tarifa"
       >
         <p className="text-sm font-medium">Nueva tarifa</p>
@@ -743,7 +714,7 @@ function SheetTarifas({
               <Separator />
               <p className="text-sm font-medium">Historial de vigencias</p>
               {partida.tarifas.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                <p className="rounded-md border bg-card border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
                   La partida aún no tiene tarifas.
                 </p>
               ) : (
@@ -751,23 +722,21 @@ function SheetTarifas({
                   role="region"
                   aria-label="Historial de vigencias"
                   tabIndex={0}
-                  className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   <Table>
                     <caption className="sr-only">
                       Historial de tarifas, de la más reciente a la más antigua.
                     </caption>
-                    <TableHeader className="bg-primary-50">
+                    <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Desde</TableHead>
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Hasta</TableHead>
-                        <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                          Monto
-                        </TableHead>
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Referencia</TableHead>
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
+                        <TableHead className="px-3">Desde</TableHead>
+                        <TableHead className="px-3">Hasta</TableHead>
+                        <TableHead className="px-3 text-right">Monto</TableHead>
+                        <TableHead className="px-3">Referencia</TableHead>
+                        <TableHead className="px-3">Estado</TableHead>
                         {admin ? (
-                          <TableHead className="h-9 px-3">
+                          <TableHead className="px-3">
                             <span className="sr-only">Acciones</span>
                           </TableHead>
                         ) : null}
@@ -1019,7 +988,10 @@ export function SeccionPartidas({ admin, eliminable }: { admin: boolean; elimina
               <UploadIcon aria-hidden="true" />
               Importar
             </Button>
-            <Button onClick={() => setDialogo({ abierto: true, partida: null })}>
+            <Button
+              variant="principal"
+              onClick={() => setDialogo({ abierto: true, partida: null })}
+            >
               <PlusIcon aria-hidden="true" />
               Nueva partida
             </Button>
@@ -1042,7 +1014,7 @@ export function SeccionPartidas({ admin, eliminable }: { admin: boolean; elimina
           barra={
             <div className="flex flex-wrap items-center gap-2">
               <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
-                <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+                <SelectTrigger className="w-36" aria-label="Estado">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1055,7 +1027,7 @@ export function SeccionPartidas({ admin, eliminable }: { admin: boolean; elimina
                 value={contractual}
                 onValueChange={(valor) => setContractual(valor as Contractual)}
               >
-                <SelectTrigger size="sm" className="w-44" aria-label="Contractual">
+                <SelectTrigger className="w-44" aria-label="Contractual">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1075,11 +1047,12 @@ export function SeccionPartidas({ admin, eliminable }: { admin: boolean; elimina
         />
       )}
 
-      <DialogoPartida
-        partida={dialogo.partida}
-        abierto={dialogo.abierto}
-        onAbiertoChange={(abierto) => setDialogo((actual) => ({ ...actual, abierto }))}
-      />
+      {dialogo.abierto ? (
+        <FormularioPartida
+          partida={dialogo.partida}
+          onCerrar={() => setDialogo({ abierto: false, partida: null })}
+        />
+      ) : null}
 
       <SheetTarifas partidaId={tarifas} admin={admin} onCerrar={() => setTarifas(null)} />
 

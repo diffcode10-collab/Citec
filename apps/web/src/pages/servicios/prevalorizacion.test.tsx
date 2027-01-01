@@ -403,7 +403,7 @@ describe('Ficha de prevalorización', () => {
     expect(seccion.queryByRole('button', { name: /Sugerir partidas/ })).not.toBeInTheDocument();
 
     await usuario.click(seccion.getByRole('button', { name: /Agregar línea/ }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: /Agregar línea/ }));
     await usuario.click(dialogo.getByRole('checkbox', { name: /P-031/ }));
     const cantidad = dialogo.getByLabelText('Cantidad');
     await usuario.clear(cantidad);
@@ -467,7 +467,7 @@ describe('Ficha de prevalorización', () => {
       'section',
     )!;
     await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: /Agregar línea/ }));
     await usuario.click(dialogo.getByRole('checkbox', { name: /Técnico ficticio/ }));
 
     expect(dialogo.getByLabelText('Unidad')).toHaveValue('H-H');
@@ -525,7 +525,7 @@ describe('Ficha de prevalorización', () => {
       'section',
     )!;
     await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: /Agregar línea/ }));
 
     // Escribir filtra la lista (sin importar tildes ni mayúsculas).
     await usuario.type(dialogo.getByRole('searchbox'), 'AYUDANTE');
@@ -571,7 +571,7 @@ describe('Ficha de prevalorización', () => {
       'section',
     )!;
     await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: /Agregar línea/ }));
 
     const opciones = await dialogo.findAllByRole('checkbox');
     // El recomendado (BBB) pasa adelante del que venía primero.
@@ -614,7 +614,7 @@ describe('Ficha de prevalorización', () => {
       'section',
     )!;
     await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: /Agregar línea/ }));
     await usuario.type(dialogo.getByRole('searchbox'), 'Empaque ficticio');
     await usuario.click(dialogo.getByRole('button', { name: /Agregar nuevo material/ }));
 
@@ -633,7 +633,7 @@ describe('Ficha de prevalorización', () => {
       precio: { costo: '12.5', moneda: 'PEN' },
     });
     // De vuelta en «Agregar línea»: el material nuevo está en la lista, marcado.
-    const linea = within(await screen.findByRole('dialog', { name: /Agregar línea/ }));
+    const linea = within(await screen.findByRole('region', { name: /Agregar línea/ }));
     expect(await linea.findByRole('checkbox', { name: /NUEVO-01/ })).toBeChecked();
     expect(linea.getByLabelText('Unidad')).toHaveValue('UND');
   });
@@ -666,7 +666,7 @@ describe('Ficha de prevalorización', () => {
       'section',
     )!;
     await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: /Agregar línea/ }));
     await usuario.type(dialogo.getByRole('searchbox'), 'Pintado ficticio');
     await usuario.click(dialogo.getByRole('button', { name: /Agregar nueva actividad/ }));
 
@@ -687,7 +687,7 @@ describe('Ficha de prevalorización', () => {
       contractual: false,
       tarifa: { monto: '25', moneda: 'USD' },
     });
-    const linea = within(await screen.findByRole('dialog', { name: /Agregar línea/ }));
+    const linea = within(await screen.findByRole('region', { name: /Agregar línea/ }));
     expect(await linea.findByRole('checkbox', { name: /SEC-NUEVA/ })).toBeChecked();
   });
 
@@ -787,7 +787,7 @@ describe('Ficha de prevalorización', () => {
       await screen.findByRole('heading', { name: 'B.3 Facilidades y otras actividades' })
     ).closest('section')!;
     await usuario.click(within(seccion).getByRole('button', { name: /Agregar línea/ }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: /Agregar línea/ }));
 
     expect(
       await dialogo.findByRole('heading', { name: 'Usados en servicios de esta actividad' }),
@@ -857,7 +857,7 @@ describe('Ficha de prevalorización', () => {
     });
     const usuario = userEvent.setup();
     await usuario.click(await screen.findByRole('button', { name: 'Contratar servicio' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Contratar servicio' }));
     expect(dialogo.getByRole('radio', { name: /Alquiler de grúa/ })).toBeChecked();
 
     // Solo se ofrecen las partidas de grúa.
@@ -900,7 +900,7 @@ describe('Ficha de prevalorización', () => {
     });
     const usuario = userEvent.setup();
     await usuario.click(await screen.findByRole('button', { name: 'Contratar servicio' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Contratar servicio' }));
     await usuario.click(dialogo.getByRole('radio', { name: /otra empresa/ }));
     await usuario.type(dialogo.getByLabelText('Descripción'), 'Obra civil ficticia');
     await usuario.click(dialogo.getByRole('button', { name: 'Agregar' }));

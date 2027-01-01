@@ -5,7 +5,14 @@ import { useId, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -71,7 +78,6 @@ import {
   ErrorRaiz,
   esquemaAdjunto,
   PieDialogo,
-  Seccion,
   useResolverAdjunto,
   validarAdjunto,
 } from './comun';
@@ -101,7 +107,7 @@ function EstadoAdicionalBadge({ adicional }: { adicional: Adicional }) {
   return (
     <span
       className={cn(
-        'inline-flex w-fit items-center rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
+        'inline-flex w-fit items-center rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap',
         clases,
       )}
     >
@@ -145,7 +151,7 @@ const esquemaNuevo = z
   });
 type ValoresNuevo = z.infer<typeof esquemaNuevo>;
 
-function DialogoNuevoAdicional({
+function FormularioNuevoAdicional({
   servicioId,
   propuesta,
   onCerrar,
@@ -238,90 +244,75 @@ function DialogoNuevoAdicional({
   }
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            {propuesta ? 'Registrar adicional informado en campo' : 'Nuevo adicional'}
-          </DialogTitle>
-          <DialogDescription>
-            Trabajo fuera del alcance prevalorizado. Todo adicional lleva su sustento (regla R2).
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <FormField
-              control={form.control}
-              name="partidaId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Partida del contrato</FormLabel>
-                  <Select value={field.value} onValueChange={elegirPartida} disabled={enviando}>
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value={SIN_PARTIDA}>Sin partida (monto manual)</SelectItem>
-                      {(partidas.data ?? []).map((opcion) => (
-                        <SelectItem key={opcion.id} value={String(opcion.id)}>
-                          {opcion.codigo} · {opcion.descripcion}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormDescription>
-                    {partida
-                      ? `El monto lo calcula el sistema con la tarifa vigente${
-                          partida.tarifaVigente
-                            ? ` (${partida.tarifaVigente.moneda} ${formatearMonto(partida.tarifaVigente.monto)} por ${partida.unidad})`
-                            : ''
-                        } × la cantidad.`
-                      : 'Opcional. Sin partida, indicas el monto en USD.'}
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="descripcion"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Descripción</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      rows={2}
-                      maxLength={400}
-                      required
-                      autoComplete="off"
-                      disabled={enviando}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <div className="grid gap-4 sm:grid-cols-2">
+    <PantallaFormulario
+      titulo={propuesta ? 'Registrar adicional informado en campo' : 'Nuevo adicional'}
+      descripcion="Trabajo fuera del alcance prevalorizado. Todo adicional lleva su sustento (regla R2)."
+      datos={
+        propuesta ? (
+          <p className="text-sm">
+            Informó <strong>{propuesta.creadoPor.nombre}</strong> ·{' '}
+            <span className="cifras">{formatearFechaHora(propuesta.ocurridoEn)}</span>
+          </p>
+        ) : null
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid w-full max-w-6xl items-start gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo="Trabajo adicional">
               <FormField
                 control={form.control}
-                name="cantidad"
+                name="partidaId"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Cantidad{partida ? ` (${partida.unidad})` : ''}</FormLabel>
+                    <FormLabel>Partida del contrato</FormLabel>
+                    <Select value={field.value} onValueChange={elegirPartida} disabled={enviando}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value={SIN_PARTIDA}>Sin partida (monto manual)</SelectItem>
+                        {(partidas.data ?? []).map((opcion) => (
+                          <SelectItem key={opcion.id} value={String(opcion.id)}>
+                            {opcion.codigo} · {opcion.descripcion}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {partida
+                        ? `El monto lo calcula el sistema con la tarifa vigente${
+                            partida.tarifaVigente
+                              ? ` (${partida.tarifaVigente.moneda} ${formatearMonto(partida.tarifaVigente.monto)} por ${partida.unidad})`
+                              : ''
+                          } × la cantidad.`
+                        : 'Opcional. Sin partida, indicas el monto en USD.'}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="descripcion"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Descripción</FormLabel>
                     <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
+                      <Textarea
+                        className="min-h-28"
+                        maxLength={400}
                         required
+                        autoComplete="off"
                         disabled={enviando}
                         {...field}
                       />
@@ -330,100 +321,125 @@ function DialogoNuevoAdicional({
                   </FormItem>
                 )}
               />
-              {partida ? null : (
+
+              <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
                   control={form.control}
-                  name="montoUsd"
+                  name="cantidad"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Monto total USD</FormLabel>
+                      <FormLabel>Cantidad{partida ? ` (${partida.unidad})` : ''}</FormLabel>
                       <FormControl>
                         <Input
                           inputMode="decimal"
                           autoComplete="off"
-                          placeholder="0.00"
                           required
                           disabled={enviando}
                           {...field}
                         />
                       </FormControl>
-                      <FormDescription>Sin IGV.</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-              )}
-            </div>
-
-            <FormField
-              control={form.control}
-              name="motivoId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Motivo</FormLabel>
-                  <Select
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    disabled={enviando || motivos.isLoading}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue
-                          placeholder={motivos.isLoading ? 'Cargando motivos…' : 'Elige el motivo'}
-                        />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {(motivos.data ?? []).map((motivo) => (
-                        <SelectItem key={motivo.id} value={String(motivo.id)}>
-                          {motivo.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="requiereAutorizacion"
-              render={({ field }) => (
-                <FormItem>
-                  <Casilla
-                    etiqueta="¿Requiere autorización del cliente?"
-                    marcada={field.value}
-                    onCambiar={field.onChange}
-                    disabled={enviando}
+                {partida ? null : (
+                  <FormField
+                    control={form.control}
+                    name="montoUsd"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Monto total USD</FormLabel>
+                        <FormControl>
+                          <Input
+                            inputMode="decimal"
+                            autoComplete="off"
+                            placeholder="0.00"
+                            required
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormDescription>Sin IGV.</FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
                   />
-                  <FormDescription>
-                    {field.value
-                      ? 'Queda pendiente hasta adjuntar la autorización del cliente.'
-                      : 'Queda autorizado al guardarlo.'}
-                  </FormDescription>
-                </FormItem>
-              )}
-            />
+                )}
+              </div>
+            </SeccionFormulario>
 
-            <CamposAdjunto
-              prefijo="sustento"
-              leyenda="Sustento (obligatorio)"
-              ayuda="Regla R2: el adicional no se guarda sin su archivo de sustento."
-              disponibles={archivosDisponibles(archivos.data)}
-              disabled={enviando}
-            />
+            <div className="flex min-w-0 flex-col gap-5">
+              <SeccionFormulario titulo="Motivo y autorización">
+                <FormField
+                  control={form.control}
+                  name="motivoId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Motivo</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando || motivos.isLoading}
+                      >
+                        <FormControl>
+                          <SelectTrigger ref={field.ref} className="w-full">
+                            <SelectValue
+                              placeholder={
+                                motivos.isLoading ? 'Cargando motivos…' : 'Elige el motivo'
+                              }
+                            />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {(motivos.data ?? []).map((motivo) => (
+                            <SelectItem key={motivo.id} value={String(motivo.id)}>
+                              {motivo.nombre}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
 
-            <ErrorRaiz>{form.formState.errors.root?.message}</ErrorRaiz>
-            <PieDialogo
-              enviando={enviando}
-              onCerrar={onCerrar}
-              textoConfirmar="Guardar adicional"
-            />
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+                <FormField
+                  control={form.control}
+                  name="requiereAutorizacion"
+                  render={({ field }) => (
+                    <FormItem>
+                      <Casilla
+                        etiqueta="¿Requiere autorización del cliente?"
+                        marcada={field.value}
+                        onCambiar={field.onChange}
+                        disabled={enviando}
+                      />
+                      <FormDescription>
+                        {field.value
+                          ? 'Queda pendiente hasta adjuntar la autorización del cliente.'
+                          : 'Queda autorizado al guardarlo.'}
+                      </FormDescription>
+                    </FormItem>
+                  )}
+                />
+              </SeccionFormulario>
+
+              <CamposAdjunto
+                enPantalla
+                prefijo="sustento"
+                leyenda="Sustento (obligatorio)"
+                ayuda="Regla R2: el adicional no se guarda sin su archivo de sustento."
+                disponibles={archivosDisponibles(archivos.data)}
+                disabled={enviando}
+              />
+            </div>
+          </div>
+
+          <ErrorRaiz enPantalla>{form.formState.errors.root?.message}</ErrorRaiz>
+          <BarraAcciones enviando={enviando} textoConfirmar="Guardar adicional" />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 
@@ -724,7 +740,7 @@ export function Adicionales({
         <>
           <Casilla etiqueta="Mostrar anulados" marcada={verAnulados} onCambiar={setVerAnulados} />
           {operar && !anulado ? (
-            <Button size="sm" variant="outline" onClick={() => setNuevo(true)}>
+            <Button size="sm" variant="sobre-azul" onClick={() => setNuevo(true)}>
               <PlusIcon aria-hidden="true" />
               Nuevo adicional
             </Button>
@@ -745,7 +761,7 @@ export function Adicionales({
       ) : consulta.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : adicionales.length === 0 ? (
-        <div className="flex flex-col items-center gap-1 rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+        <div className="flex flex-col items-center gap-1 rounded-md border bg-card border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
           <ReceiptTextIcon aria-hidden="true" className="size-5" />
           {verAnulados ? 'El servicio no tiene adicionales.' : 'Sin adicionales registrados.'}
         </div>
@@ -871,10 +887,10 @@ export function Adicionales({
       )}
 
       {nuevo ? (
-        <DialogoNuevoAdicional servicioId={servicioId} onCerrar={() => setNuevo(false)} />
+        <FormularioNuevoAdicional servicioId={servicioId} onCerrar={() => setNuevo(false)} />
       ) : null}
       {aRegistrar ? (
-        <DialogoNuevoAdicional
+        <FormularioNuevoAdicional
           key={aRegistrar.id}
           servicioId={servicioId}
           propuesta={aRegistrar}

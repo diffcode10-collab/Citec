@@ -310,7 +310,7 @@ export function PaginaBolsa({
         descripcion="Cada código de acta con su instalación, estado, fecha límite y acciones."
         acciones={
           operar ? (
-            <Button onClick={() => setNuevo(true)}>
+            <Button variant="principal" onClick={() => setNuevo(true)}>
               <PlusIcon aria-hidden="true" />
               Nuevo servicio
             </Button>
@@ -359,29 +359,27 @@ export function PaginaBolsa({
             role="region"
             aria-label="Bolsa de servicios"
             tabIndex={0}
-            className="rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <Table aria-busy={consulta.isFetching}>
               <caption className="sr-only">Bolsa de servicios</caption>
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {/* Bajo 1536 px, la base y las reprogramaciones se muestran dentro de otra
                       celda (instalación y estado) para que la tabla quepa. */}
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Código de acta</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Instalación</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Actividad</TableHead>
-                  <TableHead className="hidden h-9 px-3 text-xs font-semibold 2xl:table-cell">
-                    Base
-                  </TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Fecha límite</TableHead>
-                  <TableHead className="hidden h-9 px-3 text-right text-xs font-semibold 2xl:table-cell">
+                  <TableHead className="px-3">Código de acta</TableHead>
+                  <TableHead className="px-3">Instalación</TableHead>
+                  <TableHead className="px-3">Actividad</TableHead>
+                  <TableHead className="hidden px-3 2xl:table-cell">Base</TableHead>
+                  <TableHead className="px-3">Estado</TableHead>
+                  <TableHead className="px-3">Fecha límite</TableHead>
+                  <TableHead className="hidden px-3 text-right 2xl:table-cell">
                     <abbr title="Reprogramaciones" className="no-underline">
                       Reprog.
                     </abbr>
                   </TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Homologación</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">
+                  <TableHead className="px-3">Homologación</TableHead>
+                  <TableHead className="px-3">
                     <span className="sr-only">Acciones</span>
                   </TableHead>
                 </TableRow>
@@ -424,7 +422,7 @@ export function PaginaBolsa({
                   </TableRow>
                 ) : (
                   datos.map((servicio) => (
-                    <TableRow key={servicio.id} className="hover:bg-accent/60">
+                    <TableRow key={servicio.id}>
                       <TableCell className="max-w-44 min-w-36 px-3 align-top whitespace-normal">
                         <Link
                           to="/servicios/$servicioId"

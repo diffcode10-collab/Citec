@@ -379,7 +379,7 @@ export function AvisosPorCorreo() {
           Lo desactivado no se envía. Los correos adicionales reciben el aviso además de sus
           destinatarios; sepáralos con comas.
         </p>
-        <ul className="divide-y rounded-lg border bg-card">
+        <ul className="divide-y sombra-tarjeta rounded-lg border bg-card">
           {consulta.data.avisos.map((aviso) => (
             <FilaAviso key={aviso.tipo} aviso={aviso} />
           ))}
@@ -394,7 +394,7 @@ export function AvisosPorCorreo() {
           Recibe un correo cuando un servicio de su base llega a 2 reprogramaciones. Si lo dejas
           vacío, no se le escribe.
         </p>
-        <div className="grid gap-4 rounded-lg border bg-card p-4 md:grid-cols-3">
+        <div className="grid gap-4 sombra-tarjeta rounded-lg border bg-card p-4 md:grid-cols-3">
           {consulta.data.bases.map((base) => (
             <EditorCorreos
               key={`${base.id}-${base.correoSupervisorSolgas ?? ''}`}

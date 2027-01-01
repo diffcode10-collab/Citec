@@ -9,20 +9,17 @@ import {
 } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import { Button } from '@/components/ui/button';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
+import { Button } from '@/components/ui/button';
 import {
   Form,
   FormControl,
@@ -377,258 +374,144 @@ export function DialogoContratacion({
 
   const factor = Number(version.factorRentabilidad);
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>
-            {editando ? 'Editar servicio contratado' : 'Contratar servicio'}
-          </DialogTitle>
-          <DialogDescription>
-            Lo que CITEC contrata a un tercero para este trabajo. Montos unitarios, sin IGV.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <fieldset disabled={enviando}>
-              <legend className="mb-2 text-sm font-medium">¿Qué se contrata?</legend>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {TIPOS_CONTRATACION.map((tipo) => (
-                  <label
-                    key={tipo}
-                    className="flex cursor-pointer items-start gap-2 rounded-md border p-2.5 text-sm has-checked:border-primary has-checked:bg-primary-50 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
-                  >
-                    <input
-                      type="radio"
-                      value={tipo}
-                      className="mt-0.5 size-4 shrink-0 accent-primary outline-none"
-                      {...form.register('tipoContratacion')}
-                    />
-                    <span>
-                      <span className="block leading-tight font-medium">
-                        {NOMBRE_TIPO_CONTRATACION[tipo]}
+    <PantallaFormulario
+      titulo={editando ? 'Editar servicio contratado' : 'Contratar servicio'}
+      descripcion="Lo que CITEC contrata a un tercero para este trabajo. Montos unitarios, sin IGV."
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid items-start gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo="Qué se contrata">
+              <fieldset disabled={enviando}>
+                <legend className="mb-2 text-sm font-medium">Tipo de contratación</legend>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {TIPOS_CONTRATACION.map((tipo) => (
+                    <label
+                      key={tipo}
+                      className="flex cursor-pointer items-start gap-2 rounded-md border p-2.5 text-sm has-checked:border-primary has-checked:bg-primary-50 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+                    >
+                      <input
+                        type="radio"
+                        value={tipo}
+                        className="mt-0.5 size-4 shrink-0 accent-primary outline-none"
+                        {...form.register('tipoContratacion')}
+                      />
+                      <span>
+                        <span className="block leading-tight font-medium">
+                          {NOMBRE_TIPO_CONTRATACION[tipo]}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-muted-foreground">
+                          {AYUDA_TIPO[tipo]}
+                        </span>
                       </span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {AYUDA_TIPO[tipo]}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
 
-            {esGrua && !editando && deGrua.length > 0 ? (
+              {esGrua && !editando && deGrua.length > 0 ? (
+                <FormField
+                  control={form.control}
+                  name="partidaId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Partida del tarifario</FormLabel>
+                      <Select value={field.value} onValueChange={elegirPartida} disabled={enviando}>
+                        <FormControl>
+                          <SelectTrigger className="w-full min-w-0 [&>span]:truncate">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent className="max-w-[calc(100vw-2rem)]">
+                          <SelectItem value={SIN}>Sin partida</SelectItem>
+                          {deGrua.map((p) => (
+                            <SelectItem key={p.id} value={String(p.id)}>
+                              {p.codigo} · {p.descripcion}
+                              {p.tarifaVigente
+                                ? ` · ${formatearDinero(p.tarifaVigente.monto, p.tarifaVigente.moneda)}`
+                                : ''}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormDescription>
+                        Pone la descripción y el precio a Solgas; puedes corregirlos.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ) : null}
+
               <FormField
                 control={form.control}
-                name="partidaId"
+                name="descripcion"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Partida del tarifario</FormLabel>
-                    <Select value={field.value} onValueChange={elegirPartida} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full min-w-0 [&>span]:truncate">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent className="max-w-[calc(100vw-2rem)]">
-                        <SelectItem value={SIN}>Sin partida</SelectItem>
-                        {deGrua.map((p) => (
-                          <SelectItem key={p.id} value={String(p.id)}>
-                            {p.codigo} · {p.descripcion}
-                            {p.tarifaVigente
-                              ? ` · ${formatearDinero(p.tarifaVigente.monto, p.tarifaVigente.moneda)}`
-                              : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <FormLabel>Descripción</FormLabel>
+                    <FormControl>
+                      <Textarea rows={2} maxLength={400} disabled={enviando} {...field} />
+                    </FormControl>
+                    <FormDescription>Así la lee Solgas en la prevalorización.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="detalle"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Descripción adicional (opcional)</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        rows={2}
+                        maxLength={600}
+                        placeholder={
+                          esGrua
+                            ? 'Capacidad, altura, horario, accesos…'
+                            : 'Alcance, horario, plazo…'
+                        }
+                        disabled={enviando}
+                        {...field}
+                      />
+                    </FormControl>
                     <FormDescription>
-                      Pone la descripción y el precio a Solgas; puedes corregirlos.
+                      Solo para CITEC. Pasa al requerimiento de materiales.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
               />
-            ) : null}
 
-            <FormField
-              control={form.control}
-              name="descripcion"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Descripción</FormLabel>
-                  <FormControl>
-                    <Textarea rows={2} maxLength={400} disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormDescription>Así la lee Solgas en la prevalorización.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="detalle"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Descripción adicional (opcional)</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      rows={2}
-                      maxLength={600}
-                      placeholder={
-                        esGrua ? 'Capacidad, altura, horario, accesos…' : 'Alcance, horario, plazo…'
-                      }
-                      disabled={enviando}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    Solo para CITEC. Pasa al requerimiento de materiales.
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_6rem_6rem]">
-              <FormField
-                control={form.control}
-                name="proveedor"
-                render={({ field }) => (
-                  <FormItem className="col-span-2 content-start sm:col-span-1">
-                    <FormLabel>
-                      {valores.tipoContratacion === 'CUARTA' ? 'Persona' : 'Proveedor'} (opcional)
-                    </FormLabel>
-                    <FormControl>
-                      <Input autoComplete="off" maxLength={160} disabled={enviando} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="cantidad"
-                render={({ field }) => (
-                  <FormItem className="content-start">
-                    <FormLabel>Cantidad</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="decimal"
-                        autoComplete="off"
-                        className="cifras"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="unidad"
-                render={({ field }) => (
-                  <FormItem className="content-start">
-                    <FormLabel>Unidad</FormLabel>
-                    <FormControl>
-                      <Input
-                        autoComplete="off"
-                        placeholder="Día, GLB…"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-
-            {esGrua && elegida?.comparacion ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2 text-sm">
-                <p>
-                  Cotización elegida: <span className="font-medium">{elegida.proveedor}</span>,{' '}
-                  <span className="cifras">
-                    {formatearDinero(elegida.comparacion.total, elegida.moneda)}
-                  </span>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={enviando}
-                  onClick={usarCotizacion}
-                >
-                  Usar su costo
-                </Button>
-              </div>
-            ) : null}
-
-            <div className="grid items-start gap-4 sm:grid-cols-2">
-              <Dinero
-                form={form}
-                monto="costoUnitario"
-                moneda="monedaCosto"
-                etiqueta="Costo del proveedor"
-                ayuda={
-                  esGrua
-                    ? 'Interno. Vacío si Gerencia aún lo negocia.'
-                    : 'Interno: lo que CITEC le paga.'
-                }
-                placeholder={esGrua ? 'Por negociar' : undefined}
-                disabled={enviando}
-              />
-              <Dinero
-                form={form}
-                monto="precioUnitario"
-                moneda="moneda"
-                etiqueta="Precio a Solgas"
-                ayuda={
-                  editando
-                    ? 'Vacío: conserva el que tenía.'
-                    : partida
-                      ? 'Tarifa del contrato; puedes cambiarla.'
-                      : `Vacío: costo × ${factor}.`
-                }
-                disabled={enviando}
-              />
-            </div>
-
-            <Resumen resumen={resumenDe(valores, partida, version)} />
-
-            <div className="grid items-start gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="cobrable"
-                render={({ field }) => (
-                  <FormItem className="content-start">
-                    <FormLabel>¿Cobrable al cliente?</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="true">Sí</SelectItem>
-                        <SelectItem value="false">No, lo asume CITEC</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              {esGrua ? (
+              <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_6rem_6rem]">
                 <FormField
                   control={form.control}
-                  name="montoPropuesto"
+                  name="proveedor"
+                  render={({ field }) => (
+                    <FormItem className="col-span-2 content-start sm:col-span-1">
+                      <FormLabel>
+                        {valores.tipoContratacion === 'CUARTA' ? 'Persona' : 'Proveedor'} (opcional)
+                      </FormLabel>
+                      <FormControl>
+                        <Input autoComplete="off" maxLength={160} disabled={enviando} {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="cantidad"
                   render={({ field }) => (
                     <FormItem className="content-start">
-                      <FormLabel>Monto propuesto (opcional)</FormLabel>
+                      <FormLabel>Cantidad</FormLabel>
                       <FormControl>
                         <Input
                           inputMode="decimal"
@@ -638,26 +521,141 @@ export function DialogoContratacion({
                           {...field}
                         />
                       </FormControl>
-                      <FormDescription>El que propone el supervisor de Solgas.</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
+                <FormField
+                  control={form.control}
+                  name="unidad"
+                  render={({ field }) => (
+                    <FormItem className="content-start">
+                      <FormLabel>Unidad</FormLabel>
+                      <FormControl>
+                        <Input
+                          autoComplete="off"
+                          placeholder="Día, GLB…"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </SeccionFormulario>
+            <SeccionFormulario titulo="Montos">
+              {esGrua && elegida?.comparacion ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card border-dashed px-3 py-2 text-sm">
+                  <p>
+                    Cotización elegida: <span className="font-medium">{elegida.proveedor}</span>,{' '}
+                    <span className="cifras">
+                      {formatearDinero(elegida.comparacion.total, elegida.moneda)}
+                    </span>
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={enviando}
+                    onClick={usarCotizacion}
+                  >
+                    Usar su costo
+                  </Button>
+                </div>
               ) : null}
-            </div>
 
-            <DialogFooter className="mt-1">
-              <Button type="button" variant="outline" disabled={enviando} onClick={onCerrar}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Agregar'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+              <div className="grid items-start gap-4 sm:grid-cols-2">
+                <Dinero
+                  form={form}
+                  monto="costoUnitario"
+                  moneda="monedaCosto"
+                  etiqueta="Costo del proveedor"
+                  ayuda={
+                    esGrua
+                      ? 'Interno. Vacío si Gerencia aún lo negocia.'
+                      : 'Interno: lo que CITEC le paga.'
+                  }
+                  placeholder={esGrua ? 'Por negociar' : undefined}
+                  disabled={enviando}
+                />
+                <Dinero
+                  form={form}
+                  monto="precioUnitario"
+                  moneda="moneda"
+                  etiqueta="Precio a Solgas"
+                  ayuda={
+                    editando
+                      ? 'Vacío: conserva el que tenía.'
+                      : partida
+                        ? 'Tarifa del contrato; puedes cambiarla.'
+                        : `Vacío: costo × ${factor}.`
+                  }
+                  disabled={enviando}
+                />
+              </div>
+
+              <Resumen resumen={resumenDe(valores, partida, version)} />
+
+              <div className="grid items-start gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="cobrable"
+                  render={({ field }) => (
+                    <FormItem className="content-start">
+                      <FormLabel>¿Cobrable al cliente?</FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        disabled={enviando}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="true">Sí</SelectItem>
+                          <SelectItem value="false">No, lo asume CITEC</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                {esGrua ? (
+                  <FormField
+                    control={form.control}
+                    name="montoPropuesto"
+                    render={({ field }) => (
+                      <FormItem className="content-start">
+                        <FormLabel>Monto propuesto (opcional)</FormLabel>
+                        <FormControl>
+                          <Input
+                            inputMode="decimal"
+                            autoComplete="off"
+                            className="cifras"
+                            disabled={enviando}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormDescription>El que propone el supervisor de Solgas.</FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ) : null}
+              </div>
+            </SeccionFormulario>
+          </div>
+
+          <BarraAcciones
+            textoConfirmar={editando ? 'Guardar cambios' : 'Agregar'}
+            enviando={enviando}
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }

@@ -16,7 +16,14 @@ import { useCallback, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -36,31 +43,22 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { mensajeDeError } from '@/lib/api';
-import { useCatalogoItems } from '@/lib/datos';
 import {
   agregarDia,
   anularDia,
   type DiaServicio,
   esVigente,
-  reprogramarDia,
   textoHorarioDia,
   useDiasServicio,
 } from '@/lib/dias';
 import { formatearFecha, formatearFechaHora, hoyISO } from '@/lib/formato';
 import { editarPersonalDia, type Integrante } from '@/lib/personal-dia';
 import { cn } from '@/lib/utils';
-import { CampoAccionTomada, esquemaAccionTomada, PlanDelMotivo } from './accion-reprogramacion';
 import { nombreDia } from './calendario-dias';
+import { ReprogramarServicio } from './reprogramar-servicio';
 import { SelectorPersonal } from './selector-personal';
 import type { ServicioDetalle } from './servicio-comun';
 
@@ -73,9 +71,15 @@ import type { ServicioDetalle } from './servicio-comun';
  */
 
 const PRESENTACION_DIA: Record<EstadoDia, { icono: LucideIcon; clases: string }> = {
-  PROGRAMADO: { icono: CalendarCheckIcon, clases: 'bg-estado-programado text-white' },
+  PROGRAMADO: {
+    icono: CalendarCheckIcon,
+    clases: 'bg-estado-programado-fondo text-estado-programado-texto',
+  },
   EN_CURSO: { icono: PlayIcon, clases: 'bg-advertencia-fondo text-advertencia' },
-  EJECUTADO: { icono: CircleCheckIcon, clases: 'bg-estado-ejecutado text-estado-tinta' },
+  EJECUTADO: {
+    icono: CircleCheckIcon,
+    clases: 'bg-estado-ejecutado-fondo text-estado-ejecutado-texto',
+  },
   REPROGRAMADO: { icono: CalendarClockIcon, clases: 'border bg-background text-muted-foreground' },
   ANULADO: { icono: BanIcon, clases: 'border bg-background text-muted-foreground' },
 };
@@ -85,7 +89,7 @@ function EstadoDiaBadge({ estado }: { estado: EstadoDia }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap',
         clases,
       )}
     >
@@ -103,6 +107,8 @@ const fmtDia = new Intl.DateTimeFormat('es-PE', {
   timeZone: 'UTC',
 });
 const diaTexto = (fecha: string) => fecha.slice(0, 10);
+/** Día de Lima de un instante, `AAAA-MM-DD`. */
+const diaEnLima = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' });
 
 const horario = (dia: DiaServicio) => textoHorarioDia(dia);
 
@@ -115,6 +121,15 @@ function detalleDia(dia: DiaServicio): string | null {
   if (dia.estado === 'ANULADO')
     return dia.motivoAnulacion ? `Motivo: ${dia.motivoAnulacion}` : null;
   if (dia.inicioReal || dia.finReal) {
+    const delDia = [dia.inicioReal, dia.finReal].every(
+      (hora) => !hora || diaEnLima.format(new Date(hora)) === diaTexto(dia.fecha),
+    );
+    // La fecha ya está en su columna: solo se repite si se trabajó en otro día.
+    if (delDia && dia.inicioReal) {
+      return dia.finReal
+        ? `Real: ${horaLima(dia.inicioReal)}–${horaLima(dia.finReal)}`
+        : `En curso desde las ${horaLima(dia.inicioReal)}`;
+    }
     const desde = formatearFechaHora(dia.inicioReal);
     return dia.finReal
       ? `Real: ${desde} → ${formatearFechaHora(dia.finReal)}`
@@ -141,7 +156,6 @@ export function DiasDeTrabajo({
   const [personal, setPersonal] = useState<DiaServicio | null>(null);
   const [agregar, setAgregar] = useState(false);
   const queryClient = useQueryClient();
-  const tituloId = useId();
 
   const dias = consulta.data ?? [];
   const vigentes = dias.filter(esVigente);
@@ -168,30 +182,28 @@ export function DiasDeTrabajo({
   }
 
   return (
-    <section aria-labelledby={tituloId} className="border-t pt-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 id={tituloId} className="text-sm font-semibold">
-            Días de trabajo
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            {total} día(s) en el plan
-            {tentativos ? (
-              <>
-                {' '}
-                · Tentativo: <span className="cifras">{tentativos}</span>
-              </>
-            ) : null}
-          </p>
-        </div>
-        {acciones && total > 0 ? (
-          <Button size="sm" variant="outline" onClick={() => setAgregar(true)}>
+    <Seccion
+      titulo="Días de trabajo"
+      descripcion={
+        <>
+          {total} día(s) en el plan
+          {tentativos ? (
+            <>
+              {' '}
+              · Tentativo: <span className="cifras">{tentativos}</span>
+            </>
+          ) : null}
+        </>
+      }
+      acciones={
+        acciones && total > 0 ? (
+          <Button size="sm" variant="sobre-azul" onClick={() => setAgregar(true)}>
             <CalendarPlusIcon aria-hidden="true" />
             Agregar día
           </Button>
-        ) : null}
-      </div>
-
+        ) : null
+      }
+    >
       {consulta.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : consulta.isError ? (
@@ -234,10 +246,10 @@ export function DiasDeTrabajo({
       )}
 
       {reprogramar ? (
-        <DialogoReprogramarDia
+        <ReprogramarServicio
           key={reprogramar.id}
           servicio={servicio}
-          dia={reprogramar}
+          diaId={reprogramar.id}
           onCerrar={() => setReprogramar(null)}
         />
       ) : null}
@@ -265,7 +277,7 @@ export function DiasDeTrabajo({
         textoConfirmar="Anular día"
         onConfirmar={confirmarAnulacion}
       />
-    </section>
+    </Seccion>
   );
 }
 
@@ -288,10 +300,10 @@ function ListaDias({
   onPersonal: (dia: DiaServicio) => void;
 }) {
   return (
-    <div className="overflow-x-auto rounded-md border">
+    <div className="overflow-x-auto rounded-md border bg-card">
       <table className="w-full text-sm">
         <caption className="sr-only">{etiqueta}</caption>
-        <thead className="bg-muted/50 text-xs text-muted-foreground">
+        <thead className="text-xs">
           <tr>
             {total !== null ? (
               <th scope="col" className="px-2 py-1.5 text-left font-medium">
@@ -310,9 +322,6 @@ function ListaDias({
             <th scope="col" className="px-2 py-1.5 text-left font-medium">
               Personal
             </th>
-            <th scope="col" className="px-2 py-1.5 text-left font-medium">
-              Detalle
-            </th>
             {acciones ? (
               <th scope="col" className="px-2 py-1.5 text-right font-medium">
                 <span className="sr-only">Acciones</span>
@@ -325,6 +334,7 @@ function ListaDias({
             const fecha = diaTexto(dia.fecha);
             const pendiente = dia.estado === 'PROGRAMADO';
             const editable = pendiente || dia.estado === 'EN_CURSO';
+            const detalle = detalleDia(dia);
             return (
               <tr key={dia.id} className="border-t align-top">
                 {total !== null ? (
@@ -358,44 +368,51 @@ function ListaDias({
                 </td>
                 <td className="px-2 py-1.5">
                   <EstadoDiaBadge estado={dia.estado} />
+                  {detalle ? (
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{detalle}</span>
+                  ) : null}
                 </td>
                 <td className="px-2 py-1.5">
                   <ListaPersonal personal={dia.personal} />
                 </td>
-                <td className="px-2 py-1.5 text-muted-foreground">{detalleDia(dia) ?? '—'}</td>
                 {acciones ? (
-                  <td className="px-2 py-1 text-right whitespace-nowrap">
-                    {editable ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => onPersonal(dia)}
-                        aria-label={`Cambiar el personal del ${nombreDia(fecha)}`}
-                      >
-                        Personal
-                      </Button>
-                    ) : null}
-                    {pendiente ? (
-                      <>
+                  <td className="px-2 py-1">
+                    {/* Una bajo otra si el bloque es angosto: así no quedan tras el desplazamiento. */}
+                    <div className="flex flex-col items-end @4xl:flex-row @4xl:justify-end">
+                      {editable ? (
                         <Button
                           size="sm"
+                          className="h-7"
                           variant="ghost"
-                          onClick={() => onReprogramar(dia)}
-                          aria-label={`Reprogramar el ${nombreDia(fecha)}`}
+                          onClick={() => onPersonal(dia)}
+                          aria-label={`Cambiar el personal del ${nombreDia(fecha)}`}
                         >
-                          Reprogramar
+                          Personal
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive hover:text-destructive"
-                          onClick={() => onAnular(dia)}
-                          aria-label={`Anular el ${nombreDia(fecha)}`}
-                        >
-                          Anular
-                        </Button>
-                      </>
-                    ) : null}
+                      ) : null}
+                      {pendiente ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7"
+                            onClick={() => onReprogramar(dia)}
+                            aria-label={`Reprogramar el ${nombreDia(fecha)}`}
+                          >
+                            Reprogramar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 text-destructive hover:text-destructive"
+                            onClick={() => onAnular(dia)}
+                            aria-label={`Anular el ${nombreDia(fecha)}`}
+                          >
+                            Anular
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
                   </td>
                 ) : null}
               </tr>
@@ -520,159 +537,6 @@ function CamposHorario({ disabled }: { disabled: boolean }) {
 
 function avisar(advertencias: string[]) {
   for (const aviso of advertencias) toast.warning(aviso);
-}
-
-// ───────────── Reprogramar un día ─────────────
-
-const esquemaReprogramarDia = z
-  .object({
-    ...camposDia,
-    motivoId: z.string().min(1, 'Elige el motivo'),
-    accionTomada: esquemaAccionTomada,
-    comentario: z.string().trim().max(500, 'Máximo 500 caracteres'),
-  })
-  .refine(finPosterior, MENSAJE_FIN);
-type ValoresReprogramarDia = z.infer<typeof esquemaReprogramarDia>;
-
-function DialogoReprogramarDia({
-  servicio,
-  dia,
-  onCerrar,
-}: {
-  servicio: ServicioDetalle;
-  dia: DiaServicio;
-  onCerrar: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const motivos = useCatalogoItems('MOTIVO_REPROGRAMACION');
-  const form = useForm<ValoresReprogramarDia>({
-    resolver: zodResolver(esquemaReprogramarDia),
-    defaultValues: {
-      fecha: '',
-      horaInicio: dia.horaInicio ?? '08:00',
-      horaFin: dia.horaFin ?? '17:00',
-      motivoId: '',
-      accionTomada: '',
-      comentario: '',
-    },
-  });
-  const [error, setError] = useState<string | null>(null);
-  const enviando = form.formState.isSubmitting;
-  const fecha = form.watch('fecha');
-  const motivoId = form.watch('motivoId');
-  const motivoElegido = motivos.data?.find((motivo) => String(motivo.id) === motivoId);
-
-  async function enviar(valores: ValoresReprogramarDia) {
-    setError(null);
-    try {
-      const respuesta = await reprogramarDia(servicio.id, dia.id, {
-        fecha: valores.fecha,
-        horaInicio: valores.horaInicio,
-        horaFin: valores.horaFin,
-        motivoId: Number(valores.motivoId),
-        accionTomada: valores.accionTomada,
-        comentario: valores.comentario || undefined,
-      });
-      toast.success(`Día reprogramado al ${formatearFecha(valores.fecha)}`);
-      avisar(respuesta.advertencias);
-      await refrescar(queryClient, servicio.id);
-      onCerrar();
-    } catch (causa) {
-      setError(mensajeDeError(causa));
-    }
-  }
-
-  const minimo = [servicio.fechaAsignacion.slice(0, 10), hoyISO()].sort()[1];
-
-  return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Reprogramar día</DialogTitle>
-          <DialogDescription>
-            {nombreDia(diaTexto(dia.fecha))}. Cuenta como reprogramación del servicio (suma 1 y
-            queda en el historial con su motivo). El personal del día pasa a la nueva fecha; quien
-            ya esté ocupado esa fecha se omite con un aviso.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <FormField
-              control={form.control}
-              name="fecha"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Nueva fecha</FormLabel>
-                  <FormControl>
-                    <Input type="date" min={minimo} required disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <AvisoFechaLimite fecha={fecha} servicio={servicio} />
-            <CamposHorario disabled={enviando} />
-            <FormField
-              control={form.control}
-              name="motivoId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Motivo</FormLabel>
-                  <Select
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    disabled={enviando || motivos.isLoading}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue
-                          placeholder={motivos.isLoading ? 'Cargando motivos…' : 'Elige el motivo'}
-                        />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {(motivos.data ?? []).map((motivo) => (
-                        <SelectItem key={motivo.id} value={String(motivo.id)}>
-                          {motivo.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <PlanDelMotivo motivo={motivoElegido} />
-            <CampoAccionTomada disabled={enviando} />
-            <FormField
-              control={form.control}
-              name="comentario"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Comentario</FormLabel>
-                  <FormControl>
-                    <Textarea rows={2} maxLength={500} disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormDescription>Opcional. Por ejemplo, qué repuesto falta.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {error ? (
-              <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
-                {error}
-              </p>
-            ) : null}
-            <PieFormulario enviando={enviando} onCerrar={onCerrar} texto="Reprogramar día" />
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
 }
 
 // ───────────── Agregar un día ─────────────
@@ -849,64 +713,80 @@ function DialogoPersonalDia({
   }
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Personal del día</DialogTitle>
-          <DialogDescription>
-            {nombreDia(fecha)} · {horario(dia)}. Quien ya trabaja en otro servicio a esa hora no se
-            puede elegir. Quien sale no se borra: queda en el historial.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <fieldset className="flex min-w-0 flex-col gap-1">
-              <legend className="mb-2 text-sm leading-none font-medium">Personal</legend>
-              {errorPersonal ? (
-                <p id={idAyuda} className="text-sm text-error">
-                  {errorPersonal}
-                </p>
-              ) : null}
-              <SelectorPersonal
-                servicioId={servicio.id}
-                dias={[
-                  { fecha, horaInicio: dia.horaInicio, horaFin: dia.horaFin, turnos: dia.turnos },
-                ]}
-                valor={personal}
-                onCambiar={cambiar}
-                disabled={enviando}
-                invalido={Boolean(errorPersonal)}
-                descripcionId={errorPersonal ? idAyuda : undefined}
+    <PantallaFormulario
+      titulo="Personal del día"
+      descripcion="Quien ya trabaja en otro servicio a esa hora no se puede elegir. Quien sale no se borra: queda en el historial."
+      datos={
+        <p className="text-sm">
+          <strong className="cifras">{nombreDia(fecha)}</strong> · {horario(dia)}
+        </p>
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid max-w-6xl items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <SeccionFormulario titulo="Quiénes van">
+              <fieldset className="flex min-w-0 flex-col gap-1">
+                <legend className="sr-only">Personal</legend>
+                {errorPersonal ? (
+                  <p id={idAyuda} className="text-sm text-error">
+                    {errorPersonal}
+                  </p>
+                ) : null}
+                <SelectorPersonal
+                  servicioId={servicio.id}
+                  dias={[
+                    { fecha, horaInicio: dia.horaInicio, horaFin: dia.horaFin, turnos: dia.turnos },
+                  ]}
+                  valor={personal}
+                  onCambiar={cambiar}
+                  disabled={enviando}
+                  invalido={Boolean(errorPersonal)}
+                  descripcionId={errorPersonal ? idAyuda : undefined}
+                />
+              </fieldset>
+            </SeccionFormulario>
+            <SeccionFormulario titulo="Motivo">
+              <FormField
+                control={form.control}
+                name="motivo"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Motivo del cambio</FormLabel>
+                    <FormControl>
+                      <Textarea rows={2} maxLength={300} disabled={enviando} {...field} />
+                    </FormControl>
+                    <FormDescription>Opcional. Queda en el historial.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </fieldset>
-            <FormField
-              control={form.control}
-              name="motivo"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Motivo del cambio</FormLabel>
-                  <FormControl>
-                    <Textarea rows={2} maxLength={300} disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormDescription>Opcional. Queda en el historial.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {error ? (
-              <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
-                {error}
-              </p>
-            ) : null}
-            <PieFormulario enviando={enviando} onCerrar={onCerrar} texto="Guardar personal" />
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+            </SeccionFormulario>
+          </div>
+          {error ? (
+            <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+              {error}
+            </p>
+          ) : null}
+          <BarraAcciones
+            textoConfirmar="Guardar personal"
+            enviando={enviando}
+            resumen={
+              <span>
+                <strong className="cifras">{personal.length}</strong>{' '}
+                {personal.length === 1 ? 'persona' : 'personas'}
+              </span>
+            }
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 

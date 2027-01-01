@@ -46,7 +46,7 @@ export function PestanaEjecucion({ servicioId }: { servicioId: number }) {
   const anulado = servicio.anuladoEn !== null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <InicioCulminacion servicio={servicio} operar={operar} />
       <InformeDeCampo servicioId={servicio.id} />
       <NovedadesDeCampo servicioId={servicio.id} puedeAtender={operar && !anulado} />

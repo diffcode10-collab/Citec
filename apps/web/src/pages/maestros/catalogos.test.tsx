@@ -113,7 +113,7 @@ describe('Página de catálogos', () => {
     // El motivo sin plan no se guarda hasta completarlo.
     const fila = screen.getByText('Falta de material').closest('tr')!;
     await usuario.click(within(fila).getByRole('button', { name: 'Editar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar valor' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar valor' }));
     await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
     expect(
       await dialogo.findByText('Elige la categoría', { selector: '[data-slot="form-message"]' }),

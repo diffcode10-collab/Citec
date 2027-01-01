@@ -53,7 +53,7 @@ export function PaginaReportes() {
         descripcion="Descarga en Excel la información de control. Los filtros se aplican a todos los reportes y solo incluyen las bases que puedes ver."
       />
 
-      <fieldset className="mb-5 flex flex-wrap items-end gap-3">
+      <fieldset className="mb-5 panel-filtros">
         <legend className="sr-only">Filtros de los reportes</legend>
         <div className="grid gap-1.5">
           <Label htmlFor="reportes-base">Base</Label>
@@ -126,7 +126,7 @@ export function PaginaReportes() {
           ))}
         </div>
       ) : lista.length === 0 ? (
-        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
+        <div className="sombra-tarjeta rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           No hay reportes disponibles para tu usuario.
         </div>
       ) : (

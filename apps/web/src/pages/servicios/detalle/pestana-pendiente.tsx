@@ -11,7 +11,7 @@ export function PestanaPendiente({
   descripcion: string;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-md border border-dashed px-6 py-12 text-center">
+    <div className="flex flex-col items-center gap-2 rounded-md border bg-card border-dashed px-6 py-12 text-center">
       <Icono aria-hidden="true" className="size-6 text-muted-foreground" />
       <p className="font-medium">{titulo}</p>
       <p className="max-w-[55ch] text-sm text-muted-foreground">{descripcion}</p>

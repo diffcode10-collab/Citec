@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
@@ -29,6 +29,8 @@ function abrir(rol: 'GERENCIA' | 'COORDINACION') {
       cuerpo: { accessToken: 'token', usuario: { ...USUARIO_DE_PRUEBA, rol } },
     },
     'GET /usuarios': { status: 200, cuerpo: [] },
+    'GET /bases': { status: 200, cuerpo: [{ id: 1, codigo: 'CTL', nombre: 'Lima' }] },
+    'GET /personas': { status: 200, cuerpo: [] },
     'GET /permisos-modulos/mios': { status: 200, cuerpo: { modulos: [] } },
     'GET /permisos-modulos': { status: 200, cuerpo: MATRIZ },
     'PUT /permisos-modulos': ({ cuerpo }) => {
@@ -75,5 +77,22 @@ describe('Permisos de módulos (REQ-096)', () => {
     });
     expect(casilla).toBeDisabled();
     expect(screen.getByText(/Solo Gerencia puede cambiarlos/)).toBeInTheDocument();
+  });
+});
+
+describe('Nuevo usuario en pantalla completa (REQ-163)', () => {
+  it('lleva el foco al primer dato que falta y pregunta al salir si solo se eligió una base', async () => {
+    abrir('GERENCIA');
+    await userEvent.click(await screen.findByRole('button', { name: 'Nuevo usuario' }));
+    const pantalla = within(await screen.findByRole('region', { name: 'Nuevo usuario' }));
+    await userEvent.click(pantalla.getByRole('button', { name: 'Crear usuario' }));
+    await waitFor(() => expect(pantalla.getByLabelText('Usuario')).toHaveFocus());
+
+    await userEvent.click(await pantalla.findByRole('button', { name: 'Lima' }));
+    await userEvent.click(pantalla.getByRole('button', { name: 'Cancelar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Salir sin guardar' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Nuevo usuario' })).not.toBeInTheDocument(),
+    );
   });
 });

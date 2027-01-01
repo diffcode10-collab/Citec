@@ -23,7 +23,7 @@ import {
   type Turno,
   turnosDe,
   type UmbralesEscalamiento,
-  validarCambioDeDia,
+  validarCambioDeDias,
   validarPlan,
 } from '@citec/shared';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
@@ -38,6 +38,7 @@ import {
   AgregarDia,
   AnularDia,
   Desprogramar,
+  DiaReprogramado,
   EditarPersonalDia,
   FiltroAgenda,
   FiltroDisponibilidad,
@@ -160,6 +161,11 @@ function horarioDelDia(dia: { horaInicio: string; horaFin: string; turnos?: Turn
   };
 }
 
+/** Motivo, acción y comentario de una reprogramación: son los mismos para todos sus días. */
+type DatosReprogramacion = Pick<ReprogramarDia, 'motivoId' | 'accionTomada' | 'comentario'>;
+/** Nueva fecha (y, si cambian, horario, cuadrilla o personal) de un día pendiente. */
+type CambioDeDia = Omit<ReprogramarDia, keyof DatosReprogramacion> & { diaId: number };
+
 const mayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
 /** `AAAA-MM-DD` → `Date` a medianoche UTC (columnas `date`). */
@@ -175,7 +181,7 @@ const diaCorto = (fecha: Date) => {
  * Las transacciones que asignan personal esperan el bloqueo de cada persona (REQ-059): con varias
  * programaciones a la vez, el tope de 5 s por defecto se queda corto.
  */
-const OPCIONES_PERSONAL = { timeout: 20_000, maxWait: 10_000 };
+export const OPCIONES_PERSONAL = { timeout: 20_000, maxWait: 10_000 };
 
 /** Aviso que queda en el historial al alcanzar un nivel de escalamiento (REQ-064). */
 const AVISO_ESCALAMIENTO: Record<NivelEscalamiento, string> = {
@@ -656,7 +662,7 @@ export class ProgramacionService {
       if (datos.cuadrillaId != null) {
         await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
       }
-      const advertencias = await this.validarFechaNueva(tx, servicio, datos.fecha);
+      const advertencias = await this.validarFechasNuevas(tx, servicio, [datos.fecha]);
       advertencias.push(...(await this.avisosDeHorario([horario], tx)));
       if (cuadrillaId !== null) {
         advertencias.push(
@@ -760,31 +766,40 @@ export class ProgramacionService {
     datos: ReprogramarDia,
     autor: UsuarioSesion,
   ) {
-    const resultado = await this.prisma.$transaction(
-      (tx) => this.reprogramarDiaEnTx(tx, servicioId, diaId, datos, autor),
+    const { motivoId, accionTomada, comentario, ...cambio } = datos;
+    const { dias, ...resultado } = await this.prisma.$transaction(
+      (tx) =>
+        this.reprogramarDiasEnTx(
+          tx,
+          servicioId,
+          [{ ...cambio, diaId }],
+          { motivoId, accionTomada, comentario },
+          autor,
+        ),
       OPCIONES_PERSONAL,
     );
     await this.avisarEscalamiento(servicioId, resultado.escalamiento);
-    return resultado;
+    return { dia: dias[0]!, ...resultado };
   }
 
   /**
-   * Reprogramación del servicio sin indicar el día (bolsa y ficha): mueve el primer día por
-   * trabajar que aún no empieza.
+   * Reprogramación del servicio (bolsa y ficha). Con `dias` (REQ-161) mueve los que se indiquen,
+   * todos en una sola reprogramación; solo con `fecha`, el primer día que aún no empieza.
    */
-  async reprogramarPrimerDia(
+  async reprogramarServicio(
     tx: Tx,
     servicioId: number,
-    datos: Omit<ReprogramarDia, 'horaInicio' | 'horaFin'>,
+    datos: DatosReprogramacion & { dias?: DiaReprogramado[]; fecha?: string },
     autor: UsuarioSesion,
   ) {
+    const { dias, fecha, ...comunes } = datos;
     const servicio = await validarProgramable(tx, servicioId, autor, 'reprogramar');
-    const dia = await tx.servicioDia.findFirst({
+    const primero = await tx.servicioDia.findFirst({
       where: { servicioId, estado: 'PROGRAMADO' },
       orderBy: [{ fecha: 'asc' }, { id: 'asc' }],
       select: { id: true },
     });
-    if (!dia) {
+    if (!primero) {
       throw new ConflictException(
         servicio.cuadrillaId === null &&
           !servicio.cuadrillaArmada &&
@@ -793,107 +808,106 @@ export class ProgramacionService {
           : 'El servicio no tiene días por empezar para reprogramar',
       );
     }
-    return this.reprogramarDiaEnTx(tx, servicioId, dia.id, datos, autor, servicio);
+    const cambios = dias ?? (fecha !== undefined ? [{ diaId: primero.id, fecha }] : []);
+    return this.reprogramarDiasEnTx(tx, servicioId, cambios, comunes, autor, servicio);
   }
 
-  private async reprogramarDiaEnTx(
+  /**
+   * Mueve uno o varios días pendientes en una sola reprogramación (REQ-161): todos o ninguno. Los
+   * días que se mueven se liberan antes de crear los nuevos, para que el plan se pueda correr a
+   * fechas que otro de sus días deja libres.
+   */
+  private async reprogramarDiasEnTx(
     tx: Tx,
     servicioId: number,
-    diaId: number,
-    datos: ReprogramarDia,
+    cambios: CambioDeDia[],
+    datos: DatosReprogramacion,
     autor: UsuarioSesion,
     validado?: ServicioProgramable,
   ) {
     const servicio = validado ?? (await validarProgramable(tx, servicioId, autor, 'reprogramar'));
     await exigirMotivo(tx, datos.motivoId, 'MOTIVO_REPROGRAMACION');
-    const dia = await this.diaDelServicio(tx, servicioId, diaId);
-    if (dia.estado !== 'PROGRAMADO') {
-      throw new ConflictException(
-        dia.estado === 'EN_CURSO' || dia.estado === 'EJECUTADO'
-          ? 'El día ya empezó: no se puede reprogramar'
-          : 'El día ya no está vigente: no se puede reprogramar',
-      );
+    if (cambios.length === 0) throw errorDeValidacion(['Indica qué días se reprograman']);
+    if (new Set(cambios.map((c) => c.diaId)).size !== cambios.length) {
+      throw errorDeValidacion(['Un día está repetido en la reprogramación']);
     }
-    // REQ-080: los turnos indicados; si solo llegan horas, un turno; si no, los del día.
-    const turnosNuevos =
-      datos.turnos ??
-      (datos.horaInicio !== undefined || datos.horaFin !== undefined
-        ? null
-        : leerTurnos(dia.turnos));
-    const inicioBase = datos.horaInicio ?? dia.horaInicio;
-    const finBase = datos.horaFin ?? dia.horaFin;
-    const horario =
-      inicioBase && finBase
-        ? horarioDelDia({ horaInicio: inicioBase, horaFin: finBase, turnos: turnosNuevos })
-        : null;
-    if (horario && horario.errores.length > 0) {
-      throw errorDeValidacion(horario.errores.map(mayuscula));
+
+    const movidos = [];
+    for (const cambio of cambios) {
+      movidos.push(await this.prepararCambioDeDia(tx, servicio, cambio));
     }
-    const horaInicio = horario?.horaInicio ?? inicioBase;
-    const horaFin = horario?.horaFin ?? finBase;
-    const horas = horario ? horario.horasEstimadas : dia.horasEstimadas;
-    // REQ-087: un día con cuadrilla armada no hereda la cuadrilla del servicio.
-    const anterior = dia.cuadrillaId ?? (dia.armada ? null : servicio.cuadrillaId);
-    const cuadrillaId = datos.cuadrillaId !== undefined ? datos.cuadrillaId : anterior;
-    if (datos.cuadrillaId != null) {
-      await exigirCuadrilla(tx, datos.cuadrillaId, servicio.baseId);
-    }
-    const cambiaCuadrilla = datos.cuadrillaId !== undefined && datos.cuadrillaId !== anterior;
-    const advertencias = await this.validarFechaNueva(tx, servicio, datos.fecha, dia.id);
-    // REQ-059: el día nuevo lleva el personal indicado o el del día que se reprograma.
-    const errorPersonal = datos.personal ? erroresDelDia(datos.personal, datos.fecha) : [];
-    if (errorPersonal.length > 0) throw errorDeValidacion(errorPersonal, 'personal');
-    const integrantes =
-      datos.personal ??
-      // Con otra cuadrilla, su plantilla; con la misma, el personal del día que se reprograma.
-      (cambiaCuadrilla && cuadrillaId !== null
-        ? await integrantesDePlantilla(tx, cuadrillaId)
-        : await this.personalPorDefecto(tx, dia.id, cuadrillaId));
-    if (horaInicio && horaFin) {
-      advertencias.push(...(await this.avisosDeHorario([{ horaInicio, horaFin }], tx)));
-    }
-    if (cuadrillaId !== null) {
+    // En el orden del plan: la primera fecha que se mueve es la que resume el historial.
+    movidos.sort((a, b) => a.dia.fecha.getTime() - b.dia.fecha.getTime() || a.dia.id - b.dia.id);
+    const ids = movidos.map((m) => m.dia.id);
+    const advertencias = await this.validarFechasNuevas(
+      tx,
+      servicio,
+      movidos.map((m) => m.fecha),
+      ids,
+    );
+    advertencias.push(
+      ...(await this.avisosDeHorario(
+        movidos.flatMap(({ horaInicio, horaFin }) =>
+          horaInicio && horaFin ? [{ horaInicio, horaFin }] : [],
+        ),
+        tx,
+      )),
+    );
+    const cuadrillas = new Set(movidos.flatMap((m) => m.cuadrillaId ?? []));
+    for (const cuadrillaId of cuadrillas) {
       advertencias.push(
         ...(await avisosDeCapacidad(tx, {
           cuadrillaId,
           servicioId,
-          fechas: [aFechaDia(datos.fecha)],
+          fechas: movidos
+            .filter((m) => m.cuadrillaId === cuadrillaId)
+            .map((m) => aFechaDia(m.fecha)),
           capacidad: await this.capacidadDe(tx, cuadrillaId),
         })),
       );
     }
 
     const { count } = await tx.servicioDia.updateMany({
-      where: { id: dia.id, estado: 'PROGRAMADO' },
+      where: { id: { in: ids }, estado: 'PROGRAMADO' },
       data: { estado: 'REPROGRAMADO', motivoId: datos.motivoId },
     });
-    if (count === 0) throw new ConflictException('El día cambió mientras se reprogramaba');
-    await anularPersonalDeDias(tx, [dia.id], `Día reprogramado al ${diaCortoTexto(datos.fecha)}`);
-    const nuevo = await tx.servicioDia.create({
-      data: {
-        servicioId,
-        numero: dia.numero,
-        fecha: aFechaDia(datos.fecha),
-        horaInicio,
-        horaFin,
-        horasEstimadas: horas,
-        turnos: horario?.guardar,
-        cuadrillaId,
-        armada: cuadrillaId === null,
-        vehiculoId: dia.vehiculoId,
-        reprogramadoDeId: dia.id,
-        motivoId: datos.motivoId,
-        creadoPorId: autor.id,
-      },
-      select: { id: true },
-    });
+    if (count !== ids.length) throw new ConflictException('El día cambió mientras se reprogramaba');
+    const nuevos: number[] = [];
+    for (const { dia, fecha, horario, ...plan } of movidos) {
+      await anularPersonalDeDias(tx, [dia.id], `Día reprogramado al ${diaCortoTexto(fecha)}`);
+      const { id } = await tx.servicioDia.create({
+        data: {
+          servicioId,
+          numero: dia.numero,
+          fecha: aFechaDia(fecha),
+          horaInicio: plan.horaInicio,
+          horaFin: plan.horaFin,
+          horasEstimadas: plan.horas,
+          turnos: horario?.guardar,
+          cuadrillaId: plan.cuadrillaId,
+          armada: plan.cuadrillaId === null,
+          vehiculoId: dia.vehiculoId,
+          reprogramadoDeId: dia.id,
+          motivoId: datos.motivoId,
+          creadoPorId: autor.id,
+        },
+        select: { id: true },
+      });
+      nuevos.push(id);
+    }
     advertencias.push(
       ...(await asignarPersonal(tx, {
         servicioId,
         baseServicioId: servicio.baseId,
-        dias: [{ id: nuevo.id, fecha: datos.fecha, horaInicio, horaFin, turnos: horario?.turnos }],
-        porDia: new Map([[nuevo.id, integrantes]]),
-        estricto: datos.personal !== undefined,
+        dias: movidos.map((m, i) => ({
+          id: nuevos[i]!,
+          fecha: m.fecha,
+          horaInicio: m.horaInicio,
+          horaFin: m.horaFin,
+          turnos: m.horario?.turnos,
+        })),
+        porDia: new Map(movidos.map((m, i) => [nuevos[i]!, m.integrantes])),
+        estricto: cambios.some((c) => c.personal !== undefined),
         autorId: autor.id,
       })),
     );
@@ -914,12 +928,35 @@ export class ProgramacionService {
       );
     }
 
-    const antes = { fechaProgramada: aDia(dia.fecha), dia: dia.numero, horaInicio: dia.horaInicio };
+    const primero = movidos[0]!;
+    // REQ-161: con varios días, el detalle de cada uno; los reportes siguen leyendo el primero.
+    const varios = movidos.length > 1;
+    const antes = {
+      fechaProgramada: aDia(primero.dia.fecha),
+      dia: primero.dia.numero,
+      horaInicio: primero.dia.horaInicio,
+      ...(varios && {
+        dias: movidos.map(({ dia }) => ({
+          dia: dia.numero,
+          fecha: aDia(dia.fecha),
+          horaInicio: dia.horaInicio,
+          horaFin: dia.horaFin,
+        })),
+      }),
+    };
     const despues = {
-      fechaProgramada: datos.fecha,
-      horaInicio,
+      fechaProgramada: primero.fecha,
+      horaInicio: primero.horaInicio,
       accionTomada: datos.accionTomada,
       reprogramaciones,
+      ...(varios && {
+        dias: movidos.map((m) => ({
+          dia: m.dia.numero,
+          fecha: m.fecha,
+          horaInicio: m.horaInicio,
+          horaFin: m.horaFin,
+        })),
+      }),
       ...(escalamiento && { escalamiento }),
       ...(advertencias.length && { advertencias }),
     };
@@ -939,20 +976,76 @@ export class ProgramacionService {
         entidad: 'Servicio',
         entidadId: servicioId,
         accion: 'REPROGRAMACION',
-        antes: { ...antes, diaId: dia.id },
-        despues: { ...despues, diaId: nuevo.id },
+        antes: { ...antes, ...(varios ? { diaIds: ids } : { diaId: ids[0] }) },
+        despues: { ...despues, ...(varios ? { diaIds: nuevos } : { diaId: nuevos[0] }) },
         motivo: datos.comentario ?? null,
         usuarioId: autor.id,
       },
       tx,
     );
+    const creados = await tx.servicioDia.findMany({
+      where: { id: { in: nuevos } },
+      select: seleccionDia,
+      orderBy: [{ fecha: 'asc' }, { id: 'asc' }],
+    });
     return {
-      dia: presentarDia(
-        await tx.servicioDia.findUniqueOrThrow({ where: { id: nuevo.id }, select: seleccionDia }),
-      ),
+      dias: creados.map(presentarDia),
       advertencias,
       /** Nivel de escalamiento del servicio tras esta reprogramación (`null` si no escala). */
       escalamiento,
+    };
+  }
+
+  /** Horario, cuadrilla y personal con que queda un día pendiente al moverse. No escribe nada. */
+  private async prepararCambioDeDia(tx: Tx, servicio: ServicioProgramable, cambio: CambioDeDia) {
+    const dia = await this.diaDelServicio(tx, servicio.id, cambio.diaId);
+    if (dia.estado !== 'PROGRAMADO') {
+      throw new ConflictException(
+        dia.estado === 'EN_CURSO' || dia.estado === 'EJECUTADO'
+          ? 'El día ya empezó: no se puede reprogramar'
+          : 'El día ya no está vigente: no se puede reprogramar',
+      );
+    }
+    // REQ-080: los turnos indicados; si solo llegan horas, un turno; si no, los del día.
+    const turnosNuevos =
+      cambio.turnos ??
+      (cambio.horaInicio !== undefined || cambio.horaFin !== undefined
+        ? null
+        : leerTurnos(dia.turnos));
+    const inicioBase = cambio.horaInicio ?? dia.horaInicio;
+    const finBase = cambio.horaFin ?? dia.horaFin;
+    const horario =
+      inicioBase && finBase
+        ? horarioDelDia({ horaInicio: inicioBase, horaFin: finBase, turnos: turnosNuevos })
+        : null;
+    if (horario && horario.errores.length > 0) {
+      throw errorDeValidacion(horario.errores.map(mayuscula));
+    }
+    // REQ-087: un día con cuadrilla armada no hereda la cuadrilla del servicio.
+    const anterior = dia.cuadrillaId ?? (dia.armada ? null : servicio.cuadrillaId);
+    const cuadrillaId = cambio.cuadrillaId !== undefined ? cambio.cuadrillaId : anterior;
+    if (cambio.cuadrillaId != null) {
+      await exigirCuadrilla(tx, cambio.cuadrillaId, servicio.baseId);
+    }
+    const cambiaCuadrilla = cambio.cuadrillaId !== undefined && cambio.cuadrillaId !== anterior;
+    // REQ-059: el día nuevo lleva el personal indicado o el del día que se reprograma.
+    const errorPersonal = cambio.personal ? erroresDelDia(cambio.personal, cambio.fecha) : [];
+    if (errorPersonal.length > 0) throw errorDeValidacion(errorPersonal, 'personal');
+    const integrantes =
+      cambio.personal ??
+      // Con otra cuadrilla, su plantilla; con la misma, el personal del día que se reprograma.
+      (cambiaCuadrilla && cuadrillaId !== null
+        ? await integrantesDePlantilla(tx, cuadrillaId)
+        : await this.personalPorDefecto(tx, dia.id, cuadrillaId));
+    return {
+      dia,
+      fecha: cambio.fecha,
+      horario,
+      horaInicio: horario?.horaInicio ?? inicioBase,
+      horaFin: horario?.horaFin ?? finBase,
+      horas: horario ? horario.horasEstimadas : dia.horasEstimadas,
+      cuadrillaId,
+      integrantes,
     };
   }
 
@@ -1516,25 +1609,26 @@ export class ProgramacionService {
   }
 
   /**
-   * Fecha de un día que se reprograma o agrega: no antes de la asignación ni en un día que el
-   * plan ya tiene (400). Si pasa la fecha límite, devuelve la advertencia.
+   * Fechas de los días que se reprograman o agregan: no antes de la asignación, ni repetidas, ni
+   * en un día que el plan ya tiene (400). `liberadas` son los días del plan que se mueven: no
+   * cuentan como ocupados. Si pasan la fecha límite, devuelve la advertencia.
    */
-  private async validarFechaNueva(
+  private async validarFechasNuevas(
     tx: Tx,
     servicio: ServicioProgramable,
-    fecha: string,
-    excluirDiaId?: number,
+    fechas: string[],
+    liberadas: number[] = [],
   ): Promise<string[]> {
     const ocupadas = await tx.servicioDia.findMany({
       where: {
         servicioId: servicio.id,
         estado: { in: DIAS_VIGENTES },
-        ...(excluirDiaId !== undefined && { id: { not: excluirDiaId } }),
+        id: { notIn: liberadas },
       },
       select: { fecha: true },
     });
-    const { errores, advertencias } = validarCambioDeDia({
-      fecha,
+    const { errores, advertencias } = validarCambioDeDias({
+      fechas,
       fechaAsignacion: aDia(servicio.fechaAsignacion),
       fechaLimite: servicio.fechaLimite ? aDia(servicio.fechaLimite) : null,
       ocupadas: ocupadas.map((d) => aDia(d.fecha)),

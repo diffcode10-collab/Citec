@@ -143,7 +143,7 @@ export function DataTable<TFila extends RowData>({
   return (
     <div className={cn('flex flex-col gap-3', className)}>
       {buscable || barra ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="panel-filtros items-center">
           {buscable ? (
             <div className="relative w-full sm:w-72">
               <label htmlFor={idBusqueda} className="sr-only">
@@ -173,11 +173,11 @@ export function DataTable<TFila extends RowData>({
         role="region"
         aria-label={titulo}
         tabIndex={0}
-        className="rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="sombra-tarjeta rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <Table aria-busy={cargando}>
           <caption className="sr-only">{titulo}</caption>
-          <TableHeader className="bg-primary-50">
+          <TableHeader>
             {tabla.getHeaderGroups().map((grupo) => (
               <TableRow key={grupo.id} className="hover:bg-transparent">
                 {grupo.headers.map((encabezado) => {
@@ -195,14 +195,14 @@ export function DataTable<TFila extends RowData>({
                       aria-sort={
                         orden === 'asc' ? 'ascending' : orden === 'desc' ? 'descending' : undefined
                       }
-                      className={cn('h-9 px-3 text-xs font-semibold', alineacion, meta?.className)}
+                      className={cn('px-3', alineacion, meta?.className)}
                     >
                       {columna.getCanSort() && !encabezado.isPlaceholder ? (
                         <button
                           type="button"
                           onClick={columna.getToggleSortingHandler()}
                           className={cn(
-                            '-mx-1.5 inline-flex min-h-6 items-center gap-1 rounded-sm px-1.5 outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                            '-mx-1.5 inline-flex min-h-6 items-center gap-1 rounded-sm px-1.5 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-white/70',
                             meta?.alineacion === 'derecha' && 'flex-row-reverse',
                           )}
                         >
@@ -212,10 +212,7 @@ export function DataTable<TFila extends RowData>({
                           ) : orden === 'desc' ? (
                             <ArrowDownIcon aria-hidden="true" className="size-3.5" />
                           ) : (
-                            <ArrowUpDownIcon
-                              aria-hidden="true"
-                              className="size-3.5 text-muted-foreground"
-                            />
+                            <ArrowUpDownIcon aria-hidden="true" className="size-3.5 opacity-60" />
                           )}
                         </button>
                       ) : (
@@ -267,14 +264,15 @@ export function DataTable<TFila extends RowData>({
               </TableRow>
             ) : (
               filas.map((fila) => (
-                <TableRow key={fila.id} className="hover:bg-accent/60">
+                <TableRow key={fila.id}>
                   {fila.getAllCells().map((celda) => {
                     const meta = celda.column.columnDef.meta;
                     return (
                       <TableCell
                         key={celda.id}
                         className={cn(
-                          'px-3',
+                          // Las acciones de la fila van juntas, para que entren sin desplazar la tabla.
+                          'px-3 [&_[data-slot=button][data-size=sm]]:px-2',
                           meta?.alineacion ? ALINEACION[meta.alineacion] : undefined,
                           meta?.className,
                         )}

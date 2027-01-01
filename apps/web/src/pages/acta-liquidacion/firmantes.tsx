@@ -13,15 +13,13 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { PageHeader } from '@/components/page-header';
-import { Button } from '@/components/ui/button';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -56,35 +54,26 @@ const VACIO: Record<ClaveCampo, string> = {
   correo: '',
 };
 
-function DialogoFirmante({
+function PantallaFirmante({
   firmante,
-  abierto,
   onCerrar,
 }: {
   firmante: Firmante | null;
-  abierto: boolean;
   onCerrar: () => void;
 }) {
   const cliente = useQueryClient();
   const id = useId();
-  const [valores, setValores] = useState(VACIO);
-  const [activo, setActivo] = useState(true);
+  const [valores, setValores] = useState(() =>
+    firmante
+      ? (Object.fromEntries(CAMPOS.map((c) => [c.clave, firmante[c.clave] ?? ''])) as Record<
+          ClaveCampo,
+          string
+        >)
+      : VACIO,
+  );
+  const [activo, setActivo] = useState(firmante?.activo ?? true);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!abierto) return;
-    setError(null);
-    setActivo(firmante?.activo ?? true);
-    setValores(
-      firmante
-        ? (Object.fromEntries(CAMPOS.map((c) => [c.clave, firmante[c.clave] ?? ''])) as Record<
-            ClaveCampo,
-            string
-          >)
-        : VACIO,
-    );
-  }, [abierto, firmante]);
 
   async function guardar(evento: FormEvent) {
     evento.preventDefault();
@@ -105,68 +94,68 @@ function DialogoFirmante({
     }
   }
 
+  const campos = (claves: readonly ClaveCampo[]) => (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {CAMPOS.filter((campo) => claves.includes(campo.clave)).map((campo) => (
+        <div
+          key={campo.clave}
+          className={cn('grid gap-1.5', campo.clave === 'nombre' && 'sm:col-span-2')}
+        >
+          <Label htmlFor={`${id}-${campo.clave}`}>{campo.etiqueta}</Label>
+          <Input
+            id={`${id}-${campo.clave}`}
+            value={valores[campo.clave]}
+            maxLength={campo.maximo}
+            required={'obligatorio' in campo}
+            minLength={'obligatorio' in campo ? 3 : undefined}
+            type={campo.clave === 'correo' ? 'email' : 'text'}
+            inputMode={campo.clave === 'telefono' ? 'tel' : undefined}
+            autoComplete="off"
+            disabled={enviando}
+            onChange={(e) => setValores((v) => ({ ...v, [campo.clave]: e.target.value }))}
+          />
+        </div>
+      ))}
+    </div>
+  );
+
   return (
-    <Dialog open={abierto} onOpenChange={(valor) => (!valor && !enviando ? onCerrar() : undefined)}>
-      <DialogContent className="sm:max-w-lg">
-        <form onSubmit={guardar} className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>{firmante ? 'Editar firmante' : 'Nuevo firmante'}</DialogTitle>
-            <DialogDescription>
-              Estos datos se imprimen en las actas que firme. La firma escaneada y el legajo se
-              suben después, desde la lista.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {CAMPOS.map((campo) => (
-              <div
-                key={campo.clave}
-                className={cn('grid gap-1.5', campo.clave === 'nombre' && 'sm:col-span-2')}
-              >
-                <Label htmlFor={`${id}-${campo.clave}`}>{campo.etiqueta}</Label>
-                <Input
-                  id={`${id}-${campo.clave}`}
-                  value={valores[campo.clave]}
-                  maxLength={campo.maximo}
-                  required={'obligatorio' in campo}
-                  minLength={'obligatorio' in campo ? 3 : undefined}
-                  type={campo.clave === 'correo' ? 'email' : 'text'}
-                  inputMode={campo.clave === 'telefono' ? 'tel' : undefined}
-                  autoComplete="off"
+    <PantallaFormulario
+      titulo={firmante ? 'Editar firmante' : 'Nuevo firmante'}
+      descripcion="Estos datos se imprimen en las actas que firme. La firma escaneada y el legajo se suben después, desde la lista."
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      {/* Sin `noValidate`: el navegador revisa el nombre y el correo, y lleva el foco al error. */}
+      <form onSubmit={guardar} className={FORMULARIO_PANTALLA}>
+        <div className="grid max-w-[1200px] items-start gap-5 xl:grid-cols-2">
+          <SeccionFormulario titulo="Datos del firmante">
+            {campos(['nombre', 'cargo', 'documento', 'colegiatura'])}
+          </SeccionFormulario>
+          <SeccionFormulario titulo={firmante ? 'Contacto y estado' : 'Contacto'}>
+            {campos(['telefono', 'correo'])}
+            {firmante ? (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={activo}
                   disabled={enviando}
-                  onChange={(e) => setValores((v) => ({ ...v, [campo.clave]: e.target.value }))}
+                  onChange={(e) => setActivo(e.target.checked)}
                 />
-              </div>
-            ))}
-          </div>
-          {firmante ? (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="size-4 accent-primary"
-                checked={activo}
-                disabled={enviando}
-                onChange={(e) => setActivo(e.target.checked)}
-              />
-              Activo (se puede elegir en actas nuevas)
-            </label>
-          ) : null}
-          {error ? (
-            <p role="alert" className="text-sm text-error">
-              {error}
-            </p>
-          ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={enviando} onClick={onCerrar}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={enviando}>
-              {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-              Guardar
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+                Activo (se puede elegir en actas nuevas)
+              </label>
+            ) : null}
+          </SeccionFormulario>
+        </div>
+        {error ? (
+          <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+            {error}
+          </p>
+        ) : null}
+        <BarraAcciones textoConfirmar="Guardar" enviando={enviando} />
+      </form>
+    </PantallaFormulario>
   );
 }
 
@@ -279,7 +268,7 @@ function TarjetaFirmante({ firmante, onEditar }: { firmante: Firmante; onEditar:
   return (
     <section
       aria-labelledby={`${id}-nombre`}
-      className={cn('rounded-md border p-4', !firmante.activo && 'bg-muted/40')}
+      className={cn('rounded-md border bg-card p-4', !firmante.activo && 'bg-muted/40')}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
@@ -335,7 +324,7 @@ function TarjetaFirmante({ firmante, onEditar }: { firmante: Firmante; onEditar:
           se adjuntan al final de las actas donde firme como ingeniero.
         </p>
       ) : (
-        <ul className="divide-y rounded-md border">
+        <ul className="divide-y rounded-md border bg-card">
           {firmante.documentos.map((documento) => (
             <li
               key={documento.id}
@@ -499,7 +488,7 @@ export function PaginaFirmantes() {
         titulo="Firmantes"
         descripcion="Personas que firman las actas. Registra una vez sus datos, su firma escaneada y su legajo; en cada acta solo eliges quién firma."
         acciones={
-          <Button onClick={() => setEdicion({ firmante: null })}>
+          <Button variant="principal" onClick={() => setEdicion({ firmante: null })}>
             <PlusIcon aria-hidden="true" />
             Nuevo firmante
           </Button>
@@ -516,7 +505,7 @@ export function PaginaFirmantes() {
           <Skeleton className="h-40 w-full" />
         </div>
       ) : firmantes.length === 0 ? (
-        <div className="rounded-md border border-dashed px-4 py-10 text-center">
+        <div className="rounded-md border bg-card border-dashed px-4 py-10 text-center">
           <p className="font-medium">Todavía no hay firmantes</p>
           <p className="mt-1 text-sm text-muted-foreground">
             Registra al responsable de la empresa, al responsable de la cotización y al ingeniero
@@ -535,11 +524,9 @@ export function PaginaFirmantes() {
         </div>
       )}
 
-      <DialogoFirmante
-        abierto={edicion !== null}
-        firmante={edicion?.firmante ?? null}
-        onCerrar={() => setEdicion(null)}
-      />
+      {edicion ? (
+        <PantallaFirmante firmante={edicion.firmante} onCerrar={() => setEdicion(null)} />
+      ) : null}
     </>
   );
 }

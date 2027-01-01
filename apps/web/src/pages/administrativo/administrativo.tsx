@@ -20,6 +20,12 @@ import { DownloadIcon, LoaderCircleIcon } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/page-header';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,13 +37,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -52,7 +51,7 @@ import { api, mensajeDeError } from '@/lib/api';
 import { useBasesVisibles } from '@/lib/bases';
 import { descargarArchivo } from '@/lib/archivos';
 import { useCatalogoItems } from '@/lib/datos';
-import { formatearFecha, formatearMonto, hoyISO } from '@/lib/formato';
+import { formatearDinero, formatearFecha, formatearMonto, hoyISO } from '@/lib/formato';
 
 interface Ref {
   id: number;
@@ -205,15 +204,6 @@ function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode })
   );
 }
 
-function Bloque({ titulo, children }: { titulo: string; children: ReactNode }) {
-  return (
-    <section className="border-t pt-4 first:border-t-0 first:pt-0">
-      <h3 className="mb-3 text-sm font-semibold">{titulo}</h3>
-      {children}
-    </section>
-  );
-}
-
 function Campo({
   etiqueta,
   ayuda,
@@ -275,12 +265,15 @@ function useOpciones(tipo: string, actual: Ref | null) {
   return opciones;
 }
 
-function FormularioRegistro({
+/** Registro de cobro de un servicio. Sigue abierto después de guardar, con lo guardado. */
+function PantallaRegistro({
   registro,
   onGuardado,
+  onCerrar,
 }: {
   registro: RegistroAdministrativo;
   onGuardado: (registro: RegistroAdministrativo) => void;
+  onCerrar: () => void;
 }) {
   const id = useId();
   const queryClient = useQueryClient();
@@ -309,6 +302,7 @@ function FormularioRegistro({
       toast.success('Registro guardado');
       await queryClient.invalidateQueries({ queryKey: ['administrativo'] });
       onGuardado(guardado);
+      setValores(valoresDe(guardado));
     },
     onError: (fallo) => setError(mensajeDeError(fallo)),
   });
@@ -333,246 +327,292 @@ function FormularioRegistro({
   const hoy = hoyISO();
   const noAplica = valores.detraccionEstado === 'NO_APLICA';
 
+  const enviando = mutacion.isPending;
+
   return (
-    <form onSubmit={enviar} noValidate className="flex flex-col gap-5">
-      <Bloque titulo="Servicio">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Dato etiqueta="N.° de instalación">{registro.instalacion}</Dato>
-          <Dato etiqueta="Codificación acta">{registro.codigoActa}</Dato>
-          <Dato etiqueta="Base">{registro.base.nombre}</Dato>
-          <Dato etiqueta="Tipo de trabajo">{registro.tipoTrabajo}</Dato>
-          <Dato etiqueta="Estado del servicio">
-            {NOMBRE_ESTADO_SERVICIO_ADMINISTRATIVO[registro.estadoServicio]}
-          </Dato>
-          <Dato etiqueta="Ingeniero">{registro.ingeniero}</Dato>
-          <Dato etiqueta="Fecha de asignación">{formatearFecha(registro.fechaAsignacion)}</Dato>
-          <Dato etiqueta="Fecha límite">
-            {registro.fechaLimite ? formatearFecha(registro.fechaLimite) : null}
-            {registro.vencido ? <span className="ml-1.5 text-error">Vencido</span> : null}
-          </Dato>
-          <Dato etiqueta="Inicio">
-            {registro.fechaInicio ? formatearFecha(registro.fechaInicio) : null}
-          </Dato>
-          <Dato etiqueta="Culminación">
-            {registro.fechaCulminacion ? formatearFecha(registro.fechaCulminacion) : null}
-          </Dato>
-          <Dato etiqueta="Contacto">{registro.contacto}</Dato>
-          <Dato etiqueta="Correo">{registro.correo}</Dato>
-        </dl>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Campo etiqueta="OT" id={`${id}-ot`}>
-            <Input {...entrada('ot')} maxLength={LARGO_CONTROL_ADMINISTRATIVO.ot} />
-          </Campo>
-        </div>
-      </Bloque>
+    <PantallaFormulario
+      titulo={`Instalación ${registro.instalacion}`}
+      descripcion={registro.cliente}
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+      hayCambios={hayCambios}
+    >
+      <form onSubmit={enviar} noValidate className={FORMULARIO_PANTALLA}>
+        <div className="grid items-start gap-5 xl:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-5">
+            <SeccionFormulario className="@container" titulo="Servicio">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @sm:grid-cols-3">
+                <Dato etiqueta="N.° de instalación">{registro.instalacion}</Dato>
+                <Dato etiqueta="Codificación acta">{registro.codigoActa}</Dato>
+                <Dato etiqueta="Base">{registro.base.nombre}</Dato>
+                <Dato etiqueta="Tipo de trabajo">{registro.tipoTrabajo}</Dato>
+                <Dato etiqueta="Estado del servicio">
+                  {NOMBRE_ESTADO_SERVICIO_ADMINISTRATIVO[registro.estadoServicio]}
+                </Dato>
+                <Dato etiqueta="Ingeniero">{registro.ingeniero}</Dato>
+                <Dato etiqueta="Fecha de asignación">
+                  {formatearFecha(registro.fechaAsignacion)}
+                </Dato>
+                <Dato etiqueta="Fecha límite">
+                  {registro.fechaLimite ? formatearFecha(registro.fechaLimite) : null}
+                  {registro.vencido ? <span className="ml-1.5 text-error">Vencido</span> : null}
+                </Dato>
+                <Dato etiqueta="Inicio">
+                  {registro.fechaInicio ? formatearFecha(registro.fechaInicio) : null}
+                </Dato>
+                <Dato etiqueta="Culminación">
+                  {registro.fechaCulminacion ? formatearFecha(registro.fechaCulminacion) : null}
+                </Dato>
+                <Dato etiqueta="Contacto">{registro.contacto}</Dato>
+                <Dato etiqueta="Correo">{registro.correo}</Dato>
+              </dl>
+              <div className="grid gap-4 @sm:grid-cols-2 @lg:grid-cols-3">
+                <Campo etiqueta="OT" id={`${id}-ot`}>
+                  <Input {...entrada('ot')} maxLength={LARGO_CONTROL_ADMINISTRATIVO.ot} />
+                </Campo>
+              </div>
+            </SeccionFormulario>
 
-      <Bloque titulo="Acta e informe">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Campo etiqueta="Status acta" id={`${id}-statusActaId`}>
-            <SelectorLista
-              id={`${id}-statusActaId`}
-              valor={valores.statusActaId}
-              onCambio={cambiar('statusActaId')}
-              opciones={statusActa}
-            />
-          </Campo>
-          <Campo etiqueta="Status informe" id={`${id}-statusInforme`}>
-            <SelectorLista
-              id={`${id}-statusInforme`}
-              valor={valores.statusInforme}
-              onCambio={cambiar('statusInforme')}
-              opciones={STATUS_INFORME.map((s) => ({ valor: s, nombre: NOMBRE_STATUS_INFORME[s] }))}
-            />
-          </Campo>
-          <Campo etiqueta="Fecha de firma de acta" id={`${id}-fechaFirmaActa`}>
-            <Input type="date" max={hoy} {...entrada('fechaFirmaActa')} />
-          </Campo>
-        </div>
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Dato etiqueta="Fecha de entrega de acta">
-            {registro.fechaEntregaActa ? formatearFecha(registro.fechaEntregaActa) : null}
-          </Dato>
-        </dl>
-      </Bloque>
+            <SeccionFormulario className="@container" titulo="Acta e informe">
+              <div className="grid gap-4 @sm:grid-cols-2 @lg:grid-cols-3">
+                <Campo etiqueta="Status acta" id={`${id}-statusActaId`}>
+                  <SelectorLista
+                    id={`${id}-statusActaId`}
+                    valor={valores.statusActaId}
+                    onCambio={cambiar('statusActaId')}
+                    opciones={statusActa}
+                  />
+                </Campo>
+                <Campo etiqueta="Status informe" id={`${id}-statusInforme`}>
+                  <SelectorLista
+                    id={`${id}-statusInforme`}
+                    valor={valores.statusInforme}
+                    onCambio={cambiar('statusInforme')}
+                    opciones={STATUS_INFORME.map((s) => ({
+                      valor: s,
+                      nombre: NOMBRE_STATUS_INFORME[s],
+                    }))}
+                  />
+                </Campo>
+                <Campo etiqueta="Fecha de firma de acta" id={`${id}-fechaFirmaActa`}>
+                  <Input type="date" max={hoy} {...entrada('fechaFirmaActa')} />
+                </Campo>
+              </div>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @sm:grid-cols-3">
+                <Dato etiqueta="Fecha de entrega de acta">
+                  {registro.fechaEntregaActa ? formatearFecha(registro.fechaEntregaActa) : null}
+                </Dato>
+              </dl>
+            </SeccionFormulario>
 
-      <Bloque titulo="Manttone">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Campo etiqueta="Estado de Manttone" id={`${id}-estadoManttoneId`}>
-            <SelectorLista
-              id={`${id}-estadoManttoneId`}
-              valor={valores.estadoManttoneId}
-              onCambio={cambiar('estadoManttoneId')}
-              opciones={manttone}
-            />
-          </Campo>
-          <Campo etiqueta="Estado de pago Manttone" id={`${id}-estadoPagoManttoneId`}>
-            <SelectorLista
-              id={`${id}-estadoPagoManttoneId`}
-              valor={valores.estadoPagoManttoneId}
-              onCambio={cambiar('estadoPagoManttoneId')}
-              opciones={pagoManttone}
-            />
-          </Campo>
-        </div>
-      </Bloque>
+            <SeccionFormulario className="@container" titulo="Manttone">
+              <div className="grid gap-4 @sm:grid-cols-2">
+                <Campo etiqueta="Estado de Manttone" id={`${id}-estadoManttoneId`}>
+                  <SelectorLista
+                    id={`${id}-estadoManttoneId`}
+                    valor={valores.estadoManttoneId}
+                    onCambio={cambiar('estadoManttoneId')}
+                    opciones={manttone}
+                  />
+                </Campo>
+                <Campo etiqueta="Estado de pago Manttone" id={`${id}-estadoPagoManttoneId`}>
+                  <SelectorLista
+                    id={`${id}-estadoPagoManttoneId`}
+                    valor={valores.estadoPagoManttoneId}
+                    onCambio={cambiar('estadoPagoManttoneId')}
+                    opciones={pagoManttone}
+                  />
+                </Campo>
+              </div>
+            </SeccionFormulario>
+          </div>
 
-      <Bloque titulo="Montos y detracción (USD)">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Dato etiqueta="Monto sin IGV">
-            <span className="cifras">{formatearMonto(registro.montoSinIgv)}</span>
-          </Dato>
-          <Dato etiqueta="Monto con IGV">
-            <span className="cifras">{formatearMonto(registro.montoConIgv)}</span>
-          </Dato>
-          <Dato etiqueta="Total sin detracción (aprox.)">
-            <span className="cifras">{formatearMonto(registro.totalSinDetraccion)}</span>
-          </Dato>
-        </dl>
-        {registro.montoSinIgv === null ? (
-          <p className="mt-2 text-xs text-muted-foreground">
-            El servicio aún no tiene valorización final: los montos aparecerán cuando se valide.
-          </p>
-        ) : null}
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Campo etiqueta="Status de pago" id={`${id}-detraccionEstado`}>
-            <SelectorLista
-              id={`${id}-detraccionEstado`}
-              valor={valores.detraccionEstado}
-              onCambio={cambiar('detraccionEstado')}
-              opciones={ESTADOS_DETRACCION.map((e) => ({
-                valor: e,
-                nombre: NOMBRE_ESTADO_DETRACCION[e],
-              }))}
+          <div className="flex min-w-0 flex-col gap-5">
+            <SeccionFormulario className="@container" titulo="Montos y detracción (USD)">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @sm:grid-cols-3">
+                <Dato etiqueta="Monto sin IGV">
+                  <span className="cifras">{formatearMonto(registro.montoSinIgv)}</span>
+                </Dato>
+                <Dato etiqueta="Monto con IGV">
+                  <span className="cifras">{formatearMonto(registro.montoConIgv)}</span>
+                </Dato>
+                <Dato etiqueta="Total sin detracción (aprox.)">
+                  <span className="cifras">{formatearMonto(registro.totalSinDetraccion)}</span>
+                </Dato>
+              </dl>
+              {registro.montoSinIgv === null ? (
+                <p className="text-xs text-muted-foreground">
+                  El servicio aún no tiene valorización final: los montos aparecerán cuando se
+                  valide.
+                </p>
+              ) : null}
+              <div className="grid gap-4 @sm:grid-cols-2 @lg:grid-cols-3">
+                <Campo etiqueta="Status de pago" id={`${id}-detraccionEstado`}>
+                  <SelectorLista
+                    id={`${id}-detraccionEstado`}
+                    valor={valores.detraccionEstado}
+                    onCambio={cambiar('detraccionEstado')}
+                    opciones={ESTADOS_DETRACCION.map((e) => ({
+                      valor: e,
+                      nombre: NOMBRE_ESTADO_DETRACCION[e],
+                    }))}
+                  />
+                </Campo>
+                <Campo
+                  etiqueta="Monto de la detracción"
+                  id={`${id}-detraccionMonto`}
+                  ayuda={
+                    noAplica
+                      ? 'No aplica: no se resta del total.'
+                      : registro.detraccionSugerida
+                        ? `Sugerido: ${formatearMonto(registro.detraccionSugerida)} (${registro.detraccionPorcentaje} % del monto con IGV). Déjalo vacío para usarlo.`
+                        : undefined
+                  }
+                >
+                  <Input
+                    inputMode="decimal"
+                    className="cifras"
+                    disabled={noAplica}
+                    placeholder={registro.detraccionSugerida ?? undefined}
+                    {...entrada('detraccionMonto')}
+                  />
+                </Campo>
+                <Campo etiqueta="Fecha de pago" id={`${id}-detraccionFechaPago`}>
+                  <Input
+                    type="date"
+                    max={hoy}
+                    disabled={noAplica}
+                    {...entrada('detraccionFechaPago')}
+                  />
+                </Campo>
+              </div>
+            </SeccionFormulario>
+
+            <SeccionFormulario className="@container" titulo="Orden de compra y HES">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @sm:grid-cols-3">
+                <Dato etiqueta="Orden de compra">
+                  {registro.ordenCompra ?? NOMBRE_STATUS_DOCUMENTO[registro.statusOrdenCompra]}
+                </Dato>
+                <Dato etiqueta="HES">
+                  {registro.hes ?? NOMBRE_STATUS_DOCUMENTO[registro.statusHes]}
+                </Dato>
+              </dl>
+              <p className="text-xs text-muted-foreground">
+                Los números de OC y HES se registran en la valorización del servicio (datos de
+                Solgas).
+              </p>
+              <div className="grid gap-4 @sm:grid-cols-2 @lg:grid-cols-3">
+                <Campo etiqueta="Fecha de OC" id={`${id}-fechaOrdenCompra`}>
+                  <Input type="date" max={hoy} {...entrada('fechaOrdenCompra')} />
+                </Campo>
+                <Campo etiqueta="Fecha HES" id={`${id}-fechaHes`}>
+                  <Input type="date" max={hoy} {...entrada('fechaHes')} />
+                </Campo>
+              </div>
+            </SeccionFormulario>
+
+            <SeccionFormulario className="@container" titulo="Facturación">
+              <div className="grid gap-4 @sm:grid-cols-2 @lg:grid-cols-3">
+                <Campo
+                  etiqueta="N.° de factura"
+                  id={`${id}-numeroFactura`}
+                  ayuda="Con número, el servicio pasa a «Facturado»."
+                >
+                  <Input
+                    {...entrada('numeroFactura')}
+                    maxLength={LARGO_CONTROL_ADMINISTRATIVO.numeroFactura}
+                  />
+                </Campo>
+                <Campo etiqueta="Fecha de facturación" id={`${id}-fechaFacturacion`}>
+                  <Input type="date" max={hoy} {...entrada('fechaFacturacion')} />
+                </Campo>
+                <Campo etiqueta="Fecha de vencimiento" id={`${id}-fechaVencimiento`}>
+                  <Input
+                    type="date"
+                    min={valores.fechaFacturacion || undefined}
+                    {...entrada('fechaVencimiento')}
+                  />
+                </Campo>
+              </div>
+            </SeccionFormulario>
+
+            <SeccionFormulario className="@container" titulo="Pago">
+              <div className="grid gap-4 @sm:grid-cols-2 @lg:grid-cols-3">
+                <Campo etiqueta="Pago real (USD)" id={`${id}-pagoReal`}>
+                  <Input inputMode="decimal" className="cifras" {...entrada('pagoReal')} />
+                </Campo>
+                <Campo
+                  etiqueta="Fecha de pago"
+                  id={`${id}-fechaPago`}
+                  ayuda="Con fecha, el servicio pasa a «Pagado»."
+                >
+                  <Input type="date" max={hoy} {...entrada('fechaPago')} />
+                </Campo>
+                <Campo etiqueta="Orden Telebanking" id={`${id}-ordenTelebanking`}>
+                  <Input
+                    {...entrada('ordenTelebanking')}
+                    maxLength={LARGO_CONTROL_ADMINISTRATIVO.ordenTelebanking}
+                  />
+                </Campo>
+              </div>
+            </SeccionFormulario>
+          </div>
+
+          <SeccionFormulario className="xl:col-span-2" titulo="Observaciones">
+            <Label htmlFor={`${id}-observaciones`} className="sr-only">
+              Observaciones o comentarios
+            </Label>
+            <Textarea
+              rows={3}
+              maxLength={LARGO_CONTROL_ADMINISTRATIVO.observaciones}
+              {...entrada('observaciones')}
             />
-          </Campo>
-          <Campo
-            etiqueta="Monto de la detracción"
-            id={`${id}-detraccionMonto`}
-            ayuda={
-              noAplica
-                ? 'No aplica: no se resta del total.'
-                : registro.detraccionSugerida
-                  ? `Sugerido: ${formatearMonto(registro.detraccionSugerida)} (${registro.detraccionPorcentaje} % del monto con IGV). Déjalo vacío para usarlo.`
-                  : undefined
+          </SeccionFormulario>
+        </div>
+
+        {/* Pegado a la barra: el formulario es largo y el aviso se ve desde cualquier parte. */}
+        <div className="sticky bottom-0 z-10 mt-auto">
+          {error ? (
+            <p role="alert" className="mb-2 rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
+              {error}
+            </p>
+          ) : null}
+          <BarraAcciones
+            textoConfirmar="Guardar"
+            textoCancelar="Cerrar"
+            enviando={enviando}
+            deshabilitado={!hayCambios}
+            resumen={
+              <>
+                <span>
+                  Monto con IGV{' '}
+                  <strong className="cifras">{formatearDinero(registro.montoConIgv, 'USD')}</strong>
+                </span>
+                <span>
+                  Facturación{' '}
+                  <strong>{NOMBRE_ESTADO_FACTURACION[registro.estadoFacturacion]}</strong>
+                </span>
+                <span>
+                  Pago <strong>{NOMBRE_ESTADO_PAGO[registro.estadoPago]}</strong>
+                </span>
+              </>
             }
           >
-            <Input
-              inputMode="decimal"
-              className="cifras"
-              disabled={noAplica}
-              placeholder={registro.detraccionSugerida ?? undefined}
-              {...entrada('detraccionMonto')}
-            />
-          </Campo>
-          <Campo etiqueta="Fecha de pago" id={`${id}-detraccionFechaPago`}>
-            <Input type="date" max={hoy} disabled={noAplica} {...entrada('detraccionFechaPago')} />
-          </Campo>
+            <Button
+              type="button"
+              variant="sobre-azul"
+              disabled={!hayCambios || enviando}
+              onClick={() => {
+                setValores(iniciales);
+                setError(null);
+              }}
+            >
+              Descartar cambios
+            </Button>
+          </BarraAcciones>
         </div>
-      </Bloque>
-
-      <Bloque titulo="Orden de compra y HES">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Dato etiqueta="Orden de compra">
-            {registro.ordenCompra ?? NOMBRE_STATUS_DOCUMENTO[registro.statusOrdenCompra]}
-          </Dato>
-          <Dato etiqueta="HES">{registro.hes ?? NOMBRE_STATUS_DOCUMENTO[registro.statusHes]}</Dato>
-        </dl>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Los números de OC y HES se registran en la valorización del servicio (datos de Solgas).
-        </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Campo etiqueta="Fecha de OC" id={`${id}-fechaOrdenCompra`}>
-            <Input type="date" max={hoy} {...entrada('fechaOrdenCompra')} />
-          </Campo>
-          <Campo etiqueta="Fecha HES" id={`${id}-fechaHes`}>
-            <Input type="date" max={hoy} {...entrada('fechaHes')} />
-          </Campo>
-        </div>
-      </Bloque>
-
-      <Bloque titulo="Facturación">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Campo
-            etiqueta="N.° de factura"
-            id={`${id}-numeroFactura`}
-            ayuda="Con número, el servicio pasa a «Facturado»."
-          >
-            <Input
-              {...entrada('numeroFactura')}
-              maxLength={LARGO_CONTROL_ADMINISTRATIVO.numeroFactura}
-            />
-          </Campo>
-          <Campo etiqueta="Fecha de facturación" id={`${id}-fechaFacturacion`}>
-            <Input type="date" max={hoy} {...entrada('fechaFacturacion')} />
-          </Campo>
-          <Campo etiqueta="Fecha de vencimiento" id={`${id}-fechaVencimiento`}>
-            <Input
-              type="date"
-              min={valores.fechaFacturacion || undefined}
-              {...entrada('fechaVencimiento')}
-            />
-          </Campo>
-        </div>
-      </Bloque>
-
-      <Bloque titulo="Pago">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Campo etiqueta="Pago real (USD)" id={`${id}-pagoReal`}>
-            <Input inputMode="decimal" className="cifras" {...entrada('pagoReal')} />
-          </Campo>
-          <Campo
-            etiqueta="Fecha de pago"
-            id={`${id}-fechaPago`}
-            ayuda="Con fecha, el servicio pasa a «Pagado»."
-          >
-            <Input type="date" max={hoy} {...entrada('fechaPago')} />
-          </Campo>
-          <Campo etiqueta="Orden Telebanking" id={`${id}-ordenTelebanking`}>
-            <Input
-              {...entrada('ordenTelebanking')}
-              maxLength={LARGO_CONTROL_ADMINISTRATIVO.ordenTelebanking}
-            />
-          </Campo>
-        </div>
-      </Bloque>
-
-      <Bloque titulo="Observaciones">
-        <Label htmlFor={`${id}-observaciones`} className="sr-only">
-          Observaciones o comentarios
-        </Label>
-        <Textarea
-          rows={3}
-          maxLength={LARGO_CONTROL_ADMINISTRATIVO.observaciones}
-          {...entrada('observaciones')}
-        />
-      </Bloque>
-
-      {error ? (
-        <p role="alert" className="rounded-md bg-error-fondo px-3 py-2 text-sm text-error">
-          {error}
-        </p>
-      ) : null}
-
-      <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-2 border-t bg-background px-4 py-3">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!hayCambios || mutacion.isPending}
-          onClick={() => {
-            setValores(iniciales);
-            setError(null);
-          }}
-        >
-          Descartar cambios
-        </Button>
-        <Button type="submit" disabled={!hayCambios || mutacion.isPending}>
-          {mutacion.isPending ? (
-            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
-          ) : null}
-          Guardar
-        </Button>
-      </div>
-    </form>
+      </form>
+    </PantallaFormulario>
   );
 }
 
@@ -701,7 +741,7 @@ export function PaginaAdministrativo() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="mb-4 panel-filtros">
         <div className="grid gap-1.5">
           <Label htmlFor={idBuscar}>Buscar</Label>
           <Input
@@ -788,9 +828,9 @@ export function PaginaAdministrativo() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="overflow-x-auto rounded-md border">
+          <div className="overflow-x-auto rounded-md border bg-card">
             <Table className="min-w-[1180px]">
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {[
                     'N.° instalación',
@@ -800,15 +840,13 @@ export function PaginaAdministrativo() {
                     'Base',
                     'Estado',
                   ].map((titulo) => (
-                    <TableHead key={titulo} className="h-9 px-3 text-xs font-semibold">
+                    <TableHead key={titulo} className="px-3">
                       {titulo}
                     </TableHead>
                   ))}
-                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                    Monto sin IGV
-                  </TableHead>
+                  <TableHead className="px-3 text-right">Monto sin IGV</TableHead>
                   {['Status acta', 'OC', 'HES', 'Facturación', 'Pago'].map((titulo) => (
-                    <TableHead key={titulo} className="h-9 px-3 text-xs font-semibold">
+                    <TableHead key={titulo} className="px-3">
                       {titulo}
                     </TableHead>
                   ))}
@@ -838,7 +876,7 @@ export function PaginaAdministrativo() {
                   </TableRow>
                 ) : (
                   datos.map((fila) => (
-                    <TableRow key={fila.servicioId} className="hover:bg-accent/60">
+                    <TableRow key={fila.servicioId}>
                       <TableCell className="px-3">
                         <Button
                           variant="link"
@@ -926,26 +964,14 @@ export function PaginaAdministrativo() {
         </div>
       )}
 
-      <Sheet
-        open={abierto !== null}
-        onOpenChange={(estado) => (estado ? undefined : setAbierto(null))}
-      >
-        <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
-          <SheetHeader>
-            <SheetTitle>{abierto ? `Instalación ${abierto.instalacion}` : 'Registro'}</SheetTitle>
-            <SheetDescription>{abierto?.cliente ?? ''}</SheetDescription>
-          </SheetHeader>
-          <div className="px-4 pb-0">
-            {abierto ? (
-              <FormularioRegistro
-                key={`${abierto.servicioId}-${JSON.stringify(valoresDe(abierto))}`}
-                registro={abierto}
-                onGuardado={setAbierto}
-              />
-            ) : null}
-          </div>
-        </SheetContent>
-      </Sheet>
+      {abierto ? (
+        <PantallaRegistro
+          key={abierto.servicioId}
+          registro={abierto}
+          onGuardado={setAbierto}
+          onCerrar={() => setAbierto(null)}
+        />
+      ) : null}
     </>
   );
 }

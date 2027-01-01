@@ -335,28 +335,34 @@ export function avisoFechaLimite(
 }
 
 /**
- * Valida la fecha de un día que se reprograma o se agrega a un servicio ya programado: no antes
- * de la asignación ni en un día que ya tiene el plan. Pasar la fecha límite no es error, pero
- * se avisa (queda en el historial).
+ * Valida las fechas de los días que se reprograman o se agregan a un servicio ya programado: no
+ * antes de la asignación, ni dos en la misma fecha, ni en un día que ya tiene el plan. Pasar la
+ * fecha límite no es error, pero se avisa (queda en el historial).
  */
-export function validarCambioDeDia(datos: {
-  fecha: string;
+export function validarCambioDeDias(datos: {
+  fechas: readonly string[];
   fechaAsignacion: string;
   fechaLimite: string | null;
-  /** Fechas de los otros días vigentes del servicio. */
+  /** Fechas de los días vigentes del servicio que no se mueven. */
   ocupadas: readonly string[];
 }): ResultadoPlan {
   const errores: string[] = [];
   const advertencias: string[] = [];
-  if (datos.fecha < datos.fechaAsignacion) {
+  const unicas = [...new Set(datos.fechas)].sort();
+  if (unicas.some((fecha) => fecha < datos.fechaAsignacion)) {
     errores.push(
       `El día no puede ser anterior a la asignación (${fechaLarga(datos.fechaAsignacion)})`,
     );
   }
-  if (datos.ocupadas.includes(datos.fecha)) {
-    errores.push(`El servicio ya tiene programado el día ${diaCorto(datos.fecha)}`);
+  for (const fecha of unicas) {
+    if (datos.fechas.filter((f) => f === fecha).length > 1) {
+      errores.push(`Dos días quedan en la misma fecha (${diaCorto(fecha)})`);
+    }
+    if (datos.ocupadas.includes(fecha)) {
+      errores.push(`El servicio ya tiene programado el día ${diaCorto(fecha)}`);
+    }
   }
-  const pasado = avisoFechaLimite([datos.fecha], datos.fechaLimite);
+  const pasado = avisoFechaLimite(unicas, datos.fechaLimite);
   if (pasado) advertencias.push(pasado);
   return { errores, advertencias };
 }

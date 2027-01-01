@@ -116,7 +116,7 @@ export function PaginaBitacora() {
         descripcion="Registro de cambios del sistema. Solo lectura: nada se edita ni se borra."
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="mb-4 panel-filtros">
         <div className="grid gap-1.5">
           <Label htmlFor="bitacora-entidad">Entidad</Label>
           <Select value={entidad} onValueChange={(valor) => reiniciar(() => setEntidad(valor))}>
@@ -177,17 +177,17 @@ export function PaginaBitacora() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="rounded-md border">
+          <div className="rounded-md border bg-card">
             <Table>
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Fecha</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Usuario</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Entidad</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">ID</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Acción</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Motivo</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold" />
+                  <TableHead className="px-3">Fecha</TableHead>
+                  <TableHead className="px-3">Usuario</TableHead>
+                  <TableHead className="px-3">Entidad</TableHead>
+                  <TableHead className="px-3">ID</TableHead>
+                  <TableHead className="px-3">Acción</TableHead>
+                  <TableHead className="px-3">Motivo</TableHead>
+                  <TableHead className="px-3" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -209,7 +209,7 @@ export function PaginaBitacora() {
                   </TableRow>
                 ) : (
                   datos.map((entrada) => (
-                    <TableRow key={entrada.id} className="hover:bg-accent/60">
+                    <TableRow key={entrada.id}>
                       <TableCell className="px-3 whitespace-nowrap">
                         {formatearFechaHora(entrada.fecha)}
                       </TableCell>

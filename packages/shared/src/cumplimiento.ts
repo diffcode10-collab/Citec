@@ -487,3 +487,31 @@ export function enIndicadorCumplimiento(
       return clasificacion.sinProgramar;
   }
 }
+
+// ───────────── Semáforo de los porcentajes (REQ-162) ─────────────
+
+/** Desde qué % el indicador va en verde y desde cuál en ámbar; por debajo, en rojo. */
+export const UMBRALES_CUMPLIMIENTO = { bueno: 90, regular: 70 } as const;
+
+export type NivelCumplimiento = 'BUENO' | 'REGULAR' | 'BAJO';
+
+/** Nivel de un porcentaje; `null` si no hay con qué calcularlo. */
+export function nivelDePorcentaje(porcentaje: number | null): NivelCumplimiento | null {
+  if (porcentaje === null) return null;
+  if (porcentaje >= UMBRALES_CUMPLIMIENTO.bueno) return 'BUENO';
+  return porcentaje >= UMBRALES_CUMPLIMIENTO.regular ? 'REGULAR' : 'BAJO';
+}
+
+/**
+ * % ejecutado de lo que ya debía estar ejecutado: el último punto de la curva del mes que ya
+ * llegó. A mitad de mes el % de cumplimiento siempre es bajo (falta programado por delante), así
+ * que el semáforo mide esto y no el total; en un mes cerrado son el mismo número. Puede pasar de
+ * 100 si se adelantó trabajo. `null` si todavía no tocaba ejecutar nada.
+ */
+export function avanceALaFecha(
+  curva: readonly Pick<PuntoCurva, 'programadoAcumulado' | 'ejecutadoAcumulado'>[],
+): number | null {
+  const ultimo = curva.filter((punto) => punto.ejecutadoAcumulado !== null).at(-1);
+  if (!ultimo || ultimo.programadoAcumulado === 0) return null;
+  return porcentaje(ultimo.ejecutadoAcumulado ?? 0, ultimo.programadoAcumulado);
+}

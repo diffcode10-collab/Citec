@@ -12,7 +12,7 @@ import {
   disponibilidadPrueba,
   personaPrueba,
 } from '@/test/programar';
-import { DialogoProgramar } from './acciones-servicio';
+import { ProgramarServicio } from './acciones-servicio';
 import { SelectorPersonal } from './selector-personal';
 
 // Valores ficticios.
@@ -180,7 +180,7 @@ describe('Programar servicio con el personal (REQ-059)', () => {
     });
     render(
       <QueryClientProvider client={crearQueryClient()}>
-        <DialogoProgramar
+        <ProgramarServicio
           servicio={{
             id: 10,
             baseId: 1,
@@ -192,7 +192,7 @@ describe('Programar servicio con el personal (REQ-059)', () => {
         />
       </QueryClientProvider>,
     );
-    const dialogo = within(screen.getByRole('dialog', { name: 'Programar servicio' }));
+    const dialogo = within(screen.getByRole('region', { name: 'Programar servicio' }));
     return { dialogo, enviados, usuario: userEvent.setup() };
   }
 

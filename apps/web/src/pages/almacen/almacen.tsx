@@ -122,7 +122,7 @@ function Entregas({
           <div className="flex flex-col items-start gap-0.5">
             <span
               className={cn(
-                'rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
+                'rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap',
                 VARIANTE_ENTREGA[s.estado],
               )}
             >
@@ -564,7 +564,7 @@ export function PaginaAlmacen() {
     );
 
   const filtroFechas = (
-    <div className="mb-4 flex flex-wrap items-end gap-3">
+    <div className="mb-4 panel-filtros">
       {(
         [
           ['Desde', desde, setDesde],

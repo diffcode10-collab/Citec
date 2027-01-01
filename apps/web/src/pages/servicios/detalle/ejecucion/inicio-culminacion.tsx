@@ -13,7 +13,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Datos, Seccion } from '@/components/seccion';
 import { EstadoBadge } from '@/components/estado-badge';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -50,7 +57,7 @@ import { formatearFecha, formatearFechaHora } from '@/lib/formato';
 import { textoCambioValorizacion } from '@/lib/registro-diario';
 import { cn } from '@/lib/utils';
 import type { ServicioDetalle } from '../../servicio-comun';
-import { ErrorRaiz, PieDialogo, Seccion } from './comun';
+import { ErrorRaiz, PieDialogo } from './comun';
 
 export type ServicioConEjecucion = ServicioDetalle & CamposEjecucion;
 
@@ -166,7 +173,7 @@ export function PlazoValorizacion({ servicio }: { servicio: CamposEjecucion }) {
   );
 }
 
-// ───────────── Diálogo de inicio o culminación ─────────────
+// ───────────── Inicio o culminación ─────────────
 
 type Modo = 'inicio' | 'culminacion';
 
@@ -263,6 +270,10 @@ function crearEsquema(
 }
 type ValoresRegistro = z.infer<ReturnType<typeof crearEsquema>>;
 
+/**
+ * El inicio pide solo la fecha y hora: es una ventana. La culminación (o el cierre del día) lleva
+ * lo realizado, las horas, el odómetro y las fotos que faltan: es una pantalla (REQ-163).
+ */
 export function DialogoRegistro({
   modo,
   servicio,
@@ -342,75 +353,105 @@ export function DialogoRegistro({
     }
   }
 
-  return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{tituloRegistro(culminar, dia)}</DialogTitle>
-          <DialogDescription>
-            Acta {servicio.codigoActa}.{' '}
-            {culminar
-              ? dia && dia.numero < dia.total
-                ? 'Se cierra el día; el servicio sigue en ejecución hasta cerrar el último día.'
-                : 'El servicio pasa a «Ejecutado» y empieza el plazo para cerrar la valorización final.'
-              : 'Registra cuándo empezó la ejecución en campo.'}
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <FormField
-              control={form.control}
-              name="fechaHora"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {culminar ? 'Fecha y hora de culminación' : 'Fecha y hora de inicio'}
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      type="datetime-local"
-                      required
-                      max={aFechaHoraLocal(new Date())}
-                      min={
-                        culminar && inicioReal ? aFechaHoraLocal(new Date(inicioReal)) : undefined
-                      }
-                      disabled={enviando}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormDescription>Por defecto, ahora. No puede ser futura.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
+  const titulo = tituloRegistro(culminar, dia);
+  const campoFechaHora = (
+    <FormField
+      control={form.control}
+      name="fechaHora"
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>
+            {culminar ? 'Fecha y hora de culminación' : 'Fecha y hora de inicio'}
+          </FormLabel>
+          <FormControl>
+            <Input
+              type="datetime-local"
+              required
+              max={aFechaHoraLocal(new Date())}
+              min={culminar && inicioReal ? aFechaHoraLocal(new Date(inicioReal)) : undefined}
+              disabled={enviando}
+              {...field}
             />
-            {registraDia ? (
-              <>
-                <FormField
-                  control={form.control}
-                  name="realizado"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Lo realizado en el día</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          rows={3}
-                          maxLength={2000}
-                          required
-                          disabled={enviando}
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormDescription>
-                        Queda en el registro diario. Lo gastado se carga en cada día.
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+          </FormControl>
+          <FormDescription>Por defecto, ahora. No puede ser futura.</FormDescription>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+  const aviso = error ? (
+    <ErrorRaiz enPantalla={culminar}>
+      <p>{error.mensaje}</p>
+      {error.r1 ? (
+        <p className="mt-1">
+          <Link
+            to="/servicios/$servicioId/prevalorizacion"
+            params={{ servicioId: String(servicio.id) }}
+            className="font-medium underline underline-offset-2"
+          >
+            Ir a la prevalorización
+          </Link>
+        </p>
+      ) : null}
+    </ErrorRaiz>
+  ) : null;
+
+  if (!culminar) {
+    return (
+      <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{titulo}</DialogTitle>
+            <DialogDescription>
+              Acta {servicio.codigoActa}. Registra cuándo empezó la ejecución en campo.
+            </DialogDescription>
+          </DialogHeader>
+          <Form {...form}>
+            <form
+              onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+              noValidate
+              className="flex flex-col gap-4"
+            >
+              {campoFechaHora}
+              {aviso}
+              <PieDialogo
+                enviando={enviando}
+                onCerrar={onCerrar}
+                textoConfirmar="Registrar inicio"
+              />
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  return (
+    <PantallaFormulario
+      titulo={titulo}
+      descripcion={
+        dia && dia.numero < dia.total
+          ? 'Se cierra el día; el servicio sigue en ejecución hasta cerrar el último día.'
+          : 'El servicio pasa a «Ejecutado» y empieza el plazo para cerrar la valorización final.'
+      }
+      datos={
+        <p className="text-sm">
+          Acta <strong className="cifras break-all">{servicio.codigoActa}</strong>
+        </p>
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid w-full max-w-6xl gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo={registraDia ? 'Cierre del día' : 'Culminación'}>
+              {campoFechaHora}
+              {registraDia ? (
                 <FormField
                   control={form.control}
                   name="horasEjecutadas"
@@ -433,81 +474,61 @@ export function DialogoRegistro({
                     </FormItem>
                   )}
                 />
-              </>
-            ) : null}
-            {culminar && vehiculo ? (
-              <FormField
-                control={form.control}
-                name="odometroKm"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Odómetro del vehículo {vehiculo.placa} (km)</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="numeric"
-                        autoComplete="off"
-                        className="cifras w-36"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      Opcional. Última lectura:{' '}
-                      <span className="cifras">
-                        {vehiculo.odometroKm.toLocaleString('es-PE')} km
-                      </span>
-                      .
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-            {culminar && faltan.length > 0 ? (
-              <div className="flex flex-col gap-3 rounded-md border border-advertencia p-3">
-                <div className="text-sm">
-                  <p className="flex items-start gap-2 font-medium text-advertencia">
-                    <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                    {faltan.length === 1
-                      ? 'Falta 1 evidencia obligatoria'
-                      : `Faltan ${faltan.length} evidencias obligatorias`}
-                  </p>
-                  <details className="mt-1">
-                    <summary className="cursor-pointer text-muted-foreground">Ver cuáles</summary>
-                    <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
-                      {faltan.map(({ descripcion, falta }) => (
-                        <li key={descripcion}>
-                          {descripcion}: {falta}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                </div>
+              ) : null}
+              {vehiculo ? (
                 <FormField
                   control={form.control}
-                  name="motivoSinFotos"
+                  name="odometroKm"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Motivo para culminar sin esas fotos</FormLabel>
+                      <FormLabel>Odómetro del vehículo {vehiculo.placa} (km)</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="numeric"
+                          autoComplete="off"
+                          className="cifras w-36"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        Opcional. Última lectura:{' '}
+                        <span className="cifras">
+                          {vehiculo.odometroKm.toLocaleString('es-PE')} km
+                        </span>
+                        .
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ) : null}
+            </SeccionFormulario>
+            <SeccionFormulario titulo={registraDia ? 'Trabajo del día' : 'Observaciones'}>
+              {registraDia ? (
+                <FormField
+                  control={form.control}
+                  name="realizado"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Lo realizado en el día</FormLabel>
                       <FormControl>
                         <Textarea
-                          rows={2}
-                          maxLength={300}
+                          className="min-h-36"
+                          maxLength={2000}
                           required
                           disabled={enviando}
                           {...field}
                         />
                       </FormControl>
                       <FormDescription>
-                        Queda en el historial. La cuadrilla todavía puede enviarlas desde la app.
+                        Queda en el registro diario. Lo gastado se carga en cada día.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-              </div>
-            ) : null}
-            {culminar ? (
+              ) : null}
               <FormField
                 control={form.control}
                 name="comentario"
@@ -515,47 +536,75 @@ export function DialogoRegistro({
                   <FormItem>
                     <FormLabel>Comentario</FormLabel>
                     <FormControl>
-                      <Textarea rows={3} maxLength={1000} disabled={enviando} {...field} />
+                      <Textarea
+                        className="min-h-20"
+                        maxLength={1000}
+                        disabled={enviando}
+                        {...field}
+                      />
                     </FormControl>
                     <FormDescription>Opcional. Queda en el historial.</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
               />
+            </SeccionFormulario>
+            {faltan.length > 0 ? (
+              <SeccionFormulario titulo="Fotos que faltan" className="xl:col-span-2">
+                <div className="grid items-start gap-x-15 gap-y-4 xl:grid-cols-2">
+                  <div className="text-sm">
+                    <p className="flex items-start gap-2 rounded-md bg-advertencia-fondo px-3 py-2 font-medium text-advertencia">
+                      <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                      {faltan.length === 1
+                        ? 'Falta 1 evidencia obligatoria'
+                        : `Faltan ${faltan.length} evidencias obligatorias`}
+                    </p>
+                    <details open className="mt-2">
+                      <summary className="cursor-pointer text-muted-foreground">Ver cuáles</summary>
+                      <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
+                        {faltan.map(({ descripcion, falta }) => (
+                          <li key={descripcion}>
+                            {descripcion}: {falta}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </div>
+                  <FormField
+                    control={form.control}
+                    name="motivoSinFotos"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Motivo para culminar sin esas fotos</FormLabel>
+                        <FormControl>
+                          <Textarea maxLength={300} required disabled={enviando} {...field} />
+                        </FormControl>
+                        <FormDescription>
+                          Queda en el historial. La cuadrilla todavía puede enviarlas desde la app.
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+              </SeccionFormulario>
             ) : null}
-            {error ? (
-              <ErrorRaiz>
-                <p>{error.mensaje}</p>
-                {error.r1 ? (
-                  <p className="mt-1">
-                    <Link
-                      to="/servicios/$servicioId/prevalorizacion"
-                      params={{ servicioId: String(servicio.id) }}
-                      className="font-medium underline underline-offset-2"
-                    >
-                      Ir a la prevalorización
-                    </Link>
-                  </p>
-                ) : null}
-              </ErrorRaiz>
-            ) : null}
-            <PieDialogo
-              enviando={enviando}
-              onCerrar={onCerrar}
-              textoConfirmar={
-                culminar
-                  ? cierraDia
-                    ? dia.numero < dia.total
-                      ? 'Cerrar día'
-                      : 'Cerrar último día'
-                    : 'Registrar culminación'
-                  : 'Registrar inicio'
-              }
-            />
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+          </div>
+
+          {aviso}
+          <BarraAcciones
+            enviando={enviando}
+            textoConfirmar={
+              cierraDia
+                ? dia.numero < dia.total
+                  ? 'Cerrar día'
+                  : 'Cerrar último día'
+                : 'Registrar culminación'
+            }
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 
@@ -599,12 +648,12 @@ export function InicioCulminacion({
     operar && ejecutable && !porDias ? (
       <>
         {puedeIniciar ? (
-          <Button size="sm" variant="outline" onClick={() => setDialogo('inicio')}>
+          <Button size="sm" variant="sobre-azul" onClick={() => setDialogo('inicio')}>
             <PlayIcon aria-hidden="true" />
             Registrar inicio
           </Button>
         ) : null}
-        <Button size="sm" onClick={() => setDialogo('culminacion')}>
+        <Button size="sm" variant="principal" onClick={() => setDialogo('culminacion')}>
           <FlagIcon aria-hidden="true" />
           {cierraDia && diaActual ? `Cerrar día ${diaActual.numero}` : 'Registrar culminación'}
         </Button>
@@ -617,7 +666,7 @@ export function InicioCulminacion({
       descripcion="Al culminar, el servicio pasa a «Ejecutado» y corre el plazo para cerrar la valorización final."
       acciones={acciones}
     >
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+      <Datos>
         <Dato etiqueta="Estado">
           <EstadoBadge estado={servicio.estado} />
         </Dato>
@@ -644,7 +693,7 @@ export function InicioCulminacion({
           ) : null}
         </Dato>
         <Dato etiqueta="Culminado por">{servicio.culminadoEn ? responsable : null}</Dato>
-      </dl>
+      </Datos>
 
       {servicio.culminadoEn ? <PlazoValorizacion servicio={servicio} /> : null}
 

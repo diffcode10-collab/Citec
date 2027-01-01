@@ -6,6 +6,7 @@ import {
   CalendarPlusIcon,
   CalendarXIcon,
   CircleAlertIcon,
+  EllipsisIcon,
   FileDiffIcon,
   FileSpreadsheetIcon,
   LoaderCircleIcon,
@@ -25,7 +26,7 @@ import {
   TEXTO_SIN_FECHA_LIMITE,
   type CampoImportacion,
 } from '@citec/shared';
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import {
   BaseSinConfirmarBadge,
@@ -35,6 +36,7 @@ import {
   SinFechaLimiteBadge,
   VencidoBadge,
 } from '@/components/estado-badge';
+import { Datos, Seccion } from '@/components/seccion';
 import { AvisoUbicacion } from '@/components/aviso-ubicacion';
 import { PageHeader } from '@/components/page-header';
 import { PrioridadBadge } from '@/components/prioridad-badge';
@@ -56,6 +58,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, ApiError, mensajeDeError } from '@/lib/api';
@@ -108,7 +117,7 @@ function Ubicacion({
   instalacion: ServicioDetalle['instalacion'];
 }) {
   return (
-    <Dato etiqueta="Latitud y longitud" ancho>
+    <Dato etiqueta="Latitud y longitud" className={latitud && longitud ? 'col-span-2' : undefined}>
       {latitud && longitud ? (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="cifras">
@@ -142,7 +151,7 @@ function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalac
     return (
       <>
         <Ubicacion instalacion={instalacion} />
-        <Dato etiqueta="Datos de Solgas" ancho>
+        <Dato etiqueta="Datos de Solgas" className="col-span-2">
           <span className="text-muted-foreground">
             La base de Solgas no tiene datos de esta instalación.
           </span>
@@ -150,6 +159,13 @@ function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalac
       </>
     );
   }
+  const zona = [
+    solgas.distritoOsinergmin,
+    solgas.provinciaOsinergmin,
+    solgas.departamentoOsinergmin,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <>
       <Dato etiqueta="Nombre de la instalación">{solgas.nombreInstalacion}</Dato>
@@ -157,14 +173,7 @@ function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalac
       <Dato etiqueta="Ficha según SAP">
         {solgas.fichaSap ? <span className="cifras">{solgas.fichaSap}</span> : null}
       </Dato>
-      <Dato etiqueta="Dirección Osinergmin" ancho>
-        {solgas.direccionOsinergmin}
-      </Dato>
-      <Dato etiqueta="Distrito Osinergmin">{solgas.distritoOsinergmin}</Dato>
-      <Dato etiqueta="Provincia Osinergmin">{solgas.provinciaOsinergmin}</Dato>
-      <Dato etiqueta="Departamento Osinergmin">{solgas.departamentoOsinergmin}</Dato>
-      <Ubicacion instalacion={instalacion} />
-      <Dato etiqueta="Serie del tanque en el SAP" ancho>
+      <Dato etiqueta="Serie del tanque en el SAP">
         {solgas.tanquesSap.length > 0 ? (
           <ul className="flex flex-col gap-0.5">
             {solgas.tanquesSap.map((tanque, indice) => (
@@ -176,29 +185,40 @@ function DatosDeSolgas({ instalacion }: { instalacion: ServicioDetalle['instalac
           </ul>
         ) : null}
       </Dato>
+      <Dato
+        etiqueta="Dirección Osinergmin"
+        className={solgas.direccionOsinergmin || zona ? 'col-span-2' : undefined}
+      >
+        {solgas.direccionOsinergmin || zona ? (
+          <>
+            {solgas.direccionOsinergmin}
+            {zona ? <span className="block text-muted-foreground">{zona}</span> : null}
+          </>
+        ) : null}
+      </Dato>
+      <Ubicacion instalacion={instalacion} />
     </>
   );
 }
 
 function Bloque({
   titulo,
+  columnas,
   children,
   pie,
 }: {
   titulo: string;
+  /** Otra rejilla, para datos más largos que una columna normal. */
+  columnas?: string;
   children: ReactNode;
   /** Va debajo de los datos, en la misma sección. */
   pie?: ReactNode;
 }) {
-  const id = useId();
   return (
-    <section aria-labelledby={id} className="border-t pt-4 first:border-t-0">
-      <h2 id={id} className="mb-3 text-sm font-semibold">
-        {titulo}
-      </h2>
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">{children}</dl>
+    <Seccion titulo={titulo}>
+      <Datos className={columnas}>{children}</Datos>
       {pie}
-    </section>
+    </Seccion>
   );
 }
 
@@ -214,7 +234,7 @@ function AlertaLimite({ servicio }: { servicio: ServicioDetalle }) {
   if (dias < 0) return <VencidoBadge dias={Math.abs(dias)} />;
   if (dias > 7) return null;
   return (
-    <span className="inline-flex items-center gap-1 rounded-sm bg-advertencia-fondo px-1.5 py-0.5 text-xs font-medium text-advertencia">
+    <span className="inline-flex items-center gap-1 rounded-sm bg-advertencia-fondo px-2 py-1 text-xs leading-none font-semibold text-advertencia">
       <CircleAlertIcon aria-hidden="true" className="size-3" />
       {dias === 0 ? 'Vence hoy' : `Vence en ${dias} ${dias === 1 ? 'día' : 'días'}`}
     </span>
@@ -307,10 +327,7 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
     cuadrillas.data?.find((c) => c.id === id)?.codigo ?? `Cuadrilla ${id}`;
 
   return (
-    <section aria-labelledby="titulo-historial">
-      <h2 id="titulo-historial" className="mb-3 text-sm font-semibold">
-        Historial
-      </h2>
+    <Seccion titulo="Historial" className="self-start">
       {servicio.historial.length === 0 ? (
         <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
       ) : (
@@ -373,7 +390,7 @@ function Historial({ servicio }: { servicio: ServicioDetalle }) {
           })}
         </ol>
       )}
-    </section>
+    </Seccion>
   );
 }
 
@@ -406,173 +423,181 @@ function Resumen({
       ? MENSAJE_HOMOLOGACION_PENDIENTE
       : null;
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
-      <div className="flex flex-col gap-4">
-        <Bloque
-          titulo="Instalación"
-          pie={<ContactoConCliente servicio={servicio} operar={operar} />}
-        >
-          <Dato etiqueta="N.° de instalación">
-            <Link
-              to="/instalaciones/$instalacionId"
-              params={{ instalacionId: String(servicio.instalacion.id) }}
-              className="cifras font-medium text-primary underline-offset-2 hover:underline"
-            >
-              {servicio.instalacion.numero}
-            </Link>
-          </Dato>
-          <Dato etiqueta="Razón social">{servicio.instalacion.razonSocial}</Dato>
-          <Dato etiqueta="Base">{servicio.base.nombre}</Dato>
-          <Dato etiqueta="Tanque">
-            {servicio.tanque ? (
-              <span className="cifras">
-                {servicio.tanque.serie} · {servicio.tanque.capacidadGal} gal
-              </span>
-            ) : null}
-          </Dato>
-          <DatosDeSolgas instalacion={servicio.instalacion} />
-        </Bloque>
-
-        <Bloque titulo="Actividad">
-          <Dato etiqueta="Actividad principal">
-            {servicio.actividad.codigo} · {servicio.actividad.nombre}
-          </Dato>
-          <Dato etiqueta="Código de servicio">
-            {servicio.codigoServicio
-              ? `${servicio.codigoServicio.codigo} · ${servicio.codigoServicio.nombre}`
-              : null}
-          </Dato>
-          <Dato etiqueta="Activo del acta">
-            {servicio.activoActa
-              ? `${servicio.activoActa.codigo} · ${servicio.activoActa.nombre}`
-              : null}
-          </Dato>
-          <Dato etiqueta="Código de acta" ancho>
-            <span className="cifras">{servicio.codigoActa}</span>
-          </Dato>
-        </Bloque>
-
-        <Bloque titulo="Fechas">
-          <Dato etiqueta="Asignación">
-            <span className="cifras">{formatearFecha(servicio.fechaAsignacion)}</span>
-          </Dato>
-          <Dato etiqueta="Fecha límite">
-            {servicio.fechaLimite ? (
-              <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
-            ) : (
-              <SinFechaLimiteBadge />
-            )}
-          </Dato>
-          <Dato etiqueta="Registrado">
-            <span className="cifras">{formatearFechaHora(servicio.creadoEn)}</span>
-          </Dato>
-        </Bloque>
-
-        <Bloque titulo="Programación">
-          <Dato etiqueta="Cuadrilla">
-            {servicio.cuadrilla
-              ? `${servicio.cuadrilla.codigo}${servicio.cuadrilla.nombre ? ` · ${servicio.cuadrilla.nombre}` : ''}`
-              : servicio.cuadrillaArmada
-                ? 'Cuadrilla armada (el personal de cada día)'
-                : servicio.fechaProgramada
-                  ? 'Por asignar'
-                  : null}
-          </Dato>
-          <Dato etiqueta="Próximo día">
-            {servicio.fechaProgramada ? (
-              <span className="cifras">{formatearFecha(servicio.fechaProgramada)}</span>
-            ) : null}
-          </Dato>
-          <Dato etiqueta="Días y último día">
-            {servicio.diasRequeridos ? (
-              <span className="cifras">
-                {servicio.diasRequeridos} día(s)
-                {servicio.fechaFinProgramada
-                  ? ` · hasta el ${formatearFecha(servicio.fechaFinProgramada)}`
-                  : ''}
-              </span>
-            ) : null}
-          </Dato>
-          <Dato etiqueta="Hora">
-            {servicio.horaProgramada ? (
-              <span className="cifras">{servicio.horaProgramada}</span>
-            ) : null}
-            {servicio.coordinadoConCliente ? (
-              <span className="block text-xs text-muted-foreground">Coordinado con el cliente</span>
-            ) : null}
-          </Dato>
-          <Dato etiqueta="Horas estimadas y prioridad">
-            {servicio.duracionHoras || servicio.prioridad ? (
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                {servicio.duracionHoras ? (
-                  <span className="cifras">{porcentajeLegible(servicio.duracionHoras)} h</span>
-                ) : null}
-                {servicio.prioridad ? <PrioridadBadge prioridad={servicio.prioridad} /> : null}
-              </span>
-            ) : null}
-          </Dato>
-          <Dato etiqueta="Condición horaria">
-            {servicio.condicionHoraria
-              ? `${servicio.condicionHoraria.nombre} · +${porcentajeLegible(servicio.condicionHoraria.recargoPorcentaje)} %`
-              : null}
-          </Dato>
-          <Dato etiqueta="Reprogramaciones">
-            <span className="cifras">{servicio.reprogramaciones}</span>
-            {escalar ? (
-              <span className="ml-2 text-xs font-medium text-advertencia">{escalar}</span>
-            ) : null}
-          </Dato>
-        </Bloque>
-
-        <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
-
-        {verMontos ? (
-          <GruaDelServicioSeccion servicio={servicio} operar={operar} contratar={contratar} />
-        ) : null}
-
-        {servicio.lote || servicio.servicioSolgas || servicio.clasificacion || servicio.alcance ? (
-          <Bloque titulo="Datos de Solgas">
-            <Dato etiqueta="Servicio de Solgas">{servicio.servicioSolgas?.nombre}</Dato>
-            <Dato etiqueta="Clasificación">{servicio.clasificacion?.nombre}</Dato>
-            <Dato etiqueta="Lote de importación">
-              {servicio.lote ? <span className="cifras">{servicio.lote.codigo}</span> : null}
+    <div className="@container">
+      {/* El historial va al costado solo si al lado entra completa la tabla de los días. */}
+      <div className="grid grid-cols-1 gap-4 @5xl:grid-cols-[minmax(0,1fr)_18rem] @7xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Bloque
+            titulo="Instalación"
+            pie={<ContactoConCliente servicio={servicio} operar={operar} />}
+          >
+            <Dato etiqueta="N.° de instalación">
+              <Link
+                to="/instalaciones/$instalacionId"
+                params={{ instalacionId: String(servicio.instalacion.id) }}
+                className="cifras font-medium text-primary underline-offset-2 hover:underline"
+              >
+                {servicio.instalacion.numero}
+              </Link>
             </Dato>
-            <Dato etiqueta="Alcance" ancho>
-              {servicio.alcance?.nombre}
+            <Dato etiqueta="Razón social">{servicio.instalacion.razonSocial}</Dato>
+            <Dato etiqueta="Base">{servicio.base.nombre}</Dato>
+            <Dato etiqueta="Tanque">
+              {servicio.tanque ? (
+                <span className="cifras">
+                  {servicio.tanque.serie} · {servicio.tanque.capacidadGal} gal
+                </span>
+              ) : null}
+            </Dato>
+            <DatosDeSolgas instalacion={servicio.instalacion} />
+          </Bloque>
+
+          <Bloque titulo="Actividad" columnas="@lg:grid-cols-2 @2xl:grid-cols-2 @5xl:grid-cols-4">
+            <Dato etiqueta="Actividad principal">
+              {servicio.actividad.codigo} · {servicio.actividad.nombre}
+            </Dato>
+            <Dato etiqueta="Código de servicio">
+              {servicio.codigoServicio
+                ? `${servicio.codigoServicio.codigo} · ${servicio.codigoServicio.nombre}`
+                : null}
+            </Dato>
+            <Dato etiqueta="Activo del acta">
+              {servicio.activoActa
+                ? `${servicio.activoActa.codigo} · ${servicio.activoActa.nombre}`
+                : null}
+            </Dato>
+            <Dato etiqueta="Código de acta" className="col-span-full @lg:col-span-1">
+              <span className="cifras">{servicio.codigoActa}</span>
             </Dato>
           </Bloque>
-        ) : null}
 
-        <Bloque titulo="Cliente y homologación">
-          <Dato etiqueta="Ingeniero de Solgas">{servicio.ingenieroSolgas}</Dato>
-          <Dato etiqueta="Homologación">
-            {servicio.requiereHomologacion ? (
-              <span className="flex flex-wrap items-center gap-2">
-                <HomologacionCelda servicio={servicio} />
-                {verHomologacion ? (
-                  <Link
-                    to="/homologacion/$servicioId"
-                    params={{ servicioId: String(servicio.id) }}
-                    className="text-sm text-primary underline-offset-2 hover:underline focus-visible:underline"
-                  >
-                    Ver requisitos
-                  </Link>
-                ) : null}
-              </span>
-            ) : (
-              'No requiere'
-            )}
-          </Dato>
-          <Dato etiqueta="Indicaciones" ancho>
-            {servicio.indicaciones}
-          </Dato>
-          <Dato etiqueta="Observaciones" ancho>
-            {servicio.observaciones}
-          </Dato>
-        </Bloque>
+          <Bloque titulo="Fechas">
+            <Dato etiqueta="Asignación">
+              <span className="cifras">{formatearFecha(servicio.fechaAsignacion)}</span>
+            </Dato>
+            <Dato etiqueta="Fecha límite">
+              {servicio.fechaLimite ? (
+                <span className="cifras">{formatearFecha(servicio.fechaLimite)}</span>
+              ) : (
+                <SinFechaLimiteBadge />
+              )}
+            </Dato>
+            <Dato etiqueta="Registrado">
+              <span className="cifras">{formatearFechaHora(servicio.creadoEn)}</span>
+            </Dato>
+          </Bloque>
+
+          <Bloque titulo="Programación">
+            <Dato etiqueta="Cuadrilla">
+              {servicio.cuadrilla
+                ? `${servicio.cuadrilla.codigo}${servicio.cuadrilla.nombre ? ` · ${servicio.cuadrilla.nombre}` : ''}`
+                : servicio.cuadrillaArmada
+                  ? 'Cuadrilla armada (el personal de cada día)'
+                  : servicio.fechaProgramada
+                    ? 'Por asignar'
+                    : null}
+            </Dato>
+            <Dato etiqueta="Próximo día">
+              {servicio.fechaProgramada ? (
+                <span className="cifras">{formatearFecha(servicio.fechaProgramada)}</span>
+              ) : null}
+            </Dato>
+            <Dato etiqueta="Días y último día">
+              {servicio.diasRequeridos ? (
+                <span className="cifras">
+                  {servicio.diasRequeridos} día(s)
+                  {servicio.fechaFinProgramada
+                    ? ` · hasta el ${formatearFecha(servicio.fechaFinProgramada)}`
+                    : ''}
+                </span>
+              ) : null}
+            </Dato>
+            <Dato etiqueta="Hora">
+              {servicio.horaProgramada ? (
+                <span className="cifras">{servicio.horaProgramada}</span>
+              ) : null}
+              {servicio.coordinadoConCliente ? (
+                <span className="block text-xs text-muted-foreground">
+                  Coordinado con el cliente
+                </span>
+              ) : null}
+            </Dato>
+            <Dato etiqueta="Horas estimadas y prioridad">
+              {servicio.duracionHoras || servicio.prioridad ? (
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {servicio.duracionHoras ? (
+                    <span className="cifras">{porcentajeLegible(servicio.duracionHoras)} h</span>
+                  ) : null}
+                  {servicio.prioridad ? <PrioridadBadge prioridad={servicio.prioridad} /> : null}
+                </span>
+              ) : null}
+            </Dato>
+            <Dato etiqueta="Condición horaria">
+              {servicio.condicionHoraria
+                ? `${servicio.condicionHoraria.nombre} · +${porcentajeLegible(servicio.condicionHoraria.recargoPorcentaje)} %`
+                : null}
+            </Dato>
+            <Dato etiqueta="Reprogramaciones">
+              <span className="cifras">{servicio.reprogramaciones}</span>
+              {escalar ? (
+                <span className="ml-2 text-xs font-medium text-advertencia">{escalar}</span>
+              ) : null}
+            </Dato>
+          </Bloque>
+
+          <DiasDeTrabajo servicio={servicio} operar={operar} bloqueo={bloqueoDias} />
+
+          {verMontos ? (
+            <GruaDelServicioSeccion servicio={servicio} operar={operar} contratar={contratar} />
+          ) : null}
+
+          {servicio.lote ||
+          servicio.servicioSolgas ||
+          servicio.clasificacion ||
+          servicio.alcance ? (
+            <Bloque titulo="Datos de Solgas">
+              <Dato etiqueta="Servicio de Solgas">{servicio.servicioSolgas?.nombre}</Dato>
+              <Dato etiqueta="Clasificación">{servicio.clasificacion?.nombre}</Dato>
+              <Dato etiqueta="Lote de importación">
+                {servicio.lote ? <span className="cifras">{servicio.lote.codigo}</span> : null}
+              </Dato>
+              <Dato etiqueta="Alcance" ancho>
+                {servicio.alcance?.nombre}
+              </Dato>
+            </Bloque>
+          ) : null}
+
+          <Bloque titulo="Cliente y homologación">
+            <Dato etiqueta="Ingeniero de Solgas">{servicio.ingenieroSolgas}</Dato>
+            <Dato etiqueta="Homologación">
+              {servicio.requiereHomologacion ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  <HomologacionCelda servicio={servicio} />
+                  {verHomologacion ? (
+                    <Link
+                      to="/homologacion/$servicioId"
+                      params={{ servicioId: String(servicio.id) }}
+                      className="text-sm text-primary underline-offset-2 hover:underline focus-visible:underline"
+                    >
+                      Ver requisitos
+                    </Link>
+                  ) : null}
+                </span>
+              ) : (
+                'No requiere'
+              )}
+            </Dato>
+            <Dato etiqueta="Indicaciones" ancho>
+              {servicio.indicaciones}
+            </Dato>
+            <Dato etiqueta="Observaciones" ancho>
+              {servicio.observaciones}
+            </Dato>
+          </Bloque>
+        </div>
+
+        <Historial servicio={servicio} />
       </div>
-
-      <Historial servicio={servicio} />
     </div>
   );
 }
@@ -727,10 +752,15 @@ function AvisosImportacion({ servicio, operar }: { servicio: ServicioDetalle; op
 
 function BarraAcciones({
   servicio,
+  operar,
+  eliminable,
   onEditar,
   onAccion,
 }: {
   servicio: ServicioDetalle;
+  operar: boolean;
+  /** REQ-129: eliminar del todo lo que se registró por error. */
+  eliminable: boolean;
   onEditar: () => void;
   onAccion: (tipo: AccionTipo) => void;
 }) {
@@ -749,87 +779,108 @@ function BarraAcciones({
 
   return (
     <div role="toolbar" aria-label="Acciones del servicio" className="flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" disabled={anulado} onClick={onEditar}>
-        <PencilIcon aria-hidden="true" />
-        Editar
-      </Button>
-      {anulado ? (
-        <Button variant="outline" size="sm" disabled>
-          <FileSpreadsheetIcon aria-hidden="true" />
-          Prevalorización
-        </Button>
-      ) : (
-        <Button variant="outline" size="sm" asChild>
-          <Link
-            to="/servicios/$servicioId/prevalorizacion"
-            params={{ servicioId: String(servicio.id) }}
-          >
-            <FileSpreadsheetIcon aria-hidden="true" />
-            Prevalorización
-          </Link>
-        </Button>
-      )}
-      {puedeProgramar(servicio) ? (
-        <Button variant="outline" size="sm" onClick={() => onAccion('programar')}>
+      {operar ? (
+        <>
+          <Button variant="outline" disabled={anulado} onClick={onEditar}>
+            <PencilIcon aria-hidden="true" />
+            Editar
+          </Button>
+          {anulado ? (
+            <Button variant="outline" disabled>
+              <FileSpreadsheetIcon aria-hidden="true" />
+              Prevalorización
+            </Button>
+          ) : (
+            <Button variant="outline" asChild>
+              <Link
+                to="/servicios/$servicioId/prevalorizacion"
+                params={{ servicioId: String(servicio.id) }}
+              >
+                <FileSpreadsheetIcon aria-hidden="true" />
+                Prevalorización
+              </Link>
+            </Button>
+          )}
+          {puedeDesprogramar(servicio) || !puedeProgramar(servicio) ? (
+            <Button
+              variant="outline"
+              disabled={!abierto || homologacionPendiente}
+              title={motivoProgramacion}
+              onClick={() => onAccion('reprogramar')}
+            >
+              <CalendarClockIcon aria-hidden="true" />
+              Reprogramar
+            </Button>
+          ) : null}
+        </>
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline">
+            <EllipsisIcon aria-hidden="true" />
+            Más acciones
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-52">
+          {operar ? (
+            <>
+              {puedeDesprogramar(servicio) ? (
+                <DropdownMenuItem onSelect={() => onAccion('desprogramar')}>
+                  <CalendarXIcon aria-hidden="true" />
+                  Quitar programación
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                disabled={!abierto || homologacionPendiente}
+                onSelect={() => onAccion('reasignar')}
+              >
+                <ShuffleIcon aria-hidden="true" />
+                Reasignar
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!abierto} onSelect={() => onAccion('cancelar')}>
+                <XCircleIcon aria-hidden="true" />
+                Cancelar
+              </DropdownMenuItem>
+              {motivoProgramacion ? (
+                <p className="max-w-60 px-2 py-1.5 text-xs text-muted-foreground">
+                  {motivoProgramacion}
+                </p>
+              ) : null}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={anulado}
+                onSelect={() => onAccion('anular')}
+              >
+                <BanIcon aria-hidden="true" />
+                Anular
+              </DropdownMenuItem>
+            </>
+          ) : null}
+          {eliminable ? (
+            <DropdownMenuItem variant="destructive" onSelect={() => onAccion('eliminar')}>
+              <Trash2Icon aria-hidden="true" />
+              Eliminar
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {operar && puedeProgramar(servicio) ? (
+        <Button variant="principal" onClick={() => onAccion('programar')}>
           <CalendarPlusIcon aria-hidden="true" />
           Programar
         </Button>
-      ) : abierto &&
+      ) : operar &&
+        abierto &&
         servicio.cuadrillaId === null &&
         !servicio.cuadrillaArmada &&
         homologacionPendiente ? (
         // Sin cuadrilla y con la homologación pendiente: se ve, deshabilitado y con el motivo.
-        <Button variant="outline" size="sm" disabled title={MENSAJE_HOMOLOGACION_PENDIENTE}>
+        <Button variant="principal" disabled title={MENSAJE_HOMOLOGACION_PENDIENTE}>
           <CalendarPlusIcon aria-hidden="true" />
           Programar
         </Button>
       ) : null}
-      {puedeDesprogramar(servicio) ? (
-        <Button variant="outline" size="sm" onClick={() => onAccion('desprogramar')}>
-          <CalendarXIcon aria-hidden="true" />
-          Quitar programación
-        </Button>
-      ) : null}
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={!abierto || homologacionPendiente}
-        title={motivoProgramacion}
-        onClick={() => onAccion('reprogramar')}
-      >
-        <CalendarClockIcon aria-hidden="true" />
-        Reprogramar
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={!abierto || homologacionPendiente}
-        title={motivoProgramacion}
-        onClick={() => onAccion('reasignar')}
-      >
-        <ShuffleIcon aria-hidden="true" />
-        Reasignar
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={!abierto}
-        title={abierto ? undefined : motivoCerrado}
-        onClick={() => onAccion('cancelar')}
-      >
-        <XCircleIcon aria-hidden="true" />
-        Cancelar
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        className="text-destructive hover:text-destructive"
-        disabled={anulado}
-        onClick={() => onAccion('anular')}
-      >
-        <BanIcon aria-hidden="true" />
-        Anular
-      </Button>
     </div>
   );
 }
@@ -918,26 +969,13 @@ export function PaginaFichaServicio({
         }
         acciones={
           operar || eliminable ? (
-            <div className="flex flex-wrap gap-2">
-              {operar ? (
-                <BarraAcciones
-                  servicio={servicio}
-                  onEditar={() => setEditar(true)}
-                  onAccion={(tipo) => setAccion({ tipo, servicio: ref })}
-                />
-              ) : null}
-              {eliminable ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => setAccion({ tipo: 'eliminar', servicio: ref })}
-                >
-                  <Trash2Icon aria-hidden="true" />
-                  Eliminar
-                </Button>
-              ) : null}
-            </div>
+            <BarraAcciones
+              servicio={servicio}
+              operar={operar}
+              eliminable={eliminable}
+              onEditar={() => setEditar(true)}
+              onAccion={(tipo) => setAccion({ tipo, servicio: ref })}
+            />
           ) : null
         }
         className="mb-3"
@@ -992,7 +1030,7 @@ export function PaginaFichaServicio({
 
       {verMontos ? (
         <Tabs value={pestanaVisible} onValueChange={(valor) => onPestana(valor as PestanaFicha)}>
-          <TabsList variant="line" className="mb-4 w-full justify-start border-b">
+          <TabsList variant="line" className="mb-4">
             <TabsTrigger value="resumen" className="flex-none">
               Resumen
             </TabsTrigger>

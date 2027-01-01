@@ -5,7 +5,7 @@ import {
   horasEntre,
   type PlanProgramacion,
   textoNumeroDia,
-  validarCambioDeDia,
+  validarCambioDeDias,
   validarPlan,
 } from './programacion-dias';
 
@@ -110,19 +110,30 @@ describe('programación por días (REQ-057)', () => {
 
   it('al reprogramar o agregar un día se puede pasar la fecha límite con advertencia', () => {
     const base = { fechaAsignacion: '2027-02-02', fechaLimite: '2027-02-10', ocupadas: [] };
-    expect(validarCambioDeDia({ ...base, fecha: '2027-02-12' })).toEqual({
+    expect(validarCambioDeDias({ ...base, fechas: ['2027-02-12'] })).toEqual({
       errores: [],
       advertencias: ['El día 12/02 pasa la fecha límite (10/02/2027)'],
     });
-    expect(validarCambioDeDia({ ...base, fecha: '2027-02-01' }).errores).toEqual([
+    expect(validarCambioDeDias({ ...base, fechas: ['2027-02-01'] }).errores).toEqual([
       'El día no puede ser anterior a la asignación (02/02/2027)',
     ]);
     expect(
-      validarCambioDeDia({ ...base, fecha: '2027-02-05', ocupadas: ['2027-02-05'] }).errores,
+      validarCambioDeDias({ ...base, fechas: ['2027-02-05'], ocupadas: ['2027-02-05'] }).errores,
     ).toEqual(['El servicio ya tiene programado el día 05/02']);
     expect(
-      validarCambioDeDia({ ...base, fechaLimite: null, fecha: '2030-01-01' }).advertencias,
+      validarCambioDeDias({ ...base, fechaLimite: null, fechas: ['2030-01-01'] }).advertencias,
     ).toEqual([]);
+  });
+
+  it('REQ-161: varios días a la vez no pueden quedar en la misma fecha', () => {
+    const base = { fechaAsignacion: '2027-02-02', fechaLimite: '2027-02-10', ocupadas: [] };
+    expect(
+      validarCambioDeDias({ ...base, fechas: ['2027-02-05', '2027-02-06', '2027-02-05'] }).errores,
+    ).toEqual(['Dos días quedan en la misma fecha (05/02)']);
+    expect(validarCambioDeDias({ ...base, fechas: ['2027-02-12', '2027-02-11'] })).toEqual({
+      errores: [],
+      advertencias: ['Los días 11/02 y 12/02 pasan la fecha límite (10/02/2027)'],
+    });
   });
 
   it('muestra el número de día dentro del plan', () => {

@@ -6,6 +6,7 @@ import { type FormEvent, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -373,17 +374,17 @@ function Comparativo({
   onElegir: (cotizacion: Cotizacion) => void;
   onAnular: (cotizacion: Cotizacion) => void;
 }) {
-  const cabecera = 'h-9 px-3 text-xs font-semibold';
+  const cabecera = 'px-3';
   return (
     <div
       role="region"
       aria-label="Cuadro comparativo de grúas"
       tabIndex={0}
-      className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
     >
       <Table>
         <caption className="sr-only">Cotizaciones de grúa del servicio</caption>
-        <TableHeader className="bg-primary-50">
+        <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead className={cabecera}>Proveedor</TableHead>
             <TableHead className={cn(cabecera, 'text-right')}>Por hora</TableHead>
@@ -646,7 +647,6 @@ export function GruaDelServicioSeccion({
   /** Gerencia, Coordinación y Analista dejan contratada la grúa (REQ-147). */
   contratar?: boolean;
 }) {
-  const idTitulo = useId();
   const queryClient = useQueryClient();
   const puede = operar && servicio.anuladoEn === null;
   const puedeContratar = puedeMarcar && servicio.anuladoEn === null;
@@ -688,18 +688,15 @@ export function GruaDelServicioSeccion({
   );
 
   return (
-    <section aria-labelledby={idTitulo} className="rounded-lg border bg-card p-4">
-      <h2 id={idTitulo} className="text-sm font-semibold">
-        Grúa
-      </h2>
+    <Seccion titulo="Grúa">
       {consulta.isError ? (
-        <p role="alert" className="mt-2 text-sm text-error">
+        <p role="alert" className="text-sm text-error">
           {mensajeDeError(consulta.error)}
         </p>
       ) : !grua ? (
-        <Skeleton className="mt-3 h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
       ) : (
-        <div className="mt-2 flex flex-col gap-4">
+        <div className="flex flex-col gap-4">
           <GruaPedida
             grua={grua}
             puede={puedeContratar}
@@ -822,6 +819,6 @@ export function GruaDelServicioSeccion({
           );
         }}
       />
-    </section>
+    </Seccion>
   );
 }

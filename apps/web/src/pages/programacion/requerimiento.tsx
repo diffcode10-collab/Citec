@@ -155,8 +155,8 @@ function FilaMaterial({
               {item.porBase.length > 0 ? (
                 <table className="w-full text-sm">
                   <caption className="sr-only">Stock de {item.descripcion} por base</caption>
-                  <thead>
-                    <tr className="text-xs text-muted-foreground">
+                  <thead className="cabecera-clara">
+                    <tr className="text-xs">
                       <th scope="col" className="px-2 py-1 text-left font-medium">
                         Base
                       </th>
@@ -219,8 +219,8 @@ function FilaMaterial({
               ) : null}
               <table className="w-full text-sm">
                 <caption className="sr-only">Servicios que requieren {item.descripcion}</caption>
-                <thead>
-                  <tr className="text-xs text-muted-foreground">
+                <thead className="cabecera-clara">
+                  <tr className="text-xs">
                     <th scope="col" className="px-2 py-1 text-left font-medium">
                       Código de acta
                     </th>
@@ -293,7 +293,7 @@ function TablaActividades({ actividades }: { actividades: ActividadRequerida[] }
   return (
     <section aria-labelledby={titulo} className="mt-3 flex flex-col gap-2">
       <div>
-        <h2 id={titulo} className="text-sm font-semibold">
+        <h2 id={titulo} className="text-base font-semibold">
           Actividades y facilidades por atender
         </h2>
         <p className="max-w-[80ch] text-sm text-muted-foreground">
@@ -301,7 +301,7 @@ function TablaActividades({ actividades }: { actividades: ActividadRequerida[] }
           material, regístralo en «A. Suministros».
         </p>
       </div>
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="overflow-x-auto sombra-tarjeta rounded-lg border bg-card">
         <Table>
           <caption className="sr-only">Actividades y facilidades por atender</caption>
           <TableHeader>
@@ -477,14 +477,14 @@ export function PaginaRequerimientoMateriales() {
 
       <search className="mb-4">
         <form
-          className="flex flex-wrap items-end gap-3"
+          className="panel-filtros"
           onSubmit={(evento) => evento.preventDefault()}
           aria-label="Filtros del requerimiento"
         >
           <div className="grid gap-1.5">
             <Label htmlFor="requerimiento-base">Base</Label>
             <Select value={base} onValueChange={setBase} disabled={sinBases}>
-              <SelectTrigger id="requerimiento-base" size="sm" className="w-48">
+              <SelectTrigger id="requerimiento-base" className="w-48">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -537,7 +537,7 @@ export function PaginaRequerimientoMateriales() {
           {mensajeDeError(consulta.error)}
         </div>
       ) : sinBases ? (
-        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
+        <div className="sombra-tarjeta rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           Tu usuario no tiene bases asignadas.
         </div>
       ) : rangoInvalido ? null : !datos ? (
@@ -576,7 +576,7 @@ export function PaginaRequerimientoMateriales() {
           </p>
 
           {fuera ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border bg-card px-3 py-2 text-sm">
               <p>
                 {fuera.cantidad === 1
                   ? 'Hay 1 servicio con prevalorización programado'
@@ -624,7 +624,7 @@ export function PaginaRequerimientoMateriales() {
           ) : null}
 
           {items.length === 0 ? (
-            <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
+            <div className="flex flex-col items-center gap-1 rounded-lg border bg-card border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
               <PackageIcon aria-hidden="true" className="size-5" />
               Ningún servicio por ejecutar pide materiales en este rango.
             </div>
@@ -633,7 +633,10 @@ export function PaginaRequerimientoMateriales() {
               role="region"
               aria-labelledby={tituloTabla}
               tabIndex={0}
-              className={cn('rounded-lg border', consulta.isFetching && 'opacity-70')}
+              className={cn(
+                'sombra-tarjeta rounded-lg border bg-card',
+                consulta.isFetching && 'opacity-70',
+              )}
             >
               <Table>
                 <caption id={tituloTabla} className="sr-only">

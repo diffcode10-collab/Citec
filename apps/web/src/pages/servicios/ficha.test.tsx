@@ -147,16 +147,6 @@ function abrir(
       status: 200,
       cuerpo: servicio.cuadrillaId === null ? [] : DIAS,
     },
-    'POST /servicios/10/dias/2/reprogramar': ({ cuerpo }) => {
-      accionesDia.push({ ruta: 'reprogramar', cuerpo });
-      return {
-        status: 201,
-        cuerpo: {
-          dia: DIAS[2],
-          advertencias: ['El día 05/01 pasa la fecha límite (31/12/2099)'],
-        },
-      };
-    },
     'POST /servicios/10/dias/2/anular': ({ cuerpo }) => {
       accionesDia.push({ ruta: 'anular', cuerpo });
       return { status: 201, cuerpo: { ...DIAS[2], estado: 'ANULADO' } };
@@ -208,7 +198,16 @@ function abrir(
         },
       ],
     },
-    'POST /servicios/10/reprogramar': { status: 200, cuerpo: SERVICIO },
+    'POST /servicios/10/reprogramar': ({ cuerpo }) => {
+      accionesDia.push({ ruta: 'reprogramar', cuerpo });
+      return {
+        status: 201,
+        cuerpo: {
+          ...SERVICIO,
+          advertencias: ['El día 05/01 pasa la fecha límite (31/12/2099)'],
+        },
+      };
+    },
     'POST /servicios/10/revision-importacion': ({ cuerpo }) => {
       marcas.push({ ruta: 'revision-importacion', cuerpo });
       return { status: 201, cuerpo: servicio };
@@ -332,9 +331,7 @@ describe('Ficha del servicio', () => {
       'DC',
       '00000-400-2020',
       'AV. FICTICIA 123',
-      'DISTRITO DEMO',
-      'PROVINCIA DEMO',
-      'DEPARTAMENTO DEMO',
+      'DISTRITO DEMO · PROVINCIA DEMO · DEPARTAMENTO DEMO',
       'TQ-0001 · 1000 gal',
       'Sin serie · 500 gal',
     ]) {
@@ -383,8 +380,8 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Reprogramar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Reprogramar servicio' }));
-    fireEvent.change(dialogo.getByLabelText('Nueva fecha programada'), {
+    const dialogo = within(await screen.findByRole('region', { name: 'Reprogramar servicio' }));
+    fireEvent.change(await dialogo.findByLabelText('Nueva fecha'), {
       target: { value: '2099-01-20' },
     });
     await usuario.click(dialogo.getByRole('button', { name: 'Reprogramar' }));
@@ -415,7 +412,7 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar servicio' }));
     // La instalación y la actividad se pueden corregir (REQ-071) y la OT ya no existe.
     expect(dialogo.getByLabelText('N.° de instalación')).toHaveValue('60000001');
     expect(dialogo.queryByLabelText('OT')).not.toBeInTheDocument();
@@ -474,7 +471,7 @@ describe('Ficha del servicio', () => {
     expect(historial.getByText('30/06/2099')).toBeInTheDocument();
 
     await usuario.click(screen.getByRole('button', { name: 'Editar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar servicio' }));
     const campo = dialogo.getByLabelText('Fecha límite');
     expect(campo).toHaveValue('');
     expect(campo).toHaveAccessibleDescription(/Complétala cuando Solgas la confirme/);
@@ -490,7 +487,7 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar servicio' }));
     fireEvent.change(dialogo.getByLabelText('Fecha límite'), { target: { value: '2099-06-30' } });
     expect(dialogo.queryByLabelText(/Motivo/)).not.toBeInTheDocument();
     await usuario.click(dialogo.getByRole('button', { name: 'Guardar cambios' }));
@@ -503,7 +500,7 @@ describe('Ficha del servicio', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Editar servicio' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Editar servicio' }));
     const campo = dialogo.getByLabelText('Fecha límite');
     expect(campo).toBeRequired();
     fireEvent.change(campo, { target: { value: '' } });
@@ -521,7 +518,7 @@ describe('Ficha del servicio', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reprogramar' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Más acciones' })).not.toBeInTheDocument();
   });
 
   it('REQ-056: muestra «Homologación lista» y al SOMA no le muestra ejecución ni valorización', async () => {
@@ -545,17 +542,23 @@ describe('Ficha del servicio', () => {
     expect(programar).toBeDisabled();
     expect(programar).toHaveAttribute('title', expect.stringContaining('requiere homologación'));
     expect(screen.getByRole('button', { name: 'Reprogramar' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reasignar' })).toBeDisabled();
     expect(screen.getByText('Elaborado')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Más acciones' }));
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getByRole('menuitem', { name: 'Reasignar' })).toHaveAttribute('aria-disabled');
+    expect(menu.getByText(/requiere homologación/i)).toBeInTheDocument();
   });
 
   it('a un servicio sin cuadrilla le ofrece «Programar» (y no «Quitar programación»)', async () => {
     abrir(USUARIO_DE_PRUEBA, '/servicios/10', SERVICIO_PENDIENTE);
     const usuario = userEvent.setup();
 
-    await usuario.click(await screen.findByRole('button', { name: 'Programar' }));
-    expect(screen.queryByRole('button', { name: 'Quitar programación' })).not.toBeInTheDocument();
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Programar servicio' }));
+    await usuario.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    expect(await screen.findByRole('menuitem', { name: 'Reasignar' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Quitar programación' })).not.toBeInTheDocument();
+    await usuario.keyboard('{Escape}');
+    await usuario.click(screen.getByRole('button', { name: 'Programar' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Programar servicio' }));
     // REQ-087: ya no se elige primero la cuadrilla.
     expect(dialogo.queryByRole('combobox', { name: 'Cuadrilla' })).not.toBeInTheDocument();
     expect(dialogo.getByLabelText('Inicio tentativo')).toHaveValue('');
@@ -574,7 +577,8 @@ describe('Ficha del servicio', () => {
       await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole('button', { name: 'Quitar programación' }));
+    await usuario.click(screen.getByRole('button', { name: 'Más acciones' }));
+    await usuario.click(await screen.findByRole('menuitem', { name: 'Quitar programación' }));
     const dialogo = within(await screen.findByRole('dialog', { name: 'Quitar programación' }));
     await usuario.type(dialogo.getByLabelText('Motivo'), 'Lluvia');
     await usuario.click(dialogo.getByRole('button', { name: 'Quitar programación' }));
@@ -587,7 +591,8 @@ describe('Ficha del servicio', () => {
     abrir();
     const usuario = userEvent.setup();
 
-    await usuario.click(await screen.findByRole('button', { name: 'Reasignar' }));
+    await usuario.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    await usuario.click(await screen.findByRole('menuitem', { name: 'Reasignar' }));
     const dialogo = within(await screen.findByRole('dialog', { name: 'Reasignar cuadrilla' }));
     await usuario.click(dialogo.getByRole('combobox', { name: 'Cuadrilla' }));
     await usuario.click(await screen.findByRole('option', { name: 'CTL-01' }));
@@ -695,11 +700,13 @@ describe('Ficha del servicio', () => {
     await usuario.click(
       await screen.findByRole('button', { name: /^Reprogramar el domingo, 15 de marzo de 2099/ }),
     );
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Reprogramar día' }));
-    expect(dialogo.getByLabelText('Hora de inicio')).toHaveValue('08:00');
+    const dialogo = within(await screen.findByRole('region', { name: 'Reprogramar servicio' }));
+    expect(dialogo.getByLabelText('Inicio')).toHaveValue('08:00');
+    // Se abre en la fecha del día elegido.
+    expect(dialogo.getByLabelText('Nueva fecha')).toHaveFocus();
     fireEvent.change(dialogo.getByLabelText('Nueva fecha'), { target: { value: '2100-01-05' } });
     // Pasar la fecha límite se permite, con aviso.
-    expect(dialogo.getByRole('status')).toHaveTextContent('Pasa la fecha límite (31/12/2099)');
+    expect(dialogo.getByRole('status')).toHaveTextContent('pasa la fecha límite (31/12/2099)');
     await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
     await usuario.click(await screen.findByRole('option', { name: 'Cliente no disponible' }));
     // REQ-064: el motivo muestra su plan de acción como guía.
@@ -711,7 +718,7 @@ describe('Ficha del servicio', () => {
       'El cliente confirmó la nueva fecha',
     );
     await usuario.type(dialogo.getByLabelText('Comentario'), 'Falta el repuesto');
-    await usuario.click(dialogo.getByRole('button', { name: 'Reprogramar día' }));
+    await usuario.click(dialogo.getByRole('button', { name: 'Reprogramar' }));
 
     expect(
       await screen.findByText('El día 05/01 pasa la fecha límite (31/12/2099)'),
@@ -720,9 +727,7 @@ describe('Ficha del servicio', () => {
       {
         ruta: 'reprogramar',
         cuerpo: {
-          fecha: '2100-01-05',
-          horaInicio: '08:00',
-          horaFin: '12:00',
+          dias: [{ diaId: 2, fecha: '2100-01-05' }],
           motivoId: 40,
           accionTomada: 'El cliente confirmó la nueva fecha',
           comentario: 'Falta el repuesto',
@@ -777,7 +782,7 @@ describe('Ficha del servicio', () => {
         name: /^Cambiar el personal del domingo, 15 de marzo de 2099/,
       }),
     );
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Personal del día' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Personal del día' }));
     expect(await dialogo.findByRole('checkbox', { name: /Rosa Quispe/ })).toBeChecked();
     await usuario.click(dialogo.getByRole('checkbox', { name: /Luis Ramos/ }));
     await usuario.click(dialogo.getByRole('radio', { name: 'Líder: Luis Ramos' }));

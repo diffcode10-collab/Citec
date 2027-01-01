@@ -23,6 +23,7 @@ import { type ComponentProps, type FormEvent, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Datos } from '@/components/seccion';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -624,6 +625,9 @@ type Abierto =
   | { tipo: 'mensaje'; por: 'WHATSAPP' | 'CORREO' }
   | { tipo: 'registrar'; medio: MedioContacto; resultado?: ResultadoContacto };
 
+/** Letras que entran en una columna de la ficha sin volverse un párrafo angosto. */
+const MAXIMO_EN_COLUMNA = 60;
+
 export function ContactoConCliente({
   servicio,
   operar,
@@ -640,7 +644,7 @@ export function ContactoConCliente({
   const puedeContactar = operar && esActionable(servicio);
 
   return (
-    <div className="mt-3">
+    <div className="border-t pt-3">
       {consulta.isError ? (
         <p role="alert" className="text-sm text-error">
           No se pudo leer el contacto. {mensajeDeError(consulta.error)}
@@ -648,15 +652,19 @@ export function ContactoConCliente({
       ) : !datos ? (
         <Skeleton className="h-20 w-full" />
       ) : (
-        <div className="flex flex-col gap-4">
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+        <div className="flex flex-col gap-3">
+          <Datos>
             <Dato etiqueta="Contacto">{datos.nombre}</Dato>
             <Dato etiqueta="Teléfono">{datos.telefono}</Dato>
             <Dato etiqueta="Correo">{datos.correo}</Dato>
-            <Dato etiqueta="Requisitos de acceso" ancho>
+            {/* Lo corto cabe en su columna; lo largo se lee mejor en toda la línea. */}
+            <Dato
+              etiqueta="Requisitos de acceso"
+              ancho={(datos.requisitosAcceso?.length ?? 0) > MAXIMO_EN_COLUMNA}
+            >
               {datos.requisitosAcceso}
             </Dato>
-          </dl>
+          </Datos>
 
           {cambioLaFecha ? (
             <p className="flex items-start gap-2 rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia">

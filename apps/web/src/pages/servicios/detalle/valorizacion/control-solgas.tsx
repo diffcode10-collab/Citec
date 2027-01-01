@@ -8,9 +8,10 @@ import {
 } from '@citec/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileCheck2Icon, FileTextIcon, LoaderCircleIcon, PencilIcon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
+import { Seccion } from '@/components/seccion';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -89,7 +90,6 @@ export function LiquidacionSolgas({
   /** El rol registra los datos de Solgas (los mismos que registran montos). */
   operar: boolean;
 }) {
-  const tituloId = useId();
   const consulta = useControlSolgas(servicioId);
   const [editando, setEditando] = useState(false);
   const [descargando, setDescargando] = useState(false);
@@ -108,19 +108,12 @@ export function LiquidacionSolgas({
   }
 
   return (
-    <section aria-labelledby={tituloId} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 id={tituloId} className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-            Liquidación con Solgas
-            {datos?.estado ? <EstadoLiquidacionBadge estado={datos.estado} /> : null}
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            Acta de liquidación con la valorización FINAL y datos de cobro de Solgas.
-          </p>
-        </div>
-      </div>
-
+    <Seccion
+      nivel="h3"
+      titulo="Liquidación con Solgas"
+      insignia={datos?.estado ? <EstadoLiquidacionBadge estado={datos.estado} /> : null}
+      descripcion="Acta de liquidación con la valorización FINAL y datos de cobro de Solgas."
+    >
       {consulta.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : consulta.isError || !datos ? (
@@ -128,13 +121,13 @@ export function LiquidacionSolgas({
           {mensajeDeError(consulta.error)}
         </p>
       ) : !datos.valorizado || !datos.versionFinal ? (
-        <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+        <p className="rounded-md border bg-card border-dashed px-3 py-2 text-sm text-muted-foreground">
           El acta y los datos de Solgas se habilitan cuando Coordinación valida la valorización
           FINAL.
         </p>
       ) : (
         <>
-          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border px-3 py-2 text-sm sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border bg-card px-3 py-2 text-sm sm:grid-cols-2">
             {CAMPOS_CONTROL_SOLGAS.map((campo) => {
               const valor = valorMostrado(campo, datos.control);
               return (
@@ -197,7 +190,7 @@ export function LiquidacionSolgas({
           onCerrar={() => setEditando(false)}
         />
       ) : null}
-    </section>
+    </Seccion>
   );
 }
 
