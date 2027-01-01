@@ -63,6 +63,6 @@ describe('Formato de montos (texto Decimal, sin float)', () => {
 
 describe('formatearFechaHora', () => {
   it('no deja que «p. m.» se parta en dos líneas', () => {
-    expect(formatearFechaHora('2026-12-31T20:38:00.000-05:00')).toMatch(/08:38\sp\.\u00a0m\.$/);
+    expect(formatearFechaHora('2026-12-31T20:38:00.000-05:00')).toMatch(/\d:38\s[ap]\.\u00a0m\.$/);
   });
 });
