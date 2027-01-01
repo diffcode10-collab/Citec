@@ -4,6 +4,7 @@ import {
   esFecha,
   horasEntre,
   type PlanProgramacion,
+  rangoAlReprogramar,
   textoNumeroDia,
   validarCambioDeDias,
   validarPlan,
@@ -138,5 +139,96 @@ describe('programación por días (REQ-057)', () => {
 
   it('muestra el número de día dentro del plan', () => {
     expect(textoNumeroDia(2, 4)).toBe('2/4');
+  });
+});
+
+describe('rango tentativo al reprogramar todos los días (REQ-161)', () => {
+  const dia = (fecha: string, horaInicio = '08:00', horaFin = '17:00') => ({
+    fecha,
+    horaInicio,
+    horaFin,
+  });
+  const rango = (inicio: string, fin: string) => ({ inicio, fin });
+  const plan = [dia('2027-01-07'), dia('2027-01-08'), dia('2027-01-09')];
+
+  it('se corre con los días', () => {
+    expect(
+      rangoAlReprogramar(rango('2027-01-07T08:00', '2027-01-09T17:00'), plan, [
+        dia('2027-01-10'),
+        dia('2027-01-11'),
+        dia('2027-01-12'),
+      ]),
+    ).toEqual(rango('2027-01-10T08:00', '2027-01-12T17:00'));
+  });
+
+  it('también hacia atrás y pasando de mes', () => {
+    expect(
+      rangoAlReprogramar(rango('2027-01-07T08:00', '2027-01-09T17:00'), plan, [
+        dia('2026-12-30'),
+        dia('2026-12-31'),
+        dia('2027-01-02'),
+      ]),
+    ).toEqual(rango('2026-12-30T08:00', '2027-01-02T17:00'));
+  });
+
+  it('conserva la holgura que tenía antes del primer día y después del último', () => {
+    expect(
+      rangoAlReprogramar(rango('2027-01-06T08:00', '2027-01-14T17:00'), plan, [
+        dia('2027-01-10'),
+        dia('2027-01-11'),
+        dia('2027-01-15'),
+      ]),
+    ).toEqual(rango('2027-01-09T08:00', '2027-01-20T17:00'));
+  });
+
+  it('sigue el horario nuevo, los turnos y el que termina al día siguiente', () => {
+    const actual = rango('2027-01-07T08:00', '2027-01-07T17:00');
+    expect(
+      rangoAlReprogramar(actual, [dia('2027-01-07')], [dia('2027-01-10', '13:00', '18:00')]),
+    ).toEqual(rango('2027-01-10T13:00', '2027-01-10T18:00'));
+    expect(
+      rangoAlReprogramar(
+        actual,
+        [dia('2027-01-07')],
+        [
+          {
+            ...dia('2027-01-10', '08:00', '02:00'),
+            turnos: [
+              { horaInicio: '22:00', horaFin: '02:00' },
+              { horaInicio: '08:00', horaFin: '12:00' },
+            ],
+          },
+        ],
+      ),
+    ).toEqual(rango('2027-01-10T08:00', '2027-01-11T02:00'));
+  });
+
+  it('con días ya trabajados solo se mueve el fin', () => {
+    expect(
+      rangoAlReprogramar(rango('2027-01-07T08:00', '2027-01-09T17:00'), plan, [
+        plan[0]!,
+        dia('2027-01-12'),
+        dia('2027-01-13'),
+      ]),
+    ).toEqual(rango('2027-01-07T08:00', '2027-01-13T17:00'));
+  });
+
+  it('si el rango ya no cubría los días, va del primero al último', () => {
+    // Quedó en enero 2–4 por reprogramaciones que no movieron el rango.
+    expect(
+      rangoAlReprogramar(rango('2027-01-02T08:00', '2027-01-04T17:00'), plan, [
+        dia('2027-01-10'),
+        dia('2027-01-11'),
+        dia('2027-01-12'),
+      ]),
+    ).toEqual(rango('2027-01-10T08:00', '2027-01-12T17:00'));
+  });
+
+  it('no se calcula sin días o con un día sin horario', () => {
+    const actual = rango('2027-01-07T08:00', '2027-01-09T17:00');
+    expect(rangoAlReprogramar(actual, [], plan)).toBeNull();
+    expect(
+      rangoAlReprogramar(actual, plan, [{ fecha: '2027-01-10', horaInicio: null, horaFin: null }]),
+    ).toBeNull();
   });
 });

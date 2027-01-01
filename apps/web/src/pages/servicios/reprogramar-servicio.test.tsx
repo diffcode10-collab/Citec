@@ -90,6 +90,10 @@ describe('Reprogramar servicio (REQ-161)', () => {
     expect(fila(2).getByLabelText('Nueva fecha')).toHaveValue('2099-03-11');
     expect(fila(3).getByLabelText('Nueva fecha')).toHaveValue('2099-03-12');
     expect(fila(4).getByLabelText('Nueva fecha')).toHaveValue('2099-03-13');
+    // Se avisa que el rango tentativo va con ellos; si alguno queda en su fecha, no.
+    expect(screen.getByText(/días se mueven, junto con el rango tentativo/)).toBeInTheDocument();
+    poner(4, '2099-03-12');
+    expect(screen.queryByText(/rango tentativo/)).not.toBeInTheDocument();
     poner(4, '2099-03-16');
     fireEvent.change(fila(3).getByLabelText('Inicio'), { target: { value: '10:00' } });
     await completarAcuerdo(usuario);

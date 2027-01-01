@@ -282,6 +282,46 @@ describe('Ficha del servicio', () => {
     expect(historial.getByText('Registro')).toBeInTheDocument();
   });
 
+  it('REQ-161: el historial dice de qué fecha a qué fecha pasó cada día y el rango', async () => {
+    const entrada = SERVICIO.historial[0]!;
+    abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
+      ...SERVICIO,
+      historial: [
+        {
+          ...entrada,
+          antes: {
+            fechaProgramada: '2026-03-10',
+            dias: [
+              { dia: 1, fecha: '2026-03-10', horaInicio: '08:00', horaFin: '17:00' },
+              { dia: 2, fecha: '2026-03-11', horaInicio: '08:00', horaFin: '17:00' },
+            ],
+            inicioTentativo: '2026-03-10T08:00',
+            finTentativo: '2026-03-11T17:00',
+          },
+          despues: {
+            fechaProgramada: '2026-03-15',
+            dias: [
+              { dia: 1, fecha: '2026-03-15', horaInicio: '08:00', horaFin: '17:00' },
+              { dia: 2, fecha: '2026-03-16', horaInicio: '13:00', horaFin: '18:00' },
+            ],
+            inicioTentativo: '2026-03-15T08:00',
+            finTentativo: '2026-03-16T18:00',
+          },
+        },
+      ],
+    });
+    const historial = await screen.findByRole('region', { name: 'Historial' });
+    const filas = [...historial.querySelectorAll('li > p')].map((p) =>
+      p.textContent?.replace(/\s/g, ' '),
+    );
+    expect(filas).toContain('Día 1: 10/03/2026 → 15/03/2026');
+    // El horario solo aparece en el día en que también cambió.
+    expect(filas).toContain('Día 2: 11/03/2026 08:00–17:00 → 16/03/2026 13:00–18:00');
+    expect(filas).toContain('Inicio tentativo: 10/03/2026 → 15/03/2026');
+    expect(filas).toContain('Fin tentativo: 11/03/2026 17:00 → 16/03/2026 18:00');
+    expect(historial).not.toHaveTextContent('Fecha programada');
+  });
+
   it('REQ-064: el escalamiento lo indica la API según los parámetros', async () => {
     abrir(USUARIO_DE_PRUEBA, '/servicios/10', {
       ...SERVICIO,

@@ -26,6 +26,8 @@ const seleccionProgramable = {
   fechaAsignacion: true,
   fechaLimite: true,
   fechaProgramada: true,
+  inicioTentativo: true,
+  finTentativo: true,
   inicioReal: true,
   reprogramaciones: true,
   coordinadoConCliente: true,
