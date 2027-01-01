@@ -31,7 +31,7 @@ export function DocumentosPorVencer({ baseId }: { baseId?: number }) {
       className="flex flex-col gap-2 rounded-lg border bg-card p-4 text-card-foreground"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={tituloId} className="text-sm font-semibold">
+        <h2 id={tituloId} className="text-base font-semibold">
           Documentos del personal por vencer ({personas.length}{' '}
           {personas.length === 1 ? 'persona' : 'personas'})
         </h2>

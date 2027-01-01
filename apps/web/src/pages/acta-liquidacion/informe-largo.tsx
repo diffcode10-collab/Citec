@@ -142,14 +142,14 @@ function TablaDeElementos({
           role="region"
           aria-label={tipo.nombre}
           tabIndex={0}
-          className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           <table
             className="w-full text-xs"
             // Cada columna conserva un ancho legible: si no caben, la tabla se desplaza.
             style={{ minWidth: `${tipo.datos.length * 6 + 4}rem` }}
           >
-            <thead className="bg-primary-50">
+            <thead>
               <tr>
                 <th
                   scope="col"
@@ -249,7 +249,7 @@ export function ElementosDeLaInstalacion({
   const lista = (titulo: string, tipos: readonly TipoElemento[], falta = false) => (
     <div className="grid min-w-0 gap-1.5">
       <h3 className="text-sm font-medium">{titulo}</h3>
-      <ul className={cn('min-w-0 divide-y rounded-md border', falta && CLASE_FALTA)}>
+      <ul className={cn('min-w-0 divide-y rounded-md border bg-card', falta && CLASE_FALTA)}>
         {tipos.map((tipo) => {
           const clave = tipo.clave as ClaveElemento;
           return (

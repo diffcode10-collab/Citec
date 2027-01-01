@@ -14,6 +14,12 @@
   --color-background: var(--background);
   --color-canvas: var(--canvas);
   --color-canvas-header: var(--canvas-header);
+  --color-titulo: var(--titulo);
+  --color-titulo-seccion: var(--titulo-seccion);
+  --color-tabla-cabecera: var(--tabla-cabecera);
+  --color-tabla-cabecera-foreground: var(--tabla-cabecera-foreground);
+  --color-tabla-total: var(--tabla-total);
+  --color-pie-ventana: var(--pie-ventana);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -62,6 +68,7 @@
   --color-sidebar-muted: var(--sidebar-muted);
   --color-sidebar-hover: var(--sidebar-hover);
   --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-foreground: var(--sidebar-active-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-brand-accent: var(--brand-accent);
   --color-brand-accent-hover: var(--brand-accent-hover);
@@ -83,6 +90,18 @@
   --color-estado-observado: var(--estado-observado);
   --color-estado-cancelado: var(--estado-cancelado);
   --color-estado-tinta: var(--estado-tinta);
+  --color-estado-ejecutado-fondo: var(--estado-ejecutado-fondo);
+  --color-estado-ejecutado-texto: var(--estado-ejecutado-texto);
+  --color-estado-programado-fondo: var(--estado-programado-fondo);
+  --color-estado-programado-texto: var(--estado-programado-texto);
+  --color-estado-pendiente-fondo: var(--estado-pendiente-fondo);
+  --color-estado-pendiente-texto: var(--estado-pendiente-texto);
+  --color-estado-reprogramado-fondo: var(--estado-reprogramado-fondo);
+  --color-estado-reprogramado-texto: var(--estado-reprogramado-texto);
+  --color-estado-observado-fondo: var(--estado-observado-fondo);
+  --color-estado-observado-texto: var(--estado-observado-texto);
+  --color-estado-cancelado-fondo: var(--estado-cancelado-fondo);
+  --color-estado-cancelado-texto: var(--estado-cancelado-texto);
   --color-alerta-vencido: var(--alerta-vencido);
 
   --radius-sm: calc(var(--radius) - 2px);
@@ -135,6 +154,27 @@
     text-wrap: balance;
   }
 
+  h1 {
+    color: var(--titulo);
+  }
+
+  h2 {
+    color: var(--titulo-seccion);
+  }
+
+  /*
+   * Cabecera de las tablas (REQ-162): azul marino con texto blanco. Dentro de un bloque que ya
+   * tiene su título azul marino va la cabecera clara (`cabecera-clara`).
+   */
+  thead {
+    background-color: var(--tabla-cabecera);
+    color: var(--tabla-cabecera-foreground);
+  }
+
+  tfoot {
+    background-color: var(--tabla-total);
+  }
+
   /* Cifras alineadas en tablas y montos. */
   table,
   .cifras {
@@ -159,6 +199,25 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+@utility panel-filtros {
+  /* Filtros de una lista: un panel blanco arriba de la tabla. */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--card);
+  padding: 0.875rem 1rem;
+}
+
+@utility cabecera-clara {
+  /* Para el `thead` de una tabla dentro de un bloque con título azul marino. */
+  background-color: var(--primary-100);
+  color: var(--primary-950);
+  --tabla-cabecera-foreground: var(--primary-950);
 }
 
 @utility estado-rayado {

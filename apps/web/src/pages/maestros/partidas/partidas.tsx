@@ -562,7 +562,7 @@ function DialogoPartida({
             </p>
 
             {!editando ? (
-              <fieldset className="flex flex-col gap-4 rounded-md border p-3">
+              <fieldset className="flex flex-col gap-4 rounded-md border bg-card p-3">
                 <legend className="px-1 text-sm font-medium">Tarifa inicial (opcional)</legend>
                 <CamposTarifa
                   enviando={enviando}
@@ -636,7 +636,7 @@ function FormularioNuevaTarifa({
       <form
         onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
         noValidate
-        className="flex flex-col gap-4 rounded-md border p-3"
+        className="flex flex-col gap-4 rounded-md border bg-card p-3"
         aria-label="Nueva tarifa"
       >
         <p className="text-sm font-medium">Nueva tarifa</p>
@@ -743,7 +743,7 @@ function SheetTarifas({
               <Separator />
               <p className="text-sm font-medium">Historial de vigencias</p>
               {partida.tarifas.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                <p className="rounded-md border bg-card border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
                   La partida aún no tiene tarifas.
                 </p>
               ) : (
@@ -751,23 +751,21 @@ function SheetTarifas({
                   role="region"
                   aria-label="Historial de vigencias"
                   tabIndex={0}
-                  className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   <Table>
                     <caption className="sr-only">
                       Historial de tarifas, de la más reciente a la más antigua.
                     </caption>
-                    <TableHeader className="bg-primary-50">
+                    <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Desde</TableHead>
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Hasta</TableHead>
-                        <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                          Monto
-                        </TableHead>
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Referencia</TableHead>
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
+                        <TableHead className="px-3">Desde</TableHead>
+                        <TableHead className="px-3">Hasta</TableHead>
+                        <TableHead className="px-3 text-right">Monto</TableHead>
+                        <TableHead className="px-3">Referencia</TableHead>
+                        <TableHead className="px-3">Estado</TableHead>
                         {admin ? (
-                          <TableHead className="h-9 px-3">
+                          <TableHead className="px-3">
                             <span className="sr-only">Acciones</span>
                           </TableHead>
                         ) : null}
@@ -1019,7 +1017,10 @@ export function SeccionPartidas({ admin, eliminable }: { admin: boolean; elimina
               <UploadIcon aria-hidden="true" />
               Importar
             </Button>
-            <Button onClick={() => setDialogo({ abierto: true, partida: null })}>
+            <Button
+              variant="principal"
+              onClick={() => setDialogo({ abierto: true, partida: null })}
+            >
               <PlusIcon aria-hidden="true" />
               Nueva partida
             </Button>
@@ -1042,7 +1043,7 @@ export function SeccionPartidas({ admin, eliminable }: { admin: boolean; elimina
           barra={
             <div className="flex flex-wrap items-center gap-2">
               <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
-                <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+                <SelectTrigger className="w-36" aria-label="Estado">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1055,7 +1056,7 @@ export function SeccionPartidas({ admin, eliminable }: { admin: boolean; elimina
                 value={contractual}
                 onValueChange={(valor) => setContractual(valor as Contractual)}
               >
-                <SelectTrigger size="sm" className="w-44" aria-label="Contractual">
+                <SelectTrigger className="w-44" aria-label="Contractual">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

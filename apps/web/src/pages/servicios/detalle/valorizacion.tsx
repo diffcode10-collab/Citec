@@ -86,9 +86,12 @@ function Bloque({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
+    <section
+      aria-labelledby={id}
+      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+    >
       <div>
-        <h3 id={id} className="text-sm font-semibold">
+        <h3 id={id} className="text-base font-semibold text-titulo-seccion">
           {titulo}
         </h3>
         {descripcion ? <p className="text-xs text-muted-foreground">{descripcion}</p> : null}
@@ -101,7 +104,7 @@ function Bloque({
 /** Líneas del registro diario con su distintivo «Registro diario · Día n» (REQ-058). */
 function LineasRegistroDiario({ lineas }: { lineas: LineaValorizacion[] }) {
   return (
-    <ul aria-label="Líneas del registro diario" className="divide-y rounded-md border">
+    <ul aria-label="Líneas del registro diario" className="divide-y rounded-md border bg-card">
       {lineas.map((linea) => {
         const noRealizada = linea.realizada === false;
         return (
@@ -126,7 +129,7 @@ function LineasRegistroDiario({ lineas }: { lineas: LineaValorizacion[] }) {
 
 function Monto({ etiqueta, valor }: { etiqueta: string; valor: string | null | undefined }) {
   return (
-    <div className="min-w-0 rounded-md border px-3 py-2">
+    <div className="min-w-0 rounded-md border bg-card px-3 py-2">
       <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
       <dd className="cifras mt-0.5 text-sm font-semibold">
         {valor ? formatearDinero(valor, 'USD') : <span className="text-muted-foreground">—</span>}
@@ -237,7 +240,7 @@ function LineaDeTiempo({
               ) : null}
               <EstadoVersionBadge estado={version.estado} />
             </p>
-            <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs sm:grid-cols-4">
+            <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-4 lg:grid-cols-2">
               <div>
                 <dt className="text-muted-foreground">Ingreso (sin IGV)</dt>
                 <dd className="cifras text-sm">{formatearDinero(version.ingresoUsd, 'USD')}</dd>
@@ -329,7 +332,7 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
     return (
       <section
         aria-label="Valorización"
-        className="flex flex-col items-center gap-2 rounded-md border border-dashed px-6 py-12 text-center"
+        className="flex flex-col items-center gap-2 rounded-md border bg-card border-dashed px-6 py-12 text-center"
       >
         <ReceiptTextIcon aria-hidden="true" className="size-6 text-muted-foreground" />
         <p className="font-medium">Este servicio aún no tiene prevalorización</p>
@@ -361,10 +364,10 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
   const lineasRegistro = (v.lineas ?? []).filter((l) => l.origen === 'REGISTRO_DIARIO');
 
   return (
-    <section aria-label="Valorización" className="flex flex-col gap-6">
+    <section aria-label="Valorización" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="flex flex-wrap items-center gap-2 font-semibold">
+          <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
             Versión {v.numero} <EstadoVersionBadge estado={v.estado} />
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -393,7 +396,7 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
                   Editar versión {v.numero}
                 </Link>
               </Button>
-              <Button size="sm" onClick={() => setDialogo('enviar')}>
+              <Button variant="principal" size="sm" onClick={() => setDialogo('enviar')}>
                 <SendIcon aria-hidden="true" />
                 Enviar a validación
               </Button>
@@ -405,7 +408,7 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
                 <MessageSquareWarningIcon aria-hidden="true" />
                 Observar
               </Button>
-              <Button size="sm" onClick={() => setDialogo('validar')}>
+              <Button variant="principal" size="sm" onClick={() => setDialogo('validar')}>
                 <ShieldCheckIcon aria-hidden="true" />
                 Validar
               </Button>
@@ -440,8 +443,8 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
         </p>
       ) : null}
 
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]">
-        <div className="flex flex-col gap-6">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]">
+        <div className="flex min-w-0 flex-col gap-4">
           <Bloque
             titulo="Resumen de control"
             descripcion="Montos en USD sin IGV. Los calcula y guarda el servidor."
@@ -495,7 +498,7 @@ export function PestanaValorizacion({ servicioId }: { servicioId: number }) {
             titulo="Diferencias"
             descripcion="Toda diferencia distinta de cero lleva motivo y comentario (regla R5)."
           >
-            <ul className="rounded-md border px-3">
+            <ul className="rounded-md border bg-card px-3">
               {TIPOS_DIFERENCIA.map((tipo) => (
                 <FilaDiferencia
                   key={tipo}

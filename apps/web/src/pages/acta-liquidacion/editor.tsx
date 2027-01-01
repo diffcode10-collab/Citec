@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { useAnunciarTitulo } from '@/components/ruta-actual';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -306,7 +307,7 @@ function Versiones({ expediente }: { expediente: Expediente }) {
     );
   }
   return (
-    <ul className="divide-y rounded-md border">
+    <ul className="divide-y rounded-md border bg-card">
       {expediente.versiones.map((version) => (
         <li
           key={version.id}
@@ -372,7 +373,7 @@ function Formulario({
           <TabsTrigger value="anexos">Anexos y firmas</TabsTrigger>
         </TabsList>
       </div>
-      <TabsContent value="caratula" className="grid gap-6">
+      <TabsContent value="caratula" className="grid gap-4">
         <Seccion titulo="Datos del acta">
           <CamposDeParte {...comunes} parte="CARATULA" />
         </Seccion>
@@ -383,7 +384,7 @@ function Formulario({
           <DocumentosDeSustento {...comunes} />
         </Seccion>
       </TabsContent>
-      <TabsContent value="cotizacion" className="grid gap-6">
+      <TabsContent value="cotizacion" className="grid gap-4">
         <Seccion titulo="Datos de la cotización">
           <CamposDeParte
             {...comunes}
@@ -398,7 +399,7 @@ function Formulario({
           <CamposDeParte {...comunes} parte="COTIZACION" claves={['notaCotizacion']} />
         </Seccion>
       </TabsContent>
-      <TabsContent value="informe" className="grid gap-6">
+      <TabsContent value="informe" className="grid gap-4">
         <Seccion titulo="Informe técnico">
           <FormatoDelInforme {...comunes} />
           <CamposDeParte {...comunes} parte="INFORME" claves={CAMPOS_INFORME_GENERAL} />
@@ -434,7 +435,7 @@ function Formulario({
           </>
         ) : null}
       </TabsContent>
-      <TabsContent value="fotos" className="grid gap-6">
+      <TabsContent value="fotos" className="grid gap-4">
         <Seccion
           titulo={largo ? '7 a 10. Evidencia fotográfica' : '5. Trabajos realizados (fotos)'}
         >
@@ -446,7 +447,7 @@ function Formulario({
           />
         </Seccion>
       </TabsContent>
-      <TabsContent value="anexos" className="grid gap-6">
+      <TabsContent value="anexos" className="grid gap-4">
         <Seccion titulo="Quién firma">
           <Firmas firmantes={firmantes.data ?? []} borrador={borrador} cambiar={cambiar} />
         </Seccion>
@@ -469,6 +470,7 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
   const cliente = useQueryClient();
   const consulta = useExpediente(servicioId);
   const expediente = consulta.data;
+  useAnunciarTitulo(expediente?.codigoActa ?? 'Acta');
   const [borrador, setBorrador] = useState<Borrador | null>(null);
   const [versionVista, setVersionVista] = useState(0);
   const [guardando, setGuardando] = useState(false);
@@ -603,7 +605,7 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
       {volver}
       <header className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <h1 className="cifras text-xl leading-tight font-semibold break-all">
+          <h1 className="cifras text-[1.375rem] leading-tight font-semibold break-all">
             {expediente.codigoActa}
           </h1>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
@@ -636,7 +638,12 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
             )}
             Generar PDF
           </Button>
-          <Button type="button" disabled={ocupado || !pendiente} onClick={() => void guardar()}>
+          <Button
+            type="button"
+            variant="principal"
+            disabled={ocupado || !pendiente}
+            onClick={() => void guardar()}
+          >
             {guardando ? (
               <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
             ) : (
@@ -708,7 +715,7 @@ export function PaginaEditorActa({ servicioId }: { servicioId: number }) {
         ))}
       </div>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className={cn('min-w-0', vista !== 'formulario' && 'hidden xl:block')}>
           <Formulario
             expediente={expediente}

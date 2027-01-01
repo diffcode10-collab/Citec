@@ -270,7 +270,7 @@ export function SeccionReglasGrua({ admin }: { admin: boolean }) {
           servicio se puede corregir con motivo.
         </p>
         {admin ? (
-          <Button onClick={() => setDialogo({ regla: null })}>
+          <Button variant="principal" onClick={() => setDialogo({ regla: null })}>
             <PlusIcon aria-hidden="true" />
             Nueva regla
           </Button>
@@ -283,7 +283,7 @@ export function SeccionReglasGrua({ admin }: { admin: boolean }) {
       ) : consulta.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : (consulta.data ?? []).length === 0 ? (
-        <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border bg-card border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
           Todavía no hay reglas: ningún servicio se marca solo.
         </p>
       ) : (
@@ -298,7 +298,7 @@ export function SeccionReglasGrua({ admin }: { admin: boolean }) {
               <li
                 key={regla.id}
                 className={cn(
-                  'flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2',
+                  'flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card px-3 py-2',
                   !regla.activo && 'bg-muted/40 text-muted-foreground',
                 )}
               >

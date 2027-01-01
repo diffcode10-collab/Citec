@@ -259,8 +259,8 @@ function BloqueEstado({
   const acciones = desde === 'CONCLUIDO' ? (reabrir ? siguientes : []) : siguientes;
 
   return (
-    <section aria-labelledby="titulo-estado" className="rounded-md border p-4">
-      <h2 id="titulo-estado" className="text-sm font-semibold">
+    <section aria-labelledby="titulo-estado" className="rounded-lg border bg-card p-4">
+      <h2 id="titulo-estado" className="text-base font-semibold">
         Estado de la homologación
       </h2>
       <p className="mt-2 flex flex-wrap items-center gap-2">
@@ -923,9 +923,12 @@ function BloqueRequisitos({
   const visibles = verAnulados ? servicio.requisitos : vigentes;
 
   return (
-    <section aria-labelledby="titulo-requisitos">
+    <section
+      aria-labelledby="titulo-requisitos"
+      className="rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="titulo-requisitos" className="text-sm font-semibold">
+        <h2 id="titulo-requisitos" className="text-base font-semibold">
           Requisitos
           <span className="cifras ml-2 font-normal text-muted-foreground">
             {vigentes.length === 0
@@ -1070,8 +1073,11 @@ function BloqueHistorial({ servicio }: { servicio: DetalleHomologacion }) {
   }
 
   return (
-    <section aria-labelledby="titulo-historial-homologacion">
-      <h2 id="titulo-historial-homologacion" className="mb-3 text-sm font-semibold">
+    <section
+      aria-labelledby="titulo-historial-homologacion"
+      className="rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+    >
+      <h2 id="titulo-historial-homologacion" className="mb-3 text-base font-semibold">
         Comentarios e historial
       </h2>
       {mensajes.length === 0 ? (
@@ -1268,7 +1274,7 @@ export function PaginaDetalleHomologacion({ servicioId }: { servicioId: number }
       ) : null}
 
       {/* En pantallas angostas el estado va primero; desde lg, a la derecha. */}
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
         {servicio.requiereHomologacion ? (
           <div className="lg:col-start-2 lg:row-start-1">
             <BloqueEstado
@@ -1278,7 +1284,7 @@ export function PaginaDetalleHomologacion({ servicioId }: { servicioId: number }
             />
           </div>
         ) : null}
-        <div className="flex flex-col gap-8 lg:col-start-1 lg:row-start-1">
+        <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-1">
           <BloqueRequisitos
             servicio={servicio}
             gestionar={gestionar && !servicio.anuladoEn}

@@ -29,6 +29,12 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -493,7 +499,7 @@ const fmtDiaCorto = new Intl.DateTimeFormat('es-PE', {
  * homologación concluida, avisa si la cuadrilla supera su capacidad y marca como coordinado con
  * el cliente el horario fuera de contrato.
  */
-export function DialogoProgramar({
+export function ProgramarServicio({
   servicio,
   onCerrar,
 }: {
@@ -755,510 +761,582 @@ export function DialogoProgramar({
   const minimo = `${plazo.desde}T00:00`;
 
   return (
-    <Dialog open onOpenChange={(abierto) => (abierto || enviando ? undefined : onCerrar())}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Programar servicio</DialogTitle>
-          <DialogDescription>
-            Acta {servicio.codigoActa}. Indica el inicio y fin tentativos, los días a trabajar desde
-            el {formatearFecha(plazo.desde)}, el personal y el vehículo. Los días no tienen que ser
-            seguidos.{' '}
-            {plazo.limite === null
-              ? 'No tiene fecha límite.'
-              : plazoVencido
-                ? null
-                : `Fecha límite: ${formatearFecha(plazo.limite)}.`}
-          </DialogDescription>
-        </DialogHeader>
-        <AntesDeProgramar servicioId={servicio.id} />
-        {avisos ? (
-          <div className="flex flex-col gap-4">
-            <div
-              role="status"
-              className="rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia"
-            >
-              <p className="flex items-center gap-1.5 font-medium">
-                <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
-                Se programó con avisos:
-              </p>
-              <ul className="mt-1 list-disc pl-6">
-                {avisos.map((aviso) => (
-                  <li key={aviso}>{aviso}</li>
-                ))}
-              </ul>
-            </div>
-            <DialogFooter>
-              <Button type="button" onClick={onCerrar}>
-                Entendido
-              </Button>
-            </DialogFooter>
+    <PantallaFormulario
+      titulo="Programar servicio"
+      descripcion={
+        <>
+          Acta <span className="cifras break-all">{servicio.codigoActa}</span>. Elige los días a
+          trabajar desde el {formatearFecha(plazo.desde)}; no tienen que ser seguidos.
+        </>
+      }
+      datos={
+        <p className="text-sm">
+          {plazo.limite === null ? (
+            'Sin fecha límite'
+          ) : (
+            <>
+              Fecha límite <strong className="cifras">{formatearFecha(plazo.limite)}</strong>
+            </>
+          )}
+        </p>
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
+    >
+      {avisos ? (
+        <div className="flex flex-col gap-4">
+          <div
+            role="status"
+            className="rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia"
+          >
+            <p className="flex items-center gap-1.5 font-medium">
+              <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+              Se programó con avisos:
+            </p>
+            <ul className="mt-1 list-disc pl-6">
+              {avisos.map((aviso) => (
+                <li key={aviso}>{aviso}</li>
+              ))}
+            </ul>
           </div>
-        ) : (
-          <Form {...form}>
-            <form
-              onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-              noValidate
-              className="flex flex-col gap-4"
-            >
-              {plazoVencido ? (
-                <p className="flex items-start gap-1.5 rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia">
-                  <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  La fecha límite ({formatearFecha(plazo.limite)}) ya pasó. Puedes programarlo
-                  igual.
-                </p>
-              ) : null}
-              <div className="grid gap-4 sm:grid-cols-[1fr_1fr_9.5rem]">
-                <FormField
-                  control={form.control}
-                  name="inicioTentativo"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Inicio tentativo</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="datetime-local"
-                          min={minimo}
-                          required
-                          disabled={enviando}
-                          {...field}
-                          onChange={(evento) => {
-                            field.onChange(evento);
-                            alCambiarInicio(evento.target.value);
-                          }}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="finTentativo"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Fin tentativo</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="datetime-local"
-                          min={inicioTentativo || minimo}
-                          required
-                          disabled={enviando}
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="diasRequeridos"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Cantidad de días</FormLabel>
-                      {/* REQ-080: flechas para subir y bajar; el número también se escribe. */}
-                      <div className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="size-9 shrink-0"
-                          disabled={enviando || (Number(field.value) || 0) <= 1}
-                          onClick={() => ajustarDias(-1)}
-                          aria-label="Un día menos"
-                        >
-                          <MinusIcon aria-hidden="true" />
-                        </Button>
+          <Button type="button" variant="principal" className="self-start" onClick={onCerrar}>
+            Entendido
+          </Button>
+        </div>
+      ) : (
+        <Form {...form}>
+          <form
+            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+            noValidate
+            className={FORMULARIO_PANTALLA}
+          >
+            <AntesDeProgramar servicioId={servicio.id} />
+            {plazoVencido ? (
+              <p className="flex items-start gap-1.5 rounded-md bg-advertencia-fondo px-3 py-2 text-sm text-advertencia">
+                <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                La fecha límite ({formatearFecha(plazo.limite)}) ya pasó. Puedes programarlo igual.
+              </p>
+            ) : null}
+            <div className="grid items-start gap-5 xl:grid-cols-2">
+              <SeccionFormulario titulo="Fechas y días">
+                <div className="grid gap-4 sm:grid-cols-[1fr_1fr_10.5rem]">
+                  <FormField
+                    control={form.control}
+                    name="inicioTentativo"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Inicio tentativo</FormLabel>
                         <FormControl>
                           <Input
-                            inputMode="numeric"
-                            autoComplete="off"
-                            maxLength={2}
+                            type="datetime-local"
+                            min={minimo}
                             required
                             disabled={enviando}
-                            className="cifras min-w-0 text-center"
+                            {...field}
+                            onChange={(evento) => {
+                              field.onChange(evento);
+                              alCambiarInicio(evento.target.value);
+                            }}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="finTentativo"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Fin tentativo</FormLabel>
+                        <FormControl>
+                          <Input
+                            type="datetime-local"
+                            min={inicioTentativo || minimo}
+                            required
+                            disabled={enviando}
                             {...field}
                           />
                         </FormControl>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="size-9 shrink-0"
-                          disabled={enviando || (Number(field.value) || 0) >= MAX_DIAS_SERVICIO}
-                          onClick={() => ajustarDias(1)}
-                          aria-label="Un día más"
-                        >
-                          <PlusIcon aria-hidden="true" />
-                        </Button>
-                      </div>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-
-              <fieldset className="flex min-w-0 flex-col gap-3">
-                <legend className="mb-2 text-sm leading-none font-medium">Días a trabajar</legend>
-                <div className="grid gap-4 sm:grid-cols-[17rem_1fr]">
-                  <CalendarioDias
-                    mes={mes}
-                    onCambiarMes={setMes}
-                    desde={plazo.desde}
-                    limite={plazoVencido ? null : plazo.limite}
-                    tentativo={tentativo}
-                    seleccion={dias.map((d) => d.fecha)}
-                    onAlternar={alternarDia}
-                    disabled={enviando}
-                    invalido={Boolean(errorDias)}
-                    descripcionId={idAyudaDias}
+                        <FormMessage />
+                      </FormItem>
+                    )}
                   />
-                  <div className="flex min-w-0 flex-col gap-2">
-                    <p
-                      id={idAyudaDias}
-                      className={cn('text-sm', errorDias ? 'text-error' : 'text-muted-foreground')}
-                      aria-live="polite"
-                    >
-                      {errorDias ?? (
-                        <>
-                          {/* Verde cuando están todos los días; ámbar mientras falten. */}
-                          <span
-                            className={cn(
-                              'cifras inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium',
-                              diasCompletos
-                                ? 'bg-exito-fondo text-exito'
-                                : 'bg-advertencia-fondo text-advertencia',
-                            )}
+                  <FormField
+                    control={form.control}
+                    name="diasRequeridos"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Cantidad de días</FormLabel>
+                        {/* REQ-080: flechas para subir y bajar; el número también se escribe. */}
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="shrink-0"
+                            disabled={enviando || (Number(field.value) || 0) <= 1}
+                            onClick={() => ajustarDias(-1)}
+                            aria-label="Un día menos"
                           >
-                            {diasCompletos ? (
-                              <CircleCheckIcon aria-hidden="true" className="size-3.5" />
-                            ) : null}
-                            {dias.length} de {requeridos || '—'}
-                          </span>{' '}
-                          día(s) elegido(s). Cada día puede tener varios turnos.
-                        </>
-                      )}
-                    </p>
-                    {avisoLimite ? (
-                      <p role="status" className="text-sm text-advertencia">
-                        {avisoLimite}
-                      </p>
-                    ) : null}
-                    {dias.length > 0 ? (
-                      <ul className="flex flex-col divide-y rounded-md border">
-                        {dias.map((dia) => {
-                          const turnos = turnosDe({
-                            horaInicio: null,
-                            horaFin: null,
-                            turnos: dia.turnos,
-                          });
-                          const errores = erroresDeTurnos(turnos);
-                          const horas = resumenTurnos(turnos).horas;
-                          const etiqueta = fmtDiaCorto.format(new Date(`${dia.fecha}T00:00:00Z`));
-                          const nombre = nombreDia(dia.fecha);
-                          return (
-                            <li
-                              key={dia.fecha}
+                            <MinusIcon aria-hidden="true" />
+                          </Button>
+                          <FormControl>
+                            <Input
+                              inputMode="numeric"
+                              autoComplete="off"
+                              maxLength={2}
+                              required
+                              disabled={enviando}
+                              className="cifras min-w-0 text-center"
+                              {...field}
+                            />
+                          </FormControl>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="shrink-0"
+                            disabled={enviando || (Number(field.value) || 0) >= MAX_DIAS_SERVICIO}
+                            onClick={() => ajustarDias(1)}
+                            aria-label="Un día más"
+                          >
+                            <PlusIcon aria-hidden="true" />
+                          </Button>
+                        </div>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+
+                <fieldset className="flex min-w-0 flex-col gap-3">
+                  <legend className="mb-2 text-sm leading-none font-medium">Días a trabajar</legend>
+                  <div className="grid gap-4 sm:grid-cols-[17rem_1fr]">
+                    <CalendarioDias
+                      mes={mes}
+                      onCambiarMes={setMes}
+                      desde={plazo.desde}
+                      limite={plazoVencido ? null : plazo.limite}
+                      tentativo={tentativo}
+                      seleccion={dias.map((d) => d.fecha)}
+                      onAlternar={alternarDia}
+                      disabled={enviando}
+                      invalido={Boolean(errorDias)}
+                      descripcionId={idAyudaDias}
+                    />
+                    <div className="flex min-w-0 flex-col gap-2">
+                      <p
+                        id={idAyudaDias}
+                        className={cn(
+                          'text-sm',
+                          errorDias ? 'text-error' : 'text-muted-foreground',
+                        )}
+                        aria-live="polite"
+                      >
+                        {errorDias ?? (
+                          <>
+                            {/* Verde cuando están todos los días; ámbar mientras falten. */}
+                            <span
                               className={cn(
-                                'flex flex-col gap-1.5 px-2 py-2',
-                                errores.length > 0 && 'bg-error-fondo',
+                                'cifras inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium',
+                                diasCompletos
+                                  ? 'bg-exito-fondo text-exito'
+                                  : 'bg-advertencia-fondo text-advertencia',
                               )}
                             >
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                <span className="cifras text-sm font-medium first-letter:uppercase">
-                                  {etiqueta}
-                                </span>
-                                <span
-                                  className={cn(
-                                    'cifras text-xs',
-                                    errores.length > 0
-                                      ? 'font-medium text-error'
-                                      : 'text-muted-foreground',
-                                  )}
-                                >
-                                  {errores.length > 0
-                                    ? errores[0] === 'los turnos se cruzan'
-                                      ? 'Los turnos se cruzan'
-                                      : 'Fin antes del inicio'
-                                    : horas
-                                      ? `${Number(horas)} h`
-                                      : ''}
-                                </span>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="ml-auto size-8"
-                                  disabled={enviando}
-                                  onClick={() => alternarDia(dia.fecha)}
-                                  aria-label={`Quitar el ${nombre}`}
-                                >
-                                  <XIcon aria-hidden="true" />
-                                </Button>
-                              </div>
-                              {dia.turnos.map((turno, indice) => {
-                                const sufijo =
-                                  dia.turnos.length > 1 ? ` del turno ${indice + 1}` : '';
-                                return (
-                                  <div
-                                    // Los turnos no tienen identidad propia: su posición los nombra.
-                                    key={indice}
-                                    className="flex flex-wrap items-center gap-x-2 gap-y-1"
+                              {diasCompletos ? (
+                                <CircleCheckIcon aria-hidden="true" className="size-3.5" />
+                              ) : null}
+                              {dias.length} de {requeridos || '—'}
+                            </span>{' '}
+                            día(s) elegido(s). Cada día puede tener varios turnos.
+                          </>
+                        )}
+                      </p>
+                      {avisoLimite ? (
+                        <p role="status" className="text-sm text-advertencia">
+                          {avisoLimite}
+                        </p>
+                      ) : null}
+                      {dias.length > 0 ? (
+                        <ul className="flex flex-col divide-y rounded-md border bg-card">
+                          {dias.map((dia) => {
+                            const turnos = turnosDe({
+                              horaInicio: null,
+                              horaFin: null,
+                              turnos: dia.turnos,
+                            });
+                            const errores = erroresDeTurnos(turnos);
+                            const horas = resumenTurnos(turnos).horas;
+                            const etiqueta = fmtDiaCorto.format(new Date(`${dia.fecha}T00:00:00Z`));
+                            const nombre = nombreDia(dia.fecha);
+                            return (
+                              <li
+                                key={dia.fecha}
+                                className={cn(
+                                  'flex flex-col gap-1.5 px-2 py-2',
+                                  errores.length > 0 && 'bg-error-fondo',
+                                )}
+                              >
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className="cifras text-sm font-medium first-letter:uppercase">
+                                    {etiqueta}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      'cifras text-xs',
+                                      errores.length > 0
+                                        ? 'font-medium text-error'
+                                        : 'text-muted-foreground',
+                                    )}
                                   >
-                                    {dia.turnos.length > 1 ? (
-                                      <span className="basis-full text-xs text-muted-foreground sm:w-14 sm:basis-auto">
-                                        Turno {indice + 1}
-                                      </span>
-                                    ) : null}
-                                    <Input
-                                      type="time"
-                                      step={60}
-                                      className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
-                                      value={turno.horaInicio}
-                                      disabled={enviando}
-                                      aria-label={`Hora de inicio${sufijo} del ${nombre}`}
-                                      onChange={(e) =>
-                                        cambiarHora(dia.fecha, indice, 'horaInicio', e.target.value)
-                                      }
-                                    />
-                                    <span aria-hidden="true" className="text-muted-foreground">
-                                      –
-                                    </span>
-                                    <Input
-                                      type="time"
-                                      step={60}
-                                      className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
-                                      value={turno.horaFin}
-                                      disabled={enviando}
-                                      aria-label={`Hora de fin${sufijo} del ${nombre}`}
-                                      onChange={(e) =>
-                                        cambiarHora(dia.fecha, indice, 'horaFin', e.target.value)
-                                      }
-                                    />
-                                    {dia.turnos.length > 1 ? (
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        className="size-8"
-                                        disabled={enviando}
-                                        onClick={() => quitarTurno(dia.fecha, indice)}
-                                        aria-label={`Quitar el turno ${indice + 1} del ${nombre}`}
-                                      >
-                                        <MinusIcon aria-hidden="true" />
-                                      </Button>
-                                    ) : null}
-                                  </div>
-                                );
-                              })}
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                                {dia.turnos.length < MAX_TURNOS_DIA ? (
+                                    {errores.length > 0
+                                      ? errores[0] === 'los turnos se cruzan'
+                                        ? 'Los turnos se cruzan'
+                                        : 'Fin antes del inicio'
+                                      : horas
+                                        ? `${Number(horas)} h`
+                                        : ''}
+                                  </span>
                                   <Button
                                     type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="ml-auto size-8"
                                     disabled={enviando}
-                                    onClick={() => agregarTurno(dia.fecha)}
-                                    aria-label={`Agregar un turno al ${nombre}`}
+                                    onClick={() => alternarDia(dia.fecha)}
+                                    aria-label={`Quitar el ${nombre}`}
                                   >
-                                    <PlusIcon aria-hidden="true" />
-                                    Turno
+                                    <XIcon aria-hidden="true" />
                                   </Button>
-                                ) : null}
-                                {turnos.some((t) => cruzaMedianoche(t.horaInicio, t.horaFin)) &&
-                                errores.length === 0 ? (
-                                  <span className="text-xs text-muted-foreground">
-                                    Termina al día siguiente
-                                  </span>
-                                ) : null}
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    ) : null}
+                                </div>
+                                {dia.turnos.map((turno, indice) => {
+                                  const sufijo =
+                                    dia.turnos.length > 1 ? ` del turno ${indice + 1}` : '';
+                                  return (
+                                    <div
+                                      // Los turnos no tienen identidad propia: su posición los nombra.
+                                      key={indice}
+                                      className="flex flex-wrap items-center gap-x-2 gap-y-1"
+                                    >
+                                      {dia.turnos.length > 1 ? (
+                                        <span className="basis-full text-xs text-muted-foreground sm:w-14 sm:basis-auto">
+                                          Turno {indice + 1}
+                                        </span>
+                                      ) : null}
+                                      <Input
+                                        type="time"
+                                        step={60}
+                                        className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
+                                        value={turno.horaInicio}
+                                        disabled={enviando}
+                                        aria-label={`Hora de inicio${sufijo} del ${nombre}`}
+                                        onChange={(e) =>
+                                          cambiarHora(
+                                            dia.fecha,
+                                            indice,
+                                            'horaInicio',
+                                            e.target.value,
+                                          )
+                                        }
+                                      />
+                                      <span aria-hidden="true" className="text-muted-foreground">
+                                        –
+                                      </span>
+                                      <Input
+                                        type="time"
+                                        step={60}
+                                        className="h-8 min-w-0 flex-1 sm:w-28 sm:flex-none"
+                                        value={turno.horaFin}
+                                        disabled={enviando}
+                                        aria-label={`Hora de fin${sufijo} del ${nombre}`}
+                                        onChange={(e) =>
+                                          cambiarHora(dia.fecha, indice, 'horaFin', e.target.value)
+                                        }
+                                      />
+                                      {dia.turnos.length > 1 ? (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          className="size-8"
+                                          disabled={enviando}
+                                          onClick={() => quitarTurno(dia.fecha, indice)}
+                                          aria-label={`Quitar el turno ${indice + 1} del ${nombre}`}
+                                        >
+                                          <MinusIcon aria-hidden="true" />
+                                        </Button>
+                                      ) : null}
+                                    </div>
+                                  );
+                                })}
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                                  {dia.turnos.length < MAX_TURNOS_DIA ? (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-8"
+                                      disabled={enviando}
+                                      onClick={() => agregarTurno(dia.fecha)}
+                                      aria-label={`Agregar un turno al ${nombre}`}
+                                    >
+                                      <PlusIcon aria-hidden="true" />
+                                      Turno
+                                    </Button>
+                                  ) : null}
+                                  {turnos.some((t) => cruzaMedianoche(t.horaInicio, t.horaFin)) &&
+                                  errores.length === 0 ? (
+                                    <span className="text-xs text-muted-foreground">
+                                      Termina al día siguiente
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              </fieldset>
+                </fieldset>
+              </SeccionFormulario>
 
-              <fieldset className="flex min-w-0 flex-col gap-2">
-                <legend className="mb-1 text-sm leading-none font-medium">Personal</legend>
-                <p
-                  id={idAyudaPersonal}
-                  className={cn('text-sm', errorPersonal ? 'text-error' : 'text-muted-foreground')}
-                >
-                  {errorPersonal ??
-                    'Elige a quienes van, de cualquier base: forman la cuadrilla de este servicio. La base y la cuadrilla de cada persona son solo referencia. Quien ya trabaja en otro servicio a esas horas no se puede elegir.'}
-                </p>
-                {dias.length > 1 ? (
-                  <div className="flex min-h-8 items-center gap-2">
-                    <input
-                      id={idPorDia}
-                      type="checkbox"
-                      checked={personalPorDia}
-                      onChange={(evento) => alternarPersonalPorDia(evento.target.checked)}
-                      disabled={enviando}
-                      className="size-4 accent-primary"
-                    />
-                    <label htmlFor={idPorDia} className="text-sm">
-                      Cada día con su propio personal
-                    </label>
-                  </div>
-                ) : null}
-                {personalPorDia && dias.length > 1 && activo ? (
-                  <>
-                    <div
-                      role="group"
-                      aria-label="Día del personal"
-                      className="flex flex-wrap gap-1.5"
+              <div className="flex min-w-0 flex-col gap-5">
+                <SeccionFormulario titulo="Personal y vehículo">
+                  <fieldset className="flex min-w-0 flex-col gap-2">
+                    <legend className="mb-1 text-sm leading-none font-medium">Personal</legend>
+                    <p
+                      id={idAyudaPersonal}
+                      className={cn(
+                        'text-sm',
+                        errorPersonal ? 'text-error' : 'text-muted-foreground',
+                      )}
                     >
-                      {dias.map((dia) => {
-                        const listo = erroresDelDia(dia.personal, dia.fecha).length === 0;
-                        return (
-                          <Button
-                            key={dia.fecha}
-                            type="button"
-                            size="sm"
-                            variant={dia.fecha === activo.fecha ? 'default' : 'outline'}
-                            aria-pressed={dia.fecha === activo.fecha}
-                            disabled={enviando}
-                            onClick={() => setDiaActivo(dia.fecha)}
-                            className="h-8"
-                          >
-                            <span className="cifras first-letter:uppercase">
-                              {fmtDiaCorto.format(new Date(`${dia.fecha}T00:00:00Z`))}
-                            </span>
-                            <span className="cifras text-xs opacity-80">
-                              {listo ? `${dia.personal.length} pers.` : 'falta'}
-                            </span>
-                          </Button>
-                        );
-                      })}
-                    </div>
-                    <SelectorPersonal
-                      // Cada día tiene su propia lista (quién está libre ese día) y su selección.
-                      key={activo.fecha}
-                      servicioId={servicio.id}
-                      dias={diaActivoConsulta}
-                      valor={activo.personal}
-                      onCambiar={cambiarPersonalDia}
-                      cuadrilla={{
-                        valor: Number(activo.cuadrillaId) || null,
-                        onCambiar: cambiarCuadrillaDia,
-                      }}
-                      disabled={enviando}
-                      invalido={Boolean(errorPersonal)}
-                      descripcionId={idAyudaPersonal}
-                    />
-                  </>
-                ) : (
-                  <SelectorPersonal
-                    servicioId={servicio.id}
-                    dias={diasConsulta}
-                    valor={personal}
-                    onCambiar={cambiarPersonal}
-                    cuadrilla={{ valor: cuadrillaId, onCambiar: cambiarCuadrilla }}
-                    disabled={enviando}
-                    invalido={Boolean(errorPersonal)}
-                    descripcionId={idAyudaPersonal}
-                  />
-                )}
-              </fieldset>
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor={idVehiculo} className="text-sm leading-none font-medium">
-                  Vehículo de la cuadrilla
-                </label>
-                {dias.length === 0 ? (
-                  <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-                    Se elige después de marcar los días a trabajar.
-                  </p>
-                ) : disponibilidad && vehiculos.length === 0 ? (
-                  <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-                    No hay vehículos activos. Regístralos en Maestros › Vehículos; se puede
-                    programar sin vehículo.
-                  </p>
-                ) : (
-                  <select
-                    id={idVehiculo}
-                    value={vehiculoId}
-                    onChange={(evento) => {
-                      vehiculoElegidoAMano.current = true;
-                      form.clearErrors('vehiculoId');
-                      form.setValue('vehiculoId', evento.target.value, { shouldDirty: true });
-                    }}
-                    disabled={enviando || !disponibilidad}
-                    required
-                    aria-invalid={errorVehiculo ? true : undefined}
-                    aria-describedby={idErrorVehiculo}
-                    className={cn(
-                      'h-9 rounded-md border border-input bg-background px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 sm:max-w-sm',
-                      errorVehiculo && 'border-error',
-                    )}
-                  >
-                    <option value="">Elige el vehículo</option>
-                    {vehiculos.map((v) => (
-                      <option key={v.id} value={String(v.id)}>
-                        {v.placa} · {v.marca} {v.modelo}
-                        {v.otraBase && v.baseCodigo ? ` · ${v.baseCodigo}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <p
-                  id={idErrorVehiculo}
-                  className={cn('text-xs', errorVehiculo ? 'text-error' : 'text-muted-foreground')}
-                >
-                  {errorVehiculo ??
-                    'El odómetro no se pide ahora: se registra al culminar el servicio.'}
-                </p>
-              </div>
-
-              <FormField
-                control={form.control}
-                name="prioridad"
-                render={({ field }) => (
-                  <CampoPrioridad
-                    valor={field.value}
-                    onCambiar={field.onChange}
-                    disabled={enviando}
-                  />
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="coordinadoConCliente"
-                render={({ field }) => (
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-2">
-                      <input
-                        id={idCoordinado}
-                        type="checkbox"
-                        checked={field.value}
-                        onChange={(evento) => field.onChange(evento.target.checked)}
-                        onBlur={field.onBlur}
+                      {errorPersonal ??
+                        'Elige a quienes van, de cualquier base: forman la cuadrilla de este servicio. La base y la cuadrilla de cada persona son solo referencia. Quien ya trabaja en otro servicio a esas horas no se puede elegir.'}
+                    </p>
+                    {dias.length > 1 ? (
+                      <div className="flex min-h-8 items-center gap-2">
+                        <input
+                          id={idPorDia}
+                          type="checkbox"
+                          checked={personalPorDia}
+                          onChange={(evento) => alternarPersonalPorDia(evento.target.checked)}
+                          disabled={enviando}
+                          className="size-4 accent-primary"
+                        />
+                        <label htmlFor={idPorDia} className="text-sm">
+                          Cada día con su propio personal
+                        </label>
+                      </div>
+                    ) : null}
+                    {personalPorDia && dias.length > 1 && activo ? (
+                      <>
+                        <div
+                          role="group"
+                          aria-label="Día del personal"
+                          className="flex flex-wrap gap-1.5"
+                        >
+                          {dias.map((dia) => {
+                            const listo = erroresDelDia(dia.personal, dia.fecha).length === 0;
+                            return (
+                              <Button
+                                key={dia.fecha}
+                                type="button"
+                                size="sm"
+                                variant={dia.fecha === activo.fecha ? 'default' : 'outline'}
+                                aria-pressed={dia.fecha === activo.fecha}
+                                disabled={enviando}
+                                onClick={() => setDiaActivo(dia.fecha)}
+                                className="h-8"
+                              >
+                                <span className="cifras first-letter:uppercase">
+                                  {fmtDiaCorto.format(new Date(`${dia.fecha}T00:00:00Z`))}
+                                </span>
+                                <span className="cifras text-xs opacity-80">
+                                  {listo ? `${dia.personal.length} pers.` : 'falta'}
+                                </span>
+                              </Button>
+                            );
+                          })}
+                        </div>
+                        <SelectorPersonal
+                          // Cada día tiene su propia lista (quién está libre ese día) y su selección.
+                          key={activo.fecha}
+                          servicioId={servicio.id}
+                          dias={diaActivoConsulta}
+                          valor={activo.personal}
+                          onCambiar={cambiarPersonalDia}
+                          cuadrilla={{
+                            valor: Number(activo.cuadrillaId) || null,
+                            onCambiar: cambiarCuadrillaDia,
+                          }}
+                          disabled={enviando}
+                          invalido={Boolean(errorPersonal)}
+                          descripcionId={idAyudaPersonal}
+                        />
+                      </>
+                    ) : (
+                      <SelectorPersonal
+                        servicioId={servicio.id}
+                        dias={diasConsulta}
+                        valor={personal}
+                        onCambiar={cambiarPersonal}
+                        cuadrilla={{ valor: cuadrillaId, onCambiar: cambiarCuadrilla }}
                         disabled={enviando}
-                        aria-describedby={idAyudaCoordinado}
-                        className="size-4 accent-primary"
+                        invalido={Boolean(errorPersonal)}
+                        descripcionId={idAyudaPersonal}
                       />
-                      <label htmlFor={idCoordinado} className="text-sm">
-                        Coordinado con el cliente
-                      </label>
-                    </div>
-                    <p id={idAyudaCoordinado} className="text-xs text-muted-foreground">
-                      Si algún horario cae fuera del horario contractual, se marca solo.
+                    )}
+                  </fieldset>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor={idVehiculo} className="text-sm leading-none font-medium">
+                      Vehículo de la cuadrilla
+                    </label>
+                    {dias.length === 0 ? (
+                      <p className="rounded-md border bg-card border-dashed px-3 py-2 text-sm text-muted-foreground">
+                        Se elige después de marcar los días a trabajar.
+                      </p>
+                    ) : disponibilidad && vehiculos.length === 0 ? (
+                      <p className="rounded-md border bg-card border-dashed px-3 py-2 text-sm text-muted-foreground">
+                        No hay vehículos activos. Regístralos en Maestros › Vehículos; se puede
+                        programar sin vehículo.
+                      </p>
+                    ) : (
+                      <select
+                        id={idVehiculo}
+                        value={vehiculoId}
+                        onChange={(evento) => {
+                          vehiculoElegidoAMano.current = true;
+                          form.clearErrors('vehiculoId');
+                          form.setValue('vehiculoId', evento.target.value, { shouldDirty: true });
+                        }}
+                        disabled={enviando || !disponibilidad}
+                        required
+                        aria-invalid={errorVehiculo ? true : undefined}
+                        aria-describedby={idErrorVehiculo}
+                        className={cn(
+                          'h-10 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 sm:max-w-sm',
+                          errorVehiculo && 'border-error',
+                        )}
+                      >
+                        <option value="">Elige el vehículo</option>
+                        {vehiculos.map((v) => (
+                          <option key={v.id} value={String(v.id)}>
+                            {v.placa} · {v.marca} {v.modelo}
+                            {v.otraBase && v.baseCodigo ? ` · ${v.baseCodigo}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <p
+                      id={idErrorVehiculo}
+                      className={cn(
+                        'text-xs',
+                        errorVehiculo ? 'text-error' : 'text-muted-foreground',
+                      )}
+                    >
+                      {errorVehiculo ??
+                        'El odómetro no se pide ahora: se registra al culminar el servicio.'}
                     </p>
                   </div>
-                )}
-              />
-              <ErrorRaiz error={error} servicioId={servicio.id} />
-              <PieDialogo enviando={enviando} onCerrar={onCerrar} textoConfirmar="Programar" />
-            </form>
-          </Form>
+                </SeccionFormulario>
+
+                <SeccionFormulario titulo="Prioridad y coordinación">
+                  <FormField
+                    control={form.control}
+                    name="prioridad"
+                    render={({ field }) => (
+                      <CampoPrioridad
+                        valor={field.value}
+                        onCambiar={field.onChange}
+                        disabled={enviando}
+                      />
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="coordinadoConCliente"
+                    render={({ field }) => (
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center gap-2">
+                          <input
+                            id={idCoordinado}
+                            type="checkbox"
+                            checked={field.value}
+                            onChange={(evento) => field.onChange(evento.target.checked)}
+                            onBlur={field.onBlur}
+                            disabled={enviando}
+                            aria-describedby={idAyudaCoordinado}
+                            className="size-4 accent-primary"
+                          />
+                          <label htmlFor={idCoordinado} className="text-sm">
+                            Coordinado con el cliente
+                          </label>
+                        </div>
+                        <p id={idAyudaCoordinado} className="text-xs text-muted-foreground">
+                          Si algún horario cae fuera del horario contractual, se marca solo.
+                        </p>
+                      </div>
+                    )}
+                  />
+                </SeccionFormulario>
+              </div>
+            </div>
+            <ErrorRaiz error={error} servicioId={servicio.id} />
+            <BarraAcciones
+              enviando={enviando}
+              textoConfirmar="Programar"
+              resumen={
+                <ResumenPlan
+                  dias={dias}
+                  personal={personalPorDia ? null : personal.length}
+                  vehiculo={vehiculos.find((v) => String(v.id) === vehiculoId)?.placa ?? null}
+                />
+              }
+            />
+          </form>
+        </Form>
+      )}
+    </PantallaFormulario>
+  );
+}
+
+/** Lo elegido hasta ahora, en la barra inferior. */
+function ResumenPlan({
+  dias,
+  personal,
+  vehiculo,
+}: {
+  dias: DiaFormulario[];
+  /** `null`: cada día lleva su propio personal. */
+  personal: number | null;
+  vehiculo: string | null;
+}) {
+  const horas = dias.reduce(
+    (total, dia) => total + Number(resumenTurnos(diaParaPlan(dia).turnos).horas ?? 0),
+    0,
+  );
+  return (
+    <>
+      <span className="cifras">
+        <strong>{dias.length}</strong> {dias.length === 1 ? 'día' : 'días'}
+        {horas > 0 ? ` · ${Number(horas.toFixed(2))} h` : ''}
+      </span>
+      <span className="cifras">
+        {personal === null ? (
+          'Personal por día'
+        ) : (
+          <>
+            <strong>{personal}</strong> {personal === 1 ? 'persona' : 'personas'}
+          </>
         )}
-      </DialogContent>
-    </Dialog>
+      </span>
+      {vehiculo ? <span>{vehiculo}</span> : null}
+    </>
   );
 }
 
@@ -1547,7 +1625,7 @@ export function DialogosAccion({
   const clave = `${tipo}-${servicio.id}`;
   switch (tipo) {
     case 'programar':
-      return <DialogoProgramar key={clave} servicio={servicio} onCerrar={onCerrar} />;
+      return <ProgramarServicio key={clave} servicio={servicio} onCerrar={onCerrar} />;
     case 'desprogramar':
       return <DialogoDesprogramar key={clave} servicio={servicio} onCerrar={onCerrar} />;
     case 'reprogramar':

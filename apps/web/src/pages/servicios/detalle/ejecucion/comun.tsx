@@ -57,11 +57,11 @@ export function Seccion({
   return (
     <section
       aria-labelledby={id}
-      className="flex flex-col gap-3 border-t pt-5 first:border-t-0 first:pt-0"
+      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground md:p-5"
     >
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <div className="min-w-0">
-          <h2 id={id} className="text-sm font-semibold">
+          <h2 id={id} className="text-base font-semibold">
             {titulo}
           </h2>
           {descripcion ? (
@@ -358,7 +358,7 @@ export function CamposAdjunto({
 
   return (
     <fieldset
-      className="flex flex-col gap-3 rounded-md border p-3"
+      className="flex flex-col gap-3 rounded-md border bg-card p-3"
       aria-describedby={ayuda ? ayudaId : undefined}
     >
       <legend className="px-1 text-sm font-medium">{leyenda}</legend>

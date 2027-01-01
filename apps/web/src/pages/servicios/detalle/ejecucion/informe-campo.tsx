@@ -121,7 +121,10 @@ export function InformeDeCampo({ servicioId }: { servicioId: number }) {
           <EnviosAnteriores envios={unico.envios.slice(1)} />
         </>
       ) : (
-        <ul className="flex flex-col divide-y rounded-md border" aria-label="Días de trabajo">
+        <ul
+          className="flex flex-col divide-y rounded-md border bg-card"
+          aria-label="Días de trabajo"
+        >
           {informe.dias.map((dia) => (
             <DiaDelInforme
               key={dia.id}
@@ -440,7 +443,7 @@ function Puntos({
 }) {
   if (puntos.length === 0) return null;
   return (
-    <ol className="flex flex-col divide-y rounded-md border">
+    <ol className="flex flex-col divide-y rounded-md border bg-card">
       {puntos.map((punto) => (
         <Punto
           key={punto.clave}
@@ -487,7 +490,7 @@ function Punto({
                   className="size-full object-cover"
                 />
                 {foto.momento ? (
-                  <span className="absolute bottom-1 left-1 rounded-sm bg-background/90 px-1.5 py-0.5 text-xs font-medium text-foreground">
+                  <span className="absolute bottom-1 left-1 rounded-sm bg-background/90 px-2 py-1 text-xs leading-none font-semibold text-foreground">
                     {NOMBRE_MOMENTO[foto.momento]}
                   </span>
                 ) : null}

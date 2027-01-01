@@ -88,7 +88,7 @@ async function abrirProgramar() {
   await usuario.click(
     await screen.findByRole('button', { name: 'Programar el servicio ACTA-CTL-12345678' }),
   );
-  const dialogo = within(await screen.findByRole('dialog', { name: 'Programar servicio' }));
+  const dialogo = within(await screen.findByRole('region', { name: 'Programar servicio' }));
   return { usuario, dialogo };
 }
 
@@ -437,7 +437,7 @@ describe('Bolsa de servicios', () => {
     ]);
 
     await usuario.click(dialogo.getByRole('button', { name: 'Entendido' }));
-    expect(screen.queryByRole('dialog', { name: 'Programar servicio' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Programar servicio' })).not.toBeInTheDocument();
   });
 
   it('marca «Coordinado con el cliente» solo si se pide', async () => {
@@ -460,7 +460,7 @@ describe('Bolsa de servicios', () => {
       coordinadoConCliente: true,
     });
     // Sin avisos, el diálogo se cierra.
-    expect(screen.queryByRole('dialog', { name: 'Programar servicio' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Programar servicio' })).not.toBeInTheDocument();
   });
 
   it('exige el inicio y fin tentativos y el personal antes de llamar a la API', async () => {
@@ -500,6 +500,6 @@ describe('Bolsa de servicios', () => {
       '/servicios/10/prevalorizacion',
     );
     // El diálogo sigue abierto para corregir.
-    expect(screen.getByRole('dialog', { name: 'Programar servicio' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Programar servicio' })).toBeInTheDocument();
   });
 });

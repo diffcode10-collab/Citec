@@ -112,16 +112,16 @@ function TablaLineas({
           role="region"
           aria-label={titulo}
           tabIndex={0}
-          className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           <Table>
             <caption className="sr-only">{titulo}</caption>
-            <TableHeader className="bg-primary-50">
+            <TableHeader>
               <TableRow className="hover:bg-transparent">
                 {cabeceras.map((cabecera, i) => (
                   <TableHead
                     key={cabecera}
-                    className={`h-9 px-3 text-xs font-semibold ${i >= cabeceras.length - 1 ? 'text-right' : ''}`}
+                    className={`px-3 ${i >= cabeceras.length - 1 ? 'text-right' : ''}`}
                   >
                     {cabecera}
                   </TableHead>
@@ -163,7 +163,7 @@ function Resultado({ comparacion }: { comparacion: Comparacion }) {
         {(Object.keys(ETIQUETA_TOTAL) as (keyof Comparacion['totales'])[]).map((campo) => {
           const total = comparacion.totales[campo];
           return (
-            <div key={campo} className="rounded-md border px-3 py-2">
+            <div key={campo} className="rounded-md border bg-card px-3 py-2">
               <dt className="text-xs text-muted-foreground">{ETIQUETA_TOTAL[campo]}</dt>
               <dd className="cifras text-sm font-semibold">USD {conSigno(total.diferencia)}</dd>
               <dd className="cifras text-xs text-muted-foreground">
@@ -245,7 +245,10 @@ export function CompararVersiones({
   const titulo = useId();
 
   return (
-    <section aria-labelledby={titulo} className="flex flex-col gap-4 border-t pt-5">
+    <section
+      aria-labelledby={titulo}
+      className="flex flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+    >
       <div>
         <h3 id={titulo} className="text-sm font-semibold">
           Comparar versiones

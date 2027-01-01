@@ -542,7 +542,7 @@ export function GestionDelMes({
       className="flex flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={tituloId} className="text-sm font-semibold">
+        <h2 id={tituloId} className="text-base font-semibold">
           Gestión del mes{datos ? `: ${mes.toLowerCase()}` : ''}
         </h2>
         <p className="text-xs text-muted-foreground">

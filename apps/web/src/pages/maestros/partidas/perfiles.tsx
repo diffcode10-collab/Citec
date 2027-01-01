@@ -412,7 +412,7 @@ export function SeccionPerfiles({ admin }: { admin: boolean }) {
           línea al agregarla.
         </p>
         {admin ? (
-          <Button onClick={() => setDialogo({ abierto: true, perfil: null })}>
+          <Button variant="principal" onClick={() => setDialogo({ abierto: true, perfil: null })}>
             <PlusIcon aria-hidden="true" />
             Nuevo perfil
           </Button>
@@ -433,7 +433,7 @@ export function SeccionPerfiles({ admin }: { admin: boolean }) {
           obtenerIdFila={(fila) => String(fila.id)}
           barra={
             <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
-              <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+              <SelectTrigger className="w-36" aria-label="Estado">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

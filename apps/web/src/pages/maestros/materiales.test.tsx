@@ -210,7 +210,10 @@ describe('Materiales: carga masiva y eliminación (REQ-094)', () => {
     // Administración elimina, pero no edita ni carga (eso es de Gerencia y Coordinación).
     expect(tabla.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Carga masiva' })).not.toBeInTheDocument();
-    await usuario.click(await tabla.findByRole('button', { name: 'Eliminar el material MAT-001' }));
+    await usuario.click(
+      await tabla.findByRole('button', { name: 'Más acciones del material MAT-001' }),
+    );
+    await usuario.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
 
     const dialogo = within(await screen.findByRole('dialog', { name: 'Eliminar material' }));
     expect(dialogo.getByText(/Solo se puede si nunca se usó/)).toBeInTheDocument();

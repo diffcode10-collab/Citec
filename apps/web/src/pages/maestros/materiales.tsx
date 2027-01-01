@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon, PencilIcon, PlusIcon, TagIcon, UploadIcon } from 'lucide-react';
+import { LoaderCircleIcon, PencilIcon, PlusIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -14,6 +14,7 @@ import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-t
 import { EliminarDialog, type ObjetivoEliminar } from '@/components/eliminar-dialog';
 import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import { MenuDeFila } from '@/components/menu-de-fila';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -384,7 +385,7 @@ function FormularioNuevoPrecio({
       <form
         onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
         noValidate
-        className="flex flex-col gap-4 rounded-md border p-3"
+        className="flex flex-col gap-4 rounded-md border bg-card p-3"
         aria-label="Nuevo precio"
       >
         <p className="text-sm font-medium">Nuevo precio</p>
@@ -544,7 +545,7 @@ function SheetPrecios({
               <Separator />
               <p className="text-sm font-medium">Historial de vigencias</p>
               {material.precios.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                <p className="rounded-md border bg-card border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
                   El material aún no tiene precios.
                 </p>
               ) : (
@@ -552,22 +553,20 @@ function SheetPrecios({
                   role="region"
                   aria-label="Historial de vigencias"
                   tabIndex={0}
-                  className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   <Table>
                     <caption className="sr-only">
                       Historial de precios, del más reciente al más antiguo.
                     </caption>
-                    <TableHeader className="bg-primary-50">
+                    <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Desde</TableHead>
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Hasta</TableHead>
-                        <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                          Costo
-                        </TableHead>
-                        <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
+                        <TableHead className="px-3">Desde</TableHead>
+                        <TableHead className="px-3">Hasta</TableHead>
+                        <TableHead className="px-3 text-right">Costo</TableHead>
+                        <TableHead className="px-3">Estado</TableHead>
                         {admin ? (
-                          <TableHead className="h-9 px-3">
+                          <TableHead className="px-3">
                             <span className="sr-only">Acciones</span>
                           </TableHead>
                         ) : null}
@@ -729,7 +728,7 @@ export function PaginaMateriales() {
       col.display({
         id: 'acciones',
         header: '',
-        meta: { alineacion: 'derecha', className: admin ? 'w-80' : eliminable ? 'w-48' : 'w-28' },
+        meta: { alineacion: 'derecha', className: 'w-44' },
         cell: (ctx) => {
           const material = ctx.row.original;
           return (
@@ -744,37 +743,35 @@ export function PaginaMateriales() {
                 </Button>
               ) : null}
               <Button variant="ghost" size="sm" onClick={() => setPrecios(material.id)}>
-                <TagIcon aria-hidden="true" />
                 Precios
               </Button>
-              {admin ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={
-                    material.activo ? 'text-destructive hover:text-destructive' : undefined
-                  }
-                  onClick={() => setCambioEstado({ material, activar: !material.activo })}
-                >
-                  {material.activo ? 'Inactivar' : 'Activar'}
-                </Button>
-              ) : null}
-              {eliminable ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  aria-label={`Eliminar el material ${material.codigo}`}
-                  onClick={() =>
-                    setEliminar({
-                      ruta: `/materiales/${material.id}/eliminar`,
-                      nombre: `el material ${material.codigo}`,
-                    })
-                  }
-                >
-                  Eliminar
-                </Button>
-              ) : null}
+              <MenuDeFila
+                etiqueta={`Más acciones del material ${material.codigo}`}
+                acciones={[
+                  ...(admin
+                    ? [
+                        {
+                          texto: material.activo ? 'Inactivar' : 'Activar',
+                          destructiva: material.activo,
+                          onElegir: () => setCambioEstado({ material, activar: !material.activo }),
+                        },
+                      ]
+                    : []),
+                  ...(eliminable
+                    ? [
+                        {
+                          texto: 'Eliminar',
+                          destructiva: true,
+                          onElegir: () =>
+                            setEliminar({
+                              ruta: `/materiales/${material.id}/eliminar`,
+                              nombre: `el material ${material.codigo}`,
+                            }),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             </div>
           );
         },
@@ -794,7 +791,10 @@ export function PaginaMateriales() {
                 <UploadIcon aria-hidden="true" />
                 Carga masiva
               </Button>
-              <Button onClick={() => setDialogo({ abierto: true, material: null })}>
+              <Button
+                variant="principal"
+                onClick={() => setDialogo({ abierto: true, material: null })}
+              >
                 <PlusIcon aria-hidden="true" />
                 Nuevo material
               </Button>
@@ -817,7 +817,7 @@ export function PaginaMateriales() {
                 Familia
               </Label>
               <Select value={familia} onValueChange={setFamilia}>
-                <SelectTrigger id="materiales-familia" size="sm" className="w-48">
+                <SelectTrigger id="materiales-familia" className="w-48">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -831,7 +831,7 @@ export function PaginaMateriales() {
               </Select>
             </div>
             <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
-              <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+              <SelectTrigger className="w-36" aria-label="Estado">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

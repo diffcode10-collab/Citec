@@ -11,7 +11,7 @@ import {
   nombreDiaPrueba,
   personaPrueba,
 } from '@/test/programar';
-import { DialogoProgramar } from './acciones-servicio';
+import { ProgramarServicio } from './acciones-servicio';
 import type { ServicioRef } from './servicio-comun';
 
 // Valores ficticios: asignado el 05/01/2099 con fecha límite el 25/01/2099.
@@ -33,7 +33,7 @@ function abrir(
   });
   render(
     <QueryClientProvider client={crearQueryClient()}>
-      <DialogoProgramar
+      <ProgramarServicio
         servicio={{
           id: 10,
           baseId: 1,
@@ -46,7 +46,7 @@ function abrir(
       />
     </QueryClientProvider>,
   );
-  const dialogo = within(screen.getByRole('dialog', { name: 'Programar servicio' }));
+  const dialogo = within(screen.getByRole('region', { name: 'Programar servicio' }));
   return { dialogo, enviados, usuario: userEvent.setup() };
 }
 
@@ -57,9 +57,8 @@ afterEach(() => {
 describe('Programar servicio por días (REQ-057)', () => {
   it('deja marcar días desde la asignación y avisa los que pasan la fecha límite (REQ-136)', async () => {
     const { dialogo, usuario } = abrir();
-    expect(
-      dialogo.getByText(/desde el 05\/01\/2099.*Fecha límite: 25\/01\/2099/),
-    ).toBeInTheDocument();
+    expect(dialogo.getByText(/desde el 05\/01\/2099/)).toBeInTheDocument();
+    expect(dialogo.getByText('25/01/2099')).toBeInTheDocument();
     expect(dialogo.getByRole('checkbox', { name: nombreDiaPrueba('2099-01-04') })).toBeDisabled();
     expect(dialogo.getByRole('checkbox', { name: nombreDiaPrueba('2099-01-05') })).toBeEnabled();
     expect(dialogo.getByRole('button', { name: 'Mes siguiente' })).toBeEnabled();

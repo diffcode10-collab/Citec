@@ -520,7 +520,7 @@ describe('Ficha del servicio', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reprogramar' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Más acciones' })).not.toBeInTheDocument();
   });
 
   it('REQ-056: muestra «Homologación lista» y al SOMA no le muestra ejecución ni valorización', async () => {
@@ -544,17 +544,23 @@ describe('Ficha del servicio', () => {
     expect(programar).toBeDisabled();
     expect(programar).toHaveAttribute('title', expect.stringContaining('requiere homologación'));
     expect(screen.getByRole('button', { name: 'Reprogramar' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reasignar' })).toBeDisabled();
     expect(screen.getByText('Elaborado')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Más acciones' }));
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getByRole('menuitem', { name: 'Reasignar' })).toHaveAttribute('aria-disabled');
+    expect(menu.getByText(/requiere homologación/i)).toBeInTheDocument();
   });
 
   it('a un servicio sin cuadrilla le ofrece «Programar» (y no «Quitar programación»)', async () => {
     abrir(USUARIO_DE_PRUEBA, '/servicios/10', SERVICIO_PENDIENTE);
     const usuario = userEvent.setup();
 
-    await usuario.click(await screen.findByRole('button', { name: 'Programar' }));
-    expect(screen.queryByRole('button', { name: 'Quitar programación' })).not.toBeInTheDocument();
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Programar servicio' }));
+    await usuario.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    expect(await screen.findByRole('menuitem', { name: 'Reasignar' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Quitar programación' })).not.toBeInTheDocument();
+    await usuario.keyboard('{Escape}');
+    await usuario.click(screen.getByRole('button', { name: 'Programar' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Programar servicio' }));
     // REQ-087: ya no se elige primero la cuadrilla.
     expect(dialogo.queryByRole('combobox', { name: 'Cuadrilla' })).not.toBeInTheDocument();
     expect(dialogo.getByLabelText('Inicio tentativo')).toHaveValue('');
@@ -573,7 +579,8 @@ describe('Ficha del servicio', () => {
       await screen.findByRole('heading', { name: 'Acta 60000001-MPV-INT-CTL-50000001' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Programar' })).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole('button', { name: 'Quitar programación' }));
+    await usuario.click(screen.getByRole('button', { name: 'Más acciones' }));
+    await usuario.click(await screen.findByRole('menuitem', { name: 'Quitar programación' }));
     const dialogo = within(await screen.findByRole('dialog', { name: 'Quitar programación' }));
     await usuario.type(dialogo.getByLabelText('Motivo'), 'Lluvia');
     await usuario.click(dialogo.getByRole('button', { name: 'Quitar programación' }));
@@ -586,7 +593,8 @@ describe('Ficha del servicio', () => {
     abrir();
     const usuario = userEvent.setup();
 
-    await usuario.click(await screen.findByRole('button', { name: 'Reasignar' }));
+    await usuario.click(await screen.findByRole('button', { name: 'Más acciones' }));
+    await usuario.click(await screen.findByRole('menuitem', { name: 'Reasignar' }));
     const dialogo = within(await screen.findByRole('dialog', { name: 'Reasignar cuadrilla' }));
     await usuario.click(dialogo.getByRole('combobox', { name: 'Cuadrilla' }));
     await usuario.click(await screen.findByRole('option', { name: 'CTL-01' }));

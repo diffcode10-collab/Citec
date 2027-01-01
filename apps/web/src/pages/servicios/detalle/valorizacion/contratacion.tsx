@@ -549,7 +549,7 @@ export function DialogoContratacion({
             </div>
 
             {esGrua && elegida?.comparacion ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card border-dashed px-3 py-2 text-sm">
                 <p>
                   Cotización elegida: <span className="font-medium">{elegida.proveedor}</span>,{' '}
                   <span className="cifras">

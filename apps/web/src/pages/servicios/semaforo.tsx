@@ -4,10 +4,11 @@ import { cn } from '@/lib/utils';
 /** Punto de color de cada categoría; el nombre siempre va escrito al lado. */
 const PUNTO: Record<CategoriaSemaforo, string> = {
   VENCIDO: 'bg-alerta-vencido',
-  PROGRAMACION_VENCIDA: 'bg-error',
-  HASTA_7_DIAS: 'bg-advertencia',
-  HASTA_30_DIAS: 'bg-brand-accent',
-  EN_PLAZO: 'bg-exito',
+  // Hueco: está atrasada la programación, no la fecha límite.
+  PROGRAMACION_VENCIDA: 'border-2 border-alerta-vencido',
+  HASTA_7_DIAS: 'bg-estado-reprogramado',
+  HASTA_30_DIAS: 'bg-estado-pendiente',
+  EN_PLAZO: 'bg-estado-ejecutado',
   SIN_FECHA_LIMITE: 'bg-neutral-400',
 };
 
@@ -44,8 +45,8 @@ export function FiltroSemaforo({
             aria-pressed={activa}
             onClick={() => onElegir(activa ? null : categoria)}
             className={cn(
-              'inline-flex min-h-8 items-center gap-1.5 rounded-md border bg-card px-2.5 text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-              activa && 'border-primary bg-primary-50 font-medium',
+              'inline-flex min-h-9 items-center gap-1.5 rounded-md border bg-card px-2.5 text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              activa && 'border-primary bg-primary-100 font-semibold',
             )}
           >
             <span

@@ -118,7 +118,7 @@ export function IndicadoresProduccion({
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div>
-          <h2 id={tituloId} className="text-sm font-semibold">
+          <h2 id={tituloId} className="text-base font-semibold">
             Indicadores de producción
           </h2>
           <p className="text-xs text-muted-foreground">{periodo} · montos en USD sin IGV</p>
@@ -271,7 +271,7 @@ export function ProduccionPorBase({
       className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground"
     >
       <div>
-        <h2 id={tituloId} className="text-sm font-semibold">
+        <h2 id={tituloId} className="text-base font-semibold">
           Producción por base
         </h2>
         <p className="text-xs text-muted-foreground">
@@ -296,7 +296,7 @@ export function ProduccionPorBase({
               <tr>
                 <th
                   scope="col"
-                  className="sticky left-0 border-b bg-card py-2 pr-3 text-left text-xs font-medium text-muted-foreground"
+                  className="sticky left-0 bg-tabla-cabecera py-2 pr-3 pl-2 text-left text-xs font-semibold"
                 >
                   Indicador
                 </th>
@@ -304,10 +304,7 @@ export function ProduccionPorBase({
                   <th
                     key={columna.clave}
                     scope="col"
-                    className={cn(
-                      'border-b px-2 py-2 text-right text-xs font-semibold whitespace-nowrap',
-                      columna.clave === 'total' && 'bg-muted/60',
-                    )}
+                    className={'px-2 py-2 text-right text-xs font-semibold whitespace-nowrap'}
                   >
                     {columna.nombre}
                   </th>
@@ -319,7 +316,7 @@ export function ProduccionPorBase({
                 <tr key={fila.titulo}>
                   <th
                     scope="row"
-                    className="sticky left-0 border-b bg-card py-2 pr-3 text-left align-top font-normal"
+                    className="sticky left-0 border-b bg-card py-2 pr-3 pl-2 text-left align-top font-normal"
                   >
                     <span className="block font-medium">{fila.titulo}</span>
                     {fila.ayuda ? (

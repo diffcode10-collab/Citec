@@ -373,17 +373,17 @@ function Comparativo({
   onElegir: (cotizacion: Cotizacion) => void;
   onAnular: (cotizacion: Cotizacion) => void;
 }) {
-  const cabecera = 'h-9 px-3 text-xs font-semibold';
+  const cabecera = 'px-3';
   return (
     <div
       role="region"
       aria-label="Cuadro comparativo de grúas"
       tabIndex={0}
-      className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
     >
       <Table>
         <caption className="sr-only">Cotizaciones de grúa del servicio</caption>
-        <TableHeader className="bg-primary-50">
+        <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead className={cabecera}>Proveedor</TableHead>
             <TableHead className={cn(cabecera, 'text-right')}>Por hora</TableHead>
@@ -689,7 +689,7 @@ export function GruaDelServicioSeccion({
 
   return (
     <section aria-labelledby={idTitulo} className="rounded-lg border bg-card p-4">
-      <h2 id={idTitulo} className="text-sm font-semibold">
+      <h2 id={idTitulo} className="text-base font-semibold">
         Grúa
       </h2>
       {consulta.isError ? (

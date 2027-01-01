@@ -308,7 +308,7 @@ function NotasDeBase({
           {vacio ? (
             <div
               role="status"
-              className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
+              className="rounded-lg border bg-card border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
             >
               No hay servicios programados el {capitalizar(fmtFechaLarga.format(fechaUTC(fecha)))}
               {baseNombre ? ` en ${baseNombre}` : ''}.
@@ -343,7 +343,10 @@ function NotasDeBase({
                 const copia = copiaServicio?.clave === clave ? copiaServicio : null;
                 const titulo = `Inst. ${servicio.instalacion.numero} · ${servicio.instalacion.razonSocial}`;
                 return (
-                  <li key={clave} className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
+                  <li
+                    key={clave}
+                    className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3"
+                  >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         {createElement(
@@ -428,7 +431,7 @@ export function PaginaNotaDiaria() {
         descripcion="Una nota por cada servicio del día, con su cuadrilla, su personal y los datos de la instalación, para enviarla por WhatsApp."
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="mb-4 panel-filtros">
         <div className="grid gap-1.5">
           <Label htmlFor="nota-base">Base</Label>
           <SelectorBase id="nota-base" bases={bases.lista} elegida={elegida} onElegir={setBaseId} />
@@ -457,7 +460,7 @@ export function PaginaNotaDiaria() {
       ) : bases.isLoading ? (
         <Skeleton className="h-72 w-full" />
       ) : mostradas.length === 0 ? (
-        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
+        <div className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           Tu usuario no tiene bases asignadas para ver la programación.
         </div>
       ) : (

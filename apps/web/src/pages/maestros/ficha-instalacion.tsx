@@ -120,7 +120,7 @@ function Panel({
   return (
     <section aria-labelledby={id} className="rounded-lg border bg-card p-4 text-card-foreground">
       <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <h2 id={id} className="text-sm font-semibold">
+        <h2 id={id} className="text-base font-semibold">
           {titulo}
         </h2>
         {accion}
@@ -150,7 +150,7 @@ function Indicadores({ indicadores: i }: { indicadores: FichaInstalacion['indica
       : [['Monto acumulado', formatearDinero(i.montoTotal, 'USD')] as [string, string]]),
   ];
   return (
-    <dl className="mb-5 flex flex-wrap gap-x-8 gap-y-3 border-y py-3">
+    <dl className="mb-4 flex flex-wrap gap-x-10 gap-y-3 rounded-lg border bg-card px-4 py-3">
       {datos.map(([etiqueta, valor]) => (
         <div key={etiqueta} className="flex flex-col-reverse">
           <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
@@ -168,20 +168,20 @@ function Historial({ servicios }: { servicios: FichaInstalacion['servicios'] }) 
   }
   const verMontos = servicios[0]!.monto !== undefined;
   const visibles = todos ? servicios : servicios.slice(0, MAXIMO_SERVICIOS);
-  const cabecera = 'h-9 px-3 text-xs font-semibold';
+  const cabecera = 'px-3';
   return (
     <>
       <div
         role="region"
         aria-label="Historial de servicios"
         tabIndex={0}
-        className="overflow-x-auto rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="overflow-x-auto rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <Table>
           <caption className="sr-only">
             Servicios de la instalación, del más reciente al más antiguo
           </caption>
-          <TableHeader className="bg-primary-50">
+          <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead className={cabecera}>Código de acta</TableHead>
               <TableHead className={cabecera}>Fecha</TableHead>
@@ -660,7 +660,7 @@ export function PaginaFichaInstalacion({ instalacionId }: { instalacionId: numbe
 
       <Indicadores indicadores={ficha.indicadores} />
 
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-5">
           <Panel titulo="Historial de servicios">
             <Historial servicios={ficha.servicios} />

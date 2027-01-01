@@ -117,7 +117,7 @@ const NINGUNO = 'ninguno';
 const PRESENTACION_DIA: Record<EstadoDia, { icono: LucideIcon; clases: string; punto: string }> = {
   PROGRAMADO: {
     icono: CalendarCheckIcon,
-    clases: 'bg-estado-programado text-white',
+    clases: 'bg-estado-programado-fondo text-estado-programado-texto',
     punto: 'border-2 border-estado-programado bg-background',
   },
   EN_CURSO: {
@@ -127,7 +127,7 @@ const PRESENTACION_DIA: Record<EstadoDia, { icono: LucideIcon; clases: string; p
   },
   EJECUTADO: {
     icono: CircleCheckIcon,
-    clases: 'bg-estado-ejecutado text-estado-tinta',
+    clases: 'bg-estado-ejecutado-fondo text-estado-ejecutado-texto',
     punto: 'bg-estado-ejecutado',
   },
   REPROGRAMADO: {
@@ -147,7 +147,7 @@ function EstadoDiaBadge({ estado }: { estado: EstadoDia }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap',
         clases,
       )}
     >
@@ -257,7 +257,7 @@ export function RegistroDiario({
       ) : consulta.isLoading ? (
         <Skeleton className="h-32 w-full" />
       ) : dias.length === 0 ? (
-        <div className="flex flex-col items-center gap-1 rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+        <div className="flex flex-col items-center gap-1 rounded-md border bg-card border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
           <CalendarDaysIcon aria-hidden="true" className="size-5" />
           El servicio aún no tiene días de trabajo. Al programarlo, aquí se registra cada día.
         </div>
@@ -348,13 +348,13 @@ function AccionesDia({
         </Button>
       ) : null}
       {esActual && dia.estado === 'PROGRAMADO' ? (
-        <Button size="sm" variant="outline" onClick={() => onAbrir('inicio')}>
+        <Button size="sm" variant="principal" onClick={() => onAbrir('inicio')}>
           <PlayIcon aria-hidden="true" />
           Iniciar día {dia.numero}
         </Button>
       ) : null}
       {esActual && dia.estado === 'EN_CURSO' ? (
-        <Button size="sm" onClick={() => onAbrir('culminacion')}>
+        <Button size="sm" variant="principal" onClick={() => onAbrir('culminacion')}>
           <FlagIcon aria-hidden="true" />
           {ultimo && total > 1 ? `Cerrar último día` : `Cerrar día ${dia.numero}`}
         </Button>

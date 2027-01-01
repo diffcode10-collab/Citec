@@ -83,7 +83,7 @@ function EstadoNotificacionBadge({ estado }: { estado: EstadoNotificacion }) {
   return (
     <span
       className={cn(
-        'inline-flex w-fit items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
+        'inline-flex w-fit items-center gap-1 rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap',
         clases,
       )}
     >
@@ -408,7 +408,7 @@ export function PaginaNotificaciones() {
             Registro de envíos
           </h2>
 
-          <fieldset className="mb-4 flex flex-wrap items-end gap-3">
+          <fieldset className="mb-4 panel-filtros">
             <legend className="sr-only">Filtros del registro</legend>
             <div className="grid gap-1.5">
               <Label htmlFor="notif-estado">Estado</Label>
@@ -491,22 +491,18 @@ export function PaginaNotificaciones() {
                 role="region"
                 aria-labelledby={tituloTablaId}
                 tabIndex={0}
-                className="overflow-auto rounded-md border"
+                className="overflow-auto rounded-md border bg-card"
               >
                 <Table aria-labelledby={tituloTablaId}>
-                  <TableHeader className="bg-primary-50">
+                  <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-9 px-3 text-xs font-semibold">Fecha</TableHead>
-                      <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
-                      <TableHead className="h-9 px-3 text-xs font-semibold">Tipo</TableHead>
-                      <TableHead className="h-9 px-3 text-xs font-semibold">Asunto</TableHead>
-                      <TableHead className="h-9 px-3 text-xs font-semibold">
-                        Destinatarios
-                      </TableHead>
-                      <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                        Intentos
-                      </TableHead>
-                      <TableHead className="h-9 px-3 text-xs font-semibold">Error</TableHead>
+                      <TableHead className="px-3">Fecha</TableHead>
+                      <TableHead className="px-3">Estado</TableHead>
+                      <TableHead className="px-3">Tipo</TableHead>
+                      <TableHead className="px-3">Asunto</TableHead>
+                      <TableHead className="px-3">Destinatarios</TableHead>
+                      <TableHead className="px-3 text-right">Intentos</TableHead>
+                      <TableHead className="px-3">Error</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>

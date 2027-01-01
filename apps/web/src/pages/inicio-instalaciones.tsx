@@ -31,7 +31,7 @@ export function VencimientosDeInstalaciones({ baseId }: { baseId?: number }) {
       aria-labelledby={tituloId}
       className="flex flex-col gap-2 rounded-lg border bg-card p-4 text-card-foreground"
     >
-      <h2 id={tituloId} className="text-sm font-semibold">
+      <h2 id={tituloId} className="text-base font-semibold">
         Instalaciones por vencer ({vencimientos.length})
       </h2>
       <ul className="grid gap-x-6 md:grid-cols-2">

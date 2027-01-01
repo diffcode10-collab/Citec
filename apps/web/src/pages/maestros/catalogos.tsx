@@ -114,9 +114,9 @@ type ValoresItem = z.infer<typeof esquemaItem>;
  */
 function CamposPlanMotivo({ enviando }: { enviando: boolean }) {
   return (
-    <fieldset className="flex flex-col gap-4 rounded-md border px-3 pt-2 pb-3">
+    <fieldset className="flex flex-col gap-4 rounded-md border bg-card px-3 pt-2 pb-3">
       <legend className="px-1 text-sm font-medium">Plan de acción</legend>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
         <FormField
           name="categoria"
           render={({ field }) => (
@@ -587,7 +587,11 @@ export function PaginaCatalogos() {
         descripcion="Listas de valores que alimentan los formularios y los cálculos del sistema."
         acciones={
           admin ? (
-            <Button disabled={tipo === ''} onClick={() => setEditar({ abierto: true, item: null })}>
+            <Button
+              variant="principal"
+              disabled={tipo === ''}
+              onClick={() => setEditar({ abierto: true, item: null })}
+            >
               <PlusIcon aria-hidden="true" />
               Nuevo valor
             </Button>
@@ -595,7 +599,7 @@ export function PaginaCatalogos() {
         }
       />
 
-      <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:max-w-2xl">
+      <div className="panel-filtros mb-3 *:min-w-64">
         <div className="grid gap-1.5">
           <label htmlFor="catalogo-tipo" className="text-sm font-medium">
             Catálogo

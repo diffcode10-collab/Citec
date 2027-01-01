@@ -25,7 +25,7 @@ export function ReportesPorAtender() {
       className="flex flex-col gap-2 rounded-lg border bg-card p-4 text-card-foreground"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={tituloId} className="text-sm font-semibold">
+        <h2 id={tituloId} className="text-base font-semibold">
           Reportes de campo por atender ({pendientes.length})
         </h2>
         <p className="text-xs text-muted-foreground">
@@ -85,7 +85,7 @@ export function IncidentesPorAtender() {
       aria-labelledby={tituloId}
       className="mb-4 flex flex-col gap-2 rounded-lg border bg-card p-4 text-card-foreground"
     >
-      <h2 id={tituloId} className="text-sm font-semibold">
+      <h2 id={tituloId} className="text-base font-semibold">
         Incidentes de campo por atender ({incidentes.length})
       </h2>
       <ul className="flex flex-col divide-y divide-border">

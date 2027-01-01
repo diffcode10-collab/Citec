@@ -1208,7 +1208,7 @@ function FiltroEstados({
     onCambiar(nuevos);
   };
   const boton =
-    'inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring';
+    'inline-flex min-h-8 items-center gap-1.5 rounded-md border bg-card px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring';
   return (
     <div
       role="group"
@@ -1398,7 +1398,7 @@ function SeccionPorAsignar({
         ninguna cuadrilla.
       </p>
       {visibles.length === 0 ? (
-        <p className="mt-3 rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">
+        <p className="mt-3 rounded-lg border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
           No hay servicios por asignar en {rango}.
         </p>
       ) : (
@@ -1406,13 +1406,13 @@ function SeccionPorAsignar({
           role="region"
           aria-labelledby={tablaId}
           tabIndex={0}
-          className="mt-3 overflow-auto rounded-lg border"
+          className="mt-3 overflow-auto rounded-lg border bg-card"
         >
           <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
             <caption id={tablaId} className="sr-only">
               Servicios por asignar: programados en {rango} y sin cuadrilla
             </caption>
-            <thead className="bg-muted text-xs text-muted-foreground">
+            <thead className="text-xs">
               <tr>
                 <th scope="col" className="p-2 font-semibold">
                   Servicio
@@ -1943,7 +1943,11 @@ export function PaginaProgramacion() {
         <div className="flex flex-wrap items-center gap-2">
           <SelectorBase bases={basesLista} elegida={elegida} onElegir={setBaseId} />
 
-          <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="Vista">
+          <div
+            className="inline-flex rounded-md border bg-card p-0.5"
+            role="group"
+            aria-label="Vista"
+          >
             {VISTAS.map(([valor, etiqueta]) => (
               <Button
                 key={valor}
@@ -1959,7 +1963,7 @@ export function PaginaProgramacion() {
 
           <label
             htmlFor={interruptorId}
-            className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-sm select-none has-focus-visible:ring-2 has-focus-visible:ring-ring"
+            className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border bg-card px-2.5 text-sm select-none has-focus-visible:ring-2 has-focus-visible:ring-ring"
           >
             <input
               id={interruptorId}
@@ -2072,7 +2076,7 @@ export function PaginaProgramacion() {
       ) : cargando ? (
         <Skeleton className="h-72 w-full" />
       ) : filas.length === 0 ? (
-        <div className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">
+        <div className="rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           {texto !== ''
             ? 'Ninguna instalación coincide con el filtro en estas fechas y estados.'
             : todasLasBases
@@ -2088,7 +2092,7 @@ export function PaginaProgramacion() {
             role="region"
             aria-labelledby={tituloAgendaId}
             tabIndex={0}
-            className="overflow-auto rounded-lg border"
+            className="overflow-auto rounded-lg border bg-card"
           >
             <table
               className="w-full table-fixed border-collapse text-left"
@@ -2109,7 +2113,7 @@ export function PaginaProgramacion() {
                 <tr>
                   <th
                     scope="col"
-                    className="sticky top-0 left-0 z-20 border-r border-b border-border bg-muted p-2 text-xs font-semibold text-muted-foreground"
+                    className="sticky top-0 left-0 z-20 bg-tabla-cabecera p-2 text-xs font-semibold"
                   >
                     Cuadrilla
                   </th>
@@ -2121,25 +2125,18 @@ export function PaginaProgramacion() {
                         scope="col"
                         data-hoy={esHoy || undefined}
                         className={cn(
-                          'sticky top-0 z-10 border-b border-l border-border bg-muted p-2 text-center',
-                          esHoy && 'bg-accent',
+                          'sticky top-0 z-10 border-l border-white/20 bg-tabla-cabecera p-2 text-center',
+                          esHoy && 'bg-primary-700',
                         )}
                       >
-                        <span className="block text-xs text-muted-foreground capitalize">
+                        <span className="block text-xs text-primary-100 capitalize">
                           {fmtDiaSemana.format(fechaUTC(dia))}
                         </span>
-                        <span
-                          className={cn(
-                            'cifras text-sm font-semibold',
-                            esHoy && 'text-accent-foreground',
-                          )}
-                        >
+                        <span className="cifras text-sm font-semibold">
                           {fmtDiaNumero.format(fechaUTC(dia))}
                         </span>
                         {esHoy ? (
-                          <span className="block text-[0.65rem] font-medium text-accent-foreground">
-                            Hoy
-                          </span>
+                          <span className="block text-[0.65rem] font-semibold">Hoy</span>
                         ) : null}
                       </th>
                     );
@@ -2154,7 +2151,7 @@ export function PaginaProgramacion() {
                         <th
                           scope="colgroup"
                           colSpan={dias.length + 1}
-                          className="border-b border-border bg-muted/70 p-0 text-left text-xs font-semibold"
+                          className="border-b border-border bg-primary-100 p-0 text-left text-xs font-semibold text-primary-950"
                         >
                           <span className="sticky left-0 inline-block px-2 py-1.5">
                             Base {nombreDeBase.get(fila.baseId ?? -1) ?? 'sin identificar'}

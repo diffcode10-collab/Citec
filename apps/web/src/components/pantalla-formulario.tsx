@@ -261,7 +261,7 @@ export function PantallaFormulario({
                 ref={tituloRef}
                 id={tituloId}
                 tabIndex={-1}
-                className="text-[1.375rem] leading-9 font-semibold text-primary-950 outline-none"
+                className="text-[1.375rem] leading-9 font-semibold outline-none"
               >
                 {titulo}
               </h1>
@@ -318,7 +318,7 @@ export function SeccionFormulario({
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
-          <h2 id={id} className="text-base leading-snug font-semibold text-primary-800">
+          <h2 id={id} className="text-base leading-snug font-semibold">
             {titulo}
           </h2>
           {descripcion ? (

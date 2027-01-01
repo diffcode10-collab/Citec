@@ -908,7 +908,7 @@ function SheetDetalle({
                   {instalacion.tanques.map((t) => (
                     <li
                       key={t.id}
-                      className="flex items-start justify-between gap-3 rounded-md border p-3"
+                      className="flex items-start justify-between gap-3 rounded-md border bg-card p-3"
                     >
                       <div className="min-w-0">
                         <p className="font-medium">
@@ -1098,7 +1098,7 @@ function DialogoImportar({ onCerrar }: { onCerrar: () => void }) {
           </div>
 
           {resultado ? (
-            <div className="rounded-md border p-3 text-sm">
+            <div className="rounded-md border bg-card p-3 text-sm">
               <p className="font-medium">
                 {resultado.cargado ? 'Importación realizada' : 'Resultado de la validación'}
               </p>
@@ -1111,7 +1111,7 @@ function DialogoImportar({ onCerrar }: { onCerrar: () => void }) {
               {resultado.errores.length > 0 ? (
                 <div className="mt-3 max-h-48 overflow-y-auto rounded-md bg-error-fondo p-2">
                   <table className="w-full text-xs">
-                    <thead>
+                    <thead className="bg-transparent">
                       <tr className="text-left text-error">
                         <th className="pr-2">Fila</th>
                         <th className="pr-2">Columna</th>
@@ -1267,7 +1267,10 @@ export function PaginaInstalaciones() {
               </>
             ) : null}
             {operar ? (
-              <Button onClick={() => setDialogo({ abierto: true, instalacion: null })}>
+              <Button
+                variant="principal"
+                onClick={() => setDialogo({ abierto: true, instalacion: null })}
+              >
                 <PlusIcon aria-hidden="true" />
                 Nueva instalación
               </Button>
@@ -1277,7 +1280,7 @@ export function PaginaInstalaciones() {
       />
 
       <form
-        className="mb-4 flex flex-wrap items-end gap-3"
+        className="mb-4 panel-filtros"
         onSubmit={(evento) => {
           evento.preventDefault();
           aplicarFiltro(() => setBusqueda(q.trim()));
@@ -1379,19 +1382,17 @@ export function PaginaInstalaciones() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="rounded-md border">
+          <div className="rounded-md border bg-card">
             <Table>
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Número</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Razón social</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Base</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Tipo</TableHead>
-                  <TableHead className="h-9 px-3 text-right text-xs font-semibold">
-                    Tanques
-                  </TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold" />
+                  <TableHead className="px-3">Número</TableHead>
+                  <TableHead className="px-3">Razón social</TableHead>
+                  <TableHead className="px-3">Base</TableHead>
+                  <TableHead className="px-3">Tipo</TableHead>
+                  <TableHead className="px-3 text-right">Tanques</TableHead>
+                  <TableHead className="px-3">Estado</TableHead>
+                  <TableHead className="px-3" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1413,7 +1414,7 @@ export function PaginaInstalaciones() {
                   </TableRow>
                 ) : (
                   datos.map((instalacion) => (
-                    <TableRow key={instalacion.id} className="hover:bg-accent/60">
+                    <TableRow key={instalacion.id}>
                       <TableCell className="px-3">
                         <Link
                           to="/instalaciones/$instalacionId"

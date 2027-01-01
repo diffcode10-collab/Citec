@@ -59,7 +59,7 @@ export function SelectorBase({
       onValueChange={(valor) => onElegir(valor === TODAS_LAS_BASES ? null : Number(valor))}
       disabled={bases.length === 0}
     >
-      <SelectTrigger id={id} size="sm" className="w-44" aria-label="Base">
+      <SelectTrigger id={id} className="w-44" aria-label="Base">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

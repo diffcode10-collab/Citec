@@ -273,7 +273,7 @@ function CumplimientoPorBase({ cumplimiento }: { cumplimiento: Cumplimiento }) {
           <tr>
             <th
               scope="col"
-              className="sticky left-0 border-b bg-card py-2 pr-3 text-left text-xs font-medium text-muted-foreground"
+              className="sticky left-0 bg-tabla-cabecera py-2 pr-3 pl-2 text-left text-xs font-semibold"
             >
               Indicador
             </th>
@@ -281,10 +281,7 @@ function CumplimientoPorBase({ cumplimiento }: { cumplimiento: Cumplimiento }) {
               <th
                 key={columna.clave}
                 scope="col"
-                className={cn(
-                  'border-b px-2 py-2 text-right text-xs font-semibold whitespace-nowrap',
-                  columna.clave === 'total' && 'bg-muted/60',
-                )}
+                className={'px-2 py-2 text-right text-xs font-semibold whitespace-nowrap'}
               >
                 {columna.nombre}
               </th>
@@ -296,7 +293,7 @@ function CumplimientoPorBase({ cumplimiento }: { cumplimiento: Cumplimiento }) {
             <tr key={fila.titulo}>
               <th
                 scope="row"
-                className="sticky left-0 border-b bg-card py-2 pr-3 text-left font-normal"
+                className="sticky left-0 border-b bg-card py-2 pr-3 pl-2 text-left font-normal"
               >
                 {fila.titulo}
               </th>
@@ -378,13 +375,13 @@ export function ListaCumplimiento({
               tabIndex={0}
               role="region"
               aria-labelledby={tablaId}
-              className="relative min-h-0 overflow-auto overscroll-contain rounded-md border focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="relative min-h-0 overflow-auto overscroll-contain rounded-md border bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <table className="w-full border-separate border-spacing-0 text-sm">
                 <caption id={tablaId} className="sr-only">
                   {titulo}: {descripcion}
                 </caption>
-                <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
+                <thead className="sticky top-0 z-10 text-xs">
                   <tr>
                     <th scope="col" className={CLASE_ENCABEZADO}>
                       Código de acta
@@ -515,7 +512,7 @@ export function CumplimientoDelMes({
       className="flex flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={tituloId} className="text-sm font-semibold">
+        <h2 id={tituloId} className="text-base font-semibold">
           Cumplimiento{datos ? ` de ${nombreMes(datos.mes).toLowerCase()}` : ''}
         </h2>
         <p className="text-xs text-muted-foreground">

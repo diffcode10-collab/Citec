@@ -618,7 +618,7 @@ function SeccionPersonas({ operar, bases }: { operar: boolean; bases: Base[] }) 
     <div className="flex flex-col gap-4">
       {operar ? (
         <div className="flex justify-end">
-          <Button onClick={() => setDialogo({ abierto: true, persona: null })}>
+          <Button variant="principal" onClick={() => setDialogo({ abierto: true, persona: null })}>
             <PlusIcon aria-hidden="true" />
             Nueva persona
           </Button>
@@ -1202,7 +1202,10 @@ function SeccionCuadrillas({ operar, bases }: { operar: boolean; bases: Base[] }
     <div className="flex flex-col gap-4">
       {operar ? (
         <div className="flex justify-end">
-          <Button onClick={() => setDialogo({ abierto: true, cuadrilla: null })}>
+          <Button
+            variant="principal"
+            onClick={() => setDialogo({ abierto: true, cuadrilla: null })}
+          >
             <PlusIcon aria-hidden="true" />
             Nueva cuadrilla
           </Button>
@@ -1278,7 +1281,7 @@ function FiltrosBaseEstado({
     <div className="flex flex-wrap items-center gap-2">
       <Label className="sr-only">Base</Label>
       <Select value={base} onValueChange={onBase}>
-        <SelectTrigger size="sm" className="w-40" aria-label="Base">
+        <SelectTrigger className="w-40" aria-label="Base">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -1286,7 +1289,7 @@ function FiltrosBaseEstado({
         </SelectContent>
       </Select>
       <Select value={estado} onValueChange={(valor) => onEstado(valor as Estado)}>
-        <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+        <SelectTrigger className="w-36" aria-label="Estado">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

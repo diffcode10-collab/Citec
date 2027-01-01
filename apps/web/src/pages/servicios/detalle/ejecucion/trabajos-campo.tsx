@@ -26,7 +26,7 @@ export function TrabajosDeCampo({ servicioId }: { servicioId: number }) {
       titulo="Trabajos marcados en campo"
       descripcion={`El líder marcó ${hechos} de ${trabajos.length} partidas cotizadas. Es informativo: no cambia la valorización.`}
     >
-      <ul className="flex flex-col divide-y rounded-md border">
+      <ul className="flex flex-col divide-y rounded-md border bg-card">
         {trabajos.map((trabajo) => (
           <FilaTrabajo key={trabajo.lineaId} trabajo={trabajo} />
         ))}

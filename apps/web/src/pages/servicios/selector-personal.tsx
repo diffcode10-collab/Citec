@@ -197,7 +197,7 @@ export function SelectorPersonal({
 
   if (dias.length === 0) {
     return (
-      <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+      <p className="rounded-md border bg-card border-dashed px-3 py-2 text-sm text-muted-foreground">
         Elige primero los días: la lista muestra quién está libre esos días.
       </p>
     );
@@ -225,7 +225,7 @@ export function SelectorPersonal({
             value={cuadrillaId === null ? '' : String(cuadrillaId)}
             onChange={(evento) => elegirCuadrilla(evento.target.value)}
             disabled={disabled}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-10 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <option value="">Sin cuadrilla: armarla con el personal</option>
             {datos.cuadrillas.map((c) => (
@@ -247,7 +247,7 @@ export function SelectorPersonal({
             value={baseElegida}
             onChange={(evento) => setBase(evento.target.value)}
             disabled={disabled}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-10 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <option value={TODAS}>Todas las bases</option>
             {datos.bases.map((b) => (
@@ -275,7 +275,7 @@ export function SelectorPersonal({
               value={busqueda}
               onChange={(evento) => setBusqueda(evento.target.value)}
               disabled={disabled}
-              className="h-9 pl-8"
+              className="pl-8"
             />
           </div>
         </div>
@@ -322,7 +322,7 @@ export function SelectorPersonal({
         aria-describedby={[idResumen, descripcionId].filter(Boolean).join(' ')}
         aria-invalid={invalido || undefined}
         className={cn(
-          'max-h-72 divide-y overflow-y-auto overscroll-contain rounded-md border',
+          'max-h-72 divide-y overflow-y-auto overscroll-contain rounded-md border bg-card',
           // Desde 640 px, columnas alineadas: casilla, nombre, cargo o perfil, base, cuadrilla.
           'sm:grid sm:grid-cols-[auto_minmax(9rem,1.5fr)_minmax(5rem,1fr)_auto_minmax(5rem,1fr)_minmax(4rem,max-content)]',
           invalido && 'border-error',

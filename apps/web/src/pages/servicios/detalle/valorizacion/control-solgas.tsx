@@ -108,10 +108,16 @@ export function LiquidacionSolgas({
   }
 
   return (
-    <section aria-labelledby={tituloId} className="flex flex-col gap-3">
+    <section
+      aria-labelledby={tituloId}
+      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground md:p-5"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 id={tituloId} className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+          <h3
+            id={tituloId}
+            className="flex flex-wrap items-center gap-2 text-base font-semibold text-titulo-seccion"
+          >
             Liquidación con Solgas
             {datos?.estado ? <EstadoLiquidacionBadge estado={datos.estado} /> : null}
           </h3>
@@ -128,13 +134,13 @@ export function LiquidacionSolgas({
           {mensajeDeError(consulta.error)}
         </p>
       ) : !datos.valorizado || !datos.versionFinal ? (
-        <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+        <p className="rounded-md border bg-card border-dashed px-3 py-2 text-sm text-muted-foreground">
           El acta y los datos de Solgas se habilitan cuando Coordinación valida la valorización
           FINAL.
         </p>
       ) : (
         <>
-          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border px-3 py-2 text-sm sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border bg-card px-3 py-2 text-sm sm:grid-cols-2">
             {CAMPOS_CONTROL_SOLGAS.map((campo) => {
               const valor = valorMostrado(campo, datos.control);
               return (

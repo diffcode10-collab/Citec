@@ -98,7 +98,7 @@ export function HorasTrabajadas({
       className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={tituloId} className="text-sm font-semibold">
+        <h2 id={tituloId} className="text-base font-semibold">
           Horas trabajadas
         </h2>
         <p className="text-xs text-muted-foreground">
@@ -166,7 +166,7 @@ export function HorasTrabajadas({
                 <tr>
                   <th
                     scope="col"
-                    className="sticky left-0 border-b bg-card py-2 pr-3 text-left text-xs font-medium text-muted-foreground"
+                    className="sticky left-0 bg-tabla-cabecera py-2 pr-3 pl-2 text-left text-xs font-semibold"
                   >
                     Actividad
                   </th>
@@ -192,7 +192,7 @@ export function HorasTrabajadas({
                   <tr key={fila.actividad.id}>
                     <th
                       scope="row"
-                      className="sticky left-0 border-b bg-card py-2 pr-3 text-left align-top font-normal"
+                      className="sticky left-0 border-b bg-card py-2 pr-3 pl-2 text-left align-top font-normal"
                     >
                       <span className="block min-w-36 font-medium">{fila.actividad.nombre}</span>
                       <span className="cifras block text-xs text-muted-foreground tabular-nums">

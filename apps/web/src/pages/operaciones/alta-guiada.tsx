@@ -378,7 +378,7 @@ function PasoInstalacion({
           <legend className="mb-2 text-sm font-medium">
             Resultados ({consulta.data?.total ?? resultados.length})
           </legend>
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y rounded-md border bg-card">
             {resultados.map((instalacion) => (
               <li key={instalacion.id}>
                 <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-muted">
@@ -629,7 +629,7 @@ function FormularioActaManual({
   const id = (campo: string) => `${prefijo}-${campo}`;
 
   return (
-    <fieldset className="flex flex-col gap-3 rounded-md border border-dashed px-3 py-3">
+    <fieldset className="flex flex-col gap-3 rounded-md border bg-card border-dashed px-3 py-3">
       <legend className="px-1 text-sm font-medium">Agregar un código de acta a mano</legend>
       <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-1.5">
@@ -781,7 +781,7 @@ function PasoActas({
             {actas.length > 0 ? (
               <fieldset className="flex flex-col gap-2">
                 <legend className="sr-only">Actas importadas de {actividad.nombre}</legend>
-                <ul className="divide-y rounded-md border">
+                <ul className="divide-y rounded-md border bg-card">
                   {actas.map((acta) => {
                     const marcada = elegidas.has(acta.servicioId);
                     const tanqueId =
@@ -861,7 +861,7 @@ function PasoActas({
                   return (
                     <li
                       key={acta.clave}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2"
                     >
                       <span className="min-w-0 text-sm">
                         <span className="cifras font-medium break-all">{acta.codigoActa}</span>{' '}
@@ -1074,7 +1074,7 @@ function PasoResumen({
         {actas.map((acta) => {
           const marcadas = marcadasDe(acta) ?? [];
           return (
-            <li key={acta.clave} className="rounded-md border px-3 py-2.5">
+            <li key={acta.clave} className="rounded-md border bg-card px-3 py-2.5">
               <p className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="cifras font-medium break-all">{acta.codigoActa}</span>
                 <span className="text-muted-foreground">· {acta.actividad.nombre}</span>
@@ -1447,7 +1447,7 @@ export function PaginaAltaGuiada() {
         ref={refContenido}
         tabIndex={-1}
         aria-labelledby="titulo-paso"
-        className="flex flex-col gap-4 outline-none"
+        className="flex flex-col gap-4 rounded-lg border bg-card p-4 text-card-foreground md:p-5 outline-none"
       >
         <h2 id="titulo-paso" className="text-base font-semibold">
           Paso {paso + 1} de {PASOS.length}: {PASOS[paso]}
@@ -1535,18 +1535,23 @@ export function PaginaAltaGuiada() {
         {errorEnvio ? <Aviso tono="error">No se crearon las fichas. {errorEnvio}</Aviso> : null}
       </div>
 
-      <footer className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+      <footer className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <Button type="button" variant="outline" onClick={atras} disabled={paso === 0 || enviando}>
           <ArrowLeftIcon aria-hidden="true" />
           Atrás
         </Button>
         {ultimo ? (
-          <Button type="button" onClick={() => void crearFichas()} disabled={enviando}>
+          <Button
+            type="button"
+            variant="principal"
+            onClick={() => void crearFichas()}
+            disabled={enviando}
+          >
             {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
             {actas.length === 1 ? 'Crear la ficha' : `Crear ${actas.length} fichas`}
           </Button>
         ) : (
-          <Button type="button" onClick={siguiente}>
+          <Button type="button" variant="principal" onClick={siguiente}>
             Siguiente
             <ArrowRightIcon aria-hidden="true" />
           </Button>

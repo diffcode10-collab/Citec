@@ -42,6 +42,8 @@ import { ROLES_HOMOLOGACION } from '@/lib/permisos';
 import { ROLES, type Rol } from '@/lib/sesion';
 
 export interface EntradaMenu {
+  /** Ruta de sus fichas cuando no cuelga de `ruta` (p. ej. `/instalaciones/12`). */
+  ficha?: string;
   titulo: string;
   /** Debe existir en `router.tsx`: el tipo lo verifica al compilar. */
   ruta: NonNullable<LinkProps['to']>;
@@ -75,6 +77,7 @@ export interface GrupoMenu {
 export function entradaActiva(entrada: EntradaMenu, pathname: string): boolean {
   const ruta: string = entrada.ruta;
   if (pathname === ruta) return true;
+  if (entrada.ficha && pathname.startsWith(`${entrada.ficha}/`)) return true;
   return !entrada.exacta && ruta !== '/' && pathname.startsWith(`${ruta}/`);
 }
 
@@ -232,7 +235,12 @@ export const MENU: GrupoMenu[] = [
     titulo: 'Maestros',
     icono: DatabaseIcon,
     entradas: [
-      { titulo: 'Instalaciones', ruta: '/maestros/instalaciones', icono: Building2Icon },
+      {
+        titulo: 'Instalaciones',
+        ruta: '/maestros/instalaciones',
+        ficha: '/instalaciones',
+        icono: Building2Icon,
+      },
       { titulo: 'Cuadrillas y personal', ruta: '/maestros/cuadrillas', icono: UsersIcon },
       { titulo: 'Vehículos', ruta: '/maestros/vehiculos', icono: TruckIcon },
       {

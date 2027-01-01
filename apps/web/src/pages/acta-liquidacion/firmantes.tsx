@@ -279,7 +279,7 @@ function TarjetaFirmante({ firmante, onEditar }: { firmante: Firmante; onEditar:
   return (
     <section
       aria-labelledby={`${id}-nombre`}
-      className={cn('rounded-md border p-4', !firmante.activo && 'bg-muted/40')}
+      className={cn('rounded-md border bg-card p-4', !firmante.activo && 'bg-muted/40')}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
@@ -335,7 +335,7 @@ function TarjetaFirmante({ firmante, onEditar }: { firmante: Firmante; onEditar:
           se adjuntan al final de las actas donde firme como ingeniero.
         </p>
       ) : (
-        <ul className="divide-y rounded-md border">
+        <ul className="divide-y rounded-md border bg-card">
           {firmante.documentos.map((documento) => (
             <li
               key={documento.id}
@@ -499,7 +499,7 @@ export function PaginaFirmantes() {
         titulo="Firmantes"
         descripcion="Personas que firman las actas. Registra una vez sus datos, su firma escaneada y su legajo; en cada acta solo eliges quién firma."
         acciones={
-          <Button onClick={() => setEdicion({ firmante: null })}>
+          <Button variant="principal" onClick={() => setEdicion({ firmante: null })}>
             <PlusIcon aria-hidden="true" />
             Nuevo firmante
           </Button>
@@ -516,7 +516,7 @@ export function PaginaFirmantes() {
           <Skeleton className="h-40 w-full" />
         </div>
       ) : firmantes.length === 0 ? (
-        <div className="rounded-md border border-dashed px-4 py-10 text-center">
+        <div className="rounded-md border bg-card border-dashed px-4 py-10 text-center">
           <p className="font-medium">Todavía no hay firmantes</p>
           <p className="mt-1 text-sm text-muted-foreground">
             Registra al responsable de la empresa, al responsable de la cotización y al ingeniero

@@ -205,7 +205,7 @@ function Formulario({
         </p>
       ) : null}
       {lineas.length > 0 ? (
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul className="flex flex-col divide-y rounded-lg border bg-card">
           {lineas.map((linea, indice) => {
             const campo = `${id}-linea-${linea.materialId}`;
             const problema = errorDe(linea);
