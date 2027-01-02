@@ -150,7 +150,7 @@ El diseño sigue la **maqueta de DIFFCODE** («CITEC Campo · maquetas de la app
 
 Cómo compilar y probar: [`apps/movil/README.md`](../apps/movil/README.md).
 
-Pendiente antes de entregar el APK a CITEC: la **llave de firma** (la genera y custodia DIFFCODE/CITEC fuera del repositorio) y la dirección definitiva de la API.
+Pendiente antes de entregar el APK a CITEC: la **llave de firma** (la genera y custodia DIFFCODE/CITEC fuera del repositorio) y compilarlo con la dirección de producción, `https://soft.citecservices.com/api`. Los APK 1.1.0 y 1.2.0 apuntan a pruebas. El servidor de producción ya tiene todo lo que usa la app desde el 02/01/2027; faltan también los usuarios de rol `CAMPO`.
 
 ## Lo que sigue
 

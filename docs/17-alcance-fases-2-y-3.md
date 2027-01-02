@@ -29,27 +29,27 @@ La Fase 1 está cerrada: CITEC la validó y está en producción desde el 23/12/
 
 ## Fase 2: programación de servicios y materiales
 
-Estado al 29/12/2026. «Hecho»: existe en producción. «En pruebas»: completo y desplegado en el ambiente de pruebas. «Parcial»: funciona, pero le falta algo de lo que pide la propuesta. Nada de esto pasa a producción hasta que CITEC valide todo.
+Estado al 02/01/2027. «Hecho»: existe en producción. «En pruebas»: completo, pero todavía solo se usa en el ambiente de pruebas. «Parcial»: funciona, pero le falta algo de lo que pide la propuesta. CITEC validó lo que estaba en pruebas y pasó a producción el 02/01/2027, salvo la app de campo: falta su APK definitivo, firmado y con la dirección de producción (REQ-108).
 
 | Alcance de la propuesta | Estado | Qué hay y qué falta |
 |---|---|---|
 | Bolsa de servicios, una fila por servicio | Hecho | REQ-016, REQ-082 |
 | Migración de los 511 servicios del planificador y reporte de incompletos | En pausa | Decisión del 27/12/2026: no se cargan servicios por ahora |
-| Semáforo y backlog por fecha límite | En pruebas | REQ-024, REQ-089, REQ-112 (categorías de la propuesta) |
+| Semáforo y backlog por fecha límite | Hecho | REQ-024, REQ-089, REQ-112 (categorías de la propuesta) |
 | Cuadrillas por base con líder y vehículo; capacidad editable y sobrecarga | Hecho | REQ-007, REQ-065, REQ-083, REQ-087 |
-| Programación semanal (FO-OP-07) y diaria (FO-OP-08) en Excel y PDF | PDF hecho; Excel en pruebas | REQ-041, REQ-057, REQ-080; REQ-126 agrega el Excel |
-| Plan semanal propuesto por reglas | En pruebas | REQ-115. Nada se programa hasta que el analista lo confirma. REQ-127 toma en cuenta el stock de la base |
-| Motivos con plan de acción, contador y escalamiento con 2 y 3 reprogramaciones | En pruebas | REQ-064; REQ-110 escribe además al supervisor de Solgas si la base tiene su correo |
+| Programación semanal (FO-OP-07) y diaria (FO-OP-08) en Excel y PDF | Hecho | REQ-041, REQ-057, REQ-080; REQ-126 agrega el Excel |
+| Plan semanal propuesto por reglas | Hecho | REQ-115. Nada se programa hasta que el analista lo confirma. REQ-127 toma en cuenta el stock de la base |
+| Motivos con plan de acción, contador y escalamiento con 2 y 3 reprogramaciones | Hecho | REQ-064; REQ-110 escribe además al supervisor de Solgas si la base tiene su correo |
 | Técnicos: SCTR, examen médico e inducción con vencimiento; no programar con documentos vencidos | Hecho | Fechas en el maestro de personal y bloqueo al programar (REQ-059) |
-| Avisos de vencimiento de documentos a 30 y 7 días | En pruebas | REQ-111 |
-| Contacto con el usuario: requisitos de acceso, intentos y confirmación de cita por correo y WhatsApp | En pruebas | REQ-117 |
+| Avisos de vencimiento de documentos a 30 y 7 días | Hecho | REQ-111 |
+| Contacto con el usuario: requisitos de acceso, intentos y confirmación de cita por correo y WhatsApp | Hecho | REQ-117 |
 | Kit estándar por actividad y capacidad | Hecho | REQ-063 |
 | Requerimiento de materiales por servicio | Hecho | REQ-030, REQ-060, REQ-084 |
-| Stock por base | En pruebas | REQ-067 (conteos y mínimos); REQ-116 lo actualiza con cada movimiento y sugiere el pedido |
-| Salida de almacén contra el servicio | En pruebas | REQ-116 |
-| Faltantes marcados en la programación diaria | En pruebas | REQ-113 |
+| Stock por base | Hecho | REQ-067 (conteos y mínimos); REQ-116 lo actualiza con cada movimiento y sugiere el pedido |
+| Salida de almacén contra el servicio | Hecho | REQ-116 |
+| Faltantes marcados en la programación diaria | Hecho | REQ-113 |
 | Importación de asignaciones de Solgas desde Excel | Hecho | REQ-050 |
-| Marca de grúa según tipo y capacidad del tanque | En pruebas | REQ-118. Falta que CITEC indique las reglas: se registran en Maestros → Actividades y partidas → Grúa |
+| Marca de grúa según tipo y capacidad del tanque | Hecho | REQ-118. Falta que CITEC indique las reglas: se registran en Maestros → Actividades y partidas → Grúa |
 | Cuadro comparativo de cotizaciones de grúa | Fuera del alcance por ahora | Decisión del 02/01/2027 (REQ-118): la grúa se maneja en B.3 de la prevalorización, con el costo del proveedor y el margen. La API y las tablas se conservan, sin pantalla ni datos, por si se retoma |
 
 ## Fase 3: app de campo Android y cierre documentario
@@ -65,14 +65,14 @@ La app Android (Flutter, `apps/movil`) es para el líder de cuadrilla; el analis
 | Partidas realizadas y adicionales con fotos de sustento | Parcial, en pruebas | REQ-104. Lo que marca el líder llega como informe: no cambia la valorización hasta que la oficina registra el adicional |
 | Incidentes con reloj de 12 horas para el informe | En pruebas | REQ-105 |
 | Informe técnico y acta generados con plantillas | Parcial | Módulo «Acta de liquidación» (REQ-099): arma el expediente con cotización, informe con fotos y Acta de Entrega Operativa. Plantillas de informe por actividad con su lista de fotos (REQ-100). Las fotos de la app llegan a su casillero (REQ-103). Falta el formato definitivo del Acta de Entrega Operativa |
-| Plazo de 7 días con alertas; Acta de Entrega Operativa en 5 días hábiles; garantía de 12 meses | Parcial, en pruebas | REQ-119: plazo de 7 días. El Acta de Entrega Operativa y la garantía esperan el formato de CITEC |
+| Plazo de 7 días con alertas; Acta de Entrega Operativa en 5 días hábiles; garantía de 12 meses | Parcial | REQ-119: plazo de 7 días. El Acta de Entrega Operativa y la garantía esperan el formato de CITEC |
 | Estado en ManttOne con fecha | Parcial | REQ-097 guarda el estado. La fecha y la importación desde Excel esperan un archivo de ejemplo |
 | Ficha de la instalación: ubicación, tanques, contactos | Hecho | REQ-008, REQ-073 |
-| Ficha de la instalación: historial de servicios y montos, documentos, garantía, vencimientos con avisos e indicadores | En pruebas | REQ-121. La garantía depende del Acta de Entrega Operativa |
+| Ficha de la instalación: historial de servicios y montos, documentos, garantía, vencimientos con avisos e indicadores | Hecho | REQ-121. La garantía depende del Acta de Entrega Operativa |
 | Alertas de valorización vencida y fecha límite | Hecho | REQ-033 |
-| Alertas de servicio sin inicio, sin evidencias y acta pendiente | En pruebas | REQ-120 |
-| Marca de riesgo de reprogramación | En pruebas | REQ-114 |
-| Avisos de estado al cliente en cada etapa | En pruebas | REQ-122. Desactivados hasta que CITEC los active |
+| Alertas de servicio sin inicio, sin evidencias y acta pendiente | Hecho | REQ-120 |
+| Marca de riesgo de reprogramación | Hecho | REQ-114 |
+| Avisos de estado al cliente en cada etapa | Hecho | REQ-122. Desactivados hasta que CITEC los active |
 | Fotos y documentos en Backblaze B2 | En espera | Falta la cuenta de CITEC. Hoy los archivos están en el disco del VPS |
 
 ## Puntos por aclarar antes de empezar
