@@ -703,7 +703,7 @@ export class NotificacionesService {
               `La prevalorización del servicio pide grúa: ${grua.descripciones.join('; ')}.` +
                 (grua.detalle ? `\n${grua.detalle}` : ''),
               lineasServicio(grua),
-              'Cuando la contrates, márcalo en la ficha del servicio, sección Grúa.',
+              'Cuando la contrates, márcalo en la prevalorización del servicio, en B.3 Facilidades y otras actividades.',
             ],
             destinatarios,
             entidad: 'Servicio',

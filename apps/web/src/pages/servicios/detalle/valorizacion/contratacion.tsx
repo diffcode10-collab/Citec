@@ -8,7 +8,7 @@ import {
   type TipoContratacion,
 } from '@citec/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -19,7 +19,6 @@ import {
   PantallaFormulario,
   SeccionFormulario,
 } from '@/components/pantalla-formulario';
-import { Button } from '@/components/ui/button';
 import {
   Form,
   FormControl,
@@ -47,7 +46,6 @@ import {
   type LineaValorizacion,
   type VersionValorizacion,
 } from '@/lib/valorizacion';
-import { claveGrua, type GruaDelServicio } from '../../grua';
 
 /** Servicio que CITEC contrata a un tercero en B.3: su costo, lo que paga Solgas y el margen. */
 
@@ -292,14 +290,6 @@ export function DialogoContratacion({
   const deGrua = useMemo(() => partidas.filter((p) => mencionaGrua(p.descripcion)), [partidas]);
   const partida = esGrua ? deGrua.find((p) => String(p.id) === valores.partidaId) : undefined;
 
-  const grua = useQuery({
-    queryKey: claveGrua(servicioId),
-    queryFn: () => api.get<GruaDelServicio>(`/servicios/${servicioId}/grua`),
-    enabled: esGrua,
-    staleTime: 60_000,
-  });
-  const elegida = grua.data?.cotizaciones.find((c) => c.elegidaEn && !c.anuladoEn);
-
   function elegirPartida(valor: string) {
     form.setValue('partidaId', valor);
     const nueva = deGrua.find((p) => String(p.id) === valor);
@@ -311,19 +301,6 @@ export function DialogoContratacion({
       form.setValue('precioUnitario', nueva.tarifaVigente.monto, validar);
       form.setValue('moneda', nueva.tarifaVigente.moneda);
     }
-  }
-
-  /** El total de la cotización se reparte en la cantidad de la línea. */
-  function usarCotizacion() {
-    if (!elegida?.comparacion) return;
-    const cantidad = Number(form.getValues('cantidad')) || 1;
-    form.setValue('proveedor', elegida.proveedor);
-    form.setValue('monedaCosto', elegida.moneda);
-    form.setValue(
-      'costoUnitario',
-      String(Math.round((Number(elegida.comparacion.total) / cantidad) * 10_000) / 10_000),
-      { shouldValidate: form.formState.isSubmitted },
-    );
   }
 
   async function enviar(v: Valores) {
@@ -361,7 +338,6 @@ export function DialogoContratacion({
           });
       guardarVersionEnCache(queryClient, servicioId, resultado);
       void refrescarValorizacion(queryClient, servicioId);
-      void queryClient.invalidateQueries({ queryKey: claveGrua(servicioId) });
       void queryClient.invalidateQueries({ queryKey: ['avisos'] });
       toast.success(editando ? 'Línea actualizada' : 'Servicio contratado agregado', {
         description: esGrua && !editando ? 'Gerencia recibe el aviso para contratarla.' : undefined,
@@ -546,26 +522,6 @@ export function DialogoContratacion({
               </div>
             </SeccionFormulario>
             <SeccionFormulario titulo="Montos">
-              {esGrua && elegida?.comparacion ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card border-dashed px-3 py-2 text-sm">
-                  <p>
-                    Cotización elegida: <span className="font-medium">{elegida.proveedor}</span>,{' '}
-                    <span className="cifras">
-                      {formatearDinero(elegida.comparacion.total, elegida.moneda)}
-                    </span>
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={enviando}
-                    onClick={usarCotizacion}
-                  >
-                    Usar su costo
-                  </Button>
-                </div>
-              ) : null}
-
               <div className="grid items-start gap-4 sm:grid-cols-2">
                 <Dinero
                   form={form}
