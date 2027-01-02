@@ -1,25 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import {
-  type CategoriaSemaforo,
-  ESTADOS_HOMOLOGACION,
-  ESTADOS_LIQUIDACION,
-  ESTADOS_SERVICIO,
-  ETIQUETAS_LIQUIDACION,
-  type EstadoLiquidacion,
-} from '@citec/shared';
-import {
-  BanIcon,
-  CalendarPlusIcon,
-  FileDiffIcon,
-  FilePlus2Icon,
-  MapPinIcon,
-  MoreHorizontalIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  SlidersHorizontalIcon,
-} from 'lucide-react';
-import { useState } from 'react';
+import type { CategoriaSemaforo, EstadoLiquidacion } from '@citec/shared';
+import { CalendarPlusIcon, MoreHorizontalIcon, PlusIcon, RotateCcwIcon } from 'lucide-react';
+import { useCallback, useState } from 'react';
 import {
   BaseSinConfirmarBadge,
   EstadoBadge,
@@ -28,7 +11,6 @@ import {
   RiesgoBadge,
 } from '@/components/estado-badge';
 import { PageHeader } from '@/components/page-header';
-import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -37,15 +19,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -63,13 +36,22 @@ import { esRolGlobal, puedeEliminar, puedeOperar, puedeVerMontos } from '@/lib/p
 import { formatearFecha } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import { DialogosAccion, type AccionPendiente, type AccionTipo } from './acciones-servicio';
+import {
+  BarraFiltros,
+  consultaDeFiltros,
+  type DatoPorCompletar,
+  FILTRO_ANULADOS,
+  type FiltrosBolsa,
+  porFechaProgramada,
+  SIN_FILTROS,
+  verAnulados,
+  verListos,
+} from './filtros-bolsa';
 import { DialogoServicio } from './formulario-servicio';
 import { FiltroSemaforo } from './semaforo';
 import {
   bloqueadoPorHomologacion,
   esActionable,
-  ETIQUETA_ESTADO,
-  ETIQUETA_HOMOLOGACION,
   HomologacionCelda,
   puedeDesprogramar,
   puedeProgramar,
@@ -84,24 +66,11 @@ interface PaginaBolsa {
   porPagina: number;
   /** Servicios abiertos por categoría, con los demás filtros aplicados (REQ-112). */
   semaforo?: Record<CategoriaSemaforo, number>;
+  /** Datos por completar de los servicios filtrados (REQ-156). */
+  porCompletar?: Record<DatoPorCompletar, number>;
   datos: ServicioLista[];
 }
 
-const TODAS = '__todas__';
-const TODOS = '__todos__';
-const REQUIERE = '__requiere__';
-const NO_REQUIERE = '__no_requiere__';
-
-/** Valor del selector «Homologación» → parámetros de `GET /servicios` (REQ-056). */
-function filtroHomologacion(valor: string): {
-  requiereHomologacion?: boolean;
-  estadoHomologacion?: string;
-} {
-  if (valor === TODOS) return {};
-  if (valor === REQUIERE) return { requiereHomologacion: true };
-  if (valor === NO_REQUIERE) return { requiereHomologacion: false };
-  return { estadoHomologacion: valor };
-}
 const POR_PAGINA = 25;
 const COLUMNAS = 9;
 /** Índices de las columnas que solo se muestran desde 1536 px (base y reprogramaciones). */
@@ -254,75 +223,29 @@ export function PaginaBolsa({
   const verLotes = esRolGlobal(usuario?.rol);
   const lotes = useLotesImportacion(verLotes);
 
-  const [q, setQ] = useState('');
   const [busqueda, setBusqueda] = useState('');
-  const [base, setBase] = useState<string>(TODAS);
-  const [actividad, setActividad] = useState<string>(TODAS);
-  const [estado, setEstado] = useState<string>(TODOS);
-  const [desde, setDesde] = useState('');
-  const [hasta, setHasta] = useState('');
-  const [listos, setListos] = useState(false);
+  const [filtros, setFiltros] = useState<FiltrosBolsa>({
+    ...SIN_FILTROS,
+    // REQ-068: por enviar, enviado, con orden de compra o con HES.
+    ...(verLiquidacion && liquidacionInicial ? { liquidacion: liquidacionInicial } : {}),
+  });
   // REQ-112: categoría del semáforo. «Sin fecha límite» son los que el analista debe completar.
   const [semaforo, setSemaforo] = useState<CategoriaSemaforo | null>(null);
-  const sinFechaLimite = semaforo === 'SIN_FECHA_LIMITE';
-  // REQ-050: marcas de la importación de Solgas.
-  const [lote, setLote] = useState<string>(TODOS);
-  const [porRevisar, setPorRevisar] = useState(false);
-  const [baseSinConfirmar, setBaseSinConfirmar] = useState(false);
-  const [sinFicha, setSinFicha] = useState(false);
-  // REQ-137: los anulados no salen en la bolsa; se listan aparte para poder reactivarlos.
-  const [anulados, setAnulados] = useState(false);
-  // REQ-056: «requiere homologación» (o no) y, si la requiere, en qué estado va.
-  const [homologacion, setHomologacion] = useState<string>(TODOS);
-  // REQ-068: por enviar, enviado, con orden de compra o con HES.
-  const [liquidacion, setLiquidacion] = useState<string>(
-    verLiquidacion && liquidacionInicial ? liquidacionInicial : TODOS,
-  );
+  const listos = verListos(filtros);
+  const anulados = verAnulados(filtros);
   const [pagina, setPagina] = useState(1);
 
   const [nuevo, setNuevo] = useState(false);
   const [accion, setAccion] = useState<AccionPendiente | null>(null);
 
   const consulta = useQuery({
-    queryKey: [
-      'servicios',
-      {
-        base,
-        actividad,
-        estado,
-        desde,
-        hasta,
-        q: busqueda,
-        listos,
-        semaforo,
-        lote,
-        porRevisar,
-        baseSinConfirmar,
-        sinFicha,
-        anulados,
-        homologacion,
-        liquidacion,
-        pagina,
-      },
-    ],
+    queryKey: ['servicios', { ...filtros, q: busqueda, semaforo, pagina }],
     queryFn: () =>
       api.get<PaginaBolsa>('/servicios', {
         query: {
-          baseId: base === TODAS ? undefined : Number(base),
-          actividadId: actividad === TODAS ? undefined : Number(actividad),
-          estado: listos || estado === TODOS ? undefined : estado,
-          desde: desde || undefined,
-          hasta: hasta || undefined,
+          ...consultaDeFiltros(filtros),
           q: busqueda || undefined,
-          listos: listos ? true : undefined,
           semaforo: semaforo ?? undefined,
-          loteId: lote === TODOS ? undefined : Number(lote),
-          revisarImportacion: porRevisar ? true : undefined,
-          baseSinConfirmar: baseSinConfirmar ? true : undefined,
-          sinFicha: sinFicha ? true : undefined,
-          soloAnulados: anulados ? true : undefined,
-          ...filtroHomologacion(homologacion),
-          liquidacion: liquidacion === TODOS ? undefined : liquidacion,
           pagina,
           porPagina: POR_PAGINA,
         },
@@ -334,59 +257,60 @@ export function PaginaBolsa({
   const paginas = Math.max(Math.ceil(total / POR_PAGINA), 1);
   const datos = consulta.data?.datos ?? [];
 
-  function aplicarFiltro(cambio: () => void) {
-    cambio();
-    setPagina(1);
-  }
-
-  /** «Listos para programar» y el semáforo son de servicios abiertos: no se combinan con anulados. */
-  function verAnulados(ver: boolean) {
-    aplicarFiltro(() => {
-      setAnulados(ver);
-      if (ver) {
-        setListos(false);
-        setSemaforo(null);
-      }
-    });
-  }
-
   /** El filtro que trajo el enlace ya se aplicó: al cambiarlo, la URL deja de fijarlo. */
   function soltarEnlace() {
     if (liquidacionInicial) void navigate({ to: '/servicios', search: {}, replace: true });
   }
 
+  /** Cambia los filtros y vuelve a la primera página, sin dejar combinaciones que no existen. */
+  function cambiarFiltros(cambio: Partial<FiltrosBolsa>) {
+    const nuevos = { ...filtros, ...cambio };
+    // El semáforo es de servicios abiertos: no se combina con los anulados.
+    if (verAnulados(nuevos)) setSemaforo(null);
+    // Quien no tiene fecha límite no entra en un rango de fechas límite.
+    else if (semaforo === 'SIN_FECHA_LIMITE' && nuevos.tipoFecha === 'LIMITE') {
+      nuevos.desde = '';
+      nuevos.hasta = '';
+    }
+    setFiltros(nuevos);
+    setPagina(1);
+    if ('liquidacion' in cambio) soltarEnlace();
+  }
+
+  function elegirSemaforo(categoria: CategoriaSemaforo | null) {
+    setSemaforo(categoria);
+    if (categoria === 'SIN_FECHA_LIMITE' && filtros.tipoFecha === 'LIMITE') {
+      setFiltros({ ...filtros, desde: '', hasta: '' });
+    }
+    setPagina(1);
+  }
+
+  const buscar = useCallback((texto: string) => {
+    setBusqueda(texto);
+    setPagina(1);
+  }, []);
+
   function abrirAccion(tipo: AccionTipo, servicio: ServicioRef) {
     setAccion({ tipo, servicio });
   }
 
-  // En móvil los filtros se pliegan; en escritorio siempre están a la vista.
-  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
-
-  const filtrosActivos =
-    base !== TODAS ||
-    actividad !== TODAS ||
-    estado !== TODOS ||
-    desde !== '' ||
-    hasta !== '' ||
-    busqueda !== '' ||
-    listos ||
-    semaforo !== null ||
-    lote !== TODOS ||
-    porRevisar ||
-    baseSinConfirmar ||
-    sinFicha ||
-    anulados ||
-    homologacion !== TODOS ||
-    liquidacion !== TODOS;
+  /** Por qué la lista salió vacía, cuando el filtro lo explica. */
+  const avisoVacio = anulados
+    ? 'No hay servicios anulados con estos filtros.'
+    : listos
+      ? 'Ningún servicio está listo para programar con estos filtros. Para estarlo necesita la prevalorización cerrada y, si la requiere, la homologación concluida.'
+      : porFechaProgramada(filtros)
+        ? 'No hay servicios programados en esas fechas. Los que aún no se programan se buscan por fecha límite.'
+        : 'No hay servicios con estos filtros.';
 
   return (
     <>
       <PageHeader
-        titulo="Servicios"
-        descripcion="Bolsa de servicios: cada código de acta con su instalación, estado, fecha límite y acciones."
+        titulo="Bolsa de servicios"
+        descripcion="Cada código de acta con su instalación, estado, fecha límite y acciones."
         acciones={
           operar ? (
-            <Button onClick={() => setNuevo(true)}>
+            <Button variant="principal" onClick={() => setNuevo(true)}>
               <PlusIcon aria-hidden="true" />
               Nuevo servicio
             </Button>
@@ -394,278 +318,29 @@ export function PaginaBolsa({
         }
       />
 
-      <form
-        className="mb-4 flex flex-col gap-3 rounded-lg border bg-card p-3"
-        onSubmit={(evento) => {
-          evento.preventDefault();
-          aplicarFiltro(() => setBusqueda(q));
+      <BarraFiltros
+        filtros={filtros}
+        onCambiar={cambiarFiltros}
+        busqueda={busqueda}
+        onBuscar={buscar}
+        catalogos={{
+          bases: bases.lista,
+          actividades: actividades.data ?? [],
+          lotes: lotes.data?.datos ?? [],
         }}
-      >
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="grid min-w-0 flex-1 basis-64 gap-1.5">
-            <Label htmlFor="serv-q">Buscar</Label>
-            <Input
-              id="serv-q"
-              type="search"
-              value={q}
-              onChange={(evento) => setQ(evento.target.value)}
-              placeholder="Acta, N.° o nombre de la instalación"
-              autoComplete="off"
-              className="w-full"
-            />
-          </div>
-          <Button type="submit">Buscar</Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="md:hidden"
-            aria-expanded={filtrosAbiertos}
-            aria-controls="serv-filtros"
-            onClick={() => setFiltrosAbiertos(!filtrosAbiertos)}
-          >
-            <SlidersHorizontalIcon aria-hidden="true" />
-            Filtros
-          </Button>
-          {filtrosActivos ? (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() =>
-                aplicarFiltro(() => {
-                  setQ('');
-                  setBusqueda('');
-                  setBase(TODAS);
-                  setActividad(TODAS);
-                  setEstado(TODOS);
-                  setDesde('');
-                  setHasta('');
-                  setListos(false);
-                  setSemaforo(null);
-                  setLote(TODOS);
-                  setPorRevisar(false);
-                  setBaseSinConfirmar(false);
-                  setSinFicha(false);
-                  setAnulados(false);
-                  setHomologacion(TODOS);
-                  setLiquidacion(TODOS);
-                  soltarEnlace();
-                })
-              }
-            >
-              Limpiar
-            </Button>
-          ) : null}
-        </div>
-        <div
-          id="serv-filtros"
-          className={cn('flex-col gap-3 md:flex', filtrosAbiertos ? 'flex' : 'hidden')}
-        >
-          <div className="grid grid-cols-2 gap-3 *:grid-cols-[minmax(0,1fr)] sm:grid-cols-3 xl:grid-cols-6">
-            <div className="grid min-w-0 gap-1.5">
-              <Label htmlFor="serv-base">Base</Label>
-              <Select value={base} onValueChange={(valor) => aplicarFiltro(() => setBase(valor))}>
-                <SelectTrigger id="serv-base" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <OpcionesBase bases={bases.lista} todas={TODAS} />
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid min-w-0 gap-1.5">
-              <Label htmlFor="serv-actividad">Actividad</Label>
-              <Select
-                value={actividad}
-                onValueChange={(valor) => aplicarFiltro(() => setActividad(valor))}
-              >
-                <SelectTrigger id="serv-actividad" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={TODAS}>Todas las actividades</SelectItem>
-                  {(actividades.data ?? []).map((a) => (
-                    <SelectItem key={a.id} value={String(a.id)}>
-                      {a.codigo} · {a.nombre}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid min-w-0 gap-1.5">
-              <Label htmlFor="serv-estado">Estado</Label>
-              <Select
-                value={estado}
-                onValueChange={(valor) => aplicarFiltro(() => setEstado(valor))}
-                disabled={listos}
-              >
-                <SelectTrigger id="serv-estado" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={TODOS}>Todos los estados</SelectItem>
-                  {ESTADOS_SERVICIO.map((e) => (
-                    <SelectItem key={e} value={e}>
-                      {ETIQUETA_ESTADO[e]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid min-w-0 gap-1.5">
-              <Label htmlFor="serv-homologacion">Homologación</Label>
-              <Select
-                value={homologacion}
-                onValueChange={(valor) => aplicarFiltro(() => setHomologacion(valor))}
-              >
-                <SelectTrigger id="serv-homologacion" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={TODOS}>Con o sin homologación</SelectItem>
-                  <SelectItem value={REQUIERE}>Requiere homologación</SelectItem>
-                  <SelectItem value={NO_REQUIERE}>No requiere homologación</SelectItem>
-                  {ESTADOS_HOMOLOGACION.map((e) => (
-                    <SelectItem key={e} value={e}>
-                      {ETIQUETA_HOMOLOGACION[e]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {verLiquidacion ? (
-              <div className="grid min-w-0 gap-1.5">
-                <Label htmlFor="serv-liquidacion">Liquidación</Label>
-                <Select
-                  value={liquidacion}
-                  onValueChange={(valor) => {
-                    aplicarFiltro(() => setLiquidacion(valor));
-                    soltarEnlace();
-                  }}
-                >
-                  <SelectTrigger id="serv-liquidacion" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={TODOS}>Cualquier liquidación</SelectItem>
-                    {ESTADOS_LIQUIDACION.map((e) => (
-                      <SelectItem key={e} value={e}>
-                        {ETIQUETAS_LIQUIDACION[e]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-            <div className="grid min-w-0 gap-1.5">
-              <Label htmlFor="serv-desde">Límite desde</Label>
-              <Input
-                id="serv-desde"
-                type="date"
-                value={desde}
-                max={hasta || undefined}
-                disabled={sinFechaLimite}
-                onChange={(evento) => aplicarFiltro(() => setDesde(evento.target.value))}
-                className="w-full"
-              />
-            </div>
-            <div className="grid min-w-0 gap-1.5">
-              <Label htmlFor="serv-hasta">Límite hasta</Label>
-              <Input
-                id="serv-hasta"
-                type="date"
-                value={hasta}
-                min={desde || undefined}
-                disabled={sinFechaLimite}
-                onChange={(evento) => aplicarFiltro(() => setHasta(evento.target.value))}
-                className="w-full"
-              />
-            </div>
-            {verLotes ? (
-              <div className="grid min-w-0 gap-1.5">
-                <Label htmlFor="serv-lote">Lote de Solgas</Label>
-                <Select value={lote} onValueChange={(valor) => aplicarFiltro(() => setLote(valor))}>
-                  <SelectTrigger id="serv-lote" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={TODOS}>Todos los lotes</SelectItem>
-                    {(lotes.data?.datos ?? []).map((l) => (
-                      <SelectItem key={l.id} value={String(l.id)}>
-                        {l.codigo}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-          </div>
-          <div
-            role="group"
-            aria-label="Filtros rápidos"
-            className="flex flex-wrap items-center gap-2 border-t pt-3"
-          >
-            <span className="text-sm text-muted-foreground">Filtros rápidos:</span>
-            <Button
-              type="button"
-              size="sm"
-              variant={listos ? 'default' : 'outline'}
-              aria-pressed={listos}
-              onClick={() =>
-                aplicarFiltro(() => {
-                  const nuevo = !listos;
-                  setListos(nuevo);
-                  if (nuevo) {
-                    setEstado(TODOS);
-                    setAnulados(false);
-                  }
-                })
-              }
-            >
-              Listos para programar
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={porRevisar ? 'default' : 'outline'}
-              aria-pressed={porRevisar}
-              onClick={() => aplicarFiltro(() => setPorRevisar(!porRevisar))}
-            >
-              <FileDiffIcon aria-hidden="true" />
-              Por revisar (importación)
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={baseSinConfirmar ? 'default' : 'outline'}
-              aria-pressed={baseSinConfirmar}
-              onClick={() => aplicarFiltro(() => setBaseSinConfirmar(!baseSinConfirmar))}
-            >
-              <MapPinIcon aria-hidden="true" />
-              Base por confirmar
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={sinFicha ? 'default' : 'outline'}
-              aria-pressed={sinFicha}
-              onClick={() => aplicarFiltro(() => setSinFicha(!sinFicha))}
-            >
-              <FilePlus2Icon aria-hidden="true" />
-              Sin ficha
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={anulados ? 'default' : 'outline'}
-              aria-pressed={anulados}
-              onClick={() => verAnulados(!anulados)}
-            >
-              <BanIcon aria-hidden="true" />
-              Anulados
-            </Button>
-          </div>
-        </div>
-      </form>
+        conteoPorCompletar={consulta.data?.porCompletar}
+        verLiquidacion={verLiquidacion}
+        verLotes={verLotes}
+        fechasBloqueadas={semaforo === 'SIN_FECHA_LIMITE' && filtros.tipoFecha === 'LIMITE'}
+        hayOtros={semaforo !== null}
+        onLimpiar={() => {
+          setFiltros(SIN_FILTROS);
+          setBusqueda('');
+          setSemaforo(null);
+          setPagina(1);
+          soltarEnlace();
+        }}
+      />
 
       {consulta.isError ? (
         <div role="alert" className="rounded-md bg-error-fondo px-4 py-3 text-sm text-error">
@@ -677,45 +352,34 @@ export function PaginaBolsa({
             <FiltroSemaforo
               conteo={consulta.data?.semaforo}
               elegida={semaforo}
-              onElegir={(categoria) =>
-                aplicarFiltro(() => {
-                  setSemaforo(categoria);
-                  // El rango de fechas límite no aplica a quien no la tiene.
-                  if (categoria === 'SIN_FECHA_LIMITE') {
-                    setDesde('');
-                    setHasta('');
-                  }
-                })
-              }
+              onElegir={elegirSemaforo}
             />
           )}
           <div
             role="region"
             aria-label="Bolsa de servicios"
             tabIndex={0}
-            className="rounded-md border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="rounded-md border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <Table aria-busy={consulta.isFetching}>
               <caption className="sr-only">Bolsa de servicios</caption>
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {/* Bajo 1536 px, la base y las reprogramaciones se muestran dentro de otra
                       celda (instalación y estado) para que la tabla quepa. */}
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Código de acta</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Instalación</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Actividad</TableHead>
-                  <TableHead className="hidden h-9 px-3 text-xs font-semibold 2xl:table-cell">
-                    Base
-                  </TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Estado</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Fecha límite</TableHead>
-                  <TableHead className="hidden h-9 px-3 text-right text-xs font-semibold 2xl:table-cell">
+                  <TableHead className="px-3">Código de acta</TableHead>
+                  <TableHead className="px-3">Instalación</TableHead>
+                  <TableHead className="px-3">Actividad</TableHead>
+                  <TableHead className="hidden px-3 2xl:table-cell">Base</TableHead>
+                  <TableHead className="px-3">Estado</TableHead>
+                  <TableHead className="px-3">Fecha límite</TableHead>
+                  <TableHead className="hidden px-3 text-right 2xl:table-cell">
                     <abbr title="Reprogramaciones" className="no-underline">
                       Reprog.
                     </abbr>
                   </TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Homologación</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">
+                  <TableHead className="px-3">Homologación</TableHead>
+                  <TableHead className="px-3">
                     <span className="sr-only">Acciones</span>
                   </TableHead>
                 </TableRow>
@@ -741,17 +405,15 @@ export function PaginaBolsa({
                   <TableRow className="hover:bg-transparent">
                     <TableCell
                       colSpan={COLUMNAS}
-                      className="px-3 py-10 text-center text-muted-foreground"
+                      className="px-3 py-10 text-center text-pretty whitespace-normal text-muted-foreground"
                     >
-                      {anulados
-                        ? 'No hay servicios anulados con estos filtros.'
-                        : 'No hay servicios con estos filtros.'}
+                      {avisoVacio}{' '}
                       {busqueda !== '' && !anulados ? (
                         <Button
                           type="button"
                           variant="link"
                           size="sm"
-                          onClick={() => verAnulados(true)}
+                          onClick={() => cambiarFiltros(FILTRO_ANULADOS)}
                         >
                           Buscar en los anulados
                         </Button>
@@ -760,7 +422,7 @@ export function PaginaBolsa({
                   </TableRow>
                 ) : (
                   datos.map((servicio) => (
-                    <TableRow key={servicio.id} className="hover:bg-accent/60">
+                    <TableRow key={servicio.id}>
                       <TableCell className="max-w-44 min-w-36 px-3 align-top whitespace-normal">
                         <Link
                           to="/servicios/$servicioId"
@@ -802,6 +464,12 @@ export function PaginaBolsa({
                       </TableCell>
                       <TableCell className="px-3 align-top">
                         <EstadoBadge estado={servicio.estado} />
+                        {servicio.fechaProgramada &&
+                        (esActionable(servicio) || porFechaProgramada(filtros)) ? (
+                          <span className="cifras mt-1 block text-xs text-muted-foreground">
+                            Para el {formatearFecha(servicio.fechaProgramada)}
+                          </span>
+                        ) : null}
                         {servicio.anuladoEn ? (
                           <span className="mt-1 block max-w-52 text-xs whitespace-normal">
                             <span className="font-medium text-error">

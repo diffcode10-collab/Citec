@@ -42,7 +42,8 @@ export const consultaImportar = z.object({
 });
 export type ConsultaImportar = z.infer<typeof consultaImportar>;
 
-const normalizar = (texto: string) =>
+/** Para comparar textos del archivo sin distinguir mayúsculas, tildes ni espacios de más. */
+export const normalizar = (texto: string) =>
   texto
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -269,19 +270,37 @@ export function marcarRepetidos(
   }
 }
 
-/** Genera una plantilla .xlsx con la cabecera y una fila de ejemplo (datos ficticios). */
+type ValorPlantilla = string | number | Date;
+
+/** Hoja de consulta de una plantilla: los valores que se pueden copiar en la primera. */
+export interface HojaDeConsulta {
+  nombre: string;
+  columnas: readonly string[];
+  filas: ValorPlantilla[][];
+}
+
+/**
+ * Genera una plantilla .xlsx con la cabecera y una fila de ejemplo (datos ficticios). Las hojas de
+ * `consulta` van después: al importar solo se lee la primera.
+ */
 export async function crearPlantilla(
   nombreHoja: string,
   columnas: readonly string[],
-  ejemplo: (string | number | Date)[],
+  ejemplo: ValorPlantilla[],
+  consulta: readonly HojaDeConsulta[] = [],
 ): Promise<Buffer> {
   const libro = new ExcelJS.Workbook();
-  const hoja = libro.addWorksheet(nombreHoja);
-  hoja.addRow([...columnas]).font = { bold: true };
-  hoja.addRow(ejemplo);
-  hoja.columns.forEach((columna, indice) => {
-    columna.width = Math.max(14, (columnas[indice]?.length ?? 0) + 4);
-  });
-  hoja.views = [{ state: 'frozen', ySplit: 1 }];
+  for (const { nombre, columnas: titulos, filas } of [
+    { nombre: nombreHoja, columnas, filas: [ejemplo] },
+    ...consulta,
+  ]) {
+    const hoja = libro.addWorksheet(nombre);
+    hoja.addRow([...titulos]).font = { bold: true };
+    hoja.addRows(filas);
+    hoja.columns.forEach((columna, indice) => {
+      columna.width = Math.max(14, (titulos[indice]?.length ?? 0) + 4);
+    });
+    hoja.views = [{ state: 'frozen', ySplit: 1 }];
+  }
   return Buffer.from((await libro.xlsx.writeBuffer()) as unknown as ArrayBuffer);
 }

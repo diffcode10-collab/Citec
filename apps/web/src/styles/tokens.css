@@ -30,11 +30,22 @@
   --neutral-950: #1d1f22;
 
   /* Tokens de interfaz (shadcn/ui) */
-  --radius: 0.375rem;
+  --radius: 0.5rem;
+  /* Sombra ligera de los recuadros (ver `sombra-tarjeta` en globals.css). */
+  --sombra-tarjeta: 0 1px 2px rgb(11 22 38 / 0.08), 0 3px 8px -2px rgb(11 22 38 / 0.12);
   --background: #ffffff;
-  /* Marco de la aplicación (REQ-070): paneles, tarjetas y tablas van en blanco encima. */
-  --canvas: var(--primary-100);
-  --canvas-header: var(--primary-50);
+  /* Marco de la aplicación (REQ-162): paneles, tarjetas y tablas van en blanco encima. */
+  --canvas: #e9eff7;
+  --canvas-header: #ffffff;
+  /* Títulos: azul marino en la pantalla, azul oscuro en las secciones. */
+  --titulo: var(--primary-950);
+  --titulo-seccion: #063b78;
+  /* Tablas: cabecera azul marino con texto blanco; totales en azul claro. */
+  --tabla-cabecera: var(--primary-900);
+  --tabla-cabecera-foreground: #ffffff;
+  --tabla-total: var(--primary-100);
+  /* Pie de las ventanas: la franja de los botones. */
+  --pie-ventana: #edf2f9;
   --foreground: var(--neutral-900);
   --card: #ffffff;
   --card-foreground: var(--neutral-900);
@@ -50,7 +61,8 @@
   --accent: var(--primary-50);
   --accent-foreground: var(--primary-700);
   --border: var(--neutral-200);
-  --input: var(--neutral-200);
+  /* Borde de los campos: 3.6 : 1 sobre blanco, para que se vea dónde se escribe. */
+  --input: var(--neutral-500);
   --ring: var(--primary-600);
   --destructive: #ba1200;
   --destructive-foreground: #ffffff;
@@ -60,22 +72,25 @@
   --sidebar-foreground: #ffffff;
   --sidebar-muted: var(--primary-300);
   --sidebar-hover: var(--primary-900);
-  --sidebar-active: var(--primary-700);
+  /* Pantalla actual: ámbar con texto azul marino. */
+  --sidebar-active: var(--brand-accent);
+  --sidebar-active-foreground: var(--brand-accent-foreground);
   --sidebar-border: var(--primary-900);
 
-  /* Acento de marca: solo identidad, nunca en datos */
+  /* Acento de marca: la pantalla actual y la acción principal. Nunca en datos. */
   --brand-accent: #fcbb0f;
+  --brand-accent-hover: #f0ad00;
   --brand-accent-foreground: var(--primary-950);
 
   /* Mensajes y alertas */
-  --exito: #026b40;
-  --exito-fondo: #e6f4ec;
-  --advertencia: #6e5003;
-  --advertencia-fondo: #faebd0;
+  --exito: #03573a;
+  --exito-fondo: #d5f0e4;
+  --advertencia: #5c4200;
+  --advertencia-fondo: #fde9bc;
   --error: #ba1200;
-  --error-fondo: #fdecea;
+  --error-fondo: #fbd9d4;
   --info: var(--primary-700);
-  --info-fondo: var(--primary-50);
+  --info-fondo: var(--primary-100);
 
   /* Estados de servicio: orden fijo */
   --estado-ejecutado: #099c6e;
@@ -85,6 +100,19 @@
   --estado-observado: #a270cc;
   --estado-cancelado: #81878d;
   --estado-tinta: #0b1626;
+  /* Insignias de estado: fondo del mismo tono con texto oscuro (el color pleno va en los gráficos) */
+  --estado-ejecutado-fondo: #d5f0e4;
+  --estado-ejecutado-texto: #03573a;
+  --estado-programado-fondo: #d6e6fb;
+  --estado-programado-texto: #083f80;
+  --estado-pendiente-fondo: #fde9bc;
+  --estado-pendiente-texto: #5c4200;
+  --estado-reprogramado-fondo: #fbdccb;
+  --estado-reprogramado-texto: #863002;
+  --estado-observado-fondo: #ebddf7;
+  --estado-observado-texto: #572a80;
+  --estado-cancelado-fondo: #e1e4e9;
+  --estado-cancelado-texto: #3e4349;
   /* Alerta (no es estado): vencido */
   --alerta-vencido: #ba1200;
 }

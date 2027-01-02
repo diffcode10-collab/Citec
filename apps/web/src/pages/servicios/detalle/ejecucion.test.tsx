@@ -90,6 +90,10 @@ function abrir(extra: Manejadores = {}) {
     'GET /servicios/10/registro-diario': { status: 200, cuerpo: [] },
     'GET /servicios/10/gastos-asociados': { status: 200, cuerpo: [] },
     'GET /servicios/10/reportes-campo': { status: 200, cuerpo: { trabajos: [], reportes: [] } },
+    'GET /servicios/10/informe-campo': {
+      status: 200,
+      cuerpo: { totalDias: 1, dias: [], puntos: [] },
+    },
     'GET /servicios/10/evidencias-pendientes': { status: 200, cuerpo: { faltan: [] } },
     'GET /cuadrillas': { status: 200, cuerpo: [] },
     'GET /parametros': {
@@ -121,7 +125,190 @@ function llamadas(simulacion: ReturnType<typeof simularApi>, metodo: string, rut
   );
 }
 
+/** Informe enviado por la cuadrilla, con una foto (REQ-151). */
+const INFORME = {
+  totalDias: 1,
+  dias: [
+    {
+      id: 21,
+      numero: 1,
+      fecha: '2026-03-15',
+      estado: 'EN_CURSO',
+      vigente: true,
+      puedeResolver: true,
+      envios: [
+        {
+          id: 3,
+          estado: 'ENVIADO',
+          enviadoPor: { id: 8, nombre: 'Marco Demo' },
+          enviadoEn: '2026-03-15T20:00:00.000Z',
+          okInternoDe: null as string | null,
+          okInternoEn: null as string | null,
+          okInternoPor: null as object | null,
+          resueltoPor: null as object | null,
+          resueltoEn: null as string | null,
+          nota: null as string | null,
+        },
+      ],
+    },
+  ],
+  puntos: [
+    {
+      clave: 'p1',
+      descripcion: 'Cambio de manguera ficticia',
+      agregado: true,
+      verificado: null,
+      falta: null,
+      fotos: [
+        {
+          adjuntoId: 40,
+          momento: 'DESPUES',
+          descripcion: 'Manguera nueva',
+          tomadaEn: '2026-03-15T19:00:00.000Z',
+          por: 'Marco Demo',
+          diaId: 21,
+        },
+      ],
+    },
+  ],
+};
+
 describe('Pestaña Ejecución', () => {
+  it('REQ-151: el analista revisa el informe de campo, y lo devuelve', async () => {
+    const informe = structuredClone(INFORME);
+    const cuerpos: unknown[] = [];
+    const ana = { id: 1, nombre: 'Ana Demo' };
+    abrir({
+      'GET /servicios/10/informe-campo': () => ({ status: 200, cuerpo: informe }),
+      'POST /informes-campo/3/devolver': ({ cuerpo }) => {
+        cuerpos.push(cuerpo);
+        Object.assign(informe.dias[0]!.envios[0]!, {
+          estado: 'DEVUELTO',
+          resueltoPor: ana,
+          resueltoEn: '2026-03-15T21:00:00.000Z',
+          nota: 'Falta la placa',
+        });
+        informe.dias[0]!.puedeResolver = false;
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const bloque = await screen.findByRole('region', { name: 'Informe de campo' });
+    expect(within(bloque).getByText('Espera el OK del analista')).toBeInTheDocument();
+    expect(within(bloque).getByText(/Lo envió Marco Demo/)).toBeInTheDocument();
+    await userEvent.click(within(bloque).getByRole('button', { name: /Ampliar la foto 1/ }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Manguera nueva · Marco Demo');
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(within(bloque).getByRole('button', { name: 'Devolver' }));
+    await userEvent.type(await screen.findByLabelText(/Qué hay que corregir/), 'Falta la placa');
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Devolver' }),
+    );
+    expect(await within(bloque).findByText(/Devuelto por Ana Demo/)).toBeInTheDocument();
+    expect(within(bloque).getByText('Por corregir: Falta la placa')).toBeInTheDocument();
+    expect(cuerpos).toEqual([{ motivo: 'Falta la placa' }]);
+    expect(within(bloque).queryByRole('button', { name: 'Devolver' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-151: confirma el OK que se dio sin señal', async () => {
+    const informe = structuredClone(INFORME);
+    Object.assign(informe.dias[0]!.envios[0]!, {
+      okInternoDe: 'Ana Demo',
+      okInternoEn: '2026-03-15T20:30:00.000Z',
+      okInternoPor: { id: 8, nombre: 'Marco Demo' },
+    });
+    abrir({
+      'GET /servicios/10/informe-campo': () => ({ status: 200, cuerpo: informe }),
+      'POST /informes-campo/3/aprobar': () => {
+        Object.assign(informe.dias[0]!.envios[0]!, {
+          estado: 'APROBADO',
+          resueltoPor: { id: 1, nombre: 'Ana Demo' },
+          resueltoEn: '2026-03-15T22:00:00.000Z',
+        });
+        informe.dias[0]!.puedeResolver = false;
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const bloque = await screen.findByRole('region', { name: 'Informe de campo' });
+    expect(within(bloque).getByText(/Marco Demo registró el OK de Ana Demo/)).toBeInTheDocument();
+    await userEvent.click(within(bloque).getByRole('button', { name: 'Confirmar el OK' }));
+    expect(await within(bloque).findByText(/Ana Demo dio el OK/)).toBeInTheDocument();
+  });
+
+  it('REQ-158: en un servicio de varios días, cada día va con sus fotos y su propio OK', async () => {
+    const informe = structuredClone(INFORME);
+    const [dia2] = informe.dias;
+    const foto = informe.puntos[0]!.fotos[0]!;
+    informe.totalDias = 3;
+    informe.dias = [
+      {
+        ...dia2!,
+        id: 20,
+        fecha: '2026-03-14',
+        estado: 'EJECUTADO',
+        puedeResolver: false,
+        envios: [
+          {
+            ...dia2!.envios[0]!,
+            id: 2,
+            estado: 'APROBADO',
+            resueltoPor: { id: 1, nombre: 'Ana Demo' },
+            resueltoEn: '2026-03-14T22:00:00.000Z',
+          },
+        ],
+      },
+      { ...dia2!, numero: 2 },
+      {
+        ...dia2!,
+        id: 22,
+        numero: 3,
+        fecha: '2026-03-16',
+        estado: 'PROGRAMADO',
+        puedeResolver: false,
+        envios: [],
+      },
+    ];
+    informe.puntos[0]!.fotos = [
+      { ...foto, adjuntoId: 39, descripcion: 'Manguera vieja', diaId: 20 },
+      foto,
+    ];
+    const aprobados: string[] = [];
+    abrir({
+      'GET /servicios/10/informe-campo': () => ({ status: 200, cuerpo: informe }),
+      'POST /informes-campo/3/aprobar': () => {
+        aprobados.push('3');
+        Object.assign(informe.dias[1]!.envios[0]!, {
+          estado: 'APROBADO',
+          resueltoPor: { id: 1, nombre: 'Ana Demo' },
+          resueltoEn: '2026-03-15T22:00:00.000Z',
+        });
+        informe.dias[1]!.puedeResolver = false;
+        return { status: 201, cuerpo: {} };
+      },
+    });
+    const bloque = await screen.findByRole('region', { name: 'Informe de campo' });
+    const [primero, segundo, tercero] = within(
+      within(bloque).getByRole('list', { name: 'Días de trabajo' }),
+    ).getAllByText(/^Día \d de 3 · /);
+    expect(primero!.closest('li')).toHaveTextContent('Día 1 de 3 · 14/03/2026Con el OK1 foto');
+    expect(segundo!.closest('li')).toHaveTextContent('Día 2 de 3 · 15/03/2026Espera el OK1 foto');
+    expect(tercero!.closest('li')).toHaveTextContent(
+      'Día 3 de 3 · 16/03/2026Por trabajarSin fotos',
+    );
+
+    // El que espera respuesta llega abierto, solo con sus fotos; el aprobado, plegado.
+    expect(within(bloque).getByText('Manguera nueva')).toBeInTheDocument();
+    expect(within(bloque).queryByText('Manguera vieja')).not.toBeInTheDocument();
+    await userEvent.click(primero!);
+    expect(await within(bloque).findByText('Manguera vieja')).toBeInTheDocument();
+
+    await userEvent.click(within(bloque).getByRole('button', { name: 'Dar el OK al día 2' }));
+    await waitFor(() =>
+      expect(segundo!.closest('li')).toHaveTextContent('Día 2 de 3 · 15/03/2026Con el OK'),
+    );
+    expect(aprobados).toEqual(['3']);
+  });
+
   it('culmina el servicio y muestra el plazo de valorización', async () => {
     let culminado = false;
     const cuerpos: unknown[] = [];
@@ -158,7 +345,7 @@ describe('Pestaña Ejecución', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar culminación' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar culminación' }));
     expect(dialogo.getByLabelText('Fecha y hora de culminación')).not.toHaveValue('');
     await usuario.type(dialogo.getByLabelText('Comentario'), 'Sin novedad');
     await usuario.click(dialogo.getByRole('button', { name: 'Registrar culminación' }));
@@ -188,7 +375,7 @@ describe('Pestaña Ejecución', () => {
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
-    const dialogo = await screen.findByRole('dialog');
+    const dialogo = await screen.findByRole('region', { name: 'Registrar culminación' });
     expect(await within(dialogo).findByText('Falta 1 evidencia obligatoria')).toBeInTheDocument();
     expect(within(dialogo).getByText('Fachada demo: falta 1 foto')).toBeInTheDocument();
 
@@ -232,7 +419,7 @@ describe('Pestaña Ejecución', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar culminación' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar culminación' }));
     const odometro = await dialogo.findByLabelText('Odómetro del vehículo ABC-123 (km)');
     await usuario.type(odometro, '19500');
     await usuario.click(dialogo.getByRole('button', { name: 'Registrar culminación' }));
@@ -256,7 +443,7 @@ describe('Pestaña Ejecución', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Registrar culminación' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar culminación' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar culminación' }));
     await usuario.click(dialogo.getByRole('button', { name: 'Registrar culminación' }));
 
     expect(await dialogo.findByRole('alert')).toHaveTextContent('Regla R1');
@@ -366,7 +553,7 @@ describe('Pestaña Ejecución', () => {
     );
     await usuario.click(propuestas.getByRole('button', { name: 'Registrar' }));
     const dialogo = within(
-      await screen.findByRole('dialog', { name: 'Registrar adicional informado en campo' }),
+      await screen.findByRole('region', { name: 'Registrar adicional informado en campo' }),
     );
     expect(dialogo.getByLabelText('Descripción')).toHaveValue('Manguera ficticia');
     expect(dialogo.getByLabelText('Cantidad')).toHaveValue('3');
@@ -454,7 +641,7 @@ describe('Pestaña Ejecución', () => {
     const usuario = userEvent.setup();
 
     await usuario.click(await screen.findByRole('button', { name: 'Nuevo adicional' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Nuevo adicional' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Nuevo adicional' }));
     await usuario.type(dialogo.getByLabelText('Descripción'), 'Cambio de manguera');
     await usuario.type(dialogo.getByLabelText('Monto total USD'), '150.50');
     await usuario.click(dialogo.getByRole('combobox', { name: 'Motivo' }));
@@ -525,7 +712,7 @@ describe('Pestaña Ejecución', () => {
     expect(await seccion.findByText('Sin gastos previstos.')).toBeInTheDocument();
 
     await usuario.click(seccion.getByRole('button', { name: 'Registrar gasto previsto' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto previsto' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar gasto previsto' }));
     // La fecha propuesta es la programada.
     expect(dialogo.getByLabelText('Fecha prevista')).toHaveValue('2026-03-15');
     await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto previsto' }));
@@ -699,7 +886,7 @@ describe('Pestaña Ejecución', () => {
       const usuario = userEvent.setup();
 
       await usuario.click(await screen.findByRole('button', { name: 'Cerrar último día' }));
-      const dialogo = within(await screen.findByRole('dialog', { name: /Cerrar último día/ }));
+      const dialogo = within(await screen.findByRole('region', { name: /Cerrar último día/ }));
       await usuario.click(dialogo.getByRole('button', { name: 'Cerrar último día' }));
       expect(await dialogo.findByText(/Describe lo realizado/)).toBeInTheDocument();
       expect(llamadas(simulacion, 'POST', '/servicios/10/culminar')).toHaveLength(0);
@@ -725,7 +912,7 @@ describe('Pestaña Ejecución', () => {
       const dias = within(await screen.findByRole('list', { name: 'Días de trabajo' }));
       const dia2 = within(dias.getByRole('listitem', { name: /Día 2 de 2/ }));
       await usuario.click(dia2.getByRole('button', { name: 'Registrar gasto' }));
-      const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+      const dialogo = within(await screen.findByRole('region', { name: 'Registrar gasto' }));
 
       await usuario.click(
         await dialogo.findByRole('combobox', { name: 'Traer de un gasto previsto' }),
@@ -764,7 +951,7 @@ describe('Pestaña Ejecución', () => {
       const dias = within(await screen.findByRole('list', { name: 'Días de trabajo' }));
       const dia2 = within(dias.getByRole('listitem', { name: /Día 2 de 2/ }));
       await usuario.click(dia2.getByRole('button', { name: 'Registrar gasto' }));
-      const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+      const dialogo = within(await screen.findByRole('region', { name: 'Registrar gasto' }));
       expect(dialogo.getByRole('radio', { name: 'Horas-hombre' })).toBeChecked();
       await usuario.click(dialogo.getByRole('button', { name: 'Registrar gasto' }));
       expect(await dialogo.findByText('Elige el perfil de mano de obra')).toBeInTheDocument();

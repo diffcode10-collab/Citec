@@ -189,7 +189,7 @@ function FilaDelPlan({
               disabled={!incluida}
               value={fila.horaInicio}
               onChange={(evento) => onAjustar({ horaInicio: evento.target.value })}
-              className="cifras h-8 w-28 text-sm"
+              className="cifras h-8 w-32 text-sm"
             />
             <span aria-hidden="true">–</span>
             <Input
@@ -199,7 +199,7 @@ function FilaDelPlan({
               disabled={!incluida}
               value={fila.horaFin}
               onChange={(evento) => onAjustar({ horaFin: evento.target.value })}
-              className="cifras h-8 w-28 text-sm"
+              className="cifras h-8 w-32 text-sm"
             />
           </span>
         </div>
@@ -231,10 +231,10 @@ function FueraDelPlan({ plan }: { plan: PlanSemanal }) {
   if (plan.fuera.length === 0) return null;
   return (
     <section aria-labelledby={tituloId}>
-      <h2 id={tituloId} className="mb-2 text-sm font-semibold">
+      <h2 id={tituloId} className="mb-2 text-base font-semibold">
         Fuera de la propuesta ({plan.fuera.length})
       </h2>
-      <div className="flex flex-col divide-y rounded-lg border">
+      <div className="flex flex-col divide-y sombra-tarjeta rounded-lg border bg-card">
         {MOTIVOS_FUERA_DEL_PLAN.map((motivo) => {
           const lista = plan.fuera.filter((f) => f.motivo === motivo);
           if (lista.length === 0) return null;
@@ -348,7 +348,7 @@ function EditorDelPlan({
 
   if (filas.length === 0) {
     return (
-      <div className="rounded-lg border px-4 py-10 text-center">
+      <div className="sombra-tarjeta rounded-lg border bg-card px-4 py-10 text-center">
         <p className="text-sm font-medium">No hay servicios para proponer esta semana</p>
         <p className="mt-1 text-sm text-muted-foreground">
           {plan.cuadrillas.length === 0
@@ -371,6 +371,7 @@ function EditorDelPlan({
           {conErrores.length > 0 ? ` · ${conErrores.length} por corregir` : ''}
         </p>
         <Button
+          variant="principal"
           disabled={incluidas.length === 0}
           onClick={() => {
             setAvisoErrores(conErrores.length > 0);
@@ -390,14 +391,14 @@ function EditorDelPlan({
         role="region"
         aria-label="Plan propuesto"
         tabIndex={0}
-        className="overflow-x-auto rounded-lg border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="overflow-x-auto sombra-tarjeta rounded-lg border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <table className="w-full border-collapse text-sm">
           <caption className="sr-only">
             Servicios propuestos para la semana, por día. Puedes cambiar el día, la cuadrilla y el
             horario, o quitarlos.
           </caption>
-          <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+          <thead className="text-left text-xs">
             <tr>
               <th scope="col" className="py-2 pr-2 pl-3 font-medium">
                 <span className="sr-only">Incluir</span>

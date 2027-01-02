@@ -55,3 +55,7 @@ export function TextoPlazoCierre({ cierre }: { cierre: PlazoCierre | null }) {
 
 /** Sombreado de un dato obligatorio que todavía falta (REQ-099). */
 export const CLASE_FALTA = 'border-advertencia bg-advertencia-fondo';
+
+/** Lista nativa con el aspecto de los demás campos, para filas y tarjetas densas. */
+export const CLASE_SELECT_NATIVO =
+  'h-10 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50';

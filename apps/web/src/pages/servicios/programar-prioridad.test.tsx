@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { crearQueryClient } from '@/lib/query';
 import { simularApi } from '@/test/api-simulada';
 import { completarProgramacion, DISPONIBILIDAD_SIMULADA } from '@/test/programar';
-import { DialogoProgramar } from './acciones-servicio';
+import { ProgramarServicio } from './acciones-servicio';
 import type { ServicioRef } from './servicio-comun';
 
 // Valores ficticios.
@@ -24,7 +24,7 @@ function abrir(servicio: Partial<ServicioRef> = {}) {
   const onCerrar = vi.fn();
   render(
     <QueryClientProvider client={crearQueryClient()}>
-      <DialogoProgramar
+      <ProgramarServicio
         servicio={{
           id: 10,
           baseId: 1,
@@ -36,7 +36,7 @@ function abrir(servicio: Partial<ServicioRef> = {}) {
       />
     </QueryClientProvider>,
   );
-  const dialogo = within(screen.getByRole('dialog', { name: 'Programar servicio' }));
+  const dialogo = within(screen.getByRole('region', { name: 'Programar servicio' }));
   return { dialogo, enviados, onCerrar, usuario: userEvent.setup() };
 }
 

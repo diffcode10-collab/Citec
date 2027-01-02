@@ -5,7 +5,7 @@ import '../tema.dart';
 import '../ui/comunes.dart';
 import 'detalle.dart';
 
-/// Avisos: lo que cambió en la programación del líder desde la última vez que miró.
+/// Avisos: lo que cambió en la programación desde la última vez que miró.
 class PantallaAvisos extends StatefulWidget {
   const PantallaAvisos({super.key});
 
@@ -71,7 +71,7 @@ class _PantallaAvisosState extends State<PantallaAvisos> {
                     const SizedBox(height: 6),
                     Text(
                       'Aquí verás cuando la oficina te programe un servicio, '
-                      'le cambie la hora, lo retire de tu lista o responda un adicional.',
+                      'le cambie la hora, lo retire de tu lista o responda un adicional o el informe.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 15, height: 1.45, color: Marca.textoSuave),
                     ),

@@ -2,11 +2,12 @@ import {
   CATEGORIAS_SEMAFORO,
   errorCodigoActa,
   ESTADOS_LIQUIDACION,
+  MAX_DIAS_SERVICIO,
   normalizarCodigoActa,
 } from '@citec/shared';
 import { z } from 'zod';
 import { EstadoHomologacion, EstadoServicio } from '../generated/prisma/enums.js';
-import { accionTomada } from '../programacion/esquemas.js';
+import { accionTomada, diaReprogramado } from '../programacion/esquemas.js';
 
 const id = z.number().int().positive();
 const idConsulta = z.coerce.number().int().positive().optional();
@@ -98,13 +99,27 @@ export const editarServicio = z.object({
 });
 export type EditarServicio = z.infer<typeof editarServicio>;
 
-export const reprogramar = z.object({
-  fechaProgramada: fecha,
-  motivoId: id,
-  /** REQ-064: acción tomada o compromiso (obligatoria, queda en el historial). */
-  accionTomada,
-  comentario: textoOpcional(500),
-});
+/**
+ * Reprograma el servicio. `dias` (REQ-161) son los días pendientes que se mueven, cada uno a su
+ * nueva fecha; `fechaProgramada` sola mueve el primero que aún no empieza.
+ */
+export const reprogramar = z
+  .object({
+    fechaProgramada: fecha.optional(),
+    dias: z
+      .array(diaReprogramado)
+      .min(1, 'Indica qué días se reprograman')
+      .max(MAX_DIAS_SERVICIO, `No se pueden mover más de ${MAX_DIAS_SERVICIO} días`)
+      .optional(),
+    motivoId: id,
+    /** REQ-064: acción tomada o compromiso (obligatoria, queda en el historial). */
+    accionTomada,
+    comentario: textoOpcional(500),
+  })
+  .refine((v) => (v.dias === undefined) !== (v.fechaProgramada === undefined), {
+    message: 'Indica los días que se reprograman',
+    path: ['dias'],
+  });
 export type Reprogramar = z.infer<typeof reprogramar>;
 
 export const cancelar = z.object({
@@ -135,7 +150,12 @@ export const filtroBolsa = z.object({
   estado: z.enum(EstadoServicio, 'Estado no válido').optional(),
   desde: fecha.optional(),
   hasta: fecha.optional(),
-  /** Solo los servicios listos para programar (pendientes y sin cuadrilla). */
+  /** Qué fecha filtran `desde` y `hasta`: la límite o los días programados (REQ-156). */
+  porFecha: z.enum(['LIMITE', 'PROGRAMADA'], 'Fecha no válida').default('LIMITE'),
+  /**
+   * Solo los que se pueden programar ya: pendientes, sin cuadrilla, con la prevalorización
+   * cerrada (regla R1) y sin homologación por concluir (REQ-156).
+   */
   listos: booleanoConsulta,
   /** `true`: solo los que no tienen fecha límite (REQ-054); `false`: solo los que la tienen. */
   sinFechaLimite: booleanoConsulta,

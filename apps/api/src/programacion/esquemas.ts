@@ -160,6 +160,16 @@ export const reprogramarDia = z.object({
 });
 export type ReprogramarDia = z.infer<typeof reprogramarDia>;
 
+/** Día pendiente con su nueva fecha al reprogramar el servicio (REQ-161). Sin horas, las suyas. */
+export const diaReprogramado = z.object({
+  diaId: id,
+  fecha: fechaTexto,
+  horaInicio: hora.optional(),
+  horaFin: hora.optional(),
+  turnos: turnos.optional(),
+});
+export type DiaReprogramado = z.infer<typeof diaReprogramado>;
+
 export const anularDia = z.object({ motivo: motivoTexto });
 export type AnularDia = z.infer<typeof anularDia>;
 

@@ -1789,17 +1789,14 @@
     },
     {
       "codigo": "REQ-118",
-      "nombre": "Marca de grúa y cuadro comparativo de cotizaciones",
-      "descripcion": "Fase 2. El sistema marca si el servicio necesita grúa según el tipo y la capacidad del tanque, y compara las cotizaciones recibidas.",
+      "nombre": "Marca de grúa según la regla",
+      "descripcion": "Fase 2. El sistema marca si el servicio necesita grúa según el tipo y la capacidad del tanque. El cuadro comparativo de cotizaciones quedó fuera del alcance por ahora (02/01/2027): la grúa se pide, se costea y se contrata en B.3 de la prevalorización (REQ-147).",
       "prioridad": "media",
       "categoria": "backend",
       "modulo": "Fase 2: programación y materiales",
       "criterios_aceptacion": [
         "La regla de grúa se edita por actividad, tipo de tanque y capacidad",
-        "El analista puede corregir la marca con motivo",
-        "El cuadro compara precio, horas mínimas, movilización y certificados",
-        "El total se calcula para las horas del trabajo y se señala la más económica",
-        "La cotización elegida queda registrada con su motivo"
+        "El servicio que cumple una regla se ve con «Necesita grúa» en la bolsa y en su ficha"
       ]
     },
     {
@@ -2180,6 +2177,306 @@
         "Un día sin servicios lo dice y no ofrece nada para copiar"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-146",
+      "nombre": "Acta de liquidación: ver anexos y legajo y confirmar la subida",
+      "descripcion": "Observación de CITEC (31/12/2026). En la vista previa del acta, «Ver también anexos y legajo» no mostraba nada y al subir un archivo no quedaba claro si se había guardado. Los anexos iban al final y la vista se quedaba en la página 1, el archivo elegido no se subía hasta pulsar otro botón y nadie avisaba que faltaba el ingeniero.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Al elegir el anexo se sube y se confirma con el nombre del archivo",
+        "Con «Ver también anexos y legajo» la vista previa se abre en la primera página de esos documentos",
+        "Si no hay anexos ni legajo, la pantalla dice qué falta",
+        "Si un archivo no se puede incluir, se muestra el motivo"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-147",
+      "nombre": "Servicios contratados y grúa por contratar en B.3",
+      "descripcion": "En B.3 se registra lo que CITEC contrata a un tercero: servicio por cuarta categoría, contratación a otra empresa o alquiler de grúa, con el costo del proveedor, lo que se cobra a Solgas, el margen y una descripción adicional. La grúa pedida avisa a Gerencia y pasa al requerimiento de materiales.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "B.3 permite elegir servicio por cuarta, otra empresa o alquiler de grúa",
+        "La pantalla muestra el costo del proveedor, el precio a Solgas y el margen; el PDF que recibe Solgas no muestra el costo ni el proveedor",
+        "El costo puede ir en soles y el precio en dólares",
+        "La grúa toma la tarifa del tarifario y su costo puede quedar por negociar",
+        "Al pedir una grúa, Gerencia la ve en la campana del sistema y recibe un correo, una vez por servicio",
+        "Gerencia, Coordinación o el analista marcan la grúa como contratada en B.3; quitar la marca pide motivo",
+        "La grúa se maneja solo en B.3: la ficha del servicio no tiene una sección de grúa",
+        "El requerimiento de materiales muestra el tipo de contratación, la descripción adicional y si la grúa está contratada"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-148",
+      "nombre": "Informe de campo que llena toda la cuadrilla",
+      "descripcion": "Pedido de CITEC del 31/12/2026. «Trabajos realizados» de la app deja de marcar partidas y pasa a ser el informe del servicio: cada punto de la plantilla y los trabajos agregados llevan fotos con descripción, y el analista lo recibe en su Acta de liquidación.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Cualquier técnico de la cuadrilla llena el informe; solo el líder inicia, cierra y registra gastos",
+        "Cada foto lleva una descripción que el analista puede corregir y que se imprime en el acta",
+        "El técnico agrega trabajos que la plantilla no pide, con fotos de antes y después",
+        "Una foto se puede volver a tomar: la nueva ocupa su lugar y la anterior se conserva",
+        "El sello de la foto lleva fecha y hora, coordenadas, y nombre de la instalación con su número",
+        "Todo funciona sin señal y se envía al recuperarla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-149",
+      "nombre": "Acta de liquidación: ajustes según los expedientes reales",
+      "descripcion": "Al comparar el módulo con seis expedientes enviados a Solgas (31/12/2026) faltaban ajustes: el PDF definitivo no admitía expedientes grandes, la OT se escribía a mano, la carátula no marcaba sola todos los sustentos, la cotización no tenía nota al pie ni lugar para el sustento económico y la Rotación no tenía plantilla ni tanque nuevo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "La OT se llena sola con los 8 dígitos finales del código de acta y se puede corregir",
+        "Se generan expedientes de hasta 400 fotos sin el límite de 20 MB de los demás archivos",
+        "Si el expediente pasa el peso máximo, el mensaje dice cuánto pesa y qué hacer",
+        "Hay tipos de anexo para informe de inspección, consideraciones normativas, hermeticidad, documentos de seguridad y sustento económico, y cada uno marca su casilla",
+        "El sustento económico va entre la cotización y el informe",
+        "Una línea de la cotización se marca con ( * ) y la nota sale al pie",
+        "Rotación tiene plantilla de informe con las fotos del tanque retirado y del nuevo",
+        "En una rotación el acta muestra el tanque retirado y el nuevo, y los accesorios del nuevo"
+      ],
+      "modulo": "Acta de liquidación"
+    },
+    {
+      "codigo": "REQ-150",
+      "nombre": "Dictado de descripciones y aviso de foto borrosa",
+      "descripcion": "Pedido de CITEC del 31/12/2026 para la app de campo: el técnico habla y la app escribe la descripción, y si una foto sale borrosa se le avisa para que la repita.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Los cuadros de descripción tienen un micrófono que transcribe lo que se habla; el audio no se guarda",
+        "El dictado sigue tras una pausa corta y termina con el silencio o con el mismo botón",
+        "Lo dictado se puede corregir antes de guardar",
+        "Sin permiso de micrófono o sin servicio de voz, la app lo dice y se puede escribir",
+        "Al tomar una foto movida o desenfocada, la app avisa y ofrece repetirla, sin impedir guardarla"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-151",
+      "nombre": "Envío del informe y OK del analista para cerrar",
+      "descripcion": "Pedido de CITEC del 31/12/2026 para la app de campo: al terminar, la cuadrilla envía el informe y el analista da el OK. Sin ese OK no se cierra el servicio en la app. Si no hay señal, se registra el OK que el analista dio por teléfono.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Cualquier técnico de la cuadrilla envía el informe el último día, con las fotos obligatorias",
+        "Los analistas de la base y Coordinación reciben el aviso en la campana y por correo si está configurado",
+        "Dan el OK o devuelven el informe con lo que falta, viendo sus fotos",
+        "La app no cierra el servicio sin el OK; los días intermedios y los cierres sin ejecutar no lo piden",
+        "Sin señal, el técnico registra el nombre del analista que dio el OK por teléfono y puede cerrar",
+        "El analista confirma después el OK dado sin señal",
+        "La bitácora guarda quién envió, quién dio el OK y cuándo, y si fue sin señal"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-152",
+      "nombre": "Reporte semanal de personal",
+      "descripcion": "Pedido de CITEC del 31/12/2026: Gerencia y Coordinación ven qué hizo cada persona de las cuadrillas y cada usuario del sistema por día, semana o mes, dónde estuvo, sus horas-hombre por actividad y a quién le falta trabajo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Solo lo ven Gerencia y Coordinación",
+        "Se consulta por día, semana o mes y por base",
+        "Cada persona muestra sus servicios, instalaciones, días y horas programadas y ejecutadas",
+        "Señala a quien no tiene asignación o tiene poca, y lo pone primero",
+        "Suma las horas-hombre por actividad",
+        "Muestra lo que registró cada usuario del sistema según la bitácora",
+        "Se descarga en Excel",
+        "La jornada y el mínimo de ocupación se cambian en Parámetros"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-153",
+      "nombre": "Informe largo de 13 secciones",
+      "descripcion": "El informe de inspección y mantenimiento que CITEC envía a Solgas tiene 13 secciones y el sistema arma el corto de 6. Faltan los accesorios en redes, los equipos de la instalación, las fotos por sección, las recomendaciones y las observaciones por zona y por equipo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "La plantilla de cada actividad dice si su informe es corto o largo, y se puede cambiar en un acta",
+        "Preventivo, correctivo e inspección usan el informe largo; las demás actividades no cambian",
+        "Los accesorios en redes y los equipos se guardan en la instalación y las siguientes actas los traen",
+        "Las fotos salen en su sección, con los elementos numerados y los trabajos agrupados por tanque",
+        "Un elemento que no existe o es inaccesible se marca, el informe lo dice y deja de contar como foto pendiente",
+        "Los elementos opcionales sin foto se marcan de una sola vez",
+        "Recomendaciones y observaciones vacías salen como NINGUNA, y un equipo que no existe como NO APLICA",
+        "El Word lleva las mismas secciones que el PDF"
+      ],
+      "modulo": "Acta de liquidación"
+    },
+    {
+      "codigo": "REQ-154",
+      "nombre": "Avisos antes de generar el acta de liquidación",
+      "descripcion": "Solgas observó expedientes ya enviados por números de cotización repetidos, precios mayores que los del contrato y cobros de hospedaje o alimentación. El acta debe señalarlo antes de enviarla.",
+      "prioridad": "media",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Avisa si el número de cotización ya está en otra acta y dice en cuál",
+        "Dos versiones del mismo servicio y los servicios anulados no cuentan como repetidos",
+        "Avisa qué precios superan la tarifa del contrato vigente en la fecha con que se valorizó",
+        "Avisa si se cobra hospedaje o alimentación y si falta el sustento económico",
+        "Los avisos se ven en el acta y al generar el PDF, y no impiden generarlo",
+        "La bitácora guarda con qué avisos se generó cada versión"
+      ],
+      "modulo": "Acta de liquidación"
+    },
+    {
+      "codigo": "REQ-155",
+      "nombre": "Menú ordenado por el flujo del trabajo",
+      "descripcion": "El menú mezclaba grupos con opciones sueltas y repartía los materiales entre Planificación y Maestros. Se reagrupa sin quitar pantallas ni cambiar permisos o direcciones.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Los grupos son Servicios, Planificación, Almacén, Administración, Reportes, Maestros y Configuración",
+        "Almacén reúne entregas y movimientos, stock por base y requerimiento",
+        "Administración reúne acta de liquidación, control de cobro y gastos, según el permiso de cada rol",
+        "Tipo de cambio y Parámetros están en Configuración",
+        "Un grupo con una sola pantalla visible se muestra como entrada suelta",
+        "Ningún nombre del menú sale cortado"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-156",
+      "nombre": "Filtros compactos en la bolsa de servicios",
+      "descripcion": "La bolsa mostraba veinte controles y «Listos para programar» contaba servicios que el sistema no deja programar. Queda a la vista lo de uso diario y el resto se agrupa, sin perder ningún filtro.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Buscar, base, estado, actividad y el rango «Desde» y «Hasta» están siempre a la vista en escritorio",
+        "El rango filtra por fecha programada o por fecha límite",
+        "Sin ficha, base por confirmar y cambios de Solgas están en «Por completar», con su cantidad",
+        "Homologación, liquidación y lote de Solgas están en «Más filtros»",
+        "Cada filtro puesto sale como etiqueta y se quita con un clic",
+        "«Listos para programar» solo incluye servicios con la prevalorización cerrada y sin homologación pendiente",
+        "La búsqueda se hace al escribir"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-157",
+      "nombre": "Plantilla de Excel para cargar ingresos de almacén",
+      "descripcion": "Los ingresos se registraban uno por uno y por base. Con una plantilla se cargan de una vez los de Norte, Lima y Sur. Fuera del contrato: amplía los movimientos de almacén (REQ-116).",
+      "prioridad": "media",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Un solo archivo sirve para todas las bases: fecha, base, material, cantidad y guía o factura",
+        "La plantilla trae la lista de materiales activos con su código",
+        "Antes de guardar se revisa: cuántos ingresos entran en cada base y qué filas tienen error",
+        "Con un error no se guarda ninguna fila",
+        "Un ingreso ya registrado no se repite",
+        "Avisa los ingresos de fecha anterior al último conteo, que no cambian el stock",
+        "Cada quien carga solo en sus bases"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-158",
+      "nombre": "OK del analista por cada día trabajado",
+      "descripcion": "El OK se pedía una sola vez, al terminar el servicio, y las fotos de los días intermedios no se veían en la web hasta el final. Ahora la cuadrilla envía el informe de cada día y el analista lo revisa y le da el OK ese mismo día. Fuera del contrato: amplía la app de campo (REQ-151).",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "En un servicio de varios días, cada día se envía y se cierra con su propio OK",
+        "Para enviar un día hace falta al menos una foto de ese día; las obligatorias de la plantilla se exigen en el último",
+        "La web muestra el informe separado por día, con sus fotos y su respuesta",
+        "El aviso de la campana y el correo dicen qué día espera respuesta",
+        "Un día aprobado ya no cambia: sus fotos no se reemplazan ni se corrigen desde la app",
+        "El acta de liquidación lista también los servicios en ejecución con fotos recibidas, con su avance",
+        "Sin señal, el OK dado por teléfono permite cerrar el día y empezar el siguiente"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-159",
+      "nombre": "Historial de servicios realizados en la app de campo",
+      "descripcion": "Lo cerrado desaparecía del teléfono a los tres días y un día que no se cerró a tiempo dejaba de verse. La app guarda los últimos 15 días y tiene un historial con todo lo que el técnico ya hizo. Fuera del contrato: amplía la app de campo.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "El historial lista los días que la persona trabajó, del más reciente al más antiguo, con la instalación, las fotos y la respuesta del analista",
+        "Se busca por instalación, cliente, acta o actividad",
+        "Los últimos 15 días se ven sin señal; lo más antiguo se pide al servidor",
+        "Un día programado que no se trabajó sigue en «Hoy», marcado como atrasado, hasta que se cierre o se reprograme",
+        "Un día en curso siempre está en «Hoy», aunque su fecha sea otra",
+        "Cada técnico ve solo los días donde estuvo asignado, sin montos del servicio"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-160",
+      "nombre": "Aviso cuando el acta va sin legajo",
+      "descripcion": "Si el acta no tenía elegido al ingeniero, el expediente salía sin legajo y nada lo decía en la vista previa. Se avisa por qué falta y se lleva a la sección donde se corrige.",
+      "prioridad": "media",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "La vista previa avisa si falta elegir al ingeniero, si su legajo está vacío o si se eligió no adjuntarlo",
+        "El aviso abre «Anexos y firmas»",
+        "Al elegir al ingeniero y guardar, el aviso desaparece y el legajo sale en la vista previa"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-161",
+      "nombre": "Reprogramar todos los días de un servicio",
+      "descripcion": "Al reprogramar un servicio de varios días solo se movía el primer día pendiente. Ahora la reprogramación muestra todos los días que aún no empiezan y deja cambiar la fecha y el horario de cada uno, en una sola operación.",
+      "prioridad": "alta",
+      "categoria": "backend",
+      "criterios_aceptacion": [
+        "Reprogramar muestra todos los días del servicio que aún no empiezan, con su fecha y horario actuales",
+        "Se cambia uno, varios o todos los días; los que no se tocan quedan igual",
+        "Los días se pueden correr a fechas que otro día del mismo servicio deja libres",
+        "Mover todos los días una cantidad igual de días se hace en un paso",
+        "La operación cuenta como una sola reprogramación, con un motivo y una acción tomada",
+        "El historial dice de qué fecha a qué fecha pasó cada día",
+        "Si una fecha no es válida no se mueve ningún día",
+        "Cada día conserva su personal, cuadrilla y vehículo; quien ya está ocupado se omite con un aviso",
+        "Al mover todos los días que faltan, el inicio y fin tentativos del servicio se mueven con ellos"
+      ],
+      "modulo": "Observaciones de CITEC (diciembre)"
+    },
+    {
+      "codigo": "REQ-162",
+      "nombre": "Rediseño visual aprobado por CITEC (opción A)",
+      "descripcion": "CITEC pidió colores más firmes y aprobó la opción A de la maqueta: menú azul marino con la ubicación en ámbar, tarjetas blancas, tablas con cabecera azul marino y la acción principal en ámbar. Se aplica a todo el sistema sin cambiar los flujos.",
+      "prioridad": "alta",
+      "categoria": "diseño",
+      "criterios_aceptacion": [
+        "El menú es azul marino y marca en ámbar la pantalla actual",
+        "Las tablas tienen cabecera azul marino con texto blanco",
+        "La acción principal de cada pantalla va en ámbar; las demás, en azul o con borde",
+        "Los colores de estado solo se usan en los datos, siempre con ícono y texto",
+        "Los textos cumplen el contraste AA",
+        "Todas las pantallas usan el mismo estilo, también el ingreso y las vistas en celular",
+        "En Inicio, las instalaciones por vencer y las alertas urgentes van en paralelo",
+        "Los indicadores de cumplimiento llevan color de semáforo y su texto no se sale del recuadro al angostar la página",
+        "Los recuadros tienen una sombra ligera",
+        "En la ficha del servicio, cada sección lleva su título en una franja azul y los datos no dejan líneas vacías"
+      ],
+      "modulo": "Rediseño visual"
+    },
+    {
+      "codigo": "REQ-163",
+      "nombre": "Formularios grandes en pantalla completa",
+      "descripcion": "Los formularios con muchos datos se abrían en una ventana flotante pequeña. Ahora ocupan toda la pantalla de trabajo, en secciones y columnas. Los cortos siguen en ventana.",
+      "prioridad": "alta",
+      "categoria": "frontend",
+      "criterios_aceptacion": [
+        "Programar y reprogramar un servicio se hacen en una pantalla propia, no en una ventana",
+        "Todo formulario con muchos datos usa la misma pantalla completa, con sus secciones y sus botones siempre a la vista",
+        "Los formularios cortos (motivo, confirmación, pocos campos) siguen en ventana",
+        "Volver, Cancelar o el botón Atrás del navegador regresan a la pantalla anterior con sus filtros",
+        "En celular el formulario se lee en una sola columna"
+      ],
+      "modulo": "Rediseño visual"
     }
   ]
 }

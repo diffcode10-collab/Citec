@@ -1,4 +1,4 @@
-/** REQ-067: stock de materiales por base en Maestros → Stock por base (datos ficticios). */
+/** REQ-067: stock de materiales por base en Almacén → Stock por base (datos ficticios). */
 import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

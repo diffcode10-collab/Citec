@@ -1,7 +1,10 @@
 import 'dart:io';
 
+import 'package:uuid/uuid.dart';
+
 import '../datos/almacen.dart';
 import '../datos/api.dart';
+import '../datos/copias_fotos.dart';
 import '../modelos.dart';
 import 'avisos.dart';
 import 'proyeccion.dart';
@@ -33,7 +36,7 @@ abstract final class Dato {
   static const avisos = 'avisos';
   static const apariencia = 'apariencia';
 
-  /// Notificaciones del teléfono que el líder apagó (`NO`).
+  /// Notificaciones del teléfono que la persona apagó (`NO`).
   static const notificarCambios = 'notificarCambios';
   static const notificarManana = 'notificarManana';
 
@@ -48,13 +51,20 @@ abstract final class Dato {
 /// baja lo programado.
 ///
 /// El orden importa (no se cierra un día que no se inició), así que la cola se envía en el orden
-/// en que el líder hizo las cosas y se detiene ante el primer fallo temporal.
+/// en que se hicieron las cosas y se detiene ante el primer fallo temporal.
 class Sincronizador {
-  Sincronizador({required this.almacen, required this.api, DateTime Function()? ahora})
-      : _ahora = ahora ?? DateTime.now;
+  Sincronizador({
+    required this.almacen,
+    required this.api,
+    this.copias,
+    DateTime Function()? ahora,
+  }) : _ahora = ahora ?? DateTime.now;
 
   final Almacen almacen;
   final ApiCampo api;
+
+  /// Dónde quedan las fotos del informe ya enviadas, para verlas sin señal.
+  final CopiasDeFotos? copias;
   final DateTime Function() _ahora;
 
   static const _porEnvio = 50;
@@ -62,7 +72,11 @@ class Sincronizador {
   Future<ResultadoSync> sincronizar() async {
     try {
       await _subir();
-      await _subirFotos();
+      // El envío del informe espera a sus fotos, y el día siguiente, a ese envío. Sin señal se
+      // pueden haber juntado varios días: cada vuelta libera el que sigue.
+      while (await _subirFotos()) {
+        await _subir();
+      }
       await _bajar();
       return ResultadoSync.completo;
     } on SinConexion {
@@ -76,7 +90,9 @@ class Sincronizador {
 
   Future<void> _subir() async {
     while (true) {
-      final pendientes = (await almacen.operaciones()).where((o) => o.pendiente).toList();
+      final cola = (await almacen.operaciones()).where((o) => o.pendiente).toList();
+      final espera = enEsperaDeFotos(cola, await almacen.fotos());
+      final pendientes = cola.where((o) => !espera.containsKey(o.id)).toList();
       if (pendientes.isEmpty) return;
       final lote = pendientes.take(_porEnvio).toList();
       final resultados = await api.enviarOperaciones(lote);
@@ -113,22 +129,35 @@ class Sincronizador {
   }
 
   /// Las fotos van después de los registros (el servidor las acepta con el día ya iniciado) y de
-  /// una en una: si se corta la señal, las que llegaron no se repiten.
-  Future<void> _subirFotos() async {
+  /// una en una: si se corta la señal, las que llegaron no se repiten. Devuelve si alguna salió de
+  /// la cola.
+  Future<bool> _subirFotos() async {
+    var avanzo = false;
     final pendientes = (await almacen.fotos()).where((f) => f.pendiente).toList();
     for (final foto in pendientes) {
       // Una foto espera a los registros de su día: si alguno sigue en cola (se hizo mientras esta
       // sincronización ya corría), el servidor aún no sabe del inicio o del gasto. Sube en la
       // siguiente vuelta.
+      // No cuenta el envío del informe de ese día, que es el que espera a las fotos.
       final cola = await almacen.operaciones();
-      if (cola.any((o) => o.pendiente && o.diaId == foto.diaId)) continue;
-      if (!foto.esDeLista && cola.any((o) => o.id == foto.referencia)) {
+      final espera = enEsperaDeFotos(
+        cola.where((o) => o.pendiente).toList(),
+        await almacen.fotos(),
+      );
+      if (cola.any((o) => o.pendiente && o.diaId == foto.diaId && espera[o.id] != foto.diaId)) {
+        continue;
+      }
+      // Desde aquí la foto sale de la cola, aceptada o rechazada, o se corta el envío.
+      avanzo = true;
+      if (foto.destino != FotoLocal.casillero && cola.any((o) => o.id == foto.referencia)) {
         // Su registro fue rechazado: la foto no tiene a dónde ir.
         await almacen.marcarFotoRechazada(
           foto.id,
-          foto.esComprobante
-              ? 'El gasto de este comprobante no se aceptó.'
-              : 'El registro de esta foto no se aceptó.',
+          switch (foto.destino) {
+            FotoLocal.gasto => 'El gasto de este comprobante no se aceptó.',
+            FotoLocal.punto => 'El trabajo de esta foto no se aceptó.',
+            _ => 'El registro de esta foto no se aceptó.',
+          },
         );
         continue;
       }
@@ -156,9 +185,29 @@ class Sincronizador {
         final nuevo = aplicarFoto(dia, foto);
         if (!identical(nuevo, dia)) await almacen.guardarDia(nuevo);
       }
+      await _corregirTexto(foto);
       await almacen.quitarFoto(foto.id);
-      await _borrar(foto.ruta);
+      if (copias != null && foto.esDelInforme) {
+        await copias!.conservar(foto.ruta, foto.id);
+      } else {
+        await _borrar(foto.ruta);
+      }
     }
+    return avanzo;
+  }
+
+  /// Si el texto cambió mientras la foto subía, el cambio viaja después como una corrección.
+  Future<void> _corregirTexto(FotoLocal enviada) async {
+    final actual = (await almacen.fotos()).where((f) => f.id == enviada.id).firstOrNull;
+    if (actual == null || actual.descripcion == enviada.descripcion) return;
+    await almacen.agregarOperacion(Operacion(
+      id: const Uuid().v4(),
+      tipo: TipoOperacion.describir,
+      servicioId: enviada.servicioId,
+      diaId: enviada.diaId,
+      ocurridoEn: _ahora(),
+      datos: {'foto': enviada.id, 'descripcion': actual.descripcion},
+    ));
   }
 
   static Future<void> _borrar(String ruta) async {
@@ -178,6 +227,11 @@ class Sincronizador {
     await almacen.ponerDato(Dato.persona, descarga.persona);
     await almacen.ponerDato(Dato.sincronizadoEn, _ahora().toUtc().toIso8601String());
     if (descarga.hasta != null) await almacen.ponerDato(Dato.hasta, descarga.hasta!);
+    await copias?.limpiar({
+      for (final dia in descarga.dias)
+        for (final punto in dia.informe)
+          for (final toma in punto.tomas) ?toma.id,
+    });
   }
 
   /// Guarda como avisos lo que cambió respecto de la descarga anterior. La primera descarga no

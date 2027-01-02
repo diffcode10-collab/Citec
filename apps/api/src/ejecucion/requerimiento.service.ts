@@ -16,7 +16,10 @@ import { leerExistencias } from '../stock/stock.service.js';
 import { aDia, hoy } from '../tarifario/utiles.js';
 import { TipoCambioService } from '../tipo-cambio/tipo-cambio.module.js';
 import { PdfService } from '../documentos/pdf.service.js';
-import { htmlRequerimiento } from '../documentos/plantillas/requerimiento.html.js';
+import {
+  htmlRequerimiento,
+  textoContratacion,
+} from '../documentos/plantillas/requerimiento.html.js';
 import {
   DemandaMaterialesService,
   type ItemRequerimiento,
@@ -426,6 +429,8 @@ export class RequerimientoMaterialesService {
     hojaActividades.addRow([
       'Bloque',
       'Actividad o facilidad',
+      'Se contrata',
+      'Descripción adicional',
       'Unidad',
       'Cantidad',
       'Código de acta',
@@ -440,6 +445,8 @@ export class RequerimientoMaterialesService {
         hojaActividades.addRow([
           actividad.bloque,
           actividad.descripcion,
+          textoContratacion(actividad.tipoContratacion, s.gruaContratada),
+          s.detalle ?? '',
           actividad.unidad ?? '',
           numero(s.cantidad),
           s.codigoActa,
@@ -451,8 +458,8 @@ export class RequerimientoMaterialesService {
         ]);
       }
     }
-    hojaActividades.getColumn(4).numFmt = '#,##0.####';
-    [30, 60, 10, 12, 30, 14, 40, 8, 16, 18].forEach(
+    hojaActividades.getColumn(6).numFmt = '#,##0.####';
+    [30, 60, 30, 40, 10, 12, 30, 14, 40, 8, 16, 18].forEach(
       (ancho, i) => (hojaActividades.getColumn(i + 1).width = ancho),
     );
     hojaActividades.views = [{ state: 'frozen', ySplit: 1 }];

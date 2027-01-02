@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import '../modelos.dart';
 
-/// Lo que la pantalla muestra = lo último que bajó del servidor + lo que el líder hizo y aún no se
+/// Lo que la pantalla muestra = lo último que bajó del servidor + lo que el técnico hizo y aún no se
 /// envía. Estas funciones son puras: no tocan la base ni la red, así se prueban solas.
 
 /// Devuelve el día tal como queda después de la operación.
@@ -10,8 +10,10 @@ DiaServicio aplicarOperacion(DiaServicio dia, Operacion op) {
   switch (op.tipo) {
     case TipoOperacion.video:
       return _aplicarVideo(dia, op);
-    case TipoOperacion.trabajo:
-      return _aplicarTrabajo(dia, op);
+    case TipoOperacion.punto:
+      return _aplicarPunto(dia, op);
+    case TipoOperacion.describir:
+      return _aplicarDescripcion(dia, op);
     case TipoOperacion.adicional:
       return _aplicarAdicional(dia, op);
     case TipoOperacion.incidente:
@@ -29,6 +31,14 @@ DiaServicio aplicarOperacion(DiaServicio dia, Operacion op) {
         finReal: op.ocurridoEn,
         realizado: op.datos['realizado'] as String?,
       );
+    case TipoOperacion.enviarInforme:
+      final envio = dia.envio;
+      if (envio != null && !envio.devuelto) return dia;
+      return dia.con(envio: EnvioInforme.nuevo(op.ocurridoEn));
+    case TipoOperacion.okInterno:
+      final envio = dia.envio;
+      if (envio == null || !envio.esperaOk) return dia;
+      return dia.con(envio: envio.conOkInterno((op.datos['analista'] ?? '') as String));
     case TipoOperacion.noEjecutado || TipoOperacion.reprogramar:
       if (dia.estado != EstadoDia.enCurso) return dia;
       return dia.con(
@@ -66,14 +76,35 @@ DiaServicio _aplicarVideo(DiaServicio dia, Operacion op) {
   return dia.con(casilleros: casilleros);
 }
 
-/// Las partidas cotizadas son del servicio: la marca vale para todos sus días.
-DiaServicio _aplicarTrabajo(DiaServicio dia, Operacion op) {
+/// El trabajo agregado también es del servicio: se ve en todos sus días.
+DiaServicio _aplicarPunto(DiaServicio dia, Operacion op) {
   if (op.servicioId != dia.servicioId) return dia;
-  final trabajos = dia.trabajos;
-  final i = trabajos.indexWhere((t) => t.lineaId == op.datos['lineaId']);
-  if (i < 0) return dia;
-  trabajos[i] = trabajos[i].con(realizado: op.datos['realizado'] != false);
-  return dia.con(trabajos: trabajos);
+  final puntos = dia.puntos;
+  if (puntos.any((p) => p.puntoId == op.id)) return dia;
+  return dia.con(puntos: [
+    ...puntos,
+    Casillero.agregado(puntoId: op.id, descripcion: (op.datos['descripcion'] ?? '') as String),
+  ]);
+}
+
+/// Cambia lo escrito en una foto o en un trabajo agregado.
+DiaServicio _aplicarDescripcion(DiaServicio dia, Operacion op) {
+  if (op.servicioId != dia.servicioId) return dia;
+  final texto = op.datos['descripcion'] as String?;
+  final trabajo = op.datos['trabajo'];
+  final foto = op.datos['foto'];
+  if (trabajo != null) {
+    return dia.con(puntos: [
+      for (final p in dia.puntos) p.puntoId == trabajo ? p.con(descripcion: texto) : p,
+    ]);
+  }
+  Casillero corregido(Casillero c) => c.con(tomas: [
+        for (final t in c.tomas) t.id != null && t.id == foto ? t.describir(texto) : t,
+      ]);
+  return dia.con(
+    casilleros: [for (final c in dia.casilleros) corregido(c)],
+    puntos: [for (final p in dia.puntos) corregido(p)],
+  );
 }
 
 DiaServicio _aplicarAdicional(DiaServicio dia, Operacion op) {
@@ -106,19 +137,31 @@ DiaServicio _aplicarIncidente(DiaServicio dia, Operacion op) {
   );
 }
 
-/// Suma una foto tomada con la app a su casillero. Vale para todos los días del servicio.
+/// Suma una foto tomada con la app a su punto del informe, o la pone en el lugar de la que
+/// reemplaza. Vale para todos los días del servicio.
 DiaServicio aplicarFoto(DiaServicio dia, FotoLocal foto) {
-  if (foto.servicioId != dia.servicioId || !foto.esDeLista) return dia;
-  final casilleros = dia.casilleros;
-  final i = casilleros.indexWhere(foto.esDe);
-  if (i < 0) return dia;
-  final c = casilleros[i];
-  casilleros[i] = c.con(
-    fotos: c.fotos + 1,
-    antes: c.antes + (foto.momento == Momento.antes ? 1 : 0),
-    despues: c.despues + (foto.momento == Momento.despues ? 1 : 0),
-  );
-  return dia.con(casilleros: casilleros);
+  if (foto.servicioId != dia.servicioId || !foto.esDelInforme) return dia;
+  List<Casillero>? conFoto(List<Casillero> lista) {
+    final i = lista.indexWhere(foto.esDe);
+    if (i < 0 || lista[i].tomas.any((t) => t.id == foto.id)) return null;
+    final tomas = [...lista[i].tomas];
+    final anterior =
+        foto.reemplazaA == null ? -1 : tomas.indexWhere((t) => t.id == foto.reemplazaA);
+    if (anterior < 0) {
+      tomas.add(foto.toma);
+    } else {
+      tomas[anterior] = foto.toma;
+    }
+    lista[i] = lista[i].con(tomas: tomas);
+    return lista;
+  }
+
+  if (foto.destino == FotoLocal.punto) {
+    final puntos = conFoto(dia.puntos);
+    return puntos == null ? dia : dia.con(puntos: puntos);
+  }
+  final casilleros = conFoto(dia.casilleros);
+  return casilleros == null ? dia : dia.con(casilleros: casilleros);
 }
 
 /// Aplica en orden las operaciones y las fotos pendientes sobre los días del servidor.
@@ -158,6 +201,16 @@ DiaServicio _sinBloqueoResuelto(DiaServicio dia, Iterable<DiaServicio> todos) {
       : dia;
 }
 
+/// Si ya se puede llenar el informe del día. El líder primero lo inicia; a un compañero no lo
+/// detiene un inicio que quizá sigue en el teléfono del líder, sin señal: le basta la fecha.
+bool sePuedeInformar(DiaServicio dia, String hoy) =>
+    !dia.soloConsulta &&
+    (dia.estado != EstadoDia.programado || (!dia.soyLider && dia.fecha.compareTo(hoy) <= 0));
+
+/// Su fecha ya pasó y no se inició: sigue en «Hoy» hasta que se haga o la oficina lo reprograme.
+bool estaAtrasado(DiaServicio dia, String hoy) =>
+    dia.estado == EstadoDia.programado && dia.fecha.compareTo(hoy) < 0;
+
 /// Por qué el líder no puede iniciar el día (`null` si puede).
 String? motivoNoIniciar(DiaServicio dia, List<DiaServicio> todos) {
   if (dia.estado != EstadoDia.programado) return 'El día ya fue iniciado.';
@@ -172,29 +225,36 @@ String? motivoNoIniciar(DiaServicio dia, List<DiaServicio> todos) {
 
 /// Los días agrupados para la pantalla principal.
 class Agenda {
-  const Agenda({required this.hoy, required this.proximos, required this.anteriores});
+  const Agenda({required this.hoy, required this.proximos, required this.hechos});
 
   final List<DiaServicio> hoy;
   final List<DiaServicio> proximos;
-  final List<DiaServicio> anteriores;
 
-  bool get vacia => hoy.isEmpty && proximos.isEmpty && anteriores.isEmpty;
+  /// Lo que ya se cerró, del más reciente al más antiguo. Lo que se cerró hoy está también en [hoy].
+  final List<DiaServicio> hechos;
+
+  bool get vacia => hoy.isEmpty && proximos.isEmpty && hechos.isEmpty;
 }
 
-/// Separa los días en hoy, próximos y anteriores. Lo que sigue en curso de un día anterior se
-/// muestra en «hoy»: es lo que el líder tiene que cerrar.
+/// Separa los días en hoy, próximos y hechos. En «hoy» va lo de la fecha y todo lo que aún hay que
+/// resolver: lo que está en curso, sea de la fecha que sea, y lo atrasado. Lo que se cerró hoy se
+/// queda ahí hasta mañana.
 Agenda armarAgenda(List<DiaServicio> dias, String hoy) {
   final deHoy = <DiaServicio>[];
   final proximos = <DiaServicio>[];
-  final anteriores = <DiaServicio>[];
+  final hechos = <DiaServicio>[];
   for (final dia in dias) {
-    final orden = dia.fecha.compareTo(hoy);
-    if (orden == 0 || (orden < 0 && dia.estado == EstadoDia.enCurso)) {
+    final hecho = dia.estado == EstadoDia.ejecutado;
+    final cierre = dia.finReal;
+    final cerradoHoy = hecho && cierre != null && _enFecha(cierre) == hoy;
+    if (hecho) hechos.add(dia);
+    if (dia.fecha == hoy ||
+        dia.estado == EstadoDia.enCurso ||
+        cerradoHoy ||
+        estaAtrasado(dia, hoy)) {
       deHoy.add(dia);
-    } else if (orden > 0) {
+    } else if (!hecho) {
       proximos.add(dia);
-    } else {
-      anteriores.add(dia);
     }
   }
   int porHorario(DiaServicio a, DiaServicio b) {
@@ -204,8 +264,42 @@ Agenda armarAgenda(List<DiaServicio> dias, String hoy) {
 
   deHoy.sort(porHorario);
   proximos.sort(porHorario);
-  anteriores.sort((a, b) => porHorario(b, a));
-  return Agenda(hoy: deHoy, proximos: proximos, anteriores: anteriores);
+  hechos.sort((a, b) => porHorario(b, a));
+  return Agenda(hoy: deHoy, proximos: proximos, hechos: hechos);
+}
+
+String _enFecha(DateTime momento) => momento.toLocal().toIso8601String().substring(0, 10);
+
+/// El historial para la pantalla: lo que hay en el teléfono (con lo pendiente ya aplicado) y lo que
+/// trajo el servidor, sin repetir y del más reciente al más antiguo. [q] filtra lo del teléfono; lo
+/// traído ya viene filtrado.
+List<FilaHistorial> juntarHistorial(
+  List<DiaServicio> delTelefono,
+  List<FilaHistorial> traidas,
+  String q,
+) {
+  final buscado = _sinTildes(q);
+  final porId = {
+    for (final fila in traidas) fila.id: fila,
+    for (final fila in delTelefono.map(FilaHistorial.deDia))
+      if ([fila.cliente, fila.numeroInstalacion, fila.codigoActa, fila.actividad]
+          .any((texto) => _sinTildes(texto).contains(buscado)))
+        fila.id: fila,
+  };
+  return porId.values.toList()
+    ..sort((a, b) {
+      final fecha = b.fecha.compareTo(a.fecha);
+      return fecha != 0 ? fecha : b.id.compareTo(a.id);
+    });
+}
+
+String _sinTildes(String texto) {
+  const con = 'áéíóúü';
+  const sin = 'aeiouu';
+  return texto.trim().toLowerCase().split('').map((letra) {
+    final i = con.indexOf(letra);
+    return i < 0 ? letra : sin[i];
+  }).join();
 }
 
 /// Valida un monto escrito por el líder y lo devuelve con dos decimales («45.50»), o `null`.
@@ -220,21 +314,44 @@ String? normalizarMonto(String texto) {
   return '$entero.$decimales';
 }
 
-/// Valida una cantidad escrita por el líder y la devuelve sin ceros de más («3», «2.5»), o `null`.
+/// Valida una cantidad escrita por el técnico y la devuelve sin ceros de más («3», «2.5»), o `null`.
 String? normalizarCantidad(String texto) =>
     normalizarMonto(texto)?.replaceFirst(RegExp(r'\.?0+$'), '');
 
-/// «2 de 4 partidas · 1 adicional».
-String resumenTrabajos(DiaServicio dia) {
-  final trabajos = dia.trabajos;
-  final adicionales = dia.adicionales.length;
+/// Cómo va un punto del informe: «Falta la foto», «Antes: lista · Después: falta», «2 fotos».
+String detalleDePunto(Casillero c) {
+  if (c.esVideo) return 'Se graba aparte; aquí solo se marca';
+  if (c.esAntesDespues) {
+    return 'Antes: ${c.tieneAntes ? 'lista' : 'falta'} · '
+        'Después: ${c.tieneDespues ? 'lista' : 'falta'}';
+  }
+  if (c.fotos == 0) return c.obligatorio || c.esAgregado ? 'Falta la foto' : 'Opcional';
+  final minimo = c.fotosMinimas > 1 ? ' de ${c.fotosMinimas}' : '';
+  return '${c.fotos}$minimo ${c.fotos == 1 && minimo.isEmpty ? 'foto' : 'fotos'}';
+}
+
+/// «8 de 13 · faltan 5 obligatorias · 2 agregados».
+String resumenInforme(DiaServicio dia) {
+  final agregados = dia.puntos.length;
+  if (dia.casilleros.isEmpty) {
+    return switch (agregados) {
+      0 => 'Agrega lo que haces, con su foto',
+      1 => '1 trabajo agregado',
+      _ => '$agregados trabajos agregados',
+    };
+  }
   return [
-    trabajos.isEmpty
-        ? 'Sin partidas cotizadas'
-        : '${trabajos.where((t) => t.realizado).length} de ${trabajos.length} partidas',
-    if (adicionales > 0) adicionales == 1 ? '1 adicional' : '$adicionales adicionales',
+    resumenFotos(dia)!,
+    if (agregados > 0) agregados == 1 ? '1 agregado' : '$agregados agregados',
   ].join(' · ');
 }
+
+/// «Ninguno informado», «1 informado», «2 informados».
+String resumenAdicionales(DiaServicio dia) => switch (dia.adicionales.length) {
+      0 => 'Ninguno informado',
+      1 => '1 informado',
+      final n => '$n informados',
+    };
 
 /// «Ninguno reportado», «1 reportado», «2 reportados».
 String resumenIncidentes(DiaServicio dia) => switch (dia.incidentes.length) {
@@ -277,12 +394,71 @@ String? resumenFotos(DiaServicio dia) {
   return '$avance · ${faltan == 1 ? 'falta 1 obligatoria' : 'faltan $faltan obligatorias'}';
 }
 
-/// Por qué el líder todavía no puede culminar (`null` si puede). Las fotos se exigen al culminar
-/// el servicio, es decir, en su último día: las de «después» no existen antes.
-String? motivoNoCulminar(DiaServicio dia) =>
-    dia.esUltimoDia && fotosObligatoriasPendientes(dia) > 0
-        ? 'Completa las fotos obligatorias para culminar.'
-        : null;
+/// Fotos obligatorias que faltan para enviar el informe de este día. Se completan a lo largo del
+/// servicio y se exigen en el último: las de «después» no existen antes.
+int fotosQueFaltanParaEnviar(DiaServicio dia) =>
+    dia.esUltimoDia ? fotosObligatoriasPendientes(dia) : 0;
+
+/// Por qué el líder todavía no puede cerrar el día (`null` si puede). Cada día se cierra con el OK
+/// del analista a lo que se hizo ese día.
+String? motivoNoCerrar(DiaServicio dia) {
+  final envio = dia.envio;
+  if (envio != null && envio.tieneOk) return null;
+  if (envio != null && !envio.devuelto) return 'Espera el OK del analista para cerrar.';
+  if (fotosQueFaltanParaEnviar(dia) > 0) {
+    return 'Completa las fotos obligatorias y envía el informe.';
+  }
+  if (envio != null) return 'Corrige el informe y envíalo de nuevo para cerrar.';
+  return dia.tieneFotosDelDia
+      ? 'Envía el informe: se cierra con el OK del analista.'
+      : 'Toma las fotos de lo que hiciste y envía el informe.';
+}
+
+/// Si el informe del día está listo para enviarse: con al menos una foto de ese día, las
+/// obligatorias completas si es el último, y sin otro envío en curso.
+bool sePuedeEnviarInforme(DiaServicio dia, String hoy) =>
+    sePuedeInformar(dia, hoy) &&
+    (dia.envio == null || dia.envio!.devuelto) &&
+    fotosQueFaltanParaEnviar(dia) == 0 &&
+    dia.tieneFotosDelDia;
+
+/// Aprobado, el informe ya no se cambia desde la app.
+bool sePuedeCorregir(DiaServicio dia, String hoy) =>
+    sePuedeInformar(dia, hoy) && !(dia.envio?.aprobado ?? false);
+
+/// Registros que todavía no deben salir porque faltan subir fotos del informe, y el día cuyas fotos
+/// esperan. El servidor revisa que el informe esté completo, así que el envío, el OK y el cierre que
+/// le siguen salen después de ellas; y lo de los días siguientes del servicio, después de ese
+/// cierre. Lo demás del mismo día (gastos, incidentes) no espera.
+Map<String, int> enEsperaDeFotos(List<Operacion> pendientes, List<FotoLocal> fotos) {
+  final diaEnEspera = <int, int>{};
+  final espera = <String, int>{};
+  for (final (i, op) in pendientes.indexed) {
+    final servicio = op.servicioId;
+    if (op.tipo == TipoOperacion.enviarInforme && !diaEnEspera.containsKey(servicio)) {
+      // Un día con registros después de este envío espera su turno, y sus fotos también: contarlas
+      // aquí dejaría a cada uno esperando al otro.
+      final siguientes = {
+        for (final otra in pendientes.skip(i + 1))
+          if (otra.servicioId == servicio && otra.diaId != op.diaId) otra.diaId,
+      };
+      final faltan = fotos.any((f) =>
+          f.pendiente &&
+          f.esDelInforme &&
+          f.servicioId == servicio &&
+          !siguientes.contains(f.diaId));
+      if (faltan) diaEnEspera[servicio] = op.diaId;
+    }
+    final dia = diaEnEspera[servicio];
+    if (dia == null) continue;
+    final delCierre = switch (op.tipo) {
+      TipoOperacion.enviarInforme || TipoOperacion.okInterno || TipoOperacion.cerrarDia => true,
+      _ => false,
+    };
+    if (op.diaId != dia || delCierre) espera[op.id] = dia;
+  }
+  return espera;
+}
 
 /// El siguiente casillero que falta, empezando después de [desde]: primero los obligatorios.
 /// Los videos no cuentan: no se fotografían.

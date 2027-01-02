@@ -97,44 +97,153 @@ void main() {
     expect(motivoNoIniciar(dias[1], dias), contains('día 1'));
   });
 
-  test('la agenda separa hoy, próximos y anteriores; lo que sigue en curso va en hoy', () {
+  test('la agenda separa hoy, próximos y hechos; lo que falta resolver va en hoy', () {
     final agenda = armarAgenda([
       diaDePrueba(id: 1, fecha: '2026-12-23', horaInicio: '14:00'),
       diaDePrueba(id: 2, fecha: '2026-12-23', horaInicio: '08:00'),
       diaDePrueba(id: 3, fecha: '2026-12-25'),
       diaDePrueba(id: 4, fecha: '2026-12-21', estado: EstadoDia.ejecutado),
       diaDePrueba(id: 5, fecha: '2026-12-22', estado: EstadoDia.enCurso),
+      // REQ-159: atrasado, en curso antes de su fecha, y cerrados hoy o antes de su fecha.
+      diaDePrueba(id: 6, fecha: '2026-11-20'),
+      diaDePrueba(id: 7, fecha: '2026-12-24', estado: EstadoDia.enCurso),
+      diaDePrueba(
+        id: 8,
+        fecha: '2026-12-10',
+        estado: EstadoDia.ejecutado,
+        finReal: DateTime(2026, 12, 23, 8).toUtc().toIso8601String(),
+      ),
+      diaDePrueba(id: 9, fecha: '2026-12-26', estado: EstadoDia.ejecutado),
     ], '2026-12-23');
-    expect(agenda.hoy.map((d) => d.id), [5, 2, 1]);
+    expect(agenda.hoy.map((d) => d.id), [6, 8, 5, 2, 1, 7]);
     expect(agenda.proximos.map((d) => d.id), [3]);
-    expect(agenda.anteriores.map((d) => d.id), [4]);
+    expect(agenda.hechos.map((d) => d.id), [9, 4, 8]);
   });
 
-  test('la partida marcada y el adicional valen para todos los días del servicio', () {
+  test('REQ-159: el historial junta lo del teléfono y lo del servidor sin repetir', () {
+    FilaHistorial fila(int id, String fecha, {String cliente = 'Cliente demo'}) => FilaHistorial(
+          id: id,
+          numero: 1,
+          total: 1,
+          fecha: fecha,
+          codigoActa: 'ACTA-$id',
+          actividad: 'Mantenimiento',
+          cliente: cliente,
+          numeroInstalacion: '$id',
+        );
+    final telefono = [
+      diaDePrueba(
+        estado: EstadoDia.ejecutado,
+        informe: envioDePrueba('APROBADO'),
+        puntos: [
+          {
+            'operacionId': 'p',
+            'descripcion': 'Trabajo demo',
+            'tomas': [tomaDePrueba('a'), tomaDePrueba('b', diaId: 7), tomaDePrueba(null)],
+          },
+        ],
+      ),
+    ];
+    final traidas = [fila(1, '2026-12-23', cliente: 'Versión vieja'), fila(2, '2026-10-01')];
+    final todo = juntarHistorial(telefono, traidas, '');
+    expect(todo.map((f) => f.id), [1, 2]);
+    // Manda lo del teléfono, que ya tiene lo pendiente; solo cuenta las fotos de ese día.
+    expect((todo.first.cliente, todo.first.fotos, todo.first.informe),
+        ('Cliente ficticio 10', 1, 'APROBADO'));
+    for (final (q, cuantos) in [('FICTICIO', 1), ('9000001', 1), ('acta-demo', 1), ('múdanza', 0)]) {
+      expect(juntarHistorial(telefono, const [], q), hasLength(cuantos), reason: q);
+    }
+  });
+
+  test('REQ-159: un día de hace más de 15 días se consulta, pero no se le agrega nada', () {
+    final dia = diaDePrueba(estado: EstadoDia.ejecutado);
+    expect(sePuedeInformar(dia, '2026-12-23'), isTrue);
+    expect(sePuedeInformar(dia.comoConsulta(), '2026-12-23'), isFalse);
+    expect(sePuedeCorregir(dia.comoConsulta(), '2026-12-23'), isFalse);
+  });
+
+  test('el trabajo agregado y el adicional valen para todos los días del servicio', () {
     final dias = [
-      diaDePrueba(total: 2, estado: EstadoDia.enCurso, trabajos: trabajosDePrueba()),
-      diaDePrueba(id: 2, numero: 2, total: 2, trabajos: trabajosDePrueba()),
-      diaDePrueba(id: 3, servicioId: 11, trabajos: trabajosDePrueba()),
+      diaDePrueba(total: 2, estado: EstadoDia.enCurso),
+      diaDePrueba(id: 2, numero: 2, total: 2),
+      diaDePrueba(id: 3, servicioId: 11, fotos: casillerosDePrueba()),
     ];
     final ops = [
-      operacionDePrueba('a', TipoOperacion.trabajo, datos: {'lineaId': 71, 'realizado': true}),
+      operacionDePrueba('a', TipoOperacion.punto, datos: {'descripcion': 'Cambio de manguera'}),
       operacionDePrueba('b', TipoOperacion.adicional,
-          datos: {'descripcion': 'Cambio de manguera', 'cantidad': '3'}),
+          datos: {'descripcion': 'Pintado demo', 'cantidad': '3'}),
     ];
-    final vista = proyectar(dias, ops);
-    expect(vista.map(resumenTrabajos), [
-      '1 de 2 partidas · 1 adicional',
-      '1 de 2 partidas · 1 adicional',
-      '0 de 2 partidas',
+    final fotos = [fotoDePrueba('f', 0, punto: 'a', momento: Momento.antes, descripcion: 'Rota')];
+    final vista = proyectar(dias, ops, fotos);
+    expect(vista.map(resumenInforme), [
+      '1 trabajo agregado',
+      '1 trabajo agregado',
+      '0 de 4 · faltan 3 obligatorias',
     ]);
-    expect(vista.first.adicionales.single.estado, EstadoAdicional.pendiente);
-    // Lo ya aplicado no se duplica si la operación sigue en la cola.
-    expect(proyectar(vista, ops).first.adicionales, hasLength(1));
-    // Se puede desmarcar.
-    final desmarcado = proyectar(vista, [
-      operacionDePrueba('c', TipoOperacion.trabajo, datos: {'lineaId': 71, 'realizado': false}),
+    expect(vista.map(resumenAdicionales), ['1 informado', '1 informado', 'Ninguno informado']);
+    final punto = vista.first.puntos.single;
+    expect((punto.descripcion, punto.completo), ('Cambio de manguera', true));
+    expect((punto.tomas.single.momento, punto.tomas.single.descripcion), (Momento.antes, 'Rota'));
+    // Lo ya aplicado no se duplica si sigue en la cola.
+    final otra = proyectar(vista, ops, fotos).first;
+    expect((otra.adicionales.length, otra.puntos.length, otra.puntos.single.fotos), (1, 1, 1));
+    // Se corrige lo escrito en el trabajo y en la foto.
+    final corregida = proyectar(vista, [
+      operacionDePrueba('c', TipoOperacion.describir,
+          datos: {'trabajo': 'a', 'descripcion': 'Cambio de dos mangueras'}),
+      operacionDePrueba('d', TipoOperacion.describir, datos: {'foto': 'f', 'descripcion': null}),
+    ]).last;
+    expect(corregida.puntos, isEmpty, reason: 'el servicio 11 no tiene ese trabajo');
+    final primero = proyectar(vista, [
+      operacionDePrueba('c', TipoOperacion.describir,
+          datos: {'trabajo': 'a', 'descripcion': 'Cambio de dos mangueras'}),
+      operacionDePrueba('d', TipoOperacion.describir, datos: {'foto': 'f', 'descripcion': null}),
+    ]).first.puntos.single;
+    expect((primero.descripcion, primero.tomas.single.descripcion),
+        ('Cambio de dos mangueras', null));
+  });
+
+  test('una foto vuelta a tomar ocupa el lugar de la anterior', () {
+    final casilleros = casillerosDePrueba();
+    casilleros[0] = {
+      ...casilleros[0],
+      'tomas': [tomaDePrueba('a', texto: 'Borrosa'), tomaDePrueba('b', adjuntoId: 2)],
+    };
+    final dia = diaDePrueba(estado: EstadoDia.enCurso, fotos: casilleros);
+    final vista = proyectar([dia], const [], [
+      fotoDePrueba('c', 1, reemplazaA: 'a', descripcion: 'Nítida'),
+    ]).single;
+    final tomas = vista.casilleros.first.tomas;
+    expect(tomas.map((t) => t.id), ['c', 'b']);
+    expect(tomas.first.descripcion, 'Nítida');
+    expect(tomas.first.adjuntoId, isNull, reason: 'todavía no llega al servidor');
+  });
+
+  test('REQ-158: lo que tiene el OK queda como está; lo que se agrega después se puede corregir', () {
+    final dia = diaDePrueba(id: 2, numero: 2, total: 2, estado: EstadoDia.enCurso, puntos: [
+      {
+        'operacionId': 'p1',
+        'descripcion': 'Cambio de manguera demo',
+        'aprobado': true,
+        'tomas': [tomaDePrueba('f1', aprobado: true), tomaDePrueba(null, adjuntoId: 2)],
+      },
     ]);
-    expect(desmarcado.first.trabajos.every((t) => !t.realizado), isTrue);
+    final vista = proyectar([dia], const [], [fotoDePrueba('f2', 0, punto: 'p1', diaId: 2)]).single;
+    final punto = DiaServicio.deTexto(vista.aTexto()).puntos.single;
+    expect(punto.aprobado, isTrue);
+    expect(punto.tomas.map((t) => (t.diaId, t.sePuedeCambiar)), [
+      (1, false),
+      (null, false),
+      (2, true),
+    ]);
+  });
+
+  test('un compañero llena el informe desde la fecha; el líder, después de iniciar', () {
+    const hoy = '2026-12-23';
+    expect(sePuedeInformar(diaDePrueba(), hoy), isFalse);
+    expect(sePuedeInformar(diaDePrueba(estado: EstadoDia.enCurso), hoy), isTrue);
+    expect(sePuedeInformar(diaDePrueba(soyLider: false), hoy), isTrue);
+    expect(sePuedeInformar(diaDePrueba(soyLider: false, fecha: '2026-12-24'), hoy), isFalse);
   });
 
   test('cerrar sin ejecutar devuelve el día a programado, y se puede volver a iniciar', () {

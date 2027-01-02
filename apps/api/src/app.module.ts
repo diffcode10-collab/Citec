@@ -7,6 +7,7 @@ import { AlertasModule } from './alertas/alertas.module.js';
 import { ArchivosModule } from './archivos/archivos.module.js';
 import { AdministrativoModule } from './administrativo/administrativo.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { AvisosModule } from './avisos/avisos.module.js';
 import { BitacoraModule } from './bitacora/bitacora.module.js';
 import { CatalogosModule } from './catalogos/catalogos.module.js';
 import { ActaLiquidacionModule } from './acta-liquidacion/acta-liquidacion.module.js';
@@ -70,6 +71,7 @@ import { VehiculosModule } from './vehiculos/vehiculos.module.js';
     TableroModule,
     TipoCambioModule,
     NotificacionesModule,
+    AvisosModule,
     ArchivosModule,
     EjecucionModule,
     DocumentosModule,

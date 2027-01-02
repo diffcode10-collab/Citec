@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CalendarClockIcon, CheckIcon, ClockIcon, TriangleAlertIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { Seccion } from '@/components/seccion';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { Button } from '@/components/ui/button';
 import { mensajeDeError } from '@/lib/api';
@@ -14,7 +15,7 @@ import {
 } from '@/lib/ejecucion';
 import { formatearFechaHora } from '@/lib/formato';
 import { cn } from '@/lib/utils';
-import { BotonDescargar, Seccion } from './comun';
+import { BotonDescargar } from './comun';
 
 /** Plazo del informe escrito de un incidente (contrato con Solgas). */
 export function PlazoInforme({ limite }: { limite: string }) {
@@ -89,9 +90,9 @@ export function NovedadesDeCampo({
   return (
     <Seccion
       titulo="Novedades de campo"
-      descripcion="Lo que el líder informó desde la app. Un día sin ejecutar se resuelve al reprogramarlo o anularlo."
+      descripcion="Lo que la cuadrilla informó desde la app. Un día sin ejecutar se resuelve al reprogramarlo o anularlo."
     >
-      <ul className="flex flex-col divide-y rounded-md border">
+      <ul className="flex flex-col divide-y rounded-md border bg-card">
         {novedades.map((novedad) => (
           <FilaNovedad
             key={novedad.id}

@@ -35,11 +35,28 @@ async function enviarArchivo(ruta: string, init: RequestInit): Promise<Response>
 
 /** Trae un archivo protegido sin descargarlo, para mostrarlo en la página (vista previa). */
 export async function obtenerArchivo(ruta: string): Promise<Blob> {
-  const respuesta = await enviarArchivo(ruta, { method: 'GET' });
+  return (await obtenerDocumento(ruta)).blob;
+}
+
+/** Igual que `obtenerArchivo`, con las cabeceras de la respuesta y el motivo exacto si falla. */
+export async function obtenerDocumento(
+  ruta: string,
+  senal?: AbortSignal,
+): Promise<{ blob: Blob; cabeceras: Headers }> {
+  const respuesta = await enviarArchivo(ruta, { method: 'GET', signal: senal });
   if (!respuesta.ok) {
-    throw new ApiError(respuesta.status, 'No se pudo generar el documento. Inténtalo de nuevo.');
+    const cuerpo: unknown = await respuesta.json().catch(() => null);
+    const motivo =
+      cuerpo && typeof cuerpo === 'object' && 'message' in cuerpo ? cuerpo.message : null;
+    throw new ApiError(
+      respuesta.status,
+      // Un 4xx explica qué corregir («No se pudo incluir “X”…»); un 5xx no le dice nada a nadie.
+      typeof motivo === 'string' && motivo && respuesta.status < 500
+        ? motivo
+        : 'No se pudo generar el documento. Inténtalo de nuevo.',
+    );
   }
-  return respuesta.blob();
+  return { blob: await respuesta.blob(), cabeceras: respuesta.headers };
 }
 
 /** Descarga un archivo (por ejemplo, una plantilla .xlsx) y dispara la descarga en el navegador. */

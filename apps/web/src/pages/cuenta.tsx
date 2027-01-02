@@ -254,7 +254,12 @@ function FormularioClave({
                 </FormItem>
               )}
             />
-            <Button type="submit" disabled={enviando} className="mt-1 self-start">
+            <Button
+              type="submit"
+              variant="principal"
+              disabled={enviando}
+              className="mt-1 self-start"
+            >
               {enviando ? <LoaderCircleIcon aria-hidden="true" className="animate-spin" /> : null}
               {enviando ? 'Guardando…' : 'Cambiar contraseña'}
             </Button>
@@ -354,7 +359,7 @@ export function PaginaCuenta({ destino }: { destino?: string }) {
           </span>
         </div>
       ) : null}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <DatosUsuario usuario={usuario} />
         <div className="grid gap-4">
           <FormularioClave usuario={usuario} obligatorio={obligatorio} onCambiada={alCambiar} />

@@ -335,30 +335,94 @@ export function avisoFechaLimite(
 }
 
 /**
- * Valida la fecha de un día que se reprograma o se agrega a un servicio ya programado: no antes
- * de la asignación ni en un día que ya tiene el plan. Pasar la fecha límite no es error, pero
- * se avisa (queda en el historial).
+ * Valida las fechas de los días que se reprograman o se agregan a un servicio ya programado: no
+ * antes de la asignación, ni dos en la misma fecha, ni en un día que ya tiene el plan. Pasar la
+ * fecha límite no es error, pero se avisa (queda en el historial).
  */
-export function validarCambioDeDia(datos: {
-  fecha: string;
+export function validarCambioDeDias(datos: {
+  fechas: readonly string[];
   fechaAsignacion: string;
   fechaLimite: string | null;
-  /** Fechas de los otros días vigentes del servicio. */
+  /** Fechas de los días vigentes del servicio que no se mueven. */
   ocupadas: readonly string[];
 }): ResultadoPlan {
   const errores: string[] = [];
   const advertencias: string[] = [];
-  if (datos.fecha < datos.fechaAsignacion) {
+  const unicas = [...new Set(datos.fechas)].sort();
+  if (unicas.some((fecha) => fecha < datos.fechaAsignacion)) {
     errores.push(
       `El día no puede ser anterior a la asignación (${fechaLarga(datos.fechaAsignacion)})`,
     );
   }
-  if (datos.ocupadas.includes(datos.fecha)) {
-    errores.push(`El servicio ya tiene programado el día ${diaCorto(datos.fecha)}`);
+  for (const fecha of unicas) {
+    if (datos.fechas.filter((f) => f === fecha).length > 1) {
+      errores.push(`Dos días quedan en la misma fecha (${diaCorto(fecha)})`);
+    }
+    if (datos.ocupadas.includes(fecha)) {
+      errores.push(`El servicio ya tiene programado el día ${diaCorto(fecha)}`);
+    }
   }
-  const pasado = avisoFechaLimite([datos.fecha], datos.fechaLimite);
+  const pasado = avisoFechaLimite(unicas, datos.fechaLimite);
   if (pasado) advertencias.push(pasado);
   return { errores, advertencias };
+}
+
+/** Inicio y fin tentativos del servicio, en hora de Lima (`AAAA-MM-DDTHH:mm`). */
+export interface RangoTentativo {
+  inicio: string;
+  fin: string;
+}
+
+/** Un día del plan con lo necesario para saber cuándo empieza y cuándo termina. */
+type DiaConHorario = { fecha: string } & Parameters<typeof turnosDe>[0];
+
+const MINUTO_MS = 60_000;
+const aMs = (fechaHora: string) => Date.parse(`${fechaHora}:00.000Z`);
+const aFechaHora = (ms: number) => new Date(ms).toISOString().slice(0, 16);
+
+/** Inicio del primer día y fin del último; `null` sin días o si alguno no tiene horario. */
+function extremosDelPlan(dias: readonly DiaConHorario[]): { inicio: number; fin: number } | null {
+  let inicio = Infinity;
+  let fin = -Infinity;
+  for (const dia of dias) {
+    const turnos = turnosDe(dia);
+    if (turnos.length === 0) return null;
+    const medianoche = aMs(`${dia.fecha}T00:00`);
+    for (const turno of turnos) {
+      inicio = Math.min(inicio, medianoche + minutos(turno.horaInicio) * MINUTO_MS);
+      fin = Math.max(fin, medianoche + finAbsoluto(turno) * MINUTO_MS);
+    }
+  }
+  return dias.length === 0 ? null : { inicio, fin };
+}
+
+/**
+ * Rango tentativo que le queda al servicio cuando se reprograman todos los días que faltan
+ * (REQ-161). Recibe los días vigentes del plan, también los ya trabajados, antes y después:
+ *
+ * - Si los días estaban dentro del rango, se corre con ellos y conserva la holgura que tenía: el
+ *   inicio, lo que se movió el primer día; el fin, lo que se movió el último. Con días ya
+ *   trabajados el primero no cambia, así que el inicio queda donde está.
+ * - Si alguno ya estaba fuera (una reprogramación anterior que no movió el rango), no hay holgura
+ *   que conservar: va del inicio del primer día al fin del último.
+ *
+ * `null` si no se puede calcular (sin días, o días sin horario): el rango se deja como está.
+ */
+export function rangoAlReprogramar(
+  rango: RangoTentativo,
+  antes: readonly DiaConHorario[],
+  despues: readonly DiaConHorario[],
+): RangoTentativo | null {
+  const previo = extremosDelPlan(antes);
+  const nuevo = extremosDelPlan(despues);
+  if (!previo || !nuevo) return null;
+  const holguraInicio = previo.inicio - aMs(rango.inicio);
+  const holguraFin = aMs(rango.fin) - previo.fin;
+  const dentro = holguraInicio >= 0 && holguraFin >= 0;
+  return {
+    inicio: aFechaHora(nuevo.inicio - (dentro ? holguraInicio : 0)),
+    fin: aFechaHora(nuevo.fin + (dentro ? holguraFin : 0)),
+  };
 }
 
 /** Texto «2/4» del día dentro del plan del servicio. */

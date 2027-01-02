@@ -1,3 +1,4 @@
+import { NOMBRE_TIPO_CONTRATACION, type TipoContratacion } from '@citec/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { esc, numero } from '../formato.js';
 import { documentoHtml } from './base.js';
@@ -30,8 +31,14 @@ export interface DatosRequerimientoPdf {
     descripcion: string;
     unidad: string | null;
     bloque: string;
+    tipoContratacion: string | null;
     cantidadTotal: Prisma.Decimal;
-    servicios: { codigoActa: string; razonSocial: string }[];
+    servicios: {
+      codigoActa: string;
+      razonSocial: string;
+      detalle: string | null;
+      gruaContratada: boolean | null;
+    }[];
   }[];
 }
 
@@ -46,11 +53,34 @@ const ESTILOS = `
   .solicitar { font-weight: bold; }
 `;
 
+/** «Alquiler de grúa (por contratar)», «Contratación a otra empresa» o vacío (REQ-147). */
+export function textoContratacion(tipo: string | null, gruaContratada: boolean | null): string {
+  const nombre = tipo
+    ? (NOMBRE_TIPO_CONTRATACION[tipo as TipoContratacion] ?? tipo)
+    : gruaContratada === null
+      ? ''
+      : 'Grúa';
+  if (gruaContratada === null) return nombre;
+  return `${nombre} (${gruaContratada ? 'contratada' : 'por contratar'})`;
+}
+
 const opcional = (valor: Prisma.Decimal | null, decimales = 2) =>
   valor === null ? '—' : numero(valor, decimales);
 
 const nombresDe = (servicios: { codigoActa: string; razonSocial: string }[]) =>
   [...new Set(servicios.map((s) => `${s.codigoActa} · ${s.razonSocial}`))].join('; ');
+
+/** Qué se contrata y la descripción adicional, sin repetir lo que comparten los servicios. */
+function notasDe(actividad: DatosRequerimientoPdf['actividades'][number]): string {
+  const notas = new Set(
+    actividad.servicios.flatMap((s) =>
+      [textoContratacion(actividad.tipoContratacion, s.gruaContratada), s.detalle].filter(
+        (texto): texto is string => Boolean(texto),
+      ),
+    ),
+  );
+  return [...notas].map((nota) => `<br><small>${esc(nota)}</small>`).join('');
+}
 
 export function htmlRequerimiento(datos: DatosRequerimientoPdf, base: string): string {
   const filas = datos.items
@@ -75,7 +105,7 @@ export function htmlRequerimiento(datos: DatosRequerimientoPdf, base: string): s
     .map(
       (actividad) => `<tr>
       <td>${esc(actividad.bloque)}</td>
-      <td>${esc(actividad.descripcion)}</td>
+      <td>${esc(actividad.descripcion)}${notasDe(actividad)}</td>
       <td class="centro">${esc(actividad.unidad ?? '')}</td>
       <td class="num">${esc(numero(actividad.cantidadTotal))}</td>
       <td class="servicios">${esc(nombresDe(actividad.servicios))}</td>

@@ -1,3 +1,4 @@
+import { NOMBRE_ENTIDAD_BITACORA, nombreAccion, nombreEntidad } from '@citec/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PageHeader } from '@/components/page-header';
@@ -51,91 +52,7 @@ interface PaginaBitacora {
   datos: EntradaBitacora[];
 }
 
-/** Entidades que registra la API, con su nombre visible. El orden es el del filtro. */
-const NOMBRE_ENTIDAD: Record<string, string> = {
-  Servicio: 'Servicio',
-  VersionValorizacion: 'Versión de valorización',
-  Adicional: 'Adicional',
-  Archivo: 'Archivo',
-  Instalacion: 'Instalación',
-  Tanque: 'Tanque',
-  Persona: 'Persona',
-  Cuadrilla: 'Cuadrilla',
-  ActividadPrincipal: 'Actividad principal',
-  ActividadPartida: 'Partida de una actividad',
-  Partida: 'Partida del tarifario',
-  Material: 'Material',
-  KitMaterial: 'Kit de materiales',
-  ConteoStock: 'Conteo de stock',
-  StockMinimo: 'Stock mínimo',
-  CatalogoItem: 'Valor de catálogo',
-  PermisoModulo: 'Permiso de módulo',
-  RendicionGasto: 'Rendición de gasto',
-  GastoDia: 'Gasto del registro diario',
-  PlantillaInforme: 'Plantilla de informe',
-  CondicionHoraria: 'Condición horaria',
-  Parametro: 'Parámetro',
-  TipoCambio: 'Tipo de cambio',
-  Base: 'Base',
-  Usuario: 'Usuario',
-};
-
-const ENTIDADES = Object.keys(NOMBRE_ENTIDAD);
-
-/** Acciones que registra la API (bitácora e historial de servicios), con su nombre visible. */
-const NOMBRE_ACCION: Record<string, string> = {
-  CREAR: 'Creación',
-  CREACION: 'Creación',
-  EDITAR: 'Edición',
-  EDICION: 'Edición',
-  ACTIVAR: 'Activación',
-  INACTIVAR: 'Inactivación',
-  ANULAR: 'Anulación',
-  ANULACION: 'Anulación',
-  ELIMINAR: 'Eliminación',
-  REACTIVAR: 'Reactivación',
-  CANCELAR: 'Cancelación',
-  CANCELACION: 'Cancelación',
-  CAMBIO_ESTADO: 'Cambio de estado',
-  PROGRAMACION: 'Programación',
-  DESPROGRAMACION: 'Desprogramación',
-  REPROGRAMACION: 'Reprogramación',
-  REASIGNACION: 'Reasignación',
-  INICIAR: 'Inicio de ejecución',
-  CULMINAR: 'Culminación',
-  CULMINACION: 'Culminación',
-  AUTORIZAR: 'Autorización',
-  RECHAZAR: 'Rechazo',
-  CERRAR_PRELIMINAR: 'Cierre de la prevalorización',
-  ENVIAR_VALIDACION: 'Envío a validación',
-  VALIDAR: 'Validación',
-  OBSERVAR: 'Observación',
-  VALORIZADO: 'Valorización registrada',
-  LINEA_AGREGADA: 'Línea agregada',
-  LINEA_EDITADA: 'Línea editada',
-  LINEA_QUITADA: 'Línea quitada',
-  LINEA_REALIZADA: 'Línea marcada como realizada',
-  MONTO_FINAL: 'Monto final',
-  MONTO_PRESENTADO: 'Monto presentado',
-  MONTO_APROBADO: 'Monto aprobado',
-  CONTROL_SOLGAS: 'Datos de Solgas',
-  SUGERENCIAS_GENERADAS: 'Sugerencias generadas',
-  SUGERENCIAS_RESUELTAS: 'Sugerencias resueltas',
-  SUGERENCIAS_MATERIALES_GENERADAS: 'Materiales del kit sugeridos',
-  SUGERENCIAS_MATERIALES_RESUELTAS: 'Materiales del kit resueltos',
-  CAMBIO_PRECIO: 'Cambio de precio',
-  CAMBIO_TARIFA: 'Cambio de tarifa',
-  CORREGIR_PRECIO: 'Corrección de precio',
-  CORREGIR_TARIFA: 'Corrección de tarifa',
-  BLOQUEO: 'Bloqueo de la cuenta',
-  CAMBIO_CLAVE: 'Cambio de contraseña',
-  PERMISO: 'Cambio de permiso',
-  CONTROL_ADMINISTRATIVO: 'Control administrativo',
-  RESTABLECER_CLAVE: 'Contraseña restablecida',
-  RECUPERACION: 'Contraseña temporal enviada',
-  CLAVE_TEMPORAL: 'Ingreso con contraseña temporal',
-  CERRAR_SESIONES: 'Cierre de sesiones',
-};
+const ENTIDADES = Object.keys(NOMBRE_ENTIDAD_BITACORA);
 
 const ACCIONES_DESTRUCTIVAS = new Set([
   'INACTIVAR',
@@ -147,27 +64,6 @@ const ACCIONES_DESTRUCTIVAS = new Set([
   'BLOQUEO',
 ]);
 const ACCIONES_DE_ALTA = new Set(['CREAR', 'CREACION', 'ACTIVAR', 'REACTIVAR']);
-
-/**
- * Respaldo para un nombre sin traducción: separa «PascalCase» y «SNAKE_CASE» en palabras
- * («VersionValorizacion» → «Version valorizacion», «CERRAR_PRELIMINAR» → «Cerrar preliminar»).
- */
-export function textoLegible(crudo: string): string {
-  const texto = crudo
-    .replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .trim()
-    .toLocaleLowerCase('es-PE');
-  return texto ? texto.charAt(0).toLocaleUpperCase('es-PE') + texto.slice(1) : crudo;
-}
-
-export function nombreEntidad(entidad: string): string {
-  return NOMBRE_ENTIDAD[entidad] ?? textoLegible(entidad);
-}
-
-export function nombreAccion(accion: string): string {
-  return NOMBRE_ACCION[accion] ?? textoLegible(accion);
-}
 
 const TODAS = '__todas__';
 const POR_PAGINA = 50;
@@ -220,7 +116,7 @@ export function PaginaBitacora() {
         descripcion="Registro de cambios del sistema. Solo lectura: nada se edita ni se borra."
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="mb-4 panel-filtros">
         <div className="grid gap-1.5">
           <Label htmlFor="bitacora-entidad">Entidad</Label>
           <Select value={entidad} onValueChange={(valor) => reiniciar(() => setEntidad(valor))}>
@@ -281,17 +177,17 @@ export function PaginaBitacora() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="rounded-md border">
+          <div className="rounded-md border bg-card">
             <Table>
-              <TableHeader className="bg-primary-50">
+              <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Fecha</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Usuario</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Entidad</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">ID</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Acción</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold">Motivo</TableHead>
-                  <TableHead className="h-9 px-3 text-xs font-semibold" />
+                  <TableHead className="px-3">Fecha</TableHead>
+                  <TableHead className="px-3">Usuario</TableHead>
+                  <TableHead className="px-3">Entidad</TableHead>
+                  <TableHead className="px-3">ID</TableHead>
+                  <TableHead className="px-3">Acción</TableHead>
+                  <TableHead className="px-3">Motivo</TableHead>
+                  <TableHead className="px-3" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -313,7 +209,7 @@ export function PaginaBitacora() {
                   </TableRow>
                 ) : (
                   datos.map((entrada) => (
-                    <TableRow key={entrada.id} className="hover:bg-accent/60">
+                    <TableRow key={entrada.id}>
                       <TableCell className="px-3 whitespace-nowrap">
                         {formatearFechaHora(entrada.fecha)}
                       </TableCell>

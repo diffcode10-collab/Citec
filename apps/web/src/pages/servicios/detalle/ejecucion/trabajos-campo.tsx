@@ -1,8 +1,9 @@
 import { CheckIcon, MinusIcon } from 'lucide-react';
+import { Seccion } from '@/components/seccion';
 import { mensajeDeError } from '@/lib/api';
 import { formatearCantidad, useReportesCampo, type TrabajoCampo } from '@/lib/ejecucion';
 import { formatearFechaHora } from '@/lib/formato';
-import { ErrorRaiz, Seccion } from './comun';
+import { ErrorRaiz } from './comun';
 
 /**
  * Partidas cotizadas con lo que el líder marcó desde la app de campo (REQ-104). Solo informa: la
@@ -26,7 +27,7 @@ export function TrabajosDeCampo({ servicioId }: { servicioId: number }) {
       titulo="Trabajos marcados en campo"
       descripcion={`El líder marcó ${hechos} de ${trabajos.length} partidas cotizadas. Es informativo: no cambia la valorización.`}
     >
-      <ul className="flex flex-col divide-y rounded-md border">
+      <ul className="flex flex-col divide-y rounded-md border bg-card">
         {trabajos.map((trabajo) => (
           <FilaTrabajo key={trabajo.lineaId} trabajo={trabajo} />
         ))}

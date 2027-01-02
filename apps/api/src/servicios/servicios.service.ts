@@ -20,8 +20,10 @@ import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { whereEstadoLiquidacion } from '../control-solgas/estado.js';
 import { noSePuedeEliminar, textoUsos, traducirErrorDeReferencia } from '../comun/eliminar.js';
 import { exigirBase, filtroBase, ROLES_ADMIN, UsuarioSesion } from '../comun/sesion.js';
+import { VERSION_CERRADA } from '../ejecucion/ejecucion.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import {
+  EstadoDia,
   EstadoHomologacion,
   EstadoServicio,
   Rol,
@@ -31,7 +33,7 @@ import { GruaService } from '../grua/grua.service.js';
 import { conCoordenadas } from '../instalaciones/coordenadas.js';
 import { DatosSolgasService } from '../instalaciones/datos-solgas.service.js';
 import { PrismaService, Tx } from '../prisma/prisma.service.js';
-import { ProgramacionService } from '../programacion/programacion.service.js';
+import { OPCIONES_PERSONAL, ProgramacionService } from '../programacion/programacion.service.js';
 import { avisosDeCapacidad, exigirCuadrilla, validarProgramable } from '../programacion/reglas.js';
 import {
   anularDiasPendientes,
@@ -128,6 +130,36 @@ export function mensajeActaRepetida(codigoActa: string): string {
 /** Minúsculas y sin tildes (la ñ se conserva), para comparar nombres. */
 function sinTildes(texto: string): string {
   return texto.toLowerCase().replace(/[áéíóúü]/g, (letra) => 'aeiouu'['áéíóúü'.indexOf(letra)]!);
+}
+
+/** Días que ya no valen: el reprogramado se movió a otra fecha y el anulado se quitó. */
+const DIAS_MOVIDOS: EstadoDia[] = [EstadoDia.REPROGRAMADO, EstadoDia.ANULADO];
+
+/** Lo mismo que exige `validarProgramable` a un pendiente sin cuadrilla (REQ-156). */
+const LISTOS_PARA_PROGRAMAR: Prisma.ServicioWhereInput = {
+  estado: EstadoServicio.PENDIENTE,
+  cuadrillaId: null,
+  cuadrillaArmada: false,
+  versiones: { some: VERSION_CERRADA },
+  OR: [{ requiereHomologacion: false }, { estadoHomologacion: EstadoHomologacion.CONCLUIDO }],
+};
+
+/** Servicios con la fecha límite, o con algún día programado, dentro del rango (REQ-156). */
+function whereRangoDeFechas({
+  desde,
+  hasta,
+  porFecha,
+}: Pick<FiltroBolsa, 'desde' | 'hasta' | 'porFecha'>): Prisma.ServicioWhereInput {
+  const rango = { gte: desde, lte: hasta };
+  if (porFecha === 'LIMITE') return { fechaLimite: rango };
+  const vigentes = { estado: { notIn: DIAS_MOVIDOS } };
+  return {
+    OR: [
+      { dias: { some: { ...vigentes, fecha: rango } } },
+      // Los programados antes del plan por días solo tienen la fecha del servicio.
+      { dias: { none: vigentes }, fechaProgramada: rango },
+    ],
+  };
 }
 
 @Injectable()
@@ -438,17 +470,18 @@ export class ServiciosService {
   // ───────────── Cambios de estado (con motivo del catálogo e historial) ─────────────
 
   /**
-   * Reprogramación del servicio (REQ-057): mueve el primer día que aún no empieza a la nueva
-   * fecha. Es lo mismo que reprogramar ese día (motivo del catálogo, +1 al contador, estado
-   * REPROGRAMADO y la fecha anterior en el historial).
+   * Reprogramación del servicio: mueve los días pendientes que se indiquen (REQ-161) o, sin ellos,
+   * el primero que aún no empieza. Es una sola reprogramación (motivo del catálogo, +1 al
+   * contador, estado REPROGRAMADO y las fechas anteriores en el historial).
    */
   async reprogramar(id: number, datos: Reprogramar, autor: UsuarioSesion) {
     const { respuesta, escalamiento } = await this.prisma.$transaction(async (tx) => {
-      const { advertencias, escalamiento } = await this.programacion.reprogramarPrimerDia(
+      const { advertencias, escalamiento } = await this.programacion.reprogramarServicio(
         tx,
         id,
         {
-          fecha: aDia(datos.fechaProgramada),
+          dias: datos.dias,
+          fecha: datos.fechaProgramada && aDia(datos.fechaProgramada),
           motivoId: datos.motivoId,
           accionTomada: datos.accionTomada,
           comentario: datos.comentario,
@@ -460,7 +493,7 @@ export class ServiciosService {
         select: seleccionDetalle,
       });
       return { respuesta: { ...despues, advertencias, escalamiento }, escalamiento };
-    });
+    }, OPCIONES_PERSONAL);
     // REQ-064: el aviso por correo sale después de confirmar la reprogramación.
     await this.programacion.avisarEscalamiento(id, escalamiento);
     return respuesta;
@@ -837,7 +870,7 @@ export class ServiciosService {
           : filtro.incluirAnulados
             ? {}
             : { anuladoEn: null },
-        filtro.listos ? { estado: 'PENDIENTE', cuadrillaId: null } : {},
+        filtro.listos ? LISTOS_PARA_PROGRAMAR : {},
         filtro.sinFechaLimite === undefined
           ? {}
           : { fechaLimite: filtro.sinFechaLimite ? null : { not: null } },
@@ -858,9 +891,7 @@ export class ServiciosService {
           : {},
         // REQ-068: estado de liquidación con Solgas.
         filtro.liquidacion ? whereEstadoLiquidacion(filtro.liquidacion) : {},
-        filtro.desde || filtro.hasta
-          ? { fechaLimite: { gte: filtro.desde, lte: filtro.hasta } }
-          : {},
+        filtro.desde || filtro.hasta ? whereRangoDeFechas(filtro) : {},
         filtro.q
           ? {
               OR: [
@@ -884,9 +915,12 @@ export class ServiciosService {
           anuladoEn: true,
           fechaLimite: true,
           fechaProgramada: true,
+          baseConfirmada: true,
+          revisarImportacion: true,
+          _count: { select: { versiones: true } },
           dias: {
             // Un día reprogramado se movió a otra fecha: vale el nuevo.
-            where: { estado: { notIn: ['REPROGRAMADO', 'ANULADO'] } },
+            where: { estado: { notIn: DIAS_MOVIDOS } },
             orderBy: { fecha: 'desc' },
             take: 1,
             select: { fecha: true },
@@ -897,6 +931,9 @@ export class ServiciosService {
       })
     ).map((s) => ({
       id: s.id,
+      sinFicha: s._count.versiones === 0,
+      baseSinConfirmar: !s.baseConfirmada,
+      revisarImportacion: s.revisarImportacion,
       categoria: s.anuladoEn
         ? null
         : categoriaSemaforo(
@@ -939,6 +976,12 @@ export class ServiciosService {
       porPagina: filtro.porPagina,
       /** Servicios abiertos por categoría, con los demás filtros aplicados. */
       semaforo,
+      /** Datos por completar de los servicios filtrados (REQ-156). */
+      porCompletar: {
+        sinFicha: elegidos.filter((s) => s.sinFicha).length,
+        baseSinConfirmar: elegidos.filter((s) => s.baseSinConfirmar).length,
+        revisarImportacion: elegidos.filter((s) => s.revisarImportacion).length,
+      },
       datos: pagina.flatMap(({ id, categoria }) => {
         const servicio = porId.get(id);
         if (!servicio) return [];

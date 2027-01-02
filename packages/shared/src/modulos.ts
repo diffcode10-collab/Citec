@@ -6,7 +6,7 @@ export const MODULOS_RESTRINGIDOS = ['ADMINISTRATIVO', 'GASTOS', 'ACTA_LIQUIDACI
 export type ModuloRestringido = (typeof MODULOS_RESTRINGIDOS)[number];
 
 export const NOMBRE_MODULO: Record<ModuloRestringido, string> = {
-  ADMINISTRATIVO: 'Administrativo',
+  ADMINISTRATIVO: 'Control de cobro',
   GASTOS: 'Gastos',
   ACTA_LIQUIDACION: 'Acta de liquidación',
 };

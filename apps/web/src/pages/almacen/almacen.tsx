@@ -6,10 +6,11 @@ import {
   sumarDias,
 } from '@citec/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { FileSpreadsheetIcon, LoaderCircleIcon, PlusIcon } from 'lucide-react';
+import { FileSpreadsheetIcon, LoaderCircleIcon, PlusIcon, UploadIcon } from 'lucide-react';
 import { type ReactNode, useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
+import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +25,7 @@ import {
   type PedidoSugerido,
   type RangoAlmacen,
   refrescarAlmacen,
+  type ResultadoImportacionIngresos,
   useEntregas,
   useMovimientosStock,
   usePedidoSugerido,
@@ -40,7 +42,7 @@ import { DialogoMovimiento, type MovimientoAbierto } from './movimiento';
 
 /**
  * Almacén (REQ-116): qué falta entregar a cada servicio programado, los movimientos de la base y
- * qué conviene pedir. El conteo físico y los mínimos siguen en Maestros → Stock por base.
+ * qué conviene pedir. El conteo físico y los mínimos siguen en Almacén → Stock por base.
  */
 
 function ErrorDeConsulta({ error }: { error: unknown }) {
@@ -120,7 +122,7 @@ function Entregas({
           <div className="flex flex-col items-start gap-0.5">
             <span
               className={cn(
-                'rounded-sm px-1.5 py-0.5 text-xs font-medium whitespace-nowrap',
+                'rounded-sm px-2 py-1 text-xs leading-none font-semibold whitespace-nowrap',
                 VARIANTE_ENTREGA[s.estado],
               )}
             >
@@ -482,6 +484,42 @@ function Pedido({ rango }: { rango: RangoAlmacen }) {
 
 // ───────────── Página ─────────────
 
+/** Ingresos de una o varias bases desde un solo Excel (REQ-157). */
+function DialogoImportarIngresos({ onCerrar }: { onCerrar: () => void }) {
+  const queryClient = useQueryClient();
+  return (
+    <ImportarDialog<ResultadoImportacionIngresos>
+      titulo="Importar ingresos"
+      descripcion="Un solo archivo sirve para Norte, Lima y Sur: una fila por material, con su base. La plantilla trae la lista de materiales para copiar el código. Primero valida el archivo y luego cárgalo."
+      rutaImportar="/stock-materiales/movimientos/importar"
+      rutaPlantilla="/stock-materiales/movimientos/plantilla"
+      nombrePlantilla="plantilla-ingresos-almacen.xlsx"
+      resumen={(res) => [
+        [res.cargado ? 'Ingresos registrados' : 'Ingresos por registrar', res.nuevas],
+        ...res.porBase.map(({ base, ingresos }): [string, number] => [`En ${base}`, ingresos]),
+        ['Ya registrados, no se repiten', res.existentes],
+        ...(res.antesDelConteo > 0
+          ? [
+              ['Anteriores al último conteo, no cambian el stock', res.antesDelConteo] as [
+                string,
+                number,
+              ],
+            ]
+          : []),
+      ]}
+      onCargado={async (res) => {
+        toast.success(
+          res.nuevas === 0
+            ? 'Todos los ingresos del archivo ya estaban registrados.'
+            : `Ingresos registrados: ${res.nuevas}.`,
+        );
+        await refrescarAlmacen(queryClient);
+      }}
+      onCerrar={onCerrar}
+    />
+  );
+}
+
 function BotonIngreso({ onAbrir }: { onAbrir: () => void }) {
   return (
     <Button size="sm" onClick={onAbrir}>
@@ -501,6 +539,7 @@ export function PaginaAlmacen() {
   const [movimiento, setMovimiento] = useState<{ base: Base; abierto: MovimientoAbierto } | null>(
     null,
   );
+  const [importar, setImportar] = useState(false);
   const rangoMalo = desde !== '' && hasta !== '' && desde > hasta;
 
   const ingresar = (base: Base) =>
@@ -525,7 +564,7 @@ export function PaginaAlmacen() {
     );
 
   const filtroFechas = (
-    <div className="mb-4 flex flex-wrap items-end gap-3">
+    <div className="mb-4 panel-filtros">
       {(
         [
           ['Desde', desde, setDesde],
@@ -556,12 +595,18 @@ export function PaginaAlmacen() {
   return (
     <>
       <PageHeader
-        titulo="Almacén"
+        titulo="Entregas y movimientos"
         descripcion="Entrega el material de cada servicio, registra lo que vuelve y lo que ingresa. El stock se actualiza solo desde el último conteo."
         acciones={
           <div className="flex flex-wrap items-center gap-2">
             {bases.lista.length > 1 ? (
               <SelectorBase bases={bases.lista} elegida={elegida} onElegir={setBaseId} />
+            ) : null}
+            {operar ? (
+              <Button variant="outline" size="sm" onClick={() => setImportar(true)}>
+                <UploadIcon aria-hidden="true" />
+                Importar ingresos
+              </Button>
             ) : null}
             {operar && elegida ? <BotonIngreso onAbrir={() => ingresar(elegida)} /> : null}
           </div>
@@ -607,6 +652,7 @@ export function PaginaAlmacen() {
         </Tabs>
       )}
 
+      {importar ? <DialogoImportarIngresos onCerrar={() => setImportar(false)} /> : null}
       {movimiento ? (
         <DialogoMovimiento
           abierto={movimiento.abierto}

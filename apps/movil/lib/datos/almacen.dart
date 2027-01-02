@@ -12,7 +12,7 @@ abstract interface class Almacen {
 
   Future<void> guardarDia(DiaServicio dia);
 
-  /// Cola de operaciones en el orden en que el líder las hizo.
+  /// Cola de operaciones en el orden en que se hicieron.
   Future<List<Operacion>> operaciones();
 
   Future<void> agregarOperacion(Operacion operacion);
@@ -27,6 +27,9 @@ abstract interface class Almacen {
   Future<void> agregarFoto(FotoLocal foto);
 
   Future<void> marcarFotoRechazada(String id, String error);
+
+  /// Cambia lo escrito en una foto que todavía no se envía.
+  Future<void> describirFoto(String id, String? descripcion);
 
   Future<void> quitarFoto(String id);
 
@@ -84,6 +87,12 @@ class AlmacenEnMemoria implements Almacen {
   Future<void> marcarFotoRechazada(String id, String error) async {
     final i = _fotos.indexWhere((f) => f.id == id);
     if (i >= 0) _fotos[i] = _fotos[i].con(estado: EstadoOperacion.rechazada, error: error);
+  }
+
+  @override
+  Future<void> describirFoto(String id, String? descripcion) async {
+    final i = _fotos.indexWhere((f) => f.id == id);
+    if (i >= 0) _fotos[i] = _fotos[i].conDescripcion(descripcion);
   }
 
   @override

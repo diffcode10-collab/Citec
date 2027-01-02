@@ -22,6 +22,12 @@ import { ActivoBadge } from '@/components/activo-badge';
 import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-table';
 import { MotivoDialog } from '@/components/motivo-dialog';
 import { PageHeader } from '@/components/page-header';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { OpcionesBase } from '@/components/selector-base';
 import { Button } from '@/components/ui/button';
 import {
@@ -143,7 +149,10 @@ function Alertas({ alertas }: { alertas: AlertaVehiculo[] }) {
       {alertas.map((alerta) => (
         <li
           key={alerta.tipo}
-          className={cn('rounded-sm px-1.5 py-0.5 text-xs font-medium', ESTILO_NIVEL[alerta.nivel])}
+          className={cn(
+            'rounded-sm px-2 py-1 text-xs leading-none font-semibold',
+            ESTILO_NIVEL[alerta.nivel],
+          )}
         >
           {alerta.mensaje}
         </li>
@@ -415,36 +424,35 @@ function Pie({
   );
 }
 
-function DialogoVehiculo({
+function FormularioVehiculo({
   vehiculo,
   bases,
   baseSugerida,
-  abierto,
-  onAbiertoChange,
+  onCerrar,
 }: {
   vehiculo: Vehiculo | null;
   bases: Base[];
   baseSugerida: number | null;
-  abierto: boolean;
-  onAbiertoChange: (abierto: boolean) => void;
+  onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
   const editando = vehiculo !== null;
   const form = useForm<ValoresVehiculo>({
     resolver: zodResolver(esquemaVehiculo),
-    defaultValues: valoresDe(null, null),
+    defaultValues: valoresDe(vehiculo, baseSugerida ?? bases[0]?.id ?? null),
   });
 
   const [archivos, setArchivos] = useState<Record<DocumentoVehiculo, File | null>>(SIN_ARCHIVOS);
   const [errorArchivo, setErrorArchivo] =
     useState<Record<DocumentoVehiculo, string | null>>(SIN_ERRORES);
 
+  // Si la pantalla se abrió antes de que llegaran las bases, se propone la primera al llegar.
+  const primeraBase = bases[0]?.id;
   useEffect(() => {
-    if (!abierto) return;
-    form.reset(valoresDe(vehiculo, baseSugerida ?? bases[0]?.id ?? null));
-    setArchivos(SIN_ARCHIVOS);
-    setErrorArchivo(SIN_ERRORES);
-  }, [abierto, vehiculo, baseSugerida, bases, form]);
+    if (primeraBase !== undefined && form.getValues('baseId') === '') {
+      form.setValue('baseId', String(primeraBase));
+    }
+  }, [primeraBase, form]);
 
   function elegirArchivo(tipo: DocumentoVehiculo, archivo: File | null) {
     const error = archivo ? validarArchivoCliente(archivo) : null;
@@ -500,7 +508,7 @@ function DialogoVehiculo({
         toast.success(editando ? 'Vehículo actualizado' : 'Vehículo registrado');
       }
       await queryClient.invalidateQueries({ queryKey: ['vehiculos'] });
-      onAbiertoChange(false);
+      onCerrar();
     } catch (error) {
       toast.error(mensajeDeError(error));
     }
@@ -509,158 +517,157 @@ function DialogoVehiculo({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog
-      open={abierto}
-      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    <PantallaFormulario
+      titulo={editando ? `Editar vehículo ${vehiculo.placa}` : 'Nuevo vehículo'}
+      descripcion={
+        editando
+          ? 'El odómetro y el mantenimiento se registran con su propia acción, para que quede el historial.'
+          : 'Con el odómetro, el último mantenimiento y la frecuencia, el sistema avisa cuándo toca el siguiente.'
+      }
+      onCerrar={onCerrar}
+      bloqueado={enviando}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>
-            {editando ? `Editar vehículo ${vehiculo.placa}` : 'Nuevo vehículo'}
-          </DialogTitle>
-          <DialogDescription>
-            {editando
-              ? 'El odómetro y el mantenimiento se registran con su propia acción, para que quede el historial.'
-              : 'Con el odómetro, el último mantenimiento y la frecuencia, el sistema avisa cuándo toca el siguiente.'}
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Campo
-                control={form.control}
-                name="placa"
-                etiqueta="Placa"
-                ayuda="Por ejemplo, ABC-123."
-                disabled={enviando}
-              />
-              {editando ? (
-                <div className="flex flex-col gap-2 text-sm">
-                  <span className="font-medium">Base</span>
-                  <span className="py-1.5 text-muted-foreground">{vehiculo.base.nombre}</span>
-                </div>
-              ) : (
-                <FormField
-                  control={form.control}
-                  name="baseId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Base</FormLabel>
-                      <Select value={field.value} onValueChange={field.onChange}>
-                        <FormControl>
-                          <SelectTrigger className="w-full" disabled={enviando}>
-                            <SelectValue placeholder="Elige la base" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {bases.map((base) => (
-                            <SelectItem key={base.id} value={String(base.id)}>
-                              {base.nombre}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-              <Campo control={form.control} name="marca" etiqueta="Marca" disabled={enviando} />
-              <Campo control={form.control} name="modelo" etiqueta="Modelo" disabled={enviando} />
-              <Campo
-                control={form.control}
-                name="anio"
-                etiqueta="Año"
-                numerico
-                maximo={4}
-                disabled={enviando}
-              />
-              <Campo
-                control={form.control}
-                name="frecuenciaMantenimientoKm"
-                etiqueta="Mantenimiento cada (km)"
-                ayuda="Por ejemplo, 5000."
-                numerico
-                maximo={6}
-                disabled={enviando}
-              />
-            </div>
-
-            <fieldset className="grid gap-4 sm:grid-cols-2">
-              <legend className="mb-3 text-sm font-semibold">Documentos</legend>
-              <CampoArchivo
-                etiqueta="SOAT: archivo (opcional)"
-                actual={vehiculo?.soatArchivo ?? null}
-                elegido={archivos.soat}
-                error={errorArchivo.soat}
-                disabled={enviando}
-                onElegir={(archivo) => elegirArchivo('soat', archivo)}
-              />
-              <Campo
-                control={form.control}
-                name="soatVence"
-                etiqueta="SOAT: vence el"
-                tipo="date"
-                disabled={enviando}
-              />
-              <CampoArchivo
-                etiqueta="Revisión técnica: archivo (opcional)"
-                actual={vehiculo?.revisionTecnicaArchivo ?? null}
-                elegido={archivos['revision-tecnica']}
-                error={errorArchivo['revision-tecnica']}
-                disabled={enviando}
-                onElegir={(archivo) => elegirArchivo('revision-tecnica', archivo)}
-              />
-              <Campo
-                control={form.control}
-                name="revisionTecnicaVence"
-                etiqueta="Revisión técnica: vence el"
-                tipo="date"
-                disabled={enviando}
-              />
-            </fieldset>
-
-            {editando ? null : (
-              <fieldset className="grid gap-4 sm:grid-cols-3">
-                <legend className="mb-3 text-sm font-semibold">Odómetro y mantenimiento</legend>
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo="Datos del vehículo">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <Campo
                   control={form.control}
-                  name="odometroKm"
-                  etiqueta="Odómetro actual (km)"
+                  name="placa"
+                  etiqueta="Placa"
+                  ayuda="Por ejemplo, ABC-123."
+                  disabled={enviando}
+                />
+                {editando ? (
+                  <div className="flex flex-col gap-2 text-sm">
+                    <span className="leading-none font-medium">Base</span>
+                    <span className="flex min-h-10 items-center text-muted-foreground">
+                      {vehiculo.base.nombre}
+                    </span>
+                  </div>
+                ) : (
+                  <FormField
+                    control={form.control}
+                    name="baseId"
+                    render={({ field }) => (
+                      <FormItem className="min-w-0 grid-cols-1">
+                        <FormLabel>Base</FormLabel>
+                        <Select value={field.value} onValueChange={field.onChange}>
+                          <FormControl>
+                            <SelectTrigger ref={field.ref} className="w-full" disabled={enviando}>
+                              <SelectValue placeholder="Elige la base" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {bases.map((base) => (
+                              <SelectItem key={base.id} value={String(base.id)}>
+                                {base.nombre}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+                <Campo control={form.control} name="marca" etiqueta="Marca" disabled={enviando} />
+                <Campo control={form.control} name="modelo" etiqueta="Modelo" disabled={enviando} />
+                <Campo
+                  control={form.control}
+                  name="anio"
+                  etiqueta="Año"
                   numerico
-                  maximo={7}
+                  maximo={4}
                   disabled={enviando}
                 />
                 <Campo
                   control={form.control}
-                  name="ultimoMantenimientoFecha"
-                  etiqueta="Último mantenimiento"
+                  name="frecuenciaMantenimientoKm"
+                  etiqueta="Mantenimiento cada (km)"
+                  ayuda="Por ejemplo, 5000."
+                  numerico
+                  maximo={6}
+                  disabled={enviando}
+                />
+              </div>
+            </SeccionFormulario>
+            <SeccionFormulario titulo="Documentos">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <CampoArchivo
+                  etiqueta="SOAT: archivo (opcional)"
+                  actual={vehiculo?.soatArchivo ?? null}
+                  elegido={archivos.soat}
+                  error={errorArchivo.soat}
+                  disabled={enviando}
+                  onElegir={(archivo) => elegirArchivo('soat', archivo)}
+                />
+                <Campo
+                  control={form.control}
+                  name="soatVence"
+                  etiqueta="SOAT: vence el"
                   tipo="date"
                   disabled={enviando}
                 />
+                <CampoArchivo
+                  etiqueta="Revisión técnica: archivo (opcional)"
+                  actual={vehiculo?.revisionTecnicaArchivo ?? null}
+                  elegido={archivos['revision-tecnica']}
+                  error={errorArchivo['revision-tecnica']}
+                  disabled={enviando}
+                  onElegir={(archivo) => elegirArchivo('revision-tecnica', archivo)}
+                />
                 <Campo
                   control={form.control}
-                  name="ultimoMantenimientoKm"
-                  etiqueta="Odómetro de ese mantenimiento (km)"
-                  numerico
-                  maximo={7}
+                  name="revisionTecnicaVence"
+                  etiqueta="Revisión técnica: vence el"
+                  tipo="date"
                   disabled={enviando}
                 />
-              </fieldset>
+              </div>
+            </SeccionFormulario>
+            {editando ? null : (
+              <SeccionFormulario titulo="Odómetro y mantenimiento" className="xl:col-span-2">
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Campo
+                    control={form.control}
+                    name="odometroKm"
+                    etiqueta="Odómetro actual (km)"
+                    numerico
+                    maximo={7}
+                    disabled={enviando}
+                  />
+                  <Campo
+                    control={form.control}
+                    name="ultimoMantenimientoFecha"
+                    etiqueta="Último mantenimiento"
+                    tipo="date"
+                    disabled={enviando}
+                  />
+                  <Campo
+                    control={form.control}
+                    name="ultimoMantenimientoKm"
+                    etiqueta="Odómetro de ese mantenimiento (km)"
+                    numerico
+                    maximo={7}
+                    disabled={enviando}
+                  />
+                </div>
+              </SeccionFormulario>
             )}
-            <Pie
-              enviando={enviando}
-              onCerrar={() => onAbiertoChange(false)}
-              texto={editando ? 'Guardar cambios' : 'Registrar vehículo'}
-            />
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+          </div>
+          <BarraAcciones
+            enviando={enviando}
+            textoConfirmar={editando ? 'Guardar cambios' : 'Registrar vehículo'}
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 
@@ -942,7 +949,7 @@ function DialogoHistorial({ vehiculo, onCerrar }: { vehiculo: Vehiculo; onCerrar
               {mensajeDeError(consulta.error)}
             </p>
           ) : detalle && detalle.lecturas.length > 0 ? (
-            <ul className="divide-y rounded-md border">
+            <ul className="divide-y rounded-md border bg-card">
               {detalle.lecturas.map((lectura) => (
                 <li
                   key={lectura.id}
@@ -1165,7 +1172,10 @@ export function PaginaVehiculos() {
         descripcion="Unidades de las cuadrillas: documentos, odómetro y mantenimiento por kilometraje. El sistema avisa cuando se acerca el mantenimiento o vence el SOAT o la revisión técnica."
         acciones={
           operar ? (
-            <Button onClick={() => setDialogo({ abierto: true, vehiculo: null })}>
+            <Button
+              variant="principal"
+              onClick={() => setDialogo({ abierto: true, vehiculo: null })}
+            >
               <PlusIcon aria-hidden="true" />
               Nuevo vehículo
             </Button>
@@ -1203,7 +1213,7 @@ export function PaginaVehiculos() {
           barra={
             <div className="flex flex-wrap items-center gap-2">
               <Select value={base} onValueChange={setBase}>
-                <SelectTrigger size="sm" className="w-40" aria-label="Base">
+                <SelectTrigger className="w-40" aria-label="Base">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1211,7 +1221,7 @@ export function PaginaVehiculos() {
                 </SelectContent>
               </Select>
               <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
-                <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+                <SelectTrigger className="w-36" aria-label="Estado">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1241,13 +1251,14 @@ export function PaginaVehiculos() {
         />
       )}
 
-      <DialogoVehiculo
-        vehiculo={dialogo.vehiculo}
-        bases={bases}
-        baseSugerida={base === TODAS_BASES ? null : Number(base)}
-        abierto={dialogo.abierto}
-        onAbiertoChange={(abierto) => setDialogo((actual) => ({ ...actual, abierto }))}
-      />
+      {dialogo.abierto ? (
+        <FormularioVehiculo
+          vehiculo={dialogo.vehiculo}
+          bases={bases}
+          baseSugerida={base === TODAS_BASES ? null : Number(base)}
+          onCerrar={() => setDialogo({ abierto: false, vehiculo: null })}
+        />
+      ) : null}
       {accion?.tipo === 'odometro' ? (
         <DialogoOdometro vehiculo={accion.vehiculo} onCerrar={() => setAccion(null)} />
       ) : null}

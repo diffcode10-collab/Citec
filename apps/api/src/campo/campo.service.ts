@@ -4,6 +4,7 @@ import {
   HttpException,
   Injectable,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import { CONCEPTOS_GASTO_SUGERIDOS } from '@citec/shared';
 import type { ZodType } from 'zod';
@@ -11,6 +12,8 @@ import {
   casillerosConRecibido,
   seleccionPlantilla,
   seleccionRecibido,
+  type TomaRecibida,
+  trabajosAgregados,
 } from '../acta-liquidacion/evidencias.js';
 import { ExpedienteService } from '../acta-liquidacion/expediente.service.js';
 import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
@@ -25,29 +28,36 @@ import { EstadoDia } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DIAS_PENDIENTES } from '../programacion/resumen.js';
 import { hoyEnLima } from '../tipo-cambio/tipo-cambio.module.js';
+import { type InformeDeCampo, InformeCampoService, type OrigenDeCampo } from './informe.service.js';
 import {
   type AdicionalDeCampo,
   type IncidenteDeCampo,
   ReportesCampoService,
-  type TrabajoCotizado,
 } from './reportes.service.js';
 import {
   datosAdicional,
   datosCierre,
+  datosDescribirFoto,
+  datosDescribirTrabajo,
   datosFoto,
+  datosFotoTrabajo,
   datosGasto,
   datosIncidente,
+  datosOkInterno,
+  datosPunto,
   datosSinEjecutar,
   MODALIDAD_DE_PAGADOR,
   datosTrabajo,
   datosVideo,
   EnvioFoto,
+  FiltroHistorial,
   NOMBRE_OPERACION,
   Operacion,
+  SOLO_LIDER,
 } from './esquemas.js';
 
 /** Días hacia atrás y hacia adelante que la app guarda para trabajar sin señal. */
-export const DIAS_ATRAS = 3;
+export const DIAS_ATRAS = 15;
 export const DIAS_ADELANTE = 14;
 
 const DIA_MS = 86_400_000;
@@ -116,7 +126,7 @@ const seleccionDia = {
       },
       expedienteActa: { select: seleccionRecibido },
       condicionHoraria: { select: { nombre: true } },
-      base: { select: { codigo: true } },
+      base: { select: { id: true, codigo: true } },
       instalacion: {
         select: {
           numero: true,
@@ -159,8 +169,8 @@ export interface ResultadoOperacion {
 }
 
 /**
- * App de campo (REQ-101). El líder de cuadrilla descarga los días de servicio donde es líder y
- * envía lo que hizo como **operaciones**: cada una se aplica con las mismas reglas que usa la web
+ * App de campo (REQ-101). Cualquier técnico de la cuadrilla (REQ-148) descarga los días de servicio
+ * donde está asignado y envía lo que hizo como **operaciones**: cada una se aplica con las mismas reglas que usa la web
  * (`EjecucionService`, `RegistroDiarioService`) y queda registrada, aplicada o rechazada.
  */
 @Injectable()
@@ -174,15 +184,18 @@ export class CampoService {
     private readonly expediente: ExpedienteService,
     private readonly archivos: ArchivosService,
     private readonly reportes: ReportesCampoService,
+    private readonly informes: InformeCampoService,
   ) {}
 
   // ───────────── Bajada: lo programado ─────────────
 
   /**
-   * Todo lo que el teléfono necesita para trabajar sin señal: los días donde la persona es líder
-   * (desde hace `DIAS_ATRAS` días hasta dentro de `DIAS_ADELANTE`, más cualquiera que siga en
-   * curso), con su servicio, instalación, tanques, contacto y personal. No lleva montos del
-   * servicio: solo los gastos que el propio líder registró.
+   * Todo lo que el teléfono necesita para trabajar sin señal: los días donde la persona está
+   * asignada, sea líder o no: lo que falta hacer hasta dentro de `DIAS_ADELANTE` días, aunque su
+   * fecha ya haya pasado (sigue ahí hasta que se cierre o se reprograme, REQ-159), y lo que se cerró
+   * en los últimos `DIAS_ATRAS`. Cada día va con su servicio, instalación, tanques, contacto, personal y lo
+   * que ya tiene el informe. No lleva montos del servicio: solo al líder le llegan los gastos que
+   * se registraron desde la app.
    */
   async servicios(usuario: UsuarioSesion) {
     const personaId = this.personaDe(usuario);
@@ -199,10 +212,14 @@ export class CampoService {
         where: {
           anuladoEn: null,
           servicio: { anuladoEn: null },
-          personal: { some: { personaId, esLider: true, anuladoEn: null } },
+          personal: { some: { personaId, anuladoEn: null } },
           OR: [
-            { estado: { in: ESTADOS_VISIBLES }, fecha: { gte: desde, lte: hasta } },
             { estado: 'EN_CURSO' },
+            { estado: 'PROGRAMADO', fecha: { lte: hasta } },
+            {
+              estado: 'EJECUTADO',
+              OR: [{ fecha: { gte: desde, lte: hasta } }, { finReal: { gte: desde } }],
+            },
           ],
         },
         orderBy: [...orden],
@@ -210,6 +227,97 @@ export class CampoService {
       }),
     ]);
 
+    return {
+      sincronizadoEn: new Date().toISOString(),
+      hoy: hoyEnLima(),
+      // Hasta qué fecha llega la descarga: la app distingue así un servicio recién programado
+      // de uno que solo entró en la ventana al pasar los días.
+      hasta: aDia(hasta),
+      persona: { id: persona.id, nombre: `${persona.nombres} ${persona.apellidos}` },
+      conceptosGasto: [...CONCEPTOS_GASTO_SUGERIDOS],
+      dias: await this.presentar(leidos, personaId),
+    };
+  }
+
+  // ───────────── Historial (REQ-159) ─────────────
+
+  /**
+   * Los días que la persona ya trabajó, del más reciente al más antiguo. Lleva lo justo para la
+   * lista; el detalle se pide al abrir uno.
+   */
+  async historial(filtro: FiltroHistorial, usuario: UsuarioSesion) {
+    const personaId = this.personaDe(usuario);
+    const contiene = { contains: filtro.q, mode: 'insensitive' } as const;
+    const where: Prisma.ServicioDiaWhereInput = {
+      ...this.trabajadosPor(personaId),
+      ...(filtro.q && {
+        servicio: {
+          anuladoEn: null,
+          OR: [
+            { codigoActa: contiene },
+            { actividad: { nombre: contiene } },
+            { instalacion: { numero: contiene } },
+            { instalacion: { razonSocial: contiene } },
+          ],
+        },
+      }),
+    };
+    const [total, leidos] = await Promise.all([
+      this.prisma.servicioDia.count({ where }),
+      this.prisma.servicioDia.findMany({
+        where,
+        orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
+        skip: (filtro.pagina - 1) * filtro.porPagina,
+        take: filtro.porPagina,
+        select: seleccionDia,
+      }),
+    ]);
+    const dias = await this.presentar(leidos, personaId);
+    return {
+      total,
+      pagina: filtro.pagina,
+      porPagina: filtro.porPagina,
+      dias: dias.map((dia) => ({
+        id: dia.id,
+        numero: dia.numero,
+        total: dia.total,
+        fecha: dia.fecha,
+        codigoActa: dia.servicio.codigoActa,
+        actividad: dia.servicio.actividad,
+        cliente: dia.instalacion.razonSocial,
+        numeroInstalacion: dia.instalacion.numero,
+        distrito: dia.instalacion.distrito,
+        fotos: [...dia.fotos, ...dia.puntos]
+          .flatMap((punto) => punto.tomas)
+          .filter((toma) => toma.diaId === dia.id).length,
+        informe: dia.informe?.estado ?? null,
+      })),
+    };
+  }
+
+  /** Un día del historial, con el mismo detalle que lleva la descarga. */
+  async delHistorial(diaId: number, usuario: UsuarioSesion) {
+    const personaId = this.personaDe(usuario);
+    const leido = await this.prisma.servicioDia.findFirst({
+      where: { id: diaId, ...this.trabajadosPor(personaId) },
+      select: seleccionDia,
+    });
+    if (!leido) throw new NotFoundException('Ese día no está en tu historial');
+    const [dia] = await this.presentar([leido], personaId);
+    return dia!;
+  }
+
+  private trabajadosPor(personaId: number) {
+    return {
+      estado: 'EJECUTADO',
+      anuladoEn: null,
+      servicio: { anuladoEn: null },
+      personal: { some: { personaId, anuladoEn: null } },
+    } as const satisfies Prisma.ServicioDiaWhereInput;
+  }
+
+  /** Completa los días leídos con lo que se sabe de cada servicio y les da la forma de la app. */
+  private async presentar(leidos: DiaLeido[], personaId: number) {
     // REQ-124: sin coordenadas no hay «Cómo llegar» ni distancia de las fotos.
     const instalaciones = await conCoordenadas(
       this.prisma,
@@ -221,51 +329,49 @@ export class CampoService {
     }));
 
     const servicioIds = [...new Set(dias.map((d) => d.servicio.id))];
-    const [pendientes, conPreliminar, totales, trabajos, informados] = await Promise.all([
-      this.prisma.servicioDia.findMany({
-        where: { servicioId: { in: servicioIds }, estado: { in: DIAS_PENDIENTES } },
-        orderBy: [...orden],
-        select: { id: true, servicioId: true, numero: true, estado: true },
-      }),
-      this.prisma.versionValorizacion.findMany({
-        where: {
-          servicioId: { in: servicioIds },
-          OR: [{ estado: 'PRELIMINAR' }, { cerradoEn: { not: null } }],
-        },
-        distinct: ['servicioId'],
-        select: { servicioId: true },
-      }),
-      this.prisma.servicioDia.groupBy({
-        by: ['servicioId'],
-        where: { servicioId: { in: servicioIds }, estado: { in: ESTADOS_VISIBLES } },
-        _count: { _all: true },
-      }),
-      this.reportes.trabajosDe(servicioIds),
-      this.reportes.informadosPor(servicioIds, usuario.id),
-    ]);
+    const baseIds = [...new Set(dias.map((d) => d.servicio.base.id))];
+    const [pendientes, conPreliminar, totales, informados, enviados, analistas, origen] =
+      await Promise.all([
+        this.prisma.servicioDia.findMany({
+          where: { servicioId: { in: servicioIds }, estado: { in: DIAS_PENDIENTES } },
+          orderBy: [...orden],
+          select: { id: true, servicioId: true, numero: true, estado: true },
+        }),
+        this.prisma.versionValorizacion.findMany({
+          where: {
+            servicioId: { in: servicioIds },
+            OR: [{ estado: 'PRELIMINAR' }, { cerradoEn: { not: null } }],
+          },
+          distinct: ['servicioId'],
+          select: { servicioId: true },
+        }),
+        this.prisma.servicioDia.groupBy({
+          by: ['servicioId'],
+          where: { servicioId: { in: servicioIds }, estado: { in: ESTADOS_VISIBLES } },
+          _count: { _all: true },
+        }),
+        this.reportes.informadosEn(servicioIds),
+        this.informes.vigentesDe(dias.map((d) => d.id)),
+        this.informes.analistasDe(baseIds),
+        this.informes.origenDe(servicioIds),
+      ]);
     const siguiente = new Map<number, { id: number; numero: number }>();
     for (const p of pendientes) if (!siguiente.has(p.servicioId)) siguiente.set(p.servicioId, p);
     const listos = new Set(conPreliminar.map((v) => v.servicioId));
     const totalDias = new Map(totales.map((t) => [t.servicioId, t._count._all]));
 
-    return {
-      sincronizadoEn: new Date().toISOString(),
-      hoy: hoyEnLima(),
-      // Hasta qué fecha llega la descarga: la app distingue así un servicio recién programado
-      // de uno que solo entró en la ventana al pasar los días.
-      hasta: hasta.toISOString().slice(0, 10),
-      persona: { id: persona.id, nombre: `${persona.nombres} ${persona.apellidos}` },
-      conceptosGasto: [...CONCEPTOS_GASTO_SUGERIDOS],
-      dias: dias.map((dia) =>
-        this.presentarDia(dia, {
-          total: totalDias.get(dia.servicio.id) ?? 1,
-          bloqueo: this.bloqueoDe(dia, siguiente.get(dia.servicio.id), listos),
-          trabajos: trabajos.get(dia.servicio.id) ?? [],
-          adicionales: informados.get(dia.servicio.id)?.adicionales ?? [],
-          incidentes: informados.get(dia.servicio.id)?.incidentes ?? [],
-        }),
-      ),
-    };
+    return dias.map((dia) =>
+      this.presentarDia(dia, {
+        soyLider: dia.personal.some((p) => p.esLider && p.persona.id === personaId),
+        total: totalDias.get(dia.servicio.id) ?? 1,
+        bloqueo: this.bloqueoDe(dia, siguiente.get(dia.servicio.id), listos),
+        adicionales: informados.get(dia.servicio.id)?.adicionales ?? [],
+        incidentes: informados.get(dia.servicio.id)?.incidentes ?? [],
+        informe: enviados.get(dia.id) ?? null,
+        analistas: analistas.get(dia.servicio.base.id) ?? [],
+        origen,
+      }),
+    );
   }
 
   /**
@@ -296,11 +402,14 @@ export class CampoService {
   private presentarDia(
     dia: DiaLeido,
     extra: {
+      soyLider: boolean;
       total: number;
       bloqueo: Bloqueo | null;
-      trabajos: TrabajoCotizado[];
       adicionales: AdicionalDeCampo[];
       incidentes: IncidenteDeCampo[];
+      informe: InformeDeCampo | null;
+      analistas: string[];
+      origen: Map<string, OrigenDeCampo>;
     },
   ) {
     const { servicio, personal, gastos, cuadrilla, vehiculo, reportesCampo, ...resto } = dia;
@@ -309,9 +418,17 @@ export class CampoService {
     // El expediente solo sirve para contar las fotos: no viaja al teléfono.
     const datosServicio: Partial<typeof delServicio> = { ...delServicio };
     delete datosServicio.expedienteActa;
+    // El informe es del servicio, pero cada foto es de un día y su OK la deja fija (REQ-158).
+    const origenDe = (operacionId: string | null) =>
+      extra.origen.get(operacionId ?? '') ?? { diaId: null, aprobado: false };
+    const conOrigen = <T extends { tomas: TomaRecibida[] }>(punto: T) => ({
+      ...punto,
+      tomas: punto.tomas.map((toma) => ({ ...toma, ...origenDe(toma.operacionId) })),
+    });
     return {
       ...resto,
       fecha: aDia(dia.fecha),
+      soyLider: extra.soyLider,
       total: extra.total,
       bloqueo: extra.bloqueo?.mensaje ?? null,
       bloqueoCodigo: extra.bloqueo?.codigo ?? null,
@@ -325,22 +442,22 @@ export class CampoService {
         telefono: p.persona.telefono,
         esLider: p.esLider,
       })),
-      fotos: casillerosConRecibido(servicio),
-      // Partidas cotizadas, sin montos, y los adicionales que el líder informó (REQ-104).
-      trabajos: extra.trabajos.map((t) => ({
-        lineaId: t.lineaId,
-        descripcion: t.descripcion,
-        cantidad: t.cantidad,
-        unidad: t.unidad,
-        realizado: t.realizado ?? false,
+      // El informe: lo que pide la plantilla y los trabajos que los técnicos agregaron (REQ-148).
+      fotos: casillerosConRecibido(servicio).map(conOrigen),
+      puntos: trabajosAgregados(servicio).map((trabajo) => ({
+        ...conOrigen(trabajo),
+        aprobado: origenDe(trabajo.operacionId).aprobado,
       })),
       adicionales: extra.adicionales,
       incidentes: extra.incidentes,
+      // El envío del informe del día y el OK del analista (REQ-151, REQ-158).
+      informe: extra.informe,
+      analistas: extra.analistas,
       // Lo que el líder informó al no poder ejecutar el día; lo resuelve la oficina (REQ-105).
       sinEjecutar: sinEjecutar
         ? { resultado: sinEjecutar.tipo, motivo: sinEjecutar.descripcion }
         : null,
-      gastos: gastos.map((g) => ({
+      gastos: (extra.soyLider ? gastos : []).map((g) => ({
         id: g.id,
         operacionId: g.operacionCampoId,
         descripcion: g.descripcion,
@@ -368,7 +485,7 @@ export class CampoService {
     };
   }
 
-  // ───────────── Subida: lo que hizo el líder ─────────────
+  // ───────────── Subida: lo que hizo la cuadrilla ─────────────
 
   /**
    * Foto de un casillero. Responde como una operación: APLICADA, RECHAZADA (con el motivo) o
@@ -394,6 +511,8 @@ export class CampoService {
         plantillaItemId: datos.plantillaItemId ?? null,
         tanqueId: datos.tanqueId ?? null,
         momento: datos.momento ?? null,
+        descripcion: datos.descripcion ?? null,
+        reemplazaA: datos.reemplazaA ?? null,
       },
     };
     try {
@@ -518,21 +637,28 @@ export class CampoService {
       where: {
         id: diaId,
         servicioId,
-        personal: { some: { personaId, esLider: true, anuladoEn: null } },
+        personal: { some: { personaId, anuladoEn: null } },
       },
       select: {
         id: true,
         numero: true,
+        fecha: true,
         estado: true,
+        personal: { where: { personaId, anuladoEn: null }, select: { esLider: true } },
         inicioReal: true,
         finReal: true,
         servicio: { select: { baseId: true } },
       },
     });
     if (!dia) {
-      throw new ForbiddenException('Ya no figuras como líder de este día de servicio');
+      throw new ForbiddenException('Ya no figuras en la cuadrilla de este día de servicio');
     }
-    // La asignación como líder es el permiso: el autor opera sobre la base de ese servicio.
+    const destino = operacion.tipo === 'FOTO' ? operacion.datos['destino'] : null;
+    const esDelLider = SOLO_LIDER.has(operacion.tipo) || destino === 'GASTO';
+    if (esDelLider && !dia.personal.some((p) => p.esLider)) {
+      throw new ForbiddenException('Solo el líder de la cuadrilla puede hacer este registro');
+    }
+    // La asignación al día es el permiso: el autor opera sobre la base de ese servicio.
     const autor: UsuarioSesion = { ...usuario, baseIds: [dia.servicio.baseId] };
 
     if (operacion.tipo === 'INICIAR') {
@@ -579,6 +705,7 @@ export class CampoService {
         );
       }
       const datos = this.validar(datosCierre, operacion.datos);
+      await this.informes.exigirOk(dia.id);
       const cierre = await this.ejecucion.culminar(
         servicioId,
         { ...datos, fechaHora: momento },
@@ -589,10 +716,10 @@ export class CampoService {
       return { diaEstado: 'EJECUTADO', servicioEstado: cierre.estado };
     }
 
-    if (operacion.tipo === 'FOTO' && operacion.datos['destino'] === 'GASTO') {
+    if (destino === 'GASTO') {
       return this.comprobanteDeGasto(operacion, dia.id, servicioId, archivo, autor);
     }
-    if (operacion.tipo === 'FOTO' && operacion.datos['destino'] === 'REPORTE') {
+    if (destino === 'REPORTE') {
       return this.reportes.adjuntarFoto(
         { referencia: operacion.datos['referencia'], servicioId, diaId: dia.id },
         archivo,
@@ -615,7 +742,7 @@ export class CampoService {
       );
     }
     if (operacion.tipo === 'INCIDENTE') {
-      this.exigirIniciado(dia);
+      this.exigirQueToca(dia);
       const incidente = this.validar(datosIncidente, operacion.datos);
       return this.reportes.crear(
         {
@@ -629,15 +756,16 @@ export class CampoService {
         usuario,
       );
     }
-    if (operacion.tipo === 'TRABAJO' || operacion.tipo === 'ADICIONAL') {
-      this.exigirIniciado(dia);
-      if (operacion.tipo === 'TRABAJO') {
-        const trabajo = this.validar(datosTrabajo, operacion.datos);
-        return this.reportes.marcarTrabajo(
-          { ...trabajo, servicioId, diaId: dia.id, momento },
-          usuario,
-        );
-      }
+    if (operacion.tipo === 'TRABAJO') {
+      this.exigirQueToca(dia);
+      const trabajo = this.validar(datosTrabajo, operacion.datos);
+      return this.reportes.marcarTrabajo(
+        { ...trabajo, servicioId, diaId: dia.id, momento },
+        usuario,
+      );
+    }
+    if (operacion.tipo === 'ADICIONAL') {
+      this.exigirQueToca(dia);
       const adicional = this.validar(datosAdicional, operacion.datos);
       return this.reportes.crear(
         {
@@ -651,17 +779,54 @@ export class CampoService {
         usuario,
       );
     }
-    if (operacion.tipo === 'FOTO' || operacion.tipo === 'VIDEO') {
-      this.exigirIniciado(dia);
-      if (operacion.tipo === 'VIDEO') {
-        const video = this.validar(datosVideo, operacion.datos);
-        return { ...(await this.expediente.videoDeCampo(servicioId, video, autor)) };
-      }
-      const foto = this.validar(datosFoto, operacion.datos);
+    if (operacion.tipo === 'VIDEO') {
+      this.exigirQueToca(dia);
+      const video = this.validar(datosVideo, operacion.datos);
+      return { ...(await this.expediente.videoDeCampo(servicioId, video, autor)) };
+    }
+    if (operacion.tipo === 'PUNTO') {
+      this.exigirQueToca(dia);
+      const punto = this.validar(datosPunto, operacion.datos);
+      return {
+        ...(await this.expediente.trabajoDeCampo(
+          servicioId,
+          { ...punto, operacionId: operacion.id },
+          autor,
+        )),
+      };
+    }
+    if (operacion.tipo === 'ENVIAR_INFORME') {
+      this.exigirQueToca(dia);
+      return this.informes.enviar(
+        { operacionId: operacion.id, servicioId, diaId: dia.id, momento },
+        usuario,
+      );
+    }
+    if (operacion.tipo === 'OK_INTERNO') {
+      this.exigirQueToca(dia);
+      const { analista } = this.validar(datosOkInterno, operacion.datos);
+      return this.informes.validarInternamente(
+        { servicioId, diaId: dia.id, analista, momento },
+        usuario,
+      );
+    }
+    if (operacion.tipo === 'DESCRIBIR') {
+      this.exigirQueToca(dia);
+      const cambio =
+        'trabajo' in operacion.datos
+          ? this.validar(datosDescribirTrabajo, operacion.datos)
+          : this.validar(datosDescribirFoto, operacion.datos);
+      await this.informes.exigirSinOk('trabajo' in cambio ? cambio.trabajo : cambio.foto);
+      return { ...(await this.expediente.describirDeCampo(servicioId, cambio, autor)) };
+    }
+    if (operacion.tipo === 'FOTO') {
+      this.exigirQueToca(dia);
+      const punto = this.puntoDeFoto(operacion.datos);
+      if (punto.reemplazaA) await this.informes.exigirSinOk(punto.reemplazaA);
       const subida = await this.expediente.fotoDeCampo(
         servicioId,
         {
-          ...foto,
+          ...punto,
           operacionId: operacion.id,
           tomadaEn: momento,
           latitud: operacion.latitud ?? null,
@@ -797,10 +962,39 @@ export class CampoService {
     });
   }
 
-  /** Se informa sobre un día que ya empezó (o que ya se cerró, para completar lo que faltó). */
-  private exigirIniciado(dia: { numero: number; estado: EstadoDia }) {
+  /** A qué punto del informe va la foto y lo que se escribió en ella. */
+  private puntoDeFoto(datos: Operacion['datos']) {
+    if (datos['destino'] === 'PUNTO') {
+      const { referencia, ...foto } = this.validar(datosFotoTrabajo, datos);
+      return { ...foto, destino: { trabajo: referencia } };
+    }
+    const { plantillaItemId, tanqueId, ...foto } = this.validar(datosFoto, datos);
+    return { ...foto, destino: { plantillaItemId, tanqueId } };
+  }
+
+  /** Una foto del informe, para verla o volver a tomarla: la ve toda la cuadrilla (REQ-148). */
+  async abrirFoto(adjuntoId: number, usuario: UsuarioSesion) {
+    const personaId = this.personaDe(usuario);
+    const servicio = await this.prisma.servicio.findFirst({
+      where: {
+        expedienteActa: { adjuntos: { some: { id: adjuntoId, clase: 'FOTO' } } },
+        dias: { some: { personal: { some: { personaId, anuladoEn: null } } } },
+      },
+      select: { baseId: true },
+    });
+    if (!servicio) throw new NotFoundException('No se encontró la foto');
+    return this.expediente.abrirAdjunto(adjuntoId, { ...usuario, baseIds: [servicio.baseId] });
+  }
+
+  /**
+   * Se informa sobre un día que ya empezó o que ya se cerró, para completar lo que faltó. Si aún
+   * figura programado, basta con que haya llegado su fecha: el inicio lo registra el líder y puede
+   * seguir en su teléfono, sin señal, cuando ya llegan las fotos de un compañero (REQ-148).
+   */
+  private exigirQueToca(dia: { numero: number; estado: EstadoDia; fecha: Date }) {
     if (dia.estado === 'PROGRAMADO') {
-      throw new ConflictException(`El día ${dia.numero} no tiene registrado su inicio`);
+      if (aDia(dia.fecha) <= hoyEnLima()) return;
+      throw new ConflictException(`El día ${dia.numero} todavía no llega: no se puede informar`);
     }
     if (dia.estado !== 'EN_CURSO' && dia.estado !== 'EJECUTADO') {
       throw new ConflictException(`El día ${dia.numero} ya no está vigente`);

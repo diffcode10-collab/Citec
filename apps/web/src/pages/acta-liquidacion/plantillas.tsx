@@ -7,7 +7,12 @@ import {
   MAXIMO_ITEMS_PLANTILLA,
   MODOS_ITEM_INFORME,
   NOMBRE_MODO_ITEM,
+  NOMBRE_SECCION_FOTO,
+  SECCION_FOTO_POR_DEFECTO,
+  SECCIONES_FOTO,
+  type FormatoInforme,
   type ModoItemInforme,
+  type SeccionFoto,
 } from '@citec/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -38,6 +43,8 @@ import {
 } from '@/lib/expediente-acta';
 import { cn } from '@/lib/utils';
 import { lineasDeConclusiones } from './borrador';
+import { CLASE_SELECT_NATIVO } from './comun';
+import { OpcionesDeFormato } from './informe-largo';
 
 interface ItemBorrador {
   /** Identidad en pantalla; los ítems nuevos aún no tienen `id`. */
@@ -48,17 +55,32 @@ interface ItemBorrador {
   fotosMinimas: number;
   porTanque: boolean;
   obligatorio: boolean;
+  seccion: SeccionFoto;
 }
 
-const CLASE_SELECT =
-  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50';
-const COLUMNAS =
-  '@4xl:grid-cols-[1.75rem_minmax(0,1fr)_10rem_4.5rem_5rem_5.5rem_6.5rem] @4xl:items-center';
+const ITEM_NUEVO: Omit<ItemBorrador, 'clave'> = {
+  descripcion: '',
+  modo: 'FOTO',
+  fotosMinimas: 1,
+  porTanque: false,
+  obligatorio: true,
+  seccion: SECCION_FOTO_POR_DEFECTO,
+};
+
+/** El largo suma la columna de la sección (REQ-153). */
+const COLUMNAS: Record<FormatoInforme, string> = {
+  CORTO: '@4xl:grid-cols-[1.75rem_minmax(0,1fr)_10rem_4.5rem_5rem_5.5rem_6.5rem] @4xl:items-center',
+  LARGO:
+    '@4xl:grid-cols-[1.75rem_minmax(0,1fr)_11rem_10rem_4.5rem_5rem_5.5rem_6.5rem] @4xl:items-center',
+};
 
 function resumenDeFotos(plantilla: PlantillaInforme): string {
   const fotos = plantilla.items.filter((i) => i.modo !== 'VIDEO').length;
   const videos = plantilla.items.length - fotos;
-  const partes = [`${fotos} foto${fotos === 1 ? '' : 's'}`];
+  const partes = [
+    plantilla.formato === 'LARGO' ? 'Informe largo' : 'Informe corto',
+    `${fotos} foto${fotos === 1 ? '' : 's'}`,
+  ];
   if (videos > 0) partes.push(`${videos} video${videos === 1 ? '' : 's'}`);
   const conclusiones = plantilla.conclusiones.length;
   partes.push(
@@ -86,6 +108,7 @@ function EditorPlantilla({
   const nuevaClave = () => (siguienteClave.current += 1);
   const [nombre, setNombre] = useState(plantilla?.nombre ?? '');
   const [titulo, setTitulo] = useState(plantilla?.titulo ?? '');
+  const [formato, setFormato] = useState<FormatoInforme>(plantilla?.formato ?? 'CORTO');
   const [activo, setActivo] = useState(plantilla?.activo ?? true);
   const [conclusiones, setConclusiones] = useState((plantilla?.conclusiones ?? []).join('\n'));
   const [actividadIds, setActividadIds] = useState<number[]>(
@@ -94,16 +117,7 @@ function EditorPlantilla({
   const [items, setItems] = useState<ItemBorrador[]>(() =>
     plantilla
       ? plantilla.items.map((item) => ({ ...item, clave: nuevaClave() }))
-      : [
-          {
-            clave: nuevaClave(),
-            descripcion: '',
-            modo: 'FOTO',
-            fotosMinimas: 1,
-            porTanque: false,
-            obligatorio: true,
-          },
-        ],
+      : [{ ...ITEM_NUEVO, clave: nuevaClave() }],
   );
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -123,13 +137,11 @@ function EditorPlantilla({
     enfocarNueva.current = true;
     setItems((lista) => [
       ...lista,
+      // Lo siguiente suele ir en la misma sección que lo anterior.
       {
+        ...ITEM_NUEVO,
+        seccion: lista.at(-1)?.seccion ?? ITEM_NUEVO.seccion,
         clave: nuevaClave(),
-        descripcion: '',
-        modo: 'FOTO',
-        fotosMinimas: 1,
-        porTanque: false,
-        obligatorio: true,
       },
     ]);
   };
@@ -150,6 +162,7 @@ function EditorPlantilla({
       const cuerpo = {
         nombre: nombre.trim(),
         titulo: titulo.trim(),
+        formato,
         conclusiones: lineas,
         activo,
         actividadIds,
@@ -160,6 +173,7 @@ function EditorPlantilla({
           fotosMinimas: fotosMinimasDelModo(item.modo, item.fotosMinimas),
           porTanque: item.porTanque,
           obligatorio: item.obligatorio,
+          seccion: item.seccion,
         })),
       };
       if (plantilla) await api.put(`/plantillas-informe/${plantilla.id}`, cuerpo);
@@ -206,6 +220,8 @@ function EditorPlantilla({
           />
         </div>
       </div>
+
+      <OpcionesDeFormato valor={formato} disabled={enviando} onCambio={setFormato} />
 
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">Actividades que usan esta plantilla</legend>
@@ -260,11 +276,12 @@ function EditorPlantilla({
           aria-hidden="true"
           className={cn(
             'hidden gap-2 px-2 text-xs font-medium text-muted-foreground @4xl:grid',
-            COLUMNAS,
+            COLUMNAS[formato],
           )}
         >
           <span>N.°</span>
           <span>Qué se fotografía</span>
+          {formato === 'LARGO' ? <span>Sección</span> : null}
           <span>Tipo</span>
           <span>Mínimo</span>
           <span>Por tanque</span>
@@ -278,7 +295,10 @@ function EditorPlantilla({
             return (
               <li
                 key={item.clave}
-                className={cn('grid gap-2 rounded-md border p-2 @max-4xl:grid-cols-2', COLUMNAS)}
+                className={cn(
+                  'grid gap-2 rounded-md border bg-card p-2 @max-4xl:grid-cols-2',
+                  COLUMNAS[formato],
+                )}
               >
                 <span className="text-sm text-muted-foreground tabular-nums @max-4xl:col-span-2">
                   <span className="@4xl:hidden">Foto </span>
@@ -301,9 +321,26 @@ function EditorPlantilla({
                   disabled={enviando}
                   onChange={(e) => cambiarItem(item.clave, { descripcion: e.target.value })}
                 />
+                {formato === 'LARGO' ? (
+                  <select
+                    aria-label={`Sección de la foto ${numero}`}
+                    className={cn(CLASE_SELECT_NATIVO, '@max-4xl:col-span-2')}
+                    value={item.seccion}
+                    disabled={enviando}
+                    onChange={(e) =>
+                      cambiarItem(item.clave, { seccion: e.target.value as SeccionFoto })
+                    }
+                  >
+                    {SECCIONES_FOTO.map((seccion) => (
+                      <option key={seccion} value={seccion}>
+                        {NOMBRE_SECCION_FOTO[seccion]}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
                 <select
                   aria-label={`Tipo de la foto ${numero}`}
-                  className={CLASE_SELECT}
+                  className={CLASE_SELECT_NATIVO}
                   value={item.modo}
                   disabled={enviando}
                   onChange={(e) => {
@@ -415,7 +452,8 @@ function EditorPlantilla({
         />
         <p id={`${id}-conclusiones-ayuda`} className="text-xs text-muted-foreground">
           Son las que trae «Proponer conclusiones» en el acta. Si la dejas vacía, el acta junta la
-          frase de cada actividad valorizada.
+          frase de cada actividad valorizada. En Rotación, {'{retirado}'} y {'{nuevo}'} se cambian
+          por la serie de cada tanque.
         </p>
       </div>
 
@@ -488,7 +526,7 @@ export function PaginaPlantillasInforme() {
         }
         acciones={
           edicion ? undefined : (
-            <Button onClick={() => setEdicion({ plantilla: null })}>
+            <Button variant="principal" onClick={() => setEdicion({ plantilla: null })}>
               <PlusIcon aria-hidden="true" />
               Nueva plantilla
             </Button>
@@ -516,7 +554,7 @@ export function PaginaPlantillasInforme() {
       ) : (
         <div className="grid gap-4">
           {plantillas.length === 0 ? (
-            <div className="rounded-md border border-dashed px-4 py-10 text-center">
+            <div className="rounded-md border bg-card border-dashed px-4 py-10 text-center">
               <p className="font-medium">Todavía no hay plantillas</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Crea una por tipo de informe y asígnale sus actividades.
@@ -527,7 +565,7 @@ export function PaginaPlantillasInforme() {
               {plantillas.map((plantilla) => (
                 <li
                   key={plantilla.id}
-                  className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-4"
+                  className="flex flex-wrap items-start justify-between gap-3 rounded-md border bg-card p-4"
                 >
                   <div className="min-w-0">
                     <p className="font-medium">

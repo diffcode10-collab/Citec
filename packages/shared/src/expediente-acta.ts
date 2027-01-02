@@ -114,6 +114,13 @@ export const CAMPOS_EXPEDIENTE = [
     maximo: 10,
     ayuda: 'DD/MM/AAAA',
   },
+  {
+    clave: 'notaCotizacion',
+    etiqueta: 'Nota al pie',
+    parte: 'COTIZACION',
+    maximo: 400,
+    opcional: true,
+  },
   // Informe
   { clave: 'tituloInforme', etiqueta: 'Título del informe', parte: 'INFORME', maximo: 200 },
   { clave: 'fechaEjecucion', etiqueta: 'Fecha de ejecución', parte: 'INFORME', maximo: 40 },
@@ -194,14 +201,45 @@ export const DOCUMENTOS_SUSTENTO_ACTA = [
   { numero: 16, nombre: 'Otros' },
 ] as const;
 
-export const TIPOS_ANEXO = ['ENTREGA_OPERATIVA', 'PSSR', 'OTRO'] as const;
+export const TIPOS_ANEXO = [
+  'ENTREGA_OPERATIVA',
+  'PSSR',
+  'SUSTENTO_ECONOMICO',
+  'INFORME_INSPECCION',
+  'CONSIDERACIONES_NORMATIVAS',
+  'HERMETICIDAD',
+  'SEGURIDAD',
+  'OTRO',
+] as const;
 export type TipoAnexo = (typeof TIPOS_ANEXO)[number];
 
 export const NOMBRE_TIPO_ANEXO: Record<TipoAnexo, string> = {
   ENTREGA_OPERATIVA: 'Acta de entrega operativa',
   PSSR: 'PSSR: revisión de seguridad previa al arranque',
+  SUSTENTO_ECONOMICO: 'Sustento económico de la cotización',
+  INFORME_INSPECCION: 'Informe de inspección',
+  CONSIDERACIONES_NORMATIVAS: 'Informe de consideraciones normativas',
+  HERMETICIDAD: 'Acta de prueba de hermeticidad',
+  SEGURIDAD: 'Documentos de seguridad (AUM, charla, permiso de trabajo)',
   OTRO: 'Otro documento',
 };
+
+/** Casilla de la carátula que marca cada anexo (número de `DOCUMENTOS_SUSTENTO_ACTA`). */
+export const SUSTENTO_DE_ANEXO: Record<TipoAnexo, number> = {
+  ENTREGA_OPERATIVA: 9,
+  PSSR: 16,
+  SUSTENTO_ECONOMICO: 2, // es parte de la cotización
+  INFORME_INSPECCION: 3,
+  CONSIDERACIONES_NORMATIVAS: 4,
+  HERMETICIDAD: 11,
+  SEGURIDAD: 16,
+  OTRO: 16,
+};
+
+/** El sustento económico acompaña a la cotización; los demás anexos van después del informe. */
+export function vaTrasLaCotizacion(tipo: TipoAnexo): boolean {
+  return tipo === 'SUSTENTO_ECONOMICO';
+}
 
 export interface ContenidoParaSustentos {
   fotos: number;
@@ -210,8 +248,8 @@ export interface ContenidoParaSustentos {
 
 /**
  * Marcas («X») de los documentos de sustento. El sistema marca lo que el expediente ya trae: la
- * cotización (siempre), la memoria fotográfica (si hay fotos), el acta de entrega operativa y
- * «Otros» (PSSR u otro anexo). Lo que el usuario marque o desmarque a mano manda.
+ * cotización (siempre), la memoria fotográfica (si hay fotos) y la casilla de cada anexo subido
+ * (`SUSTENTO_DE_ANEXO`). Lo que el usuario marque o desmarque a mano manda.
  */
 export function marcasDeSustento(
   contenido: ContenidoParaSustentos,
@@ -219,8 +257,7 @@ export function marcasDeSustento(
 ): { numero: number; nombre: string; automatico: boolean; marcado: boolean }[] {
   const automaticos = new Set<number>([2]);
   if (contenido.fotos > 0) automaticos.add(5);
-  if (contenido.anexos.includes('ENTREGA_OPERATIVA')) automaticos.add(9);
-  if (contenido.anexos.some((tipo) => tipo !== 'ENTREGA_OPERATIVA')) automaticos.add(16);
+  for (const tipo of contenido.anexos) automaticos.add(SUSTENTO_DE_ANEXO[tipo]);
   return DOCUMENTOS_SUSTENTO_ACTA.map(({ numero, nombre }) => {
     const automatico = automaticos.has(numero);
     const elegido = manual[String(numero)];
@@ -262,6 +299,42 @@ export function grupoCotizacion(seccion: string): GrupoCotizacion {
     default:
       return 'ACTIVIDADES';
   }
+}
+
+/** Marca que lleva la línea de la cotización a la que se refiere la nota al pie. */
+export const MARCA_NOTA_COTIZACION = '( * )';
+
+// ───────────── Rotación ─────────────
+
+/** Código de servicio de Solgas de la rotación de tanque. */
+export const CODIGO_SERVICIO_ROTACION = 'ROT';
+
+/** En una rotación el acta lleva dos tanques: el que se retira y el que se instala. */
+export type RolTanque = 'RETIRADO' | 'NUEVO';
+
+export const NOMBRE_ROL_TANQUE: Record<RolTanque, string> = {
+  RETIRADO: 'Retirado',
+  NUEVO: 'Nuevo',
+};
+
+/** Textos que una conclusión reemplaza por la serie de cada tanque. */
+export const COMODINES_ROTACION = { RETIRADO: '{retirado}', NUEVO: '{nuevo}' } as const;
+
+/**
+ * Pone la serie de los tanques en una conclusión de rotación: «del tanque {retirado}» queda «del
+ * tanque de serie T-001». Sin serie todavía, queda «del tanque retirado».
+ */
+export function conSeriesDeRotacion(
+  texto: string,
+  series: Partial<Record<RolTanque, string | null>>,
+): string {
+  const palabra = (rol: RolTanque) => {
+    const serie = series[rol]?.trim();
+    return serie ? `de serie ${serie}` : NOMBRE_ROL_TANQUE[rol].toLowerCase();
+  };
+  return texto
+    .replaceAll(COMODINES_ROTACION.RETIRADO, palabra('RETIRADO'))
+    .replaceAll(COMODINES_ROTACION.NUEVO, palabra('NUEVO'));
 }
 
 // ───────────── Accesorios del tanque ─────────────
@@ -330,8 +403,15 @@ export function accesoriosDelActa(
 
 /** Fotos por hoja del informe: normalmente el antes y el después. */
 export const FOTOS_POR_HOJA = 2;
-/** Tope de fotos por expediente, para que el PDF se pueda generar y enviar. */
-export const MAXIMO_FOTOS_EXPEDIENTE = 150;
+/**
+ * Topes del expediente (REQ-149). Un preventivo de 8 tanques lleva unas 230 fotos y la plantilla de
+ * mantenimiento pide 21 por tanque más 34 generales: 400 fotos alcanzan para 17 tanques.
+ */
+export const MAXIMO_FOTOS_EXPEDIENTE = 400;
+/** Grupos de fotos (casilleros de la plantilla y grupos a mano) por expediente. */
+export const MAXIMO_GRUPOS_EXPEDIENTE = 300;
+/** Largo de lo que se escribe al pie de una foto: unas cuatro líneas en el informe. */
+export const MAXIMO_DESCRIPCION_FOTO = 500;
 
 export interface GrupoDeFotos<T> {
   descripcion: string;

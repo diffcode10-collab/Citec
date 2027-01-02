@@ -98,7 +98,7 @@ describe('Módulo Administrativo (REQ-097)', () => {
     expect(within(fila).getAllByText('Pendiente')).toHaveLength(2);
 
     await userEvent.click(within(fila).getByRole('button', { name: /instalación 900123/ }));
-    const panel = await screen.findByRole('dialog');
+    const panel = await screen.findByRole('region', { name: 'Instalación 900123' });
     expect(within(panel).getByText('1,180.00')).toBeInTheDocument();
     expect(within(panel).getByText(/Sugerido: 142\.00 \(12 % del monto con IGV\)/)).toBeVisible();
 
@@ -124,6 +124,6 @@ describe('Módulo Administrativo (REQ-097)', () => {
 
     expect(await screen.findByText('No tienes acceso a esta pantalla')).toBeInTheDocument();
     expect(screen.queryByText('ACTA-DEMO-0001')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Administrativo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Control de cobro' })).not.toBeInTheDocument();
   });
 });

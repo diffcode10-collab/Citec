@@ -10,7 +10,14 @@ import { crearColumnas, DataTable, type ColumnaTabla } from '@/components/data-t
 import { EliminarDialog, type ObjetivoEliminar } from '@/components/eliminar-dialog';
 import { ImportarDialog } from '@/components/importar-dialog';
 import { MotivoDialog } from '@/components/motivo-dialog';
+import { MenuDeFila } from '@/components/menu-de-fila';
 import { PageHeader } from '@/components/page-header';
+import {
+  BarraAcciones,
+  FORMULARIO_PANTALLA,
+  PantallaFormulario,
+  SeccionFormulario,
+} from '@/components/pantalla-formulario';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -168,45 +175,30 @@ const esquemaActividad = z.object({
 });
 type ValoresActividad = z.infer<typeof esquemaActividad>;
 
-function DialogoActividad({
+function FormularioActividad({
   actividad,
   codigosServicio,
   activosActa,
-  abierto,
-  onAbiertoChange,
+  onCerrar,
 }: {
   actividad: Actividad | null;
   codigosServicio: RefCatalogo[];
   activosActa: RefCatalogo[];
-  abierto: boolean;
-  onAbiertoChange: (abierto: boolean) => void;
+  onCerrar: () => void;
 }) {
   const queryClient = useQueryClient();
   const editando = actividad !== null;
   const form = useForm<ValoresActividad>({
     resolver: zodResolver(esquemaActividad),
     defaultValues: {
-      codigo: '',
-      nombre: '',
-      codigoServicioId: SIN,
-      activoActaId: SIN,
-      usaSerieTanque: 'false',
-      orden: '',
+      codigo: actividad?.codigo ?? '',
+      nombre: actividad?.nombre ?? '',
+      codigoServicioId: actividad?.codigoServicioId ? String(actividad.codigoServicioId) : SIN,
+      activoActaId: actividad?.activoActaId ? String(actividad.activoActaId) : SIN,
+      usaSerieTanque: actividad ? (actividad.usaSerieTanque ? 'true' : 'false') : 'false',
+      orden: actividad ? String(actividad.orden) : '',
     },
   });
-
-  useEffect(() => {
-    if (abierto) {
-      form.reset({
-        codigo: actividad?.codigo ?? '',
-        nombre: actividad?.nombre ?? '',
-        codigoServicioId: actividad?.codigoServicioId ? String(actividad.codigoServicioId) : SIN,
-        activoActaId: actividad?.activoActaId ? String(actividad.activoActaId) : SIN,
-        usaSerieTanque: actividad ? (actividad.usaSerieTanque ? 'true' : 'false') : 'false',
-        orden: actividad ? String(actividad.orden) : '',
-      });
-    }
-  }, [abierto, actividad, form]);
 
   async function enviar(valores: ValoresActividad) {
     const cuerpo = {
@@ -226,7 +218,7 @@ function DialogoActividad({
         toast.success('Actividad creada');
       }
       await queryClient.invalidateQueries({ queryKey: ['actividades'] });
-      onAbiertoChange(false);
+      onCerrar();
     } catch (error) {
       toast.error(mensajeDeError(error));
     }
@@ -235,81 +227,79 @@ function DialogoActividad({
   const enviando = form.formState.isSubmitting;
 
   return (
-    <Dialog
-      open={abierto}
-      onOpenChange={(valor) => (enviando ? undefined : onAbiertoChange(valor))}
+    <PantallaFormulario
+      titulo={editando ? 'Editar actividad' : 'Nueva actividad'}
+      descripcion="Las actividades principales alimentan la prevalorización del servicio."
+      onCerrar={onCerrar}
+      bloqueado={enviando}
     >
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{editando ? 'Editar actividad' : 'Nueva actividad'}</DialogTitle>
-          <DialogDescription>
-            Las actividades principales alimentan la prevalorización del servicio.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
-            noValidate
-            className="flex flex-col gap-4"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
+      <Form {...form}>
+        <form
+          onSubmit={(evento) => void form.handleSubmit(enviar)(evento)}
+          noValidate
+          className={FORMULARIO_PANTALLA}
+        >
+          <div className="grid max-w-6xl gap-5 xl:grid-cols-2">
+            <SeccionFormulario titulo="Datos de la actividad">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="codigo"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Código</FormLabel>
+                      <FormControl>
+                        <Input
+                          autoComplete="off"
+                          autoCapitalize="characters"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="orden"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Orden</FormLabel>
+                      <FormControl>
+                        <Input
+                          inputMode="numeric"
+                          autoComplete="off"
+                          placeholder="Al final"
+                          disabled={enviando}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
               <FormField
                 control={form.control}
-                name="codigo"
+                name="nombre"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Código</FormLabel>
+                    <FormLabel>Nombre</FormLabel>
                     <FormControl>
-                      <Input
-                        autoComplete="off"
-                        autoCapitalize="characters"
-                        disabled={enviando}
-                        {...field}
-                      />
+                      <Input autoComplete="off" disabled={enviando} {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
               />
-              <FormField
-                control={form.control}
-                name="orden"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Orden</FormLabel>
-                    <FormControl>
-                      <Input
-                        inputMode="numeric"
-                        autoComplete="off"
-                        placeholder="Al final"
-                        disabled={enviando}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <FormField
-              control={form.control}
-              name="nombre"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Nombre</FormLabel>
-                  <FormControl>
-                    <Input autoComplete="off" disabled={enviando} {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <div className="grid gap-4 sm:grid-cols-2">
+            </SeccionFormulario>
+            <SeccionFormulario titulo="Código de acta">
               <FormField
                 control={form.control}
                 name="codigoServicioId"
                 render={({ field }) => (
-                  <FormItem>
+                  <FormItem className="min-w-0 grid-cols-1">
                     <FormLabel>Código de servicio</FormLabel>
                     <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
                       <FormControl>
@@ -334,7 +324,7 @@ function DialogoActividad({
                 control={form.control}
                 name="activoActaId"
                 render={({ field }) => (
-                  <FormItem>
+                  <FormItem className="min-w-0 grid-cols-1">
                     <FormLabel>Activo del acta</FormLabel>
                     <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
                       <FormControl>
@@ -355,48 +345,38 @@ function DialogoActividad({
                   </FormItem>
                 )}
               />
-            </div>
-            <FormField
-              control={form.control}
-              name="usaSerieTanque"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>¿Usa la serie del tanque en el código de acta?</FormLabel>
-                  <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value="false">No</SelectItem>
-                      <SelectItem value="true">
-                        Sí (rotación, cambio de válvulas, recertificación)
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <DialogFooter className="mt-1">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={enviando}
-                onClick={() => onAbiertoChange(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={enviando}>
-                {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
-                {editando ? 'Guardar cambios' : 'Crear actividad'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+              <FormField
+                control={form.control}
+                name="usaSerieTanque"
+                render={({ field }) => (
+                  <FormItem className="min-w-0 grid-cols-1">
+                    <FormLabel>¿Usa la serie del tanque en el código de acta?</FormLabel>
+                    <Select value={field.value} onValueChange={field.onChange} disabled={enviando}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="false">No</SelectItem>
+                        <SelectItem value="true">
+                          Sí (rotación, cambio de válvulas, recertificación)
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </SeccionFormulario>
+          </div>
+          <BarraAcciones
+            enviando={enviando}
+            textoConfirmar={editando ? 'Guardar cambios' : 'Crear actividad'}
+          />
+        </form>
+      </Form>
+    </PantallaFormulario>
   );
 }
 
@@ -671,7 +651,7 @@ function FilaVinculo({
   onQuitar: () => void;
 }) {
   return (
-    <li className="flex items-start justify-between gap-3 rounded-md border p-3">
+    <li className="flex items-start justify-between gap-3 rounded-md border bg-card p-3">
       <div className="min-w-0">
         <p className="font-medium">
           <span className="cifras">{vinculo.partida.codigo}</span> · {vinculo.partida.descripcion}
@@ -803,7 +783,7 @@ function SheetAyudaMemoria({
                 ) : null}
               </div>
 
-              <div className="rounded-md border p-3">
+              <div className="rounded-md border bg-card p-3">
                 <Label htmlFor="sugerencia-capacidad" className="text-sm font-medium">
                   Probar por capacidad de tanque
                 </Label>
@@ -1040,14 +1020,19 @@ export function PaginaActividades() {
       col.display({
         id: 'ayuda',
         header: '',
-        meta: { alineacion: 'derecha', className: 'w-60' },
+        meta: { alineacion: 'derecha', className: 'w-44' },
         cell: (ctx) => (
           <div className="flex justify-end gap-1">
             <Button variant="ghost" size="sm" onClick={() => setAyudaMemoria(ctx.row.original.id)}>
               Ayuda memoria
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setKit(ctx.row.original)}>
-              Kit de materiales
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Kit de materiales"
+              onClick={() => setKit(ctx.row.original)}
+            >
+              Kit
             </Button>
           </div>
         ),
@@ -1059,49 +1044,41 @@ export function PaginaActividades() {
       col.display({
         id: 'acciones',
         header: '',
-        meta: { alineacion: 'derecha', className: admin ? 'w-64' : 'w-24' },
+        meta: { alineacion: 'derecha', className: 'w-14' },
         cell: (ctx) => {
           const actividad = ctx.row.original;
           return (
-            <div className="flex justify-end gap-1">
-              {admin ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDialogo({ abierto: true, actividad })}
-                  >
-                    Editar
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={
-                      actividad.activo ? 'text-destructive hover:text-destructive' : undefined
-                    }
-                    onClick={() => setCambioEstado({ actividad, activar: !actividad.activo })}
-                  >
-                    {actividad.activo ? 'Inactivar' : 'Activar'}
-                  </Button>
-                </>
-              ) : null}
-              {eliminable ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  aria-label={`Eliminar la actividad ${actividad.codigo}`}
-                  onClick={() =>
-                    setEliminar({
-                      ruta: `/actividades/${actividad.id}/eliminar`,
-                      nombre: `la actividad ${actividad.codigo}`,
-                    })
-                  }
-                >
-                  Eliminar
-                </Button>
-              ) : null}
-            </div>
+            <MenuDeFila
+              etiqueta={`Más acciones de la actividad ${actividad.codigo}`}
+              acciones={[
+                ...(admin
+                  ? [
+                      {
+                        texto: 'Editar',
+                        onElegir: () => setDialogo({ abierto: true, actividad }),
+                      },
+                      {
+                        texto: actividad.activo ? 'Inactivar' : 'Activar',
+                        destructiva: actividad.activo,
+                        onElegir: () => setCambioEstado({ actividad, activar: !actividad.activo }),
+                      },
+                    ]
+                  : []),
+                ...(eliminable
+                  ? [
+                      {
+                        texto: 'Eliminar',
+                        destructiva: true,
+                        onElegir: () =>
+                          setEliminar({
+                            ruta: `/actividades/${actividad.id}/eliminar`,
+                            nombre: `la actividad ${actividad.codigo}`,
+                          }),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           );
         },
       }),
@@ -1146,7 +1123,10 @@ export function PaginaActividades() {
                   <UploadIcon aria-hidden="true" />
                   Importar kit
                 </Button>
-                <Button onClick={() => setDialogo({ abierto: true, actividad: null })}>
+                <Button
+                  variant="principal"
+                  onClick={() => setDialogo({ abierto: true, actividad: null })}
+                >
                   <PlusIcon aria-hidden="true" />
                   Nueva actividad
                 </Button>
@@ -1168,7 +1148,7 @@ export function PaginaActividades() {
               obtenerIdFila={(fila) => String(fila.id)}
               barra={
                 <Select value={estado} onValueChange={(valor) => setEstado(valor as Estado)}>
-                  <SelectTrigger size="sm" className="w-36" aria-label="Estado">
+                  <SelectTrigger className="w-36" aria-label="Estado">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1196,13 +1176,14 @@ export function PaginaActividades() {
         </TabsContent>
       </Tabs>
 
-      <DialogoActividad
-        actividad={dialogo.actividad}
-        codigosServicio={codigosServicio.data ?? []}
-        activosActa={activosActa.data ?? []}
-        abierto={dialogo.abierto}
-        onAbiertoChange={(abierto) => setDialogo((actual) => ({ ...actual, abierto }))}
-      />
+      {dialogo.abierto ? (
+        <FormularioActividad
+          actividad={dialogo.actividad}
+          codigosServicio={codigosServicio.data ?? []}
+          activosActa={activosActa.data ?? []}
+          onCerrar={() => setDialogo({ abierto: false, actividad: null })}
+        />
+      ) : null}
 
       <SheetAyudaMemoria
         actividadId={ayudaMemoria}

@@ -126,7 +126,13 @@ export function PaginaLogin({ destino }: { destino?: string }) {
               </FormItem>
             )}
           />
-          <Button type="submit" size="lg" disabled={enviando} className="mt-2 w-full">
+          <Button
+            type="submit"
+            variant="principal"
+            size="lg"
+            disabled={enviando}
+            className="mt-2 w-full"
+          >
             {enviando ? <LoaderCircleIcon className="animate-spin" aria-hidden="true" /> : null}
             {enviando ? 'Ingresando…' : 'Ingresar'}
           </Button>

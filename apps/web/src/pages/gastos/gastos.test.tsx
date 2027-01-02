@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '@/App';
@@ -112,6 +112,10 @@ function abrir(modulos: string[]) {
       eliminados.push(cuerpo);
       return { status: 201, cuerpo: { id: 5, eliminado: true, valorizacion: null } };
     },
+    'POST /gastos/5/comprobantes/sustento': {
+      status: 201,
+      cuerpo: { ...GASTO, sustento: { id: 1, nombreOriginal: 'boleta.pdf' } },
+    },
     'PATCH /gastos/5': ({ cuerpo }) => {
       cambios.push(cuerpo);
       return {
@@ -129,7 +133,7 @@ function abrir(modulos: string[]) {
   });
   const router = crearRouter({ history: createMemoryHistory({ initialEntries: ['/gastos'] }) });
   render(<App router={router} queryClient={crearQueryClient()} />);
-  return { cambios, consultas, creados, eliminados };
+  return { cambios, consultas, creados, eliminados, router };
 }
 
 describe('Módulo Gastos (REQ-098)', () => {
@@ -146,7 +150,7 @@ describe('Módulo Gastos (REQ-098)', () => {
     await userEvent.click(
       within(fila).getByRole('button', { name: /Abrir el gasto «Alimentación»/ }),
     );
-    const panel = await screen.findByRole('dialog');
+    const panel = await screen.findByRole('region', { name: 'Alimentación' });
     const guardar = within(panel).getByRole('button', { name: 'Guardar' });
     expect(guardar).toBeDisabled();
     // El concepto y el servicio de un gasto del registro diario se corrigen en el servicio.
@@ -170,11 +174,65 @@ describe('Módulo Gastos (REQ-098)', () => {
     expect(cambios).toEqual([{ montoReal: '48.5' }]);
   });
 
+  it('la rendición sigue abierta al guardar y solo pregunta al salir si hay cambios', async () => {
+    const { router } = abrir(['GASTOS']);
+    const abrirGasto = () =>
+      screen.findByRole('button', { name: /Abrir el gasto «Alimentación»/ }).then(userEvent.click);
+    const rendicion = () => screen.findByRole('region', { name: 'Alimentación' });
+    const cerrada = () =>
+      waitFor(() =>
+        expect(screen.queryByRole('region', { name: 'Alimentación' })).not.toBeInTheDocument(),
+      );
+    await userEvent.type(await screen.findByLabelText('Buscar'), 'Alimen');
+    await abrirGasto();
+    const panel = within(await rendicion());
+
+    // Con algo escrito, «Volver» pregunta; al descartarlo, ya no hay qué perder.
+    await userEvent.type(panel.getByLabelText('Monto gastado (PEN)'), '48.5');
+    await userEvent.click(panel.getByRole('button', { name: 'Volver' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Seguir editando' }));
+    expect(panel.getByLabelText('Monto gastado (PEN)')).toHaveValue('48.5');
+    await userEvent.click(panel.getByRole('button', { name: 'Descartar cambios' }));
+    expect(panel.getByLabelText('Monto gastado (PEN)')).toHaveValue('');
+    await userEvent.click(panel.getByRole('button', { name: 'Volver' }));
+    await cerrada();
+
+    // Guardado: la pantalla muestra lo guardado y un solo «Atrás» vuelve a la lista filtrada.
+    await abrirGasto();
+    const otra = within(await rendicion());
+    await userEvent.type(otra.getByLabelText('Monto gastado (PEN)'), '48.5');
+    await userEvent.click(otra.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(otra.getByLabelText('Monto gastado (PEN)')).toHaveValue('48.50'));
+    expect(otra.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+    await act(async () => router.history.back());
+    await cerrada();
+    expect(screen.queryByText('¿Salir sin guardar?')).not.toBeInTheDocument();
+    expect(router.history.location.state).not.toHaveProperty('pantallas');
+    expect(screen.getByLabelText('Buscar')).toHaveValue('Alimen');
+  });
+
+  it('adjuntar un comprobante no cuenta como un cambio sin guardar', async () => {
+    abrir(['GASTOS']);
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Abrir el gasto «Alimentación»/ }),
+    );
+    const panel = within(await screen.findByRole('region', { name: 'Alimentación' }));
+    await userEvent.upload(
+      panel.getByLabelText('Sustento del gasto'),
+      new File(['ficticio'], 'boleta.pdf', { type: 'application/pdf' }),
+    );
+    expect(await panel.findByRole('button', { name: 'boleta.pdf' })).toBeInTheDocument();
+    await userEvent.click(panel.getByRole('button', { name: 'Volver' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Alimentación' })).not.toBeInTheDocument(),
+    );
+  });
+
   it('registra un gasto asociado a un servicio: la base es la del servicio', async () => {
     const { creados } = abrir(['GASTOS']);
     await screen.findByText('ACTA-DEMO-0001');
     await userEvent.click(screen.getByRole('button', { name: 'Registrar gasto' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar gasto' }));
 
     await userEvent.type(dialogo.getByLabelText('Servicio (opcional)'), '900999');
     await userEvent.click(await dialogo.findByRole('option', { name: /ACTA-DEMO-0009/ }));
@@ -194,7 +252,7 @@ describe('Módulo Gastos (REQ-098)', () => {
     const { creados } = abrir(['GASTOS']);
     await screen.findByText('ACTA-DEMO-0001');
     await userEvent.click(screen.getByRole('button', { name: 'Registrar gasto' }));
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Registrar gasto' }));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar gasto' }));
     expect(dialogo.queryByRole('checkbox')).not.toBeInTheDocument();
     await userEvent.type(dialogo.getByLabelText('Servicio (opcional)'), '900888');
     await userEvent.click(await dialogo.findByRole('option', { name: /ACTA-DEMO-0011/ }));

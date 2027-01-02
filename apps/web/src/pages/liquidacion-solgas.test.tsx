@@ -1,6 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { crearQueryClient } from '@/lib/query';
@@ -35,13 +35,19 @@ const consultas = (simulacion: ReturnType<typeof simularApi>) =>
     .map(([url]) => String(url))
     .filter((url) => /\/api\/servicios(\?|$)/.test(url));
 
+/** El filtro está en «Más filtros» (REQ-156). */
+async function abrirMasFiltros(usuario: UserEvent) {
+  await usuario.click(await screen.findByRole('button', { name: /^Más filtros/ }));
+  return screen.findByRole('combobox', { name: 'Liquidación' });
+}
+
 describe('Bolsa: filtro por estado de liquidación (REQ-068)', () => {
   it('filtra por cada estado de liquidación', async () => {
     const { simulacion } = abrirBolsa('/servicios');
     const usuario = userEvent.setup();
-    await screen.findByRole('heading', { name: 'Servicios' });
+    await screen.findByRole('heading', { name: 'Bolsa de servicios' });
 
-    const filtro = await screen.findByRole('combobox', { name: 'Liquidación' });
+    const filtro = await abrirMasFiltros(usuario);
     await vi.waitFor(() => expect(filtro).toHaveTextContent('Cualquier liquidación'));
     await usuario.click(filtro);
     const opciones = await screen.findAllByRole('option');
@@ -62,16 +68,18 @@ describe('Bolsa: filtro por estado de liquidación (REQ-068)', () => {
     const { simulacion, router } = abrirBolsa('/servicios?liquidacion=POR_ENVIAR');
     const usuario = userEvent.setup();
 
-    const filtro = await screen.findByRole('combobox', { name: 'Liquidación' });
-    await vi.waitFor(() => expect(filtro).toHaveTextContent('Por enviar'));
+    // Aunque el filtro esté en «Más filtros», su etiqueta avisa que la lista está filtrada.
+    expect(
+      await screen.findByRole('button', { name: 'Quitar el filtro Liquidación: Por enviar' }),
+    ).toBeInTheDocument();
     await vi.waitFor(() =>
       expect(consultas(simulacion).some((url) => url.includes('liquidacion=POR_ENVIAR'))).toBe(
         true,
       ),
     );
 
-    await usuario.click(screen.getByRole('button', { name: 'Limpiar' }));
-    expect(filtro).toHaveTextContent('Cualquier liquidación');
+    await usuario.click(screen.getByRole('button', { name: 'Limpiar todo' }));
+    expect(screen.queryByRole('group', { name: 'Filtros puestos' })).toBeNull();
     await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
     await vi.waitFor(() => expect(consultas(simulacion).at(-1)).not.toContain('liquidacion='));
   });
@@ -79,7 +87,7 @@ describe('Bolsa: filtro por estado de liquidación (REQ-068)', () => {
   it('ignora un estado de liquidación desconocido en la URL', async () => {
     const { simulacion } = abrirBolsa('/servicios?liquidacion=PAGADO');
 
-    const filtro = await screen.findByRole('combobox', { name: 'Liquidación' });
+    const filtro = await abrirMasFiltros(userEvent.setup());
     await vi.waitFor(() => expect(filtro).toHaveTextContent('Cualquier liquidación'));
     await vi.waitFor(() => expect(consultas(simulacion).length).toBeGreaterThan(0));
     expect(consultas(simulacion).some((url) => url.includes('liquidacion='))).toBe(false);
@@ -88,7 +96,8 @@ describe('Bolsa: filtro por estado de liquidación (REQ-068)', () => {
   it('el SOMA no ve el filtro de liquidación (no ve montos)', async () => {
     abrirBolsa('/servicios?liquidacion=POR_ENVIAR', { ...USUARIO_DE_PRUEBA, rol: 'SOMA' });
 
-    await screen.findByRole('heading', { name: 'Servicios' });
+    await screen.findByRole('heading', { name: 'Bolsa de servicios' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Más filtros' }));
     await screen.findByRole('combobox', { name: 'Homologación' });
     expect(screen.queryByRole('combobox', { name: 'Liquidación' })).toBeNull();
   });

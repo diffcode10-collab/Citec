@@ -35,9 +35,9 @@ export function ServiciosPorAtender({ baseId }: { baseId?: number }) {
   return (
     <section
       aria-labelledby={tituloId}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground"
+      className="flex flex-col gap-3 sombra-tarjeta rounded-lg border bg-card p-4 text-card-foreground"
     >
-      <h2 id={tituloId} className="text-sm font-semibold">
+      <h2 id={tituloId} className="text-base font-semibold">
         Servicios por atender
       </h2>
       <div role="group" aria-label="Tipo de alerta" className="flex flex-wrap gap-2">
@@ -46,7 +46,7 @@ export function ServiciosPorAtender({ baseId }: { baseId?: number }) {
             key={tipo}
             type="button"
             size="sm"
-            variant={tipo === grupo.tipo ? 'secondary' : 'outline'}
+            variant={tipo === grupo.tipo ? 'default' : 'outline'}
             aria-pressed={tipo === grupo.tipo}
             onClick={() => {
               setElegido(tipo);

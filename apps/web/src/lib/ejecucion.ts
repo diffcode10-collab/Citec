@@ -1,3 +1,4 @@
+import type { EstadoDia, TipoContratacion } from '@citec/shared';
 import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, ApiError, refrescarSesion } from './api';
 import type { RefCatalogo } from './datos';
@@ -167,8 +168,15 @@ export interface ActividadRequerida {
   unidad: string | null;
   /** «Actividades» o «Facilidades y otras actividades». */
   bloque: string;
+  /** REQ-147: qué se contrata a un tercero, si es el caso. */
+  tipoContratacion?: TipoContratacion | null;
   cantidadTotal: string;
-  servicios: Omit<ServicioRequerimiento, 'origen'>[];
+  servicios: (Omit<ServicioRequerimiento, 'origen'> & {
+    /** Descripción adicional de la línea. */
+    detalle?: string | null;
+    /** Solo si pide grúa: si ya se contrató. */
+    gruaContratada?: boolean | null;
+  })[];
 }
 
 /** Lo requerido de un material en una base frente a su stock (REQ-067). Decimales como texto. */
@@ -459,6 +467,87 @@ export function useReportesCampo(servicioId: number) {
     queryKey: ['servicio', servicioId, 'reportes-campo'],
     queryFn: () => api.get<ReportesCampo>(`/servicios/${servicioId}/reportes-campo`),
   });
+}
+
+// ───────────── Informe de campo y OK del analista de cada día (REQ-151, REQ-158) ─────────────
+
+interface Persona {
+  id: number;
+  nombre: string;
+}
+
+export interface EnvioInforme {
+  id: number;
+  estado: 'ENVIADO' | 'APROBADO' | 'DEVUELTO';
+  enviadoPor: Persona;
+  enviadoEn: string;
+  /** Sin señal: quién dio el OK por teléfono, cuándo y qué técnico lo registró. */
+  okInternoDe: string | null;
+  okInternoEn: string | null;
+  okInternoPor: Persona | null;
+  resueltoPor: Persona | null;
+  resueltoEn: string | null;
+  nota: string | null;
+}
+
+export interface FotoInforme {
+  adjuntoId: number;
+  momento: 'ANTES' | 'DESPUES' | null;
+  descripcion: string | null;
+  tomadaEn: string | null;
+  por: string | null;
+  /** Día en que se tomó; `null` si la subió la oficina. */
+  diaId: number | null;
+}
+
+export interface PuntoInforme {
+  clave: string;
+  descripcion: string;
+  /** Lo agregó la cuadrilla: no está en la plantilla. */
+  agregado: boolean;
+  /** Solo en los puntos de video. */
+  verificado: boolean | null;
+  falta: string | null;
+  fotos: FotoInforme[];
+}
+
+/** Un día de trabajo con sus envíos: cada uno lleva su propio OK. */
+export interface DiaInforme {
+  id: number;
+  numero: number;
+  /** `AAAA-MM-DD`. */
+  fecha: string;
+  estado: EstadoDia;
+  /** Falso si el día se movió de fecha o se anuló después de haber informado. */
+  vigente: boolean;
+  /** El vigente primero. */
+  envios: EnvioInforme[];
+  puedeResolver: boolean;
+}
+
+export interface InformeCampo {
+  /** Días del plan vigente. */
+  totalDias: number;
+  dias: DiaInforme[];
+  puntos: PuntoInforme[];
+}
+
+export function useInformeCampo(servicioId: number) {
+  return useQuery({
+    queryKey: ['servicio', servicioId, 'informe-campo'],
+    queryFn: () => api.get<InformeCampo>(`/servicios/${servicioId}/informe-campo`),
+    // Mientras la cuadrilla trabaja, las fotos van llegando sin recargar la página.
+    refetchInterval: ({ state }) =>
+      state.data?.dias.some((d) => d.estado === 'EN_CURSO') ? 60_000 : false,
+  });
+}
+
+export function aprobarInformeCampo(id: number) {
+  return api.post<EnvioInforme>(`/informes-campo/${id}/aprobar`);
+}
+
+export function devolverInformeCampo(id: number, motivo: string) {
+  return api.post<EnvioInforme>(`/informes-campo/${id}/devolver`, { motivo });
 }
 
 /** Reporte por atender, con el servicio al que pertenece. */

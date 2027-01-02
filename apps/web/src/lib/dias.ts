@@ -85,7 +85,7 @@ export function useDiasServicio(servicioId: number, habilitado = true) {
   });
 }
 
-/** Respuesta de agregar o reprogramar un día. */
+/** Respuesta de agregar un día. */
 export interface ResultadoDia {
   dia: DiaServicio;
   /** Avisos que no impiden el cambio (pasa la fecha límite, capacidad, horario). */
@@ -106,20 +106,26 @@ export function agregarDia(
   return api.post<ResultadoDia>(`/servicios/${servicioId}/dias`, datos);
 }
 
-export function reprogramarDia(
+/** Día pendiente con su nueva fecha. Sin horas, conserva su horario. */
+export interface CambioDeDia {
+  diaId: number;
+  fecha: string;
+  horaInicio?: string;
+  horaFin?: string;
+}
+
+/** Mueve uno o varios días pendientes en una sola reprogramación (REQ-161). */
+export function reprogramarServicio(
   servicioId: number,
-  diaId: number,
   datos: {
-    fecha: string;
-    horaInicio?: string;
-    horaFin?: string;
+    dias: CambioDeDia[];
     motivoId: number;
     /** REQ-064: acción tomada o compromiso (obligatoria). */
     accionTomada: string;
     comentario?: string;
   },
 ) {
-  return api.post<ResultadoDia>(`/servicios/${servicioId}/dias/${diaId}/reprogramar`, datos);
+  return api.post<{ advertencias?: string[] }>(`/servicios/${servicioId}/reprogramar`, datos);
 }
 
 export function anularDia(servicioId: number, diaId: number, motivo: string) {

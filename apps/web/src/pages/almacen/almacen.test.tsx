@@ -83,6 +83,26 @@ function abrir(rol = 'COORDINACION', stock = '4', bases: object[] = [BASE]) {
       enviados.push({ ruta: 'registrar', cuerpo });
       return { status: 201, cuerpo: { movimientos: [], advertencias: [] } };
     },
+    'POST /stock-materiales/movimientos/importar': ({ consulta, cuerpo }) => {
+      enviados.push({ ruta: 'importar', cuerpo });
+      const cargado = consulta.get('simular') === 'false';
+      return {
+        status: 201,
+        cuerpo: {
+          filas: 6,
+          nuevas: 5,
+          existentes: 1,
+          porBase: [
+            { base: 'Lima', ingresos: 2 },
+            { base: 'Sur', ingresos: 3 },
+          ],
+          antesDelConteo: 0,
+          errores: [],
+          simulado: !cargado,
+          cargado,
+        },
+      };
+    },
     'POST /stock-materiales/movimientos/90/anular': ({ cuerpo }) => {
       enviados.push({ ruta: 'anular', cuerpo });
       return { status: 201, cuerpo: MOVIMIENTO };
@@ -125,8 +145,31 @@ describe('Almacén (REQ-116)', () => {
     expect(await sur.findByText('Falta 1 de 2 materiales')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: `Base ${BASE.nombre}` })).toBeInTheDocument();
     await user.click(sur.getByRole('button', { name: 'Registrar ingreso' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Sur');
+    expect(await screen.findByRole('region', { name: 'Registrar ingreso' })).toHaveTextContent(
+      'Sur',
+    );
     expect(enviados).toEqual([]);
+  });
+
+  it('importa los ingresos de varias bases desde un solo Excel (REQ-157)', async () => {
+    const enviados = abrir('COORDINACION', '4', [BASE, { id: 3, codigo: 'CTS', nombre: 'Sur' }]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Importar ingresos' }));
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Importar ingresos' }));
+    await user.upload(
+      dialogo.getByLabelText('Archivo Excel (.xlsx)'),
+      new File(['ficticio'], 'ingresos.xlsx'),
+    );
+    await user.click(dialogo.getByRole('button', { name: 'Validar' }));
+    // Antes de guardar se ve cuánto entra en cada base y qué ya estaba.
+    const estado = await dialogo.findByRole('status');
+    expect(estado).toHaveTextContent('Ingresos por registrar: 5');
+    expect(estado).toHaveTextContent('En Lima: 2');
+    expect(estado).toHaveTextContent('En Sur: 3');
+    expect(estado).toHaveTextContent('Ya registrados, no se repiten: 1');
+    await user.click(dialogo.getByRole('button', { name: 'Cargar' }));
+    await screen.findByText('Ingresos registrados: 5.');
+    expect(enviados.map((e) => e.ruta)).toEqual(['importar', 'importar']);
   });
 
   it('entrega al servicio lo que le falta llevar', async () => {
@@ -135,7 +178,7 @@ describe('Almacén (REQ-116)', () => {
     expect(await screen.findByText('Falta 1 de 2 materiales')).toBeInTheDocument();
     expect(screen.getByText('Por verificar: Cinta escrita a mano')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Entregar material a ACTA-0010' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Entregar material' }));
     // Requiere 5 y ya se llevó 3: propone 2.
     expect(await dialogo.findByLabelText('Válvula ficticia')).toHaveValue('2');
     await user.click(dialogo.getByRole('button', { name: 'Registrar salida' }));
@@ -152,7 +195,7 @@ describe('Almacén (REQ-116)', () => {
     const enviados = abrir('COORDINACION', '1');
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Entregar material a ACTA-0010' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Entregar material' }));
     const cantidad = await dialogo.findByLabelText('Válvula ficticia');
     // Propone solo lo que hay.
     expect(cantidad).toHaveValue('1');
@@ -172,7 +215,7 @@ describe('Almacén (REQ-116)', () => {
     const enviados = abrir();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Registrar ingreso' }));
-    const dialogo = within(await screen.findByRole('dialog'));
+    const dialogo = within(await screen.findByRole('region', { name: 'Registrar ingreso' }));
     await user.type(dialogo.getByLabelText('Agregar material'), 'manguera');
     await user.click(await dialogo.findByRole('option', { name: /Manguera ficticia/ }));
     await user.type(await dialogo.findByLabelText('Manguera ficticia'), '12.5');

@@ -413,7 +413,10 @@ export function PaginaTipoCambio() {
                 )}
                 Sincronizar con el BCRP
               </Button>
-              <Button onClick={() => setDialogo({ abierto: true, inicial: null })}>
+              <Button
+                variant="principal"
+                onClick={() => setDialogo({ abierto: true, inicial: null })}
+              >
                 Registrar día
               </Button>
             </>

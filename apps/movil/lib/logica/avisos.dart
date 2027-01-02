@@ -86,13 +86,13 @@ String _cuando(DiaServicio dia) {
   return dia.horaInicio == null ? fecha : '$fecha ${dia.horaInicio}';
 }
 
-bool _porHacer(DiaServicio dia, String hoy) =>
-    dia.estado == EstadoDia.programado && dia.fecha.compareTo(hoy) >= 0;
+bool _porHacer(DiaServicio dia) => dia.estado == EstadoDia.programado;
 
 /// Compara lo que había en el teléfono con lo que acaba de bajar y arma los avisos: servicios
 /// nuevos, cambios de fecha u hora y servicios que salieron de la lista. De la programación solo
-/// mira lo que está por hacer (de [hoy] en adelante y sin iniciar). También avisa lo que la oficina
-/// decidió sobre los adicionales del líder.
+/// mira lo que está por hacer: nuevo o cambiado, de [hoy] en adelante; retirado, también lo atrasado,
+/// que sigue en la lista hasta que la oficina lo resuelve. También avisa lo que la oficina decidió
+/// sobre los adicionales y sobre el informe.
 List<AvisoCampo> avisosDeCambios(
   List<DiaServicio> antes,
   List<DiaServicio> ahora, {
@@ -112,7 +112,7 @@ List<AvisoCampo> avisosDeCambios(
         diaId: diaId,
       );
 
-  for (final dia in ahora.where((d) => _porHacer(d, hoy))) {
+  for (final dia in ahora.where((d) => _porHacer(d) && d.fecha.compareTo(hoy) >= 0)) {
     final previo = previos[dia.id];
     if (previo == null) {
       avisos.add(aviso(AvisoCampo.nuevo, 'Nuevo servicio', '${dia.cliente} · ${_cuando(dia)}', dia.id));
@@ -125,7 +125,7 @@ List<AvisoCampo> avisosDeCambios(
       ));
     }
   }
-  for (final dia in antes.where((d) => _porHacer(d, hoy))) {
+  for (final dia in antes.where(_porHacer)) {
     if (!actuales.containsKey(dia.id)) {
       avisos.add(aviso(
         AvisoCampo.retirado,
@@ -152,6 +152,28 @@ List<AvisoCampo> avisosDeCambios(
           '${dia.cliente}: ${a.descripcion}',
           if (!autorizado && a.respuesta != null) a.respuesta!,
         ].join('. '),
+        dia.id,
+      ));
+    }
+  }
+
+  for (final dia in ahora) {
+    final envio = dia.envio;
+    final previo = previos[dia.id];
+    if (envio == null || previo == null || envio.estado == previo.envio?.estado) continue;
+    if (envio.aprobado) {
+      avisos.add(aviso(
+        AvisoCampo.autorizado,
+        'Informe aprobado',
+        '${dia.cliente}: ${envio.resueltoPor ?? 'el analista'} dio el OK.'
+            '${dia.estado == EstadoDia.ejecutado ? '' : ' Ya se puede cerrar ${dia.nombreCorto}.'}',
+        dia.id,
+      ));
+    } else if (envio.devuelto) {
+      avisos.add(aviso(
+        AvisoCampo.rechazado,
+        'Informe devuelto',
+        [dia.cliente, ?envio.nota].join(': '),
         dia.id,
       ));
     }

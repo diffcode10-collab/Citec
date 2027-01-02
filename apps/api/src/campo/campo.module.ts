@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   Ip,
@@ -9,11 +10,12 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ActaLiquidacionModule } from '../acta-liquidacion/acta-liquidacion.module.js';
+import { ActaLiquidacionModule, entregar } from '../acta-liquidacion/acta-liquidacion.module.js';
 import { MAX_BYTES_FOTO } from '../acta-liquidacion/expediente.service.js';
 import type { ArchivoRecibido } from '../archivos/almacenamiento.js';
 import { ArchivosModule } from '../archivos/archivos.module.js';
@@ -30,6 +32,7 @@ import {
 import { ZodPipe } from '../comun/zod.pipe.js';
 import { Rol } from '../generated/prisma/enums.js';
 import { EjecucionModule } from '../ejecucion/ejecucion.module.js';
+import { NotificacionesModule } from '../notificaciones/notificaciones.module.js';
 import { CampoService } from './campo.service.js';
 import {
   AtenderReporte,
@@ -40,13 +43,18 @@ import {
   credencialesCampo,
   DescartarReporte,
   descartarReporte,
+  DevolverInforme,
+  devolverInforme,
   EnvioFoto,
   envioFoto,
   EnvioOperaciones,
   envioOperaciones,
+  FiltroHistorial,
+  filtroHistorial,
   TokenCampo,
   tokenCampo,
 } from './esquemas.js';
+import { InformeCampoService, ROLES_OK_INFORME } from './informe.service.js';
 import { ReportesCampoService } from './reportes.service.js';
 
 /**
@@ -96,13 +104,30 @@ export class CampoController {
     await this.auth.cambiarClave(usuario, datos.claveActual, datos.claveNueva);
   }
 
-  /** Lo programado para el líder, con todo lo necesario para trabajar sin señal. */
+  /** Lo programado para el técnico, con todo lo necesario para trabajar sin señal. */
   @Get('servicios')
   servicios(@UsuarioActual() usuario: UsuarioSesion) {
     return this.campo.servicios(usuario);
   }
 
-  /** Lo que el líder hizo en campo. Siempre responde 200 con el resultado de cada operación. */
+  /** Los días que el técnico ya trabajó, para consultarlos (REQ-159). */
+  @Get('historial')
+  historial(
+    @Query(new ZodPipe(filtroHistorial)) filtro: FiltroHistorial,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.campo.historial(filtro, usuario);
+  }
+
+  @Get('historial/:diaId')
+  delHistorial(
+    @Param('diaId', ParseIntPipe) diaId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return this.campo.delHistorial(diaId, usuario);
+  }
+
+  /** Lo que se hizo en campo. Siempre responde 200 con el resultado de cada operación. */
   @Post('operaciones')
   @HttpCode(200)
   async operaciones(
@@ -112,11 +137,21 @@ export class CampoController {
     return { resultados: await this.campo.aplicar(datos.operaciones, usuario) };
   }
 
-  /** Una foto del checklist, con su archivo (`multipart/form-data`, campo `archivo`). */
+  /** Una foto del informe, para verla o volver a tomarla (REQ-148). */
+  @Get('fotos/:adjuntoId')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async abrirFoto(
+    @Param('adjuntoId', ParseIntPipe) adjuntoId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return entregar(await this.campo.abrirFoto(adjuntoId, usuario), true);
+  }
+
+  /** Una foto del informe, con su archivo (`multipart/form-data`, campo `archivo`). */
   @Post('fotos')
   @HttpCode(200)
   @UseInterceptors(
-    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_FOTO, files: 1, fields: 12 } }),
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_FOTO, files: 1, fields: 20 } }),
   )
   foto(
     @Body(new ZodPipe(envioFoto)) datos: EnvioFoto,
@@ -127,7 +162,7 @@ export class CampoController {
   }
 }
 
-/** Lo que la oficina ve y resuelve de lo que el líder informó desde la app (REQ-104, REQ-105). */
+/** Lo que la oficina ve y resuelve de lo que se informó desde la app (REQ-104, REQ-105). */
 @Controller()
 export class ReportesCampoController {
   constructor(private readonly reportes: ReportesCampoService) {}
@@ -165,9 +200,46 @@ export class ReportesCampoController {
   }
 }
 
+/** El informe que envía la cuadrilla y el OK del analista (REQ-151). No lleva montos. */
+@Controller()
+export class InformeCampoController {
+  constructor(private readonly informes: InformeCampoService) {}
+
+  @Get('servicios/:id/informe-campo')
+  delServicio(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.informes.delServicio(id, usuario);
+  }
+
+  @Get('servicios/:id/informe-campo/fotos/:adjuntoId')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async abrirFoto(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('adjuntoId', ParseIntPipe) adjuntoId: number,
+    @UsuarioActual() usuario: UsuarioSesion,
+  ) {
+    return entregar(await this.informes.abrirFoto(id, adjuntoId, usuario), true);
+  }
+
+  @Post('informes-campo/:id/aprobar')
+  @Roles(...ROLES_OK_INFORME)
+  aprobar(@Param('id', ParseIntPipe) id: number, @UsuarioActual() autor: UsuarioSesion) {
+    return this.informes.aprobar(id, autor);
+  }
+
+  @Post('informes-campo/:id/devolver')
+  @Roles(...ROLES_OK_INFORME)
+  devolver(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(devolverInforme)) datos: DevolverInforme,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.informes.devolver(id, datos.motivo, autor);
+  }
+}
+
 @Module({
-  imports: [EjecucionModule, ActaLiquidacionModule, ArchivosModule],
-  controllers: [CampoController, ReportesCampoController],
-  providers: [CampoService, ReportesCampoService],
+  imports: [EjecucionModule, ActaLiquidacionModule, ArchivosModule, NotificacionesModule],
+  controllers: [CampoController, ReportesCampoController, InformeCampoController],
+  providers: [CampoService, ReportesCampoService, InformeCampoService],
 })
 export class CampoModule {}

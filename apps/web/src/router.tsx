@@ -46,6 +46,7 @@ import { PaginaPlanAccion } from '@/pages/programacion/plan-accion';
 import { PaginaPlanSemanal } from '@/pages/programacion/plan-semanal';
 import { PaginaRequerimientoMateriales } from '@/pages/programacion/requerimiento';
 import { PaginaReportes } from '@/pages/reportes';
+import { PaginaReportePersonal } from '@/pages/reportes/personal';
 import { PaginaAdministrativo } from '@/pages/administrativo/administrativo';
 import { PaginaGastos } from '@/pages/gastos/gastos';
 import { PaginaBolsa } from '@/pages/servicios/bolsa';
@@ -305,6 +306,7 @@ const arbolDeRutas = rutaRaiz.addChildren([
     pantalla('/almacen', PaginaAlmacen),
     pantalla('/programacion/requerimiento', PaginaRequerimientoMateriales),
     pantalla('/reportes', PaginaReportes),
+    pantalla('/reportes/personal', PaginaReportePersonal),
     pantalla('/administrativo', PaginaAdministrativo),
     pantalla('/gastos', PaginaGastos),
     pantalla('/maestros/instalaciones', PaginaInstalaciones),

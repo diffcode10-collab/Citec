@@ -532,6 +532,10 @@ describe('Panel de inicio', () => {
     const tabla = within(
       seccion.getByRole('region', { name: 'Promedio por servicio, por actividad principal' }),
     );
+    // REQ-162: la cabecera es azul marino; el gris del texto secundario ahí no se lee.
+    for (const th of tabla.getAllByRole('columnheader')) {
+      expect(th).not.toHaveClass('text-muted-foreground');
+    }
     expect(tabla.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
       'Actividad',
       'Terminados',
@@ -747,6 +751,14 @@ describe('Panel de inicio', () => {
     expect(boton(/^Pendientes/)).toHaveTextContent('10');
     expect(boton(/^Reprogramaciones/)).toHaveTextContent('6');
     expect(boton(/^Vencido acumulado/)).toHaveTextContent('7');
+    // Semáforo (REQ-162). De lo que ya debía estar ejecutado al 17 (34), van 17: 50 %, bajo.
+    expect(boton(/^Cumplimiento/)).toHaveAttribute('data-tono', 'ROJO');
+    expect(boton(/^Cumplimiento/)).toHaveTextContent('Bajo: 50 % a la fecha');
+    expect(boton(/^Ejecutados a tiempo/)).toHaveAttribute('data-tono', 'AMBAR');
+    expect(boton(/^Ejecutados a tiempo/)).toHaveTextContent('Regular');
+    expect(boton(/^Programados/)).toHaveAttribute('data-tono', 'AZUL');
+    expect(boton(/^Pendientes/)).toHaveAttribute('data-tono', 'AMBAR');
+    expect(boton(/^Vencido acumulado/)).toHaveAttribute('data-tono', 'ROJO');
     // Siete indicadores.
     expect(seccion.getAllByRole('button')).toHaveLength(7);
     // Sin mes elegido, el actual.

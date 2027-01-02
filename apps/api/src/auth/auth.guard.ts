@@ -65,7 +65,7 @@ export class AuthGuard implements CanActivate {
       throw new ForbiddenException('Cambia tu contraseña temporal para continuar');
     }
 
-    // REQ-101: el líder de cuadrilla solo usa las rutas de la app de campo, y solo él las usa.
+    // REQ-101: el técnico de cuadrilla solo usa las rutas de la app de campo, y solo él las usa.
     const deCampo = this.reflector.getAllAndOverride<boolean>(CLAVE_CAMPO, destinos) === true;
     if (deCampo !== (peticion.usuario.rol === Rol.CAMPO)) {
       throw new ForbiddenException(

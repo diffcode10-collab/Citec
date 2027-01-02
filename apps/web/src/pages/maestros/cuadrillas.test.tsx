@@ -96,7 +96,7 @@ describe('Maestro de cuadrillas: capacidad (REQ-065)', () => {
     const filaUno = (await screen.findByText('CQ-01')).closest('tr')!;
     await usuario.click(within(filaUno).getByRole('button', { name: 'Editar' }));
 
-    const dialogo = await screen.findByRole('dialog', { name: 'Editar cuadrilla' });
+    const dialogo = await screen.findByRole('region', { name: 'Editar cuadrilla' });
     const campo = within(dialogo).getByLabelText('Capacidad (servicios por día)');
     expect(campo).toHaveValue(3);
     expect(within(dialogo).getByText(/Vacío: la general \(2 por día\)/)).toBeInTheDocument();
@@ -122,7 +122,7 @@ describe('Maestro de cuadrillas: capacidad (REQ-065)', () => {
     await usuario.click(await screen.findByRole('tab', { name: 'Cuadrillas' }));
     const filaUno = (await screen.findByText('CQ-01')).closest('tr')!;
     await usuario.click(within(filaUno).getByRole('button', { name: 'Editar' }));
-    const dialogo = await screen.findByRole('dialog', { name: 'Editar cuadrilla' });
+    const dialogo = await screen.findByRole('region', { name: 'Editar cuadrilla' });
     const campo = within(dialogo).getByLabelText('Capacidad (servicios por día)');
     await usuario.clear(campo);
     await usuario.type(campo, '4');

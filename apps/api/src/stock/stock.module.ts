@@ -143,6 +143,26 @@ export class StockController {
     return this.movimientos.registrar(datos, autor);
   }
 
+  @Get('movimientos/plantilla')
+  @Roles(...ROLES_OPERACION)
+  async plantillaIngresos() {
+    return new StreamableFile(await this.movimientos.plantillaIngresos(), {
+      type: TIPO_XLSX,
+      disposition: 'attachment; filename="plantilla-ingresos-almacen.xlsx"',
+    });
+  }
+
+  @Post('movimientos/importar')
+  @Roles(...ROLES_OPERACION)
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_IMPORTACION } }))
+  importarIngresos(
+    @UploadedFile() archivo: ArchivoSubido | undefined,
+    @Query(new ZodPipe(consultaImportar)) consulta: ConsultaImportar,
+    @UsuarioActual() autor: UsuarioSesion,
+  ) {
+    return this.movimientos.importarIngresos(archivo, consulta.simular, autor);
+  }
+
   @Post('movimientos/:id/anular')
   @Roles(...ROLES_OPERACION)
   anularMovimiento(

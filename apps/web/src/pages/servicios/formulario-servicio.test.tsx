@@ -79,15 +79,18 @@ function llamadasA(simulacion: ReturnType<typeof simularApi>, metodo: string, ru
   );
 }
 
+/** Lejana a propósito: no puede ser anterior a la asignación, que es el día en que corre la prueba. */
+const FECHA_LIMITE = '2099-12-31';
+
 /** Abre el formulario y completa instalación, actividad, código de acta y fecha límite. */
 async function completarFormulario(
   codigoActa: string,
   actividad = 'MANT · Mantenimiento preventivo',
-  fechaLimite = '2026-12-31',
+  fechaLimite = FECHA_LIMITE,
 ) {
   const usuario = userEvent.setup();
   await usuario.click(await screen.findByRole('button', { name: /Nuevo servicio/ }));
-  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo servicio' });
+  const dialogo = await screen.findByRole('region', { name: 'Nuevo servicio' });
   const enDialogo = within(dialogo);
 
   await usuario.type(enDialogo.getByLabelText('N.° de instalación'), '60000001');
@@ -140,7 +143,7 @@ describe('Formulario de servicio', () => {
       instalacionId: 3,
       baseId: NORTE.id,
       actividadId: 7,
-      fechaLimite: '2026-12-31',
+      fechaLimite: FECHA_LIMITE,
       requiereHomologacion: false,
     });
     expect(enviado.cuerpo).not.toHaveProperty('ot');
@@ -239,6 +242,6 @@ describe('Formulario de servicio', () => {
     ).toBeInTheDocument();
     expect(enDialogo.getByLabelText('Código de acta')).toHaveAttribute('aria-invalid', 'true');
     // El diálogo sigue abierto para corregir.
-    expect(screen.getByRole('dialog', { name: 'Nuevo servicio' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Nuevo servicio' })).toBeInTheDocument();
   });
 });

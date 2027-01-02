@@ -12,8 +12,12 @@ DiaServicio diaDePrueba({
   String? bloqueo,
   String? bloqueoCodigo,
   List<Map<String, dynamic>> fotos = const [],
-  List<Map<String, dynamic>> trabajos = const [],
+  List<Map<String, dynamic>> puntos = const [],
   List<Map<String, dynamic>> adicionales = const [],
+  bool soyLider = true,
+  Map<String, dynamic>? informe,
+  List<String> analistas = const [],
+  String? finReal,
 }) =>
     DiaServicio({
       'id': id,
@@ -23,8 +27,11 @@ DiaServicio diaDePrueba({
       'horaInicio': horaInicio,
       'horaFin': '13:00',
       'estado': estado,
+      'soyLider': soyLider,
+      'informe': informe,
+      'analistas': analistas,
       'inicioReal': null,
-      'finReal': null,
+      'finReal': finReal,
       'realizado': null,
       'bloqueo': bloqueo,
       'bloqueoCodigo': bloqueoCodigo,
@@ -35,7 +42,7 @@ DiaServicio diaDePrueba({
       ],
       'gastos': <Map<String, dynamic>>[],
       'fotos': fotos,
-      'trabajos': trabajos,
+      'puntos': puntos,
       'adicionales': adicionales,
       'servicio': {
         'id': servicioId,
@@ -64,6 +71,17 @@ DiaServicio diaDePrueba({
       },
     });
 
+/// Envío del informe como lo devuelve el servidor.
+Map<String, dynamic> envioDePrueba(String estado, {String? nota, String? okInternoDe}) => {
+      'estado': estado,
+      'enviadoPor': 'Marco Demo',
+      'enviadoEn': '2026-12-23T14:30:00.000Z',
+      'okInternoDe': okInternoDe,
+      'resueltoPor': estado == 'ENVIADO' ? null : 'Ana Demo',
+      'resueltoEn': estado == 'ENVIADO' ? null : '2026-12-23T15:00:00.000Z',
+      'nota': nota,
+    };
+
 Operacion operacionDePrueba(
   String id,
   String tipo, {
@@ -81,23 +99,25 @@ Operacion operacionDePrueba(
       datos: datos,
     );
 
-/// Dos partidas cotizadas ficticias.
-List<Map<String, dynamic>> trabajosDePrueba() => [
-      {
-        'lineaId': 71,
-        'descripcion': 'Cambio de válvula',
-        'cantidad': '2',
-        'unidad': 'UND',
-        'realizado': false,
-      },
-      {
-        'lineaId': 72,
-        'descripcion': 'Pintado del tanque',
-        'cantidad': '1.5',
-        'unidad': 'M2',
-        'realizado': false,
-      },
-    ];
+/// Foto que ya está en el servidor. Sin [id], la agregó la oficina.
+Map<String, dynamic> tomaDePrueba(
+  String? id, {
+  int adjuntoId = 1,
+  String? momento,
+  String? texto,
+  int diaId = 1,
+  bool aprobado = false,
+}) =>
+    {
+      'adjuntoId': adjuntoId,
+      'operacionId': id,
+      'momento': momento,
+      'descripcion': texto,
+      'tomadaEn': '2026-12-23T14:30:00.000Z',
+      'por': id == null ? null : 'Marco Demo',
+      'diaId': id == null ? null : diaId,
+      'aprobado': aprobado,
+    };
 
 /// Lista de fotos ficticia: una foto obligatoria, un antes y después, un video y una opcional.
 List<Map<String, dynamic>> casillerosDePrueba() => [
@@ -122,9 +142,7 @@ Map<String, dynamic> _casillero(
       'modo': modo,
       'fotosMinimas': minimas,
       'obligatorio': obligatorio,
-      'fotos': 0,
-      'antes': 0,
-      'despues': 0,
+      'tomas': <Map<String, dynamic>>[],
       'verificado': false,
     };
 
@@ -135,6 +153,9 @@ FotoLocal fotoDePrueba(
   int servicioId = 10,
   int diaId = 1,
   String ruta = 'no-existe.jpg',
+  String? punto,
+  String? descripcion,
+  String? reemplazaA,
 }) =>
     FotoLocal(
       id: id,
@@ -146,4 +167,8 @@ FotoLocal fotoDePrueba(
       ruta: ruta,
       tomadaEn: DateTime.utc(2026, 12, 23, 14, 30),
       bytes: 1024,
+      destino: punto == null ? FotoLocal.casillero : FotoLocal.punto,
+      referencia: punto,
+      descripcion: descripcion,
+      reemplazaA: reemplazaA,
     );

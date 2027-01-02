@@ -4,12 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import '../logica/proyeccion.dart';
 import '../modelos.dart';
 import '../tema.dart';
+import '../ui/campo_texto.dart';
 import '../ui/comunes.dart';
 import 'fotos.dart';
 
-/// Trabajos realizados: el líder marca lo cotizado que sí se hizo e informa lo que salió de más.
-class PantallaTrabajos extends StatelessWidget {
-  const PantallaTrabajos({super.key, required this.diaId});
+/// Adicionales del servicio: trabajos fuera de lo cotizado que la oficina autoriza o rechaza.
+class PantallaAdicionales extends StatelessWidget {
+  const PantallaAdicionales({super.key, required this.diaId});
 
   final int diaId;
 
@@ -17,26 +18,22 @@ class PantallaTrabajos extends StatelessWidget {
   Widget build(BuildContext context) {
     final estado = Alcance.de(context);
     final dia = estado.dia(diaId);
-    if (dia == null) {
-      return const Scaffold(body: Column(children: [Cabecera(titulo: 'Trabajos realizados')]));
-    }
-    final trabajos = dia.trabajos;
-    final adicionales = dia.adicionales;
+    final adicionales = dia?.adicionales ?? const <AdicionalCampo>[];
     return Scaffold(
       body: Column(children: [
-        const Cabecera(titulo: 'Trabajos realizados', apoyo: 'Marca lo que sí se hizo'),
+        Cabecera(titulo: 'Adicionales', apoyo: dia?.cliente),
         const FranjaSync(),
         Expanded(
           child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-            const Seccion('Cotizado'),
-            if (trabajos.isEmpty) const _Vacio('Este servicio no tiene partidas cotizadas.'),
-            for (final trabajo in trabajos)
-              _FilaTrabajo(
-                trabajo: trabajo,
-                alCambiar: (hecho) => estado.marcarTrabajo(dia, trabajo, realizado: hecho),
+            if (adicionales.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(32, 56, 32, 0),
+                child: Text(
+                  'Si hiciste algo fuera de lo cotizado, infórmalo aquí con su foto.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15.5, height: 1.4, color: Marca.textoSuave),
+                ),
               ),
-            const Seccion('Adicionales'),
-            if (adicionales.isEmpty) const _Vacio('Si hiciste algo fuera de lo cotizado, infórmalo.'),
             for (final adicional in adicionales)
               _FilaAdicional(
                 adicional: adicional,
@@ -44,53 +41,19 @@ class PantallaTrabajos extends StatelessWidget {
               ),
           ]),
         ),
-        PieFijo(hijos: [
-          OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => PantallaAdicional(diaId: diaId)),
+        if (dia != null && sePuedeInformar(dia, estado.hoy))
+          PieFijo(hijos: [
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => PantallaAdicional(diaId: diaId)),
+              ),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Informar un adicional'),
             ),
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Informar un adicional'),
-          ),
-        ]),
+          ]),
       ]),
     );
   }
-}
-
-class _Vacio extends StatelessWidget {
-  const _Vacio(this.texto);
-
-  final String texto;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-        child: Text(texto, style: TextStyle(fontSize: 14.5, color: Marca.textoSuave)),
-      );
-}
-
-/// Toda la fila marca y desmarca: con guantes es más fácil que acertar a la casilla.
-class _FilaTrabajo extends StatelessWidget {
-  const _FilaTrabajo({required this.trabajo, required this.alCambiar});
-
-  final TrabajoCotizado trabajo;
-  final ValueChanged<bool> alCambiar;
-
-  @override
-  Widget build(BuildContext context) => MergeSemantics(
-        child: Linea(
-          titulo: trabajo.descripcion,
-          detalle: [trabajo.cantidad, ?trabajo.unidad].join(' '),
-          inicio: Checkbox(
-            value: trabajo.realizado,
-            activeColor: Marca.exito,
-            onChanged: (valor) => alCambiar(valor ?? false),
-          ),
-          fin: const SizedBox.shrink(),
-          alTocar: () => alCambiar(!trabajo.realizado),
-        ),
-      );
 }
 
 class _FilaAdicional extends StatelessWidget {
@@ -120,7 +83,7 @@ class _FilaAdicional extends StatelessWidget {
     return Linea(
       inicio: inicio,
       titulo: adicional.descripcion,
-      detalle: 'Cantidad ${adicional.cantidad} · $estado',
+      detalle: ['Cantidad ${adicional.cantidad}', estado, ?adicional.por].join(' · '),
     );
   }
 }
@@ -201,17 +164,11 @@ class _PantallaAdicionalState extends State<PantallaAdicional> with FotoDeFormul
             child: ListView(padding: const EdgeInsets.all(16), children: [
               Campo(
                 etiqueta: '¿Qué se hizo?',
-                hijo: TextField(
-                  controller: _descripcion,
-                  minLines: 2,
-                  maxLines: 4,
-                  maxLength: 400,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    hintText: 'Por ejemplo: cambio de una manguera',
-                    counterText: '',
-                  ),
-                  onChanged: _limpiarError,
+                hijo: CampoTexto(
+                  controlador: _descripcion,
+                  pista: 'Por ejemplo: cambio de una manguera',
+                  maximo: 400,
+                  alCambiar: _limpiarError,
                 ),
               ),
               Campo(

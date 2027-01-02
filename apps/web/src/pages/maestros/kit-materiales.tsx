@@ -363,7 +363,7 @@ function ElementoKit({
   return (
     <li
       className={cn(
-        'flex items-start justify-between gap-3 rounded-md border p-3',
+        'flex items-start justify-between gap-3 rounded-md border bg-card p-3',
         !fila.activo && 'bg-muted/40',
       )}
     >
@@ -484,7 +484,7 @@ export function SheetKitMateriales({
         </SheetHeader>
 
         <div className="flex flex-col gap-4 p-4">
-          <div className="rounded-md border p-3">
+          <div className="rounded-md border bg-card p-3">
             <Label htmlFor="kit-capacidad" className="text-sm font-medium">
               Probar por capacidad de tanque
             </Label>
@@ -572,7 +572,7 @@ export function SheetKitMateriales({
           )}
 
           {!filtrando && inactivas.length > 0 ? (
-            <details className="rounded-md border p-3">
+            <details className="rounded-md border bg-card p-3">
               <summary className="cursor-pointer text-sm font-medium">
                 Inactivos ({inactivas.length})
               </summary>
