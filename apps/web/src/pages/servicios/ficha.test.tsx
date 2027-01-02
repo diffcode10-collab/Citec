@@ -280,6 +280,8 @@ describe('Ficha del servicio', () => {
     expect(historial.getByText('15/03/2026')).toBeInTheDocument();
     expect(historial.getAllByText('Ana Lista Demo')).toHaveLength(2);
     expect(historial.getByText('Registro')).toBeInTheDocument();
+    // La grúa se maneja en B.3 de la prevalorización, no aquí.
+    expect(screen.queryByRole('region', { name: 'Grúa' })).not.toBeInTheDocument();
   });
 
   it('REQ-161: el historial dice de qué fecha a qué fecha pasó cada día y el rango', async () => {

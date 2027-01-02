@@ -2207,7 +2207,8 @@
         "El costo puede ir en soles y el precio en dólares",
         "La grúa toma la tarifa del tarifario y su costo puede quedar por negociar",
         "Al pedir una grúa, Gerencia la ve en la campana del sistema y recibe un correo, una vez por servicio",
-        "Gerencia, Coordinación o el analista marcan la grúa como contratada; quitar la marca pide motivo",
+        "Gerencia, Coordinación o el analista marcan la grúa como contratada en B.3; quitar la marca pide motivo",
+        "La grúa se maneja solo en B.3: la ficha del servicio no tiene una sección de grúa",
         "El requerimiento de materiales muestra el tipo de contratación, la descripción adicional y si la grúa está contratada"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"

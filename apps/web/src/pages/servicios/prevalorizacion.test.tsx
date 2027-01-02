@@ -836,7 +836,13 @@ describe('Ficha de prevalorización', () => {
         cuerpo: enviado ? { ...base, lineas: [...base.lineas, linea] } : base,
       }),
       'GET /servicios/10/historial-otros': { status: 200, cuerpo: [] },
-      'GET /servicios/10/grua': { status: 200, cuerpo: { cotizaciones: [] } },
+      'GET /servicios/10/grua': () => ({
+        status: 200,
+        cuerpo: {
+          pedida: enviado ? { descripciones: [linea.descripcion], detalle: linea.detalle } : null,
+          contratacion: null,
+        },
+      }),
       'GET /partidas': {
         status: 200,
         cuerpo: [
@@ -891,12 +897,14 @@ describe('Ficha de prevalorización', () => {
     expect(fila).toHaveTextContent('Alquiler de grúa · Grúas Uno · Turno noche');
     expect(fila).toHaveTextContent('PEN 375.00');
     expect(fila).toHaveTextContent('50 %');
+    // Al pedirla, en el mismo bloque se puede dejar como contratada.
+    expect(await screen.findByText('Grúa por contratar')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Marcar como contratada' })).toBeInTheDocument();
   });
 
   it('REQ-147: otra empresa exige el costo de CITEC', async () => {
     abrir({
       'GET /servicios/10/valorizacion': { status: 200, cuerpo: versionBase('BORRADOR', null) },
-      'GET /servicios/10/grua': { status: 200, cuerpo: { cotizaciones: [] } },
     });
     const usuario = userEvent.setup();
     await usuario.click(await screen.findByRole('button', { name: 'Contratar servicio' }));

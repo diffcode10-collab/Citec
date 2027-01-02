@@ -266,8 +266,8 @@ export function SeccionReglasGrua({ admin }: { admin: boolean }) {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-[70ch] text-sm text-muted-foreground">
-          Un servicio se marca con «Necesita grúa» si cumple una de estas reglas. En la ficha del
-          servicio se puede corregir con motivo.
+          Un servicio se marca con «Necesita grúa» si cumple una de estas reglas. La grúa se pide y
+          se contrata en la prevalorización, en B.3 Facilidades y otras actividades.
         </p>
         {admin ? (
           <Button variant="principal" onClick={() => setDialogo({ regla: null })}>

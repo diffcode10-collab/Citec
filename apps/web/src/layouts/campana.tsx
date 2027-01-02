@@ -88,9 +88,14 @@ function CampanaDeAvisos() {
             {avisos?.map((aviso) => (
               <li key={aviso.clave}>
                 <Link
-                  to="/servicios/$servicioId"
+                  {...(aviso.tipo === 'GRUA'
+                    ? // La grúa se marca como contratada en B.3 de la prevalorización.
+                      ({ to: '/servicios/$servicioId/prevalorizacion', hash: 'b3' } as const)
+                    : ({
+                        to: '/servicios/$servicioId',
+                        search: { pestana: 'ejecucion' },
+                      } as const))}
                   params={{ servicioId: String(aviso.servicioId) }}
-                  search={aviso.tipo === 'INFORME_CAMPO' ? { pestana: 'ejecucion' } : {}}
                   onClick={() => setAbierta(false)}
                   className="block px-3 py-2.5 text-sm outline-none hover:bg-primary-50 focus-visible:bg-primary-50"
                 >
