@@ -28,7 +28,7 @@ function montar(rol: Rol, avisos: object[] = []) {
 }
 
 describe('Campana de avisos (REQ-147)', () => {
-  it('cuenta lo pendiente y lleva al servicio', async () => {
+  it('cuenta lo pendiente y lleva a la grúa en B.3', async () => {
     montar('GERENCIA', [
       {
         clave: 'GRUA:10',
@@ -41,7 +41,7 @@ describe('Campana de avisos (REQ-147)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Avisos: 1 pendiente' }));
     expect(await screen.findByRole('link', { name: /Grúa por contratar/ })).toHaveAttribute(
       'href',
-      '/servicios/10',
+      '/servicios/10/prevalorizacion#b3',
     );
   });
 

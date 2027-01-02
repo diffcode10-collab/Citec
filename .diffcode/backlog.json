@@ -1789,17 +1789,14 @@
     },
     {
       "codigo": "REQ-118",
-      "nombre": "Marca de grúa y cuadro comparativo de cotizaciones",
-      "descripcion": "Fase 2. El sistema marca si el servicio necesita grúa según el tipo y la capacidad del tanque, y compara las cotizaciones recibidas.",
+      "nombre": "Marca de grúa según la regla",
+      "descripcion": "Fase 2. El sistema marca si el servicio necesita grúa según el tipo y la capacidad del tanque. El cuadro comparativo de cotizaciones quedó fuera del alcance por ahora (02/01/2027): la grúa se pide, se costea y se contrata en B.3 de la prevalorización (REQ-147).",
       "prioridad": "media",
       "categoria": "backend",
       "modulo": "Fase 2: programación y materiales",
       "criterios_aceptacion": [
         "La regla de grúa se edita por actividad, tipo de tanque y capacidad",
-        "El analista puede corregir la marca con motivo",
-        "El cuadro compara precio, horas mínimas, movilización y certificados",
-        "El total se calcula para las horas del trabajo y se señala la más económica",
-        "La cotización elegida queda registrada con su motivo"
+        "El servicio que cumple una regla se ve con «Necesita grúa» en la bolsa y en su ficha"
       ]
     },
     {
@@ -2207,7 +2204,8 @@
         "El costo puede ir en soles y el precio en dólares",
         "La grúa toma la tarifa del tarifario y su costo puede quedar por negociar",
         "Al pedir una grúa, Gerencia la ve en la campana del sistema y recibe un correo, una vez por servicio",
-        "Gerencia, Coordinación o el analista marcan la grúa como contratada; quitar la marca pide motivo",
+        "Gerencia, Coordinación o el analista marcan la grúa como contratada en B.3; quitar la marca pide motivo",
+        "La grúa se maneja solo en B.3: la ficha del servicio no tiene una sección de grúa",
         "El requerimiento de materiales muestra el tipo de contratación, la descripción adicional y si la grúa está contratada"
       ],
       "modulo": "Observaciones de CITEC (diciembre)"

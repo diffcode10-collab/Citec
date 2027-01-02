@@ -18,7 +18,7 @@ import {
   SendIcon,
   SparklesIcon,
 } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -104,6 +104,7 @@ import {
 } from '@/lib/valorizacion';
 import { SelectorMultiple, type OpcionSelector } from '@/components/selector-multiple';
 import { DialogoContratacion } from './detalle/valorizacion/contratacion';
+import { GruaContratada } from './detalle/valorizacion/grua-contratada';
 import { BotonEliminarVersion, DialogoEnviarValidacion } from './detalle/valorizacion/dialogos';
 import {
   DialogoNuevoItem,
@@ -1578,6 +1579,9 @@ function PanelKit({
 
 // ───────────── Panel de una sección ─────────────
 
+/** «B.3» → `b3`: los avisos de grúa abren la ficha en su bloque (`#b3`). */
+const anclaDeBloque = (bloque: BloqueFicha) => bloque.codigo.replace('.', '').toLowerCase();
+
 function SeccionPanel({
   bloque,
   lineas,
@@ -1613,7 +1617,11 @@ function SeccionPanel({
   // REQ-147: en B.3 interesa cuánto queda de lo que se contrata.
   const conMargen = bloque.codigo === 'B.3';
   return (
-    <section className="overflow-hidden sombra-tarjeta rounded-lg border bg-card">
+    <section
+      id={anclaDeBloque(bloque)}
+      tabIndex={-1}
+      className="overflow-hidden sombra-tarjeta scroll-mt-4 rounded-lg border bg-card outline-none"
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-primary-900 px-4 py-2.5 text-white">
         <div className="min-w-0">
           <h3 className="font-semibold">{titulo}</h3>
@@ -1860,10 +1868,13 @@ function EditorVersion({
   servicio,
   version,
   editable,
+  esActual,
 }: {
   servicio: Servicio;
   version: Version;
   editable: boolean;
+  /** Es la última versión: la grúa se contrata para el servicio, no para una versión pasada. */
+  esActual: boolean;
 }) {
   const queryClient = useQueryClient();
   const [alta, setAlta] = useState<Seccion | null>(null);
@@ -1876,6 +1887,14 @@ function EditorVersion({
   const [vistaPrevia, setVistaPrevia] = useState(false);
   const [enviar, setEnviar] = useState(false);
   const [marcando, setMarcando] = useState<number | null>(null);
+
+  // El bloque del enlace recién existe cuando la ficha termina de cargar. También recibe el foco,
+  // para seguir desde ahí con el teclado.
+  useEffect(() => {
+    const destino = document.getElementById(window.location.hash.slice(1));
+    destino?.scrollIntoView();
+    destino?.focus({ preventScroll: true });
+  }, []);
 
   const actualizacion = ESTADOS_ACTUALIZACION.includes(version.estado);
   const puedeMarcar = editable && actualizacion;
@@ -1979,6 +1998,13 @@ function EditorVersion({
                 servicioId={servicio.id}
                 versionId={version.id}
                 actividadId={servicio.actividad.id}
+              />
+            ) : null}
+            {esActual && bloque.codigo === 'B.3' ? (
+              <GruaContratada
+                servicioId={servicio.id}
+                anulado={servicio.anuladoEn !== null}
+                lineas={version.lineas}
               />
             ) : null}
             {editable && bloque.principal === 'SUMINISTRO' ? (
@@ -2382,7 +2408,13 @@ export function PaginaPrevalorizacion({ servicioId }: { servicioId: number }) {
                   <p className="break-words whitespace-pre-line">{v.comentario}</p>
                 </div>
               ) : null}
-              <EditorVersion key={v.id} servicio={datos} version={v} editable={editable} />
+              <EditorVersion
+                key={v.id}
+                servicio={datos}
+                version={v}
+                editable={editable}
+                esActual={!verOtra}
+              />
             </>
           )}
         </div>

@@ -79,11 +79,14 @@ function llamadasA(simulacion: ReturnType<typeof simularApi>, metodo: string, ru
   );
 }
 
+/** Lejana a propósito: no puede ser anterior a la asignación, que es el día en que corre la prueba. */
+const FECHA_LIMITE = '2099-12-31';
+
 /** Abre el formulario y completa instalación, actividad, código de acta y fecha límite. */
 async function completarFormulario(
   codigoActa: string,
   actividad = 'MANT · Mantenimiento preventivo',
-  fechaLimite = '2026-12-31',
+  fechaLimite = FECHA_LIMITE,
 ) {
   const usuario = userEvent.setup();
   await usuario.click(await screen.findByRole('button', { name: /Nuevo servicio/ }));
@@ -140,7 +143,7 @@ describe('Formulario de servicio', () => {
       instalacionId: 3,
       baseId: NORTE.id,
       actividadId: 7,
-      fechaLimite: '2026-12-31',
+      fechaLimite: FECHA_LIMITE,
       requiereHomologacion: false,
     });
     expect(enviado.cuerpo).not.toHaveProperty('ot');

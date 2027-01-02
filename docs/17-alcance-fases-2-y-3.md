@@ -50,7 +50,7 @@ Estado al 29/12/2026. «Hecho»: existe en producción. «En pruebas»: completo
 | Faltantes marcados en la programación diaria | En pruebas | REQ-113 |
 | Importación de asignaciones de Solgas desde Excel | Hecho | REQ-050 |
 | Marca de grúa según tipo y capacidad del tanque | En pruebas | REQ-118. Falta que CITEC indique las reglas: se registran en Maestros → Actividades y partidas → Grúa |
-| Cuadro comparativo de cotizaciones de grúa | En pruebas | REQ-118 |
+| Cuadro comparativo de cotizaciones de grúa | Fuera del alcance por ahora | Decisión del 02/01/2027 (REQ-118): la grúa se maneja en B.3 de la prevalorización, con el costo del proveedor y el margen. La API y las tablas se conservan, sin pantalla ni datos, por si se retoma |
 
 ## Fase 3: app de campo Android y cierre documentario
 
