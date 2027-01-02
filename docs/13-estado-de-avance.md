@@ -1,6 +1,6 @@
 # Estado de avance (Fase 1)
 
-Corte del 23/12/2026. `dev`, `test` y `main` tienen REQ-001 a REQ-099: `test` se desplegó el 23/12/2026 y **producción se desplegó por primera vez el 23/12/2026**. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
+Corte del 02/01/2027. `dev`, `test` y `main` tienen **REQ-001 a REQ-163**. Producción se desplegó por primera vez el 23/12/2026 y recibió REQ-100 a 144 el 29/12, REQ-145 el 31/12 y REQ-146 a 163 el 02/01/2027, ya validados con CITEC. El resumen de abajo llega hasta REQ-095. Resume qué requerimientos del backlog (`.diffcode/backlog.json`) están implementados y verificados, y qué falta validar. El avance del tablero del Portal DIFFCODE lo gobiernan las ramas y los PR con código `REQ-…`, no este documento: las tareas pasan a «Hecho» cuando su código llega a `main`.
 
 ## Resumen
 
@@ -22,9 +22,9 @@ Corte del 23/12/2026. `dev`, `test` y `main` tienen REQ-001 a REQ-099: `test` se
 
 | Ambiente | Rama | Estado |
 |---|---|---|
-| Desarrollo | `dev` | Igual que `test` y `main` (REQ-001 a REQ-099) |
+| Desarrollo | `dev` | Igual que `test` y `main` (REQ-001 a REQ-163) |
 | Pruebas | `test` | Desplegado en el VPS el 17/12/2026 con REQ-001 a 068 y todas las migraciones (respaldo previo `2026-12-17_1101`). El 16/12 se borraron los datos ficticios de la demostración (con respaldo previo en el VPS). Quedan los dos lotes reales de asignados de Solgas del 11/12 y el levantamiento de actividades 2026, con las respuestas de CITEC aplicadas el 17/12: 101 partidas, 52 materiales, 5 perfiles de mano de obra, el recargo «Fuera del horario» y la ayuda memoria (ver `docs/09`, P15). El 17/12 se cargaron además los datos del planificador de CITEC que sirven para registrar servicios nuevos, sin su historial: 285 instalaciones nuevas y 10 completadas con 601 tanques, 19 cuadrillas, 8 motivos de reprogramación nuevos y 3 renombrados, 8 tipos de documento, 115 partidas (17 no contractuales) y 546 materiales del kardex; después del despliegue, el plan de acción de los 14 motivos de reprogramación (3 con una propuesta de DIFFCODE, porque no están en el planificador), 127 filas de kits y 361 conteos de stock de Lima y Sur (ver `docs/09`, P16) |
-| Producción | `main` | **Desplegado el 23/12/2026** en `soft.citecservices.com` con REQ-001 a REQ-099 y las 30 migraciones. Se copiaron de pruebas los maestros: bases, catálogos, motivos con plan de acción, parámetros, recargos horarios, tipo de cambio, 298 instalaciones con 601 tanques y los datos de Solgas, 8 actividades principales, 268 partidas con tarifa, ayuda memoria, 598 materiales con precios, kits y perfiles de mano de obra. **No** se copiaron cuadrillas, personal, vehículos, stock, lotes de asignados ni servicios: producción arranca sin servicios. No se corrió el `db:seed`: no existe el usuario `admin`; el único usuario es `soporte.diffcode` (Gerencia, de DIFFCODE), que crea a los demás. Respaldo previo y copia en `/root/copia-maestros-2026-12-23_0444` del VPS |
+| Producción | `main` | **Desplegado el 23/12/2026** en `soft.citecservices.com` con REQ-001 a REQ-099 y las 30 migraciones. Se copiaron de pruebas los maestros: bases, catálogos, motivos con plan de acción, parámetros, recargos horarios, tipo de cambio, 298 instalaciones con 601 tanques y los datos de Solgas, 8 actividades principales, 268 partidas con tarifa, ayuda memoria, 598 materiales con precios, kits y perfiles de mano de obra. **No** se copiaron cuadrillas, personal, vehículos, stock, lotes de asignados ni servicios: producción arranca sin servicios. No se corrió el `db:seed`: no existe el usuario `admin`; el único usuario es `soporte.diffcode` (Gerencia, de DIFFCODE), que crea a los demás. Respaldo previo y copia en `/root/copia-maestros-2026-12-23_0444` del VPS. **Pase del 02/01/2027** (PR 187, 6 migraciones): ensayado antes con una copia de la base real; respaldo propio en `/var/backups/citec/antes-de-pase_2027-01-02` e imágenes anteriores con la etiqueta `retorno-2027-01-02` |
 
 - El VPS (Hostinger) ya está preparado para los dos ambientes: Caddy con HTTPS, PostgreSQL, respaldo diario y despliegue por GitHub Actions ([14-despliegue-y-respaldos.md](14-despliegue-y-respaldos.md)).
 - Dominios de CITEC desde el 20/12/2026: producción `soft.citecservices.com` y pruebas `test.soft.citecservices.com`, con certificados de Let's Encrypt. Los temporales `*.sslip.io` ya no responden.
@@ -267,7 +267,7 @@ Pedido de Gerencia del 23/12/2026, con los Excel que hoy lleva CITEC como refere
 
 ## Fases 2 y 3: lo que faltaba (desde REQ-110)
 
-Se desarrolla en `dev` y se valida en `test`; no pasa a producción hasta que CITEC lo valide.
+Se desarrolla en `dev` y se valida en `test`; pasa a producción cuando CITEC lo valida. En producción: REQ-100 a 144 desde el 29/12/2026 y REQ-146 a 163 desde el 02/01/2027. La app de campo todavía no: su servidor está listo, pero el APK entregado apunta a pruebas (ver [18](18-app-de-campo.md)).
 
 - **Correo y avisos configurables (REQ-110)**: en Configuración → Notificaciones hay dos pestañas nuevas.
   - *Servidor de correo*: servidor, puerto, usuario, contraseña y remitente. La contraseña se guarda cifrada y no se vuelve a mostrar; si cambia el servidor o el usuario, hay que escribirla de nuevo. Lo configurado aquí manda sobre las variables `SMTP_*`.
